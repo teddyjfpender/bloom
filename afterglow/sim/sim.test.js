@@ -425,10 +425,12 @@ test('plasma never continues through an opaque wall', async () => {
 
 test('animated head bones align with the Blood precision volumes for all three rigs', async () => {
   const { createEnemy } = await import('../actors.js')
+  const { createMotion } = await import('../studio/motion.js')
+  const motion = await createMotion(readFileSync(new URL('../studio/studio.wasm',import.meta.url)))
   const { Vector3 } = await import('three')
   const s = await battle()
   const p = s.player, head = new Vector3()
-  const rigs = [0,1,2].map(k => createEnemy(k))
+  const rigs = [0,1,2].map(k => createEnemy(k,motion))
   const hits = [0,0,0], misses = [0,0,0]
   // Sample the nearest attacker across a whole run, including animation and
   // recoil. The independent target here comes from the live skeleton.

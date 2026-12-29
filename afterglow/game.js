@@ -3,6 +3,7 @@ import { createArena, cover } from './arena.js'
 import { createHero, createEnemy } from './actors.js'
 import { buildAssets,bakeStation } from './studio/assets.js'
 import { compileStudio } from './studio/generate.js'
+import { createMotion } from './studio/motion.js'
 import { createSim } from './sim/sim.js'
 import { controls } from './input.js'
 import { createHud } from './hud.js'
@@ -35,12 +36,12 @@ function record(score) {
 
 async function run() {
   const studio=compileStudio()
-  const [kit,sim,code] = await Promise.all([studio.then(buildAssets),createSim(cover),studio])
+  const [kit,sim,code,motion] = await Promise.all([studio.then(buildAssets),createSim(cover),studio,studio.then(createMotion)])
   const canvas=el('world')
   const view=createView(canvas,kit)
   const { scene, camera }=view
-  const arena=createArena(scene,kit)
-  const hero=createHero()
+  const arena=createArena(scene,kit,view.uniforms)
+  const hero=createHero(motion)
   const chart=bakeStation(scene,hero.guns,code)
   view.freeze()
   hero.pack.add(kit.pack)
@@ -48,8 +49,12 @@ async function run() {
   const actors=sim.enemies.map(()=>({ x:0,z:0,alive:false,kind:-1,rig:null }))
   const free=[[],[],[]]
   function take(kind) {
-    if (free[kind].length) return free[kind].pop()
-    const rig=createEnemy(kind)
+    if (free[kind].length) {
+      const rig=free[kind].pop()
+      rig.reset()
+      return rig
+    }
+    const rig=createEnemy(kind,motion)
     scene.add(rig.root)
     return rig
   }
@@ -84,6 +89,7 @@ async function run() {
   el('steady').onchange()
   el('weather').onchange=()=>{
     view.uniforms.storm.value=el('weather').value==='squall'?1:0
+    view.cut()
     redraw=true
   }
   el('quality').onchange=()=>{
@@ -121,8 +127,10 @@ async function run() {
   }
   function begin(restart) {
     if (playing()) return
+    view.cut()
     if (restart) {
       sim.reset()
+      hero.reset()
       fx.reset()
       hud.reset()
       boom.reset()
@@ -195,7 +203,6 @@ async function run() {
     pose.z=lerp(prev.z,p.z,alpha)
     pose.side=keys.side
     pose.fast=view.scale<=.73
-    pose.aim=boom.aim
     pose.pitch=keys.pitch
     if (intro) {
       const portrait=camera.aspect<1
@@ -206,6 +213,7 @@ async function run() {
       camera.updateProjectionMatrix()
       hero.root.visible=true
     } else hero.root.visible=boom.follow(pose,keys,sim.walls,0,alpha)
+    pose.aim=boom.aim
     cast(dt,alpha,intro)
     arena.update(time,pose,view.uniforms.storm.value)
     grading.wind.value=time
@@ -214,7 +222,7 @@ async function run() {
       repair.hidden=!sim.repair.active
       climb.hidden=!p.canMantle
     }
-    view.render(time,elapsed,playing(),p.wave)
+    view.render(time,elapsed,playing(),p.wave,boom.shutter)
     if (!intro) {
       frames++
       sample+=elapsed

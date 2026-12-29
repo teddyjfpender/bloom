@@ -61,7 +61,7 @@ export function createView(canvas, assets) {
   const daySun = sun.color.clone(), nightSun = new T.Color(0xff8559)
   const rainFog = new T.Color(0x425c9a), rainKey = new T.Color(0x708ddc)
   let dusk=0
-  function render(time, frameTime, playing, wave=1) {
+  function render(time,frameTime,playing,wave=1,angle=0) {
     dusk = wave===1 ? 0 : damp(dusk,(wave-1)*.25,1.1,Math.min(.1,frameTime))
     uniforms.evening.value = dusk
     sun.color.lerpColors(daySun,nightSun,dusk)
@@ -88,12 +88,12 @@ export function createView(canvas, assets) {
       sun.shadow.needsUpdate = true
       lastShadow = time
     }
-    expose.draw(scene)
+    expose.draw(scene,frameTime,playing?angle:0)
   }
   function freeze() {
     return staticSun(renderer,scene,uniforms)
   }
-  return { scene, camera, renderer, render, setQuality, uniforms, freeze, warm:expose.warm, get scale() { return scale } }
+  return { scene, camera, renderer, render, setQuality, uniforms, freeze, warm:expose.warm, cut:expose.cut, get scale() { return scale } }
 }
 
 // Slab intersection in segment coordinates. Expand by the camera's near-plane

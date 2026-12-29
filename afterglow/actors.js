@@ -1,10 +1,11 @@
 // Afterglow's cast. Build each costume once, in joint-local coordinates. Each
 // costume stays in one indexed draw as the number of layers grows.
 import * as THREE from 'three'
+import { JointPalette } from './shutter.js'
 import { ConvexHull } from 'three/addons/math/ConvexHull.js'
 
-const { PI, cos, sin, abs, hypot, min, max, sqrt, atan2 } = Math
-const { lerp, clamp, damp, smoothstep } = THREE.MathUtils
+const { PI, cos, sin, abs, min, max } = Math
+const { lerp, clamp, smoothstep } = THREE.MathUtils
 const V = THREE.Vector3
 const tau = 2 * PI
 const X = [PI / 2, 0, 0], Z = [0, 0, PI / 2]
@@ -198,7 +199,7 @@ function sculpt(coarse = false, distant = false) {
       const angle = (k-start)%n*tau/n, a=sin(angle)
       const t = hem[i], j=k*3
       joins[4*k] = base+i
-      pos[j+1] += .027*a*t*t + (i===hem.length-1 ? .039*(1-abs(a)) : 0)
+      pos[j+1] += len*t + .027*a*t*t + (i===hem.length-1 ? .039*(1-abs(a)) : 0)
       pos[j+2] += a*a*.023
       rgb[j+1] *= .92+.42*a
       rgb[j+2] *= .82+.53*a
@@ -290,6 +291,19 @@ function casterGeometry(model) {
       } while(edge!==face.edge)
     }
   }
+  // The streaming scarf has no rigid volume. A two-vertex strip per
+  // control row shares the same shadow draw and joint palette as the suit.
+  for(const side of sides) {
+    const base=model.bones.findIndex(b=>b.name==='hem'+side+'_0')
+    if(base<0) continue
+    const width=side<0 ? .087 : .063
+    for(let i=0;i<hem.length;i++){
+      const n=positions.length/3
+      positions.push(-width,0,0,width,0,0)
+      joints.push(base+i,0,0,0,base+i,0,0,0)
+      if(i) faces.push(n-2,n-1,n,n,n-1,n+1)
+    }
+  }
   const geo=new THREE.BufferGeometry()
   const weights=new Uint8Array(joints.length)
   for(let i=0;i<joints.length;i+=4) weights[i]=1
@@ -298,18 +312,6 @@ function casterGeometry(model) {
   geo.setAttribute('skinWeight',new THREE.Uint8BufferAttribute(weights,4))
   geo.setIndex(faces)
   return geo
-}
-
-// The sculptor stores each vertex in joint space, so every inverse bind
-// matrix is identity. Stream the world matrices directly into Three's
-// palette, shared by the visible skin and the simplified shadow caster.
-class JointPalette extends THREE.Skeleton {
-  update() {
-    const {bones,boneMatrices,boneTexture}=this
-    for(let i=0;i<bones.length;i++)
-      bones[i].matrixWorld.toArray(boneMatrices,i*16)
-    if(boneTexture) boneTexture.needsUpdate=true
-  }
 }
 
 function rig(model) {
@@ -341,6 +343,7 @@ function rig(model) {
   const limbs = sides.map(s => ({
     s, thigh: j['thigh'+s], shin: j['shin'+s], foot: j['foot'+s],
     upper: j['upper'+s], lower: j['lower'+s], hand: j['hand'+s],
+    cell: j['cell'+s],
     ribbon: j.neck && hem.map((_,i) => j['hem'+s+'_'+i])
   }))
   return { root, j, limbs, caster }
@@ -623,6 +626,13 @@ function pilot(fast = false) {
     }
     oval(slate,-s*.045,.007,-.014,.025,.043,.04,rubber,[.4,0,.25*s])
 
+    // Spare cell travels with the support hand from the belt into the
+    // receiver. Its joint retracts the geometry between reloads.
+    joint('cell'+s,'hand'+s,0,-.023,-.041)
+    box(ink,0,0,-.032,.078,.18,.079,steel)
+    box(gold,0,-.081,-.035,.087,.036,.088,enamel)
+    for(const y of [.019,.052]) box(cyan,.039*s,y,-.039,.008,.012,.045,led)
+
     joint('thigh'+s,'pelvis',.099*s,0,0)
     shell(petrol,[[-.433,.071,.066],[-.369,.078,.083],[-.347,.088,.093],[-.318,.084,.091],
       [-.288,.091,.099],[-.264,.089,.105],[-.202,.098,.111],[-.137,.108,.117],
@@ -851,25 +861,31 @@ function bladeTrail() {
   return { mesh, update }
 }
 
-// Closed-form two-link IK. Solve in the shoulder/hip parent's coordinates,
-// then undo the parent's rotation so boots stay planted and hands stay on
-// the weapon as the torso twists. Scratch space is shared by all actors.
+// Orient Bloodshot's planar two-bone solution in the parent-space hinge
+// frame. Resolve a parallel pole deterministically so a straight-on grab
+// never leaves an elbow with a zero-length bend axis.
 const down = new V(0,-1,0), ledge = new V()
 const line = new V(), bend = new V(), leg = new V(), goal = new V()
+const basis = new THREE.Matrix4(), right = new V(), normal = new V()
 const inv = new THREE.Quaternion(), q = new THREE.Quaternion(), orient = new THREE.Quaternion()
 const euler = new THREE.Euler(), swingPose = new THREE.Euler(0,0,0,'YXZ')
 
-function reach(upper, lower, end, target, poleX, poleY, poleZ, rotation) {
-  const a = -lower.position.y, b = -end.position.y
-  line.subVectors(target, upper.position)
-  const d = clamp(line.length(), abs(a-b) + .0001, a + b - .0001)
-  const along = (d*d + a*a - b*b) / (2*d)
-  line.normalize()
-  bend.set(poleX,poleY,poleZ)
-  bend.addScaledVector(line, -line.dot(bend)).setLength(sqrt(max(0,a*a-along*along)))
-  leg.copy(line).multiplyScalar(along).add(bend)
+function reach(drive,upper,lower,end,target,poleX,poleY,poleZ,rotation) {
+  line.subVectors(target,upper.position)
+  const length=line.length()
+  const h=drive.solve(length,-lower.position.y,-end.position.y,.011)
+  if(length>1e-7) line.multiplyScalar(1/length)
+  else line.copy(down)
+  bend.set(poleX,poleY,poleZ).addScaledVector(line,-line.dot(bend))
+  if(bend.lengthSq()<1e-9) {
+    if(abs(line.z)<.95) bend.set(0,0,-1)
+    else bend.set(1,0,0)
+    bend.addScaledVector(line,-line.dot(bend))
+  }
+  bend.setLength(h[5])
+  leg.copy(line).multiplyScalar(h[4]).add(bend)
   upper.quaternion.setFromUnitVectors(down,leg.normalize())
-  leg.copy(line).multiplyScalar(d - along).sub(bend)
+  leg.copy(line).multiplyScalar(h[6]-h[4]).sub(bend)
   q.setFromUnitVectors(down,leg.normalize())
   lower.quaternion.copy(upper.quaternion).invert().multiply(q)
   end.quaternion.copy(q).invert().multiply(rotation)
@@ -881,7 +897,8 @@ const guns = []
 /** Drive with the Blood player snapshot plus aim [0,1], pitch in radians,
  * and side (-1 left, 1 right). The caller owns root position and yaw.
  * Attach the Bloodshot backpack to pack and read muzzle in world space. */
-export function createHero() {
+export function createHero(motion) {
+  const drive=motion.allocate(0)
   const { root, j, limbs } = rig(ranger ??= pilot())
   // Auto quality can change during an attack. Cache both resolutions
   // before play so the change is just a pointer swap on that frame.
@@ -899,17 +916,18 @@ export function createHero() {
   mesh.castShadow = mesh.receiveShadow = true
   gun.add(mesh,muzzle)
   root.name = 'Ember'
-  let t = 0, phase = 0, stride = 0, dx = 0, dz = -1, fall = 0
-  let shoulder = 1, slide = 0, land = 0, airborne = false
-  let yaw, turnLag = 0, bank = 0, coast = 0, sprinting = 0
-
   function update(state, dt) {
-    const { forward = 0, strafe = 0, pitch = 0, sprint = 0, aim = 0,
-      recoil = 0, side = 1, crouch = 0, reload = 0, air = false, vy = 0,
-      weapon: id = 0, hit = 0, hp = 100, cooldown = 0, level = 0,
-      melee = 0, dash = 0, mantle = 0, vault = false } = state
+    const { pitch = 0, aim = 0, side = 1, crouch = 0, reload = 0, vy = 0,
+      hit = 0, hp = 100, cooldown = 0, level = 0,
+      melee = 0, mantle = 0, vault = false } = state
+    const { time:t, stride, swing, bob, sway, breath, turnLag, bank, coast,
+      shoulder, slide, sprinting, fall, land, dx, dz, acceleration, turn, load,
+      grab, cut, recover, plant, rush, push, latch, transfer, across,
+      draw, weapon:id, recoil, brace, kick, dive, slam, wallX, wallZ,
+      handoff, seat, flinch } = drive.step(state,root,dt)
+    const plunging = dive > 0 || slam > 0
     root.geometry = state.fast ? lightRanger : ranger.geo
-    const armed = melee > 0 && melee < 1
+    const armed = plunging || melee > 0 && melee < 1
     mesh.geometry = armed ? axe : guns[level*tips.length+id]
     mesh.scale.x = armed ? side : 1
     trail.update(melee,side,1.09-.4*crouch)
@@ -919,72 +937,27 @@ export function createHero() {
     }
     muzzle.position.set(0,.09,-tips[id])
     root.material = hit > .65 ? warn : regular
-    t += dt
-    shoulder = damp(shoulder,side,15,dt)
-    slide = damp(slide,state.slide ?? 0,24,dt)
-    // Secondary motion trails the direction of travel and camera turns.
-    // Skip teleports on the first frame or when leaving the title pose.
-    const delta = root.rotation.y - (yaw ?? root.rotation.y)
-    yaw = root.rotation.y
-    const angle = atan2(sin(delta),cos(delta))
-    const rate = abs(angle)<.45 && dt>0 ? clamp(angle/dt*.17,-1,1) : 0
-    turnLag = damp(turnLag,rate,8,dt)
-    bank = damp(bank,clamp(strafe*.197,-1,1),7,dt)
-    coast = damp(coast,clamp(forward*.14,-1,1),7,dt)
-    sprinting = damp(sprinting,sprint*(1-aim),18,dt)
-    if (airborne && !air) land = 1
-    land = max(0,land-dt*4.9)
-    airborne = air
-    const speed = hypot(forward,strafe)
-    const moving = min(speed / 2, 1) * (1 - slide) * (air ? 0 : 1)
-    stride = damp(stride,moving,18,dt)
-    fall = damp(fall,air ? 1 : 0,18,dt)
-    if (speed > .01) {
-      dx = damp(dx,strafe/speed,14,dt)
-      dz = damp(dz,-forward/speed,14,dt)
-    }
-    // Phase is driven by distance travelled. At rest both legs return to
-    // their ready stance, no step timer needs to run or be reset.
-    phase = (phase + dt * min(speed*3.26,16.8) * (air ? .22 : 1)) % tau
-    const swing = sin(phase)*stride, bob = cos(phase*2)*stride
-    const breath = sin(t*2.59), sway = sin(t*1.47+.6)
     const braced = 1-aim*.76
-    const load = armed ? 0 : sin(PI*reload)
-    // The Blood strike lands on tick 8/24. Lead with the hips, then drive
-    // the blade through the centreline exactly one third into the swing.
-    const wind = smoothstep(melee,0,.156)
-    const cut = smoothstep(melee,.156,.51)
-    const recover = 1-smoothstep(melee,.57,1)
-    const turn = (2*cut-wind)*recover*side
-    const plant = wind*recover
-    const rush = sin(PI*dash)
-    const push = sin(PI*min(1,dash*1.85))
-    // Keep the hips below the lip until the hands press down, then
-    // lead with one knee before bringing the rear foot through.
-    const latch = smoothstep(mantle,0,.225)*(1-smoothstep(mantle,.615,.94))
-    const transfer = smoothstep(mantle,.34,.62)*(1-smoothstep(mantle,.68,.97))
-    const across = smoothstep(mantle,.55,.86)
     const liftToEdge = state.mantleHeight ?? 1.64-1.74*smoothstep(mantle,0,.53)
     const tuck = .752*latch*(1-smoothstep(liftToEdge,.01,1.28))
-    const loadFoot = sin(PI*land)
-    const duck = max(.37*crouch+.093*loadFoot+.077*plant+.096*rush+.051*push,slide*.696)
-    const pelvisY = .909-duck-tuck + .006*breath - .033*bob + .018*stride
+    const loadFoot = land
+    const duck = max(.37*crouch+.126*loadFoot+.077*plant+.096*rush+.051*push+.086*brace+.186*dive+.259*slam,slide*.696)
+    const pelvisY = .909-duck-tuck + .006*breath - .028*bob + .006*stride
     const sideLean = (turnLag*.12 - bank*.16)*braced
-    pelvis.position.set(.024*swing - .09*turn - .022*shoulder + .062*slide*side + .077*dx*rush-.114*side*transfer,
-      pelvisY,slide*.046 - .095*plant + .089*dz*rush + .014*coast+.071*latch)
+    const recoilWall=brace*.043+kick*.112
+    pelvis.position.set(.024*swing - .09*turn - .022*shoulder + .062*slide*side + .077*dx*rush-.114*side*transfer+wallX*recoilWall-.114*side*dive,
+      pelvisY,slide*.046 - .095*plant + .089*dz*rush + .014*coast+.071*latch+wallZ*recoilWall-.047*slam)
     pelvis.rotation.set(-.021*stride+.098*slide,
-      -.243*shoulder + swing*.191 - slide*.39*side - .19*dx*stride + .355*turn + .156*plant*side+side*transfer*(vault ? .761 : .272),
-      .069*swing-.07*turn+.183*slide*side + .098*dx*rush-.183*transfer*side)
+      -.243*shoulder + swing*.191 - slide*.39*side - .19*dx*stride + .355*turn + .156*plant*side+side*transfer*(vault ? .761 : .272)+side*(.431*dive-.352*slam),
+      .069*swing-.07*turn+.183*slide*side + .098*dx*rush-.183*transfer*side-.186*wallX*kick)
     inv.copy(pelvis.quaternion).invert()
     for (const { s, thigh, shin, foot } of limbs) {
-      const footPhase = cos(phase)*s
-      const step = swing*s * (.338 + .076*sprinting) * (1 - .295*crouch)
-      const lift = max(0,footPhase + .183*sprinting)*stride
+      const boot=drive.boots[s===-1 ? 0 : 1]
       const trailing = s===side
       const spread = .179 + .022*abs(dx)*stride + .064*plant + .041*crouch
-      let x = spread*s + step*dx*(1-.49*abs(dx))
-      let y = .118 + (.165+.083*sprinting)*lift + fall*(.198 - s*.096 + clamp(vy*.01,-.048,.048))
-      let z = step*dz + .129*s*shoulder*(1-stride) + s*.176*fall - s*.117*dx*stride + .166*s*side*plant*(1-stride)
+      let x = boot.x+s*.064*plant
+      let y = boot.y + fall*(.198 - s*.096 + clamp(vy*.01,-.048,.048))
+      let z = boot.z + s*.176*fall + s*.166*side*plant*(1-stride)
       // Stretch the trailing leg behind a burst. For a slide, plant the
       // lead heel and tuck the trailing foot across the bent knee.
       const strideOut = trailing ? -.462 : .297
@@ -994,6 +967,17 @@ export function createHero() {
       x = lerp(x,(trailing ? .353 : .11)*s,slide)
       y = lerp(y,trailing ? .129 : .156,slide)
       z = lerp(z,trailing ? -.268 : -.74,slide)
+      // The wall-facing boot pushes off the surface. Its partner folds
+      // above the hip until the ranger falls into the landing stance.
+      const pushes = abs(wallX)>.36 ? s*wallX<0 : trailing
+      const kickReach = pushes ? .162 : -.249
+      x = lerp(x,.133*s-wallX*kickReach,kick)
+      z = lerp(z,-wallZ*kickReach,kick)
+      y = lerp(y,pushes ? .53 : .719,kick)
+      const plunge = max(dive,slam)
+      x = lerp(x,.242*s,plunge)
+      z = lerp(z,trailing ? .243 : -.316,plunge)
+      y = lerp(y,.119+dive*(trailing ? .34 : .058),plunge)
       if(mantle>0) {
         const knee = smoothstep(mantle,trailing ? .488 : .26,trailing ? .766 : .586)
         const plant = smoothstep(mantle,trailing ? .657 : .492,trailing ? .933 : .737)
@@ -1003,50 +987,58 @@ export function createHero() {
         z = lerp(z,.348-.591*knee+.15*trailing-.157*across,weight)
       }
       goal.set(x,y,z).sub(pelvis.position).applyQuaternion(inv)
-      const toe = -.352*latch - .62*lift - .31*sprinting*lift + .16*s*swing + .18*fall
+      const toe = boot.roll - .352*latch+.14*fall-kick*(pushes ? .81 : .37)-.46*dive*trailing
       orient.setFromEuler(euler.set(lerp(toe,trailing ? .362 : .951,slide),
-        -.226*s+.239*turnLag,-s*slide*(trailing ? .71 : .12)))
+        boot.yaw,-s*slide*(trailing ? .71 : .12)))
       orient.premultiply(inv)
-      reach(thigh,shin,foot,goal,.19*s+slide*s*(trailing ? 1.16 : .169)+s*.61*transfer,
+      reach(drive,thigh,shin,foot,goal,.19*s+slide*s*(trailing ? 1.16 : .169)+s*.61*transfer,
         slide*.8+transfer*.57,-1,orient)
     }
 
     const lean = -.198 - .191*sprinting - .146*crouch + .483*slide + .26*pitch
       - .276*latch - .492*transfer + .307*rush*dz - .159*plant*cut - .066*loadFoot - .059*coast + .035*fall
+      - .144*acceleration + wallZ*(.242*brace+.32*kick) - .153*dive-.563*slam+.105*flinch
     spine.rotation.set(lean+.023*bob+recoil*.076+.012*breath,
       -.264*shoulder + slide*.614*side - swing*(.26+.151*sprinting) + .19*dx*stride
-        + .377*turn - .135*turnLag + .024*sway,
-      sideLean + (vault ? -.318 : -.169)*transfer*side - .052*swing + .166*turn - .286*rush*dx - .15*slide*side + .031*shoulder)
+        + .377*turn - .135*turnLag + .024*sway + .32*wallX*brace + .289*side*(dive-slam),
+      sideLean + (vault ? -.318 : -.169)*transfer*side - .052*swing + .166*turn - .286*rush*dx - .15*slide*side + .031*shoulder
+        - wallX*(.247*brace+.352*kick) - .189*flinch*side + .165*draw*side)
     j.neck.rotation.set(-lean*.69,.428*shoulder-.17*slide*side-.43*turn,
       .083*bank-.043*turnLag-.073*slide*side)
-    j.head.rotation.set(-.171*latch + .61*pitch - .139*load + recoil*.042-.014*breath,
+    j.head.rotation.set(-.171*latch + .61*pitch - .139*load + recoil*.042-.014*breath-.097*flinch-.23*dive+.18*slam,
       .048*swing - .055*load - .147*turn + .21*turnLag + .031*braced*sway,
       .068*load+.019*braced*breath)
-    // Propagate the turn impulse from collar to hem. The two tails
-    // follow separate arcs with increasing amplitude toward their tips.
-    const draft = min(1,.78*stride+.42*fall+.56*slide+rush)
-    for (const { s,ribbon } of limbs) {
-      const length = ribbonLength(s)
-      const cycle = t*(s<0 ? 6.21 : 5.67)+1.4*s+.53*swing
+    // Interpolate the constrained six-link chains at the garment's uneven
+    // stripe spacing. Align each row with its local tangent for a clean
+    // highlight as the scarf rolls from edge-on to broadside.
+    const cloth=drive.cloth
+    for(const {s,ribbon} of limbs) {
+      const start=s<0 ? 0 : 21
       for(let i=0;i<hem.length;i++) {
-        const a=hem[i], knot=ribbon[i], d=a*length
-        const wave = sin(cycle-6.6*a)
-        const twist = cos(cycle-6.6*a)
-        const flutter = (.064+.032*draft)*a*wave
-        const run = (.453-.57*draft)*a
-        const wind = bank*.135+turnLag*.24+turn*.21
-        knot.rotation.set(-.691+run*.69+twist*.217, -.414+wave*.181-wind,
-          -.916-.301*a+.15*s,'YXZ')
-        leg.set(0,-d,0).applyQuaternion(knot.quaternion)
-        knot.position.set(-.153-d*(.72-s*.045+wind)+.042*a*twist,
-          .037-d*(.067+run+.116*s)+flutter, .154+d*(.57+.12*s+.21*draft)-.029*a*wave).sub(leg)
+        const u=hem[i]*6, j=min(5,Math.floor(u)), index=start+3*j
+        const knot=ribbon[i]
+        leg.fromArray(cloth,index)
+        line.fromArray(cloth,index+3).sub(leg)
+        knot.position.copy(leg).addScaledVector(line,u-j)
+        line.normalize().negate()
+        if(abs(line.y)<.96) right.set(0,-1,0)
+        else right.set(1,0,0)
+        normal.crossVectors(right,line).normalize()
+        right.crossVectors(line,normal)
+        basis.makeBasis(right,line,normal)
+        knot.quaternion.setFromRotationMatrix(basis)
+        knot.rotateY(.43*sin(t*5.7-4.4*hem[i]+s)+.26*turnLag)
       }
     }
 
     // Stabilize weapon independently of gait. During a reload the support
     // hand travels to the belt, then snaps back to seat the magazine.
     inv.copy(pelvis.quaternion).multiply(spine.quaternion).invert()
-    if (armed) {
+    if (plunging) {
+      // The overhead axe leads the dive and finishes low at contact.
+      orient.setFromEuler(swingPose.set(.94*dive-.93*slam,side*(.31*slam-.42*dive),side*.24))
+      goal.set(side*(.179+.16*dive),.243+.392*dive-.195*slam,-.321)
+    } else if (armed) {
       // One-handed cut. The trailing arm guards the chest on the backswing.
       orient.setFromEuler(swingPose.set(.63*plant - 1.23*cut*recover,
         1.26*turn,(.59-.84*turn*side)*side))
@@ -1054,12 +1046,13 @@ export function createHero() {
     } else {
       const jogging = sprinting*(1-slide)
       orient.setFromEuler(euler.set(pitch*.88 + .129*recoil + .365*load - .49*jogging
-        - .099*(1-aim) - .092*fall + .018*bob + .011*braced*breath,
-        (.188*load + .312*jogging + .073*braced - .032)*shoulder - .026*bank - .095*turnLag,
-        (.45*load + .177*jogging - .135*slide)*shoulder + .075*swing+.058*bank-.179*dx*rush))
+        - .099*(1-aim) - .092*fall + .018*bob + .011*braced*breath - 1.037*draw + 1.07*brace + .421*kick + .078*seat,
+        (.188*load + .312*jogging + .073*braced - .032)*shoulder - .026*bank - .095*turnLag + .179*draw*shoulder,
+        (.45*load + .177*jogging - .135*slide)*shoulder + .075*swing+.058*bank-.179*dx*rush + (.337*draw+.192*kick)*side))
       const hold = .397 + .078*aim - .084*jogging - .078*load + .009*bob - .079*(crouch-slide)
       goal.set((.257 - .048*aim)*shoulder + .013*swing,
-        hold-.124*(1-abs(shoulder))-.073*push-.054*fall+.006*breath,-.088+.101*slide)
+        hold-.124*(1-abs(shoulder))-.073*push-.054*fall+.006*breath-.163*draw+.048*brace-.029*seat,
+        -.088+.101*slide+.106*brace)
       leg.set(0,-.041,-.16 + .086*recoil + .069*load + .084*max(0,pitch))
       goal.add(leg.applyQuaternion(orient))
     }
@@ -1076,16 +1069,21 @@ export function createHero() {
         ledge.set(x,state.gripY-root.position.y,z).applyQuaternion(q.copy(root.quaternion).invert())
       else ledge.set(0,liftToEdge,-.36+.97*across)
     }
-    for (const { s, upper, lower, hand } of limbs) {
+    for (const { s, upper, lower, hand, cell } of limbs) {
       const support = (1-s*shoulder)*.5
+      cell.scale.setScalar(max(.0001,handoff*support))
       goal.set(.054*s*support,.012,-.243*support)
+      if(reload) {
+        goal.y -= (.108*handoff+.052*seat)*support
+        goal.z += (.113*handoff+.053*seat)*support
+      }
       goal.applyQuaternion(gun.quaternion).add(gun.position)
       if (armed) {
         if (s === side) goal.copy(gun.position)
+        else if(plunging) goal.set(s*(.291+.14*slam),.334+.213*dive-.289*slam,-.39)
         else goal.set(s*(.175 + .207*plant),.282-.136*turn*side,-.321+.38*cut*plant)
       } else if (reload) {
-        const grab = sin(PI*min(1,reload/.64))
-        goal.lerp(leg.set(s*.196,.067,-.167),grab*grab*support)
+        goal.lerp(leg.set(s*.196,.067,-.167),grab*support)
       }
       orient.copy(gun.quaternion)
       if (latch>0 && (!vault || s!==side)) {
@@ -1095,12 +1093,13 @@ export function createHero() {
         q.setFromEuler(euler.set(-.28,-.241*s,.87*s)).premultiply(inv)
         orient.slerp(q,latch)
       }
-      reach(upper,lower,hand,goal,(.69+.18*sprinting-.225*support+.23*latch)*s,
+      reach(drive,upper,lower,hand,goal,(.69+.18*sprinting-.225*support+.23*latch)*s,
         -1,.47+latch*.83,orient)
     }
   }
   update({},0)
-  return { root, muzzle, pack: j.pack, guns, update }
+  function reset() { drive.reset(); root.skeleton.cut() }
+  return { root, muzzle, pack: j.pack, guns, update, reset }
 }
 
 // Briar, Skitter, and Graft. The three infections share a rig but differ
@@ -1215,6 +1214,17 @@ function infected(kind, coarse) {
     rubber,8,[0,.066,.013])
   if(!coarse) shell(ember,[[.044,.004,.006,0,-.189],[.13,.035,.023,0,-.136],
     [.209,.003,.011,0,-.061]],led,6)
+  // Two hinged petals frame an exposed pollen sac. Ranged attackers
+  // unfurl these against the sky before they lob a projectile.
+  for(const s of sides) {
+    joint('petal'+s,'head',s*.097,.088,-.019)
+    shell(bloom,[[0,.038,.041],[.084,.061,.059,.047*s,-.026],
+      [.137,.049,.042,.092*s,-.019,leaf],[.204,.003,.004,.179*s,.022]],rubber,6)
+    if(!coarse) shell(eyes,[[.015,.008,.013,.018*s,-.043],[.084,.021,.019,.053*s,-.075],
+      [.156,.002,.003,.125*s,-.034]],led,5)
+  }
+  joint('sac','head',0,.119,-.078)
+  oval(eyes,0,0,0,.076,.09,.076,hot,origin,7)
   joint('jaw','head',0,-.103,-.056)
   shell(skin,[[-.103,.034,.043,0,-.084],[-.066,.104,.074,0,-.083],
     [-.013,.122,.084,0,-.056],[.026,.077,.061,0,-.024]],rubber,9)
@@ -1285,7 +1295,7 @@ let serial = 0
 
 /** kind follows the Blood enemy table. Feed update the same enemy snapshot
  * plus camera distance in metres. All animation deltas are in seconds. */
-export function createEnemy(kind = 0) {
+export function createEnemy(kind, motion) {
   const { near, far } = strains[kind] ??= {
     near: infected(kind,false), far: infected(kind,true)
   }
@@ -1295,61 +1305,52 @@ export function createEnemy(kind = 0) {
   root.scale.setScalar(scale)
   root.name = ['Briar','Skitter','Graft'][kind]
   // Offset both gait and distant updates so a wave does not step in unison.
-  let t = (++serial * .618034) % 1
-  const lead = t < .5 ? -1 : 1
-  const rhythm = (heavy ? 2.59 : quick ? 6.45 : 3.31) * (1+t*.45)
-  const cadence = (quick ? 3.23 : heavy ? 3.09 : 4.03)/scale
+  const seed = (++serial * .618034) % 1
+  const lead = seed < .5 ? -1 : 1
+  const rhythm = (heavy ? 2.59 : quick ? 6.45 : 3.31) * (1+seed*.45)
   const limp = kind===0 ? .32*lead : 0
-  let phase = tau*t, debt = t/20, stride = 0
+  const drive = motion.allocate(kind+1,seed)
+  let debt = seed/20
+  function reset(){
+    drive.reset()
+    root.skeleton.cut()
+    debt=seed/20
+  }
 
   function update(state, dt) {
-    const { speed = 0, hit = 0, attack = 0, death = 0, distance = 0 } = state
+    const { hit = 0, attack = 0, death = 0, distance = 0 } = state
     const farAway = distance > 11*scale
     root.geometry = farAway ? far.geo : near.geo
     caster.castShadow = distance < 19*scale
     root.material = hit > .58 ? impact : attack > .28 && attack < .71 ? warn : regular
-    t += dt
-    phase = (phase + dt*min(speed*cadence,17)) % tau
     debt += dt
-    if (farAway && !hit && !attack && !death && debt < 1/21) return
-    stride = damp(stride,min(1,speed*.98),15,debt)
+    if (farAway && !hit && !attack && !death && !state.stagger && debt < 1/21) return
+    const {time:t, stride, sway, swing:weight, bob, wind, slash, bite, lash,
+      buckle, collapse, toss, stagger, flinch} = drive.step(state,root,debt)
     debt = 0
-
-    // Contacts and body counter-rotation use distance travelled. Briars
-    // hitch on the trailing foot. Runners have a short airborne interval,
-    // while the brute spends most of the step bearing weight.
-    const gait = phase + limp*sin(phase)
-    const cycle = gait/tau + (gait<0 ? 1 : 0)
-    const sway = cos(gait)*stride
-    const weight = sin(gait)*stride
-    const bob = (cos(gait*2)-.16)*stride
     const twitch = sin(t*rhythm)
     const roll = cos(t*rhythm*.61)
     const breath = .014*twitch+.006*roll
-    // Pull back, snap through the Blood hit frame at .70, then stagger
-    // out of the blow. Offset the wrist and jaw so they follow the trunk.
-    const wind = sin(PI*min(1,attack/.68))
-    const slash = sin(PI*clamp((attack-.51)/.38,0,1))
-    const bite = smoothstep(attack,.31,.567)*(1-smoothstep(attack,.713,.963))
-    const lash = smoothstep(attack,.534,.704)*(1-smoothstep(attack,.736,.985))
-    const buckle = smoothstep(death,0,.44)
-    const collapse = smoothstep(death,.17,1)
     const lean = (quick ? -.302-.079*stride : heavy ? -.214 : -.183)
-      + .093*wind - .081*slash + .14*hit
-    const twist = lead*(.42*slash - .317*wind)
+      + .093*wind - .081*slash + .105*flinch + .152*stagger + .168*wind*toss
+    const twist = lead*(.42*slash - .317*wind + .192*stagger)
     const { pelvis, spine, head, jaw } = j
-    const drop = .347*buckle+.369*collapse
+    const drop = .347*buckle+.369*collapse+.082*stagger
     pelvis.position.set((heavy ? .066 : .046)*weight-.067*lead*slash,
       (quick ? .825 : .857)+(quick ? .049 : .027)*bob+breath-drop-.028*slash+.012*wind,
-      .233*collapse - .111*slash + .053*wind)
+      .233*collapse - .111*slash + .053*wind + .053*stagger)
     pelvis.rotation.set(.086*hit+1.11*collapse,-.174*sway+.31*twist,
-      .058*weight+.57*collapse*lead)
+      .058*weight+.57*collapse*lead+.146*stagger*lead)
     spine.rotation.set(lean + .041*bob + .024*twitch - .22*buckle + .31*collapse,
       (quick ? .49 : .367)*sway+.81*twist+.067*roll,
       -.105*weight+.042*twitch-.186*hit+.216*limp+.18*twist)
-    head.rotation.set(-lean + .084*twitch + .196*hit-.255*lash+.244*collapse,
+    head.rotation.set(-lean + .084*twitch + .196*hit-.255*lash+.244*collapse+.413*toss,
       -.23*sway-.69*twist+.124*roll,.123*roll+.67*limp-.17*wind*lead)
-    jaw.rotation.x = -.195-.128*twitch-.79*bite-.198*slash-.26*hit
+    jaw.rotation.x = -.195-.128*twitch-.79*bite-.198*slash-.26*hit-.169*toss
+    const unfurl = .18*twitch+.12*bob+.36*flinch+.595*toss-.42*collapse
+    j['petal-1'].rotation.z = unfurl
+    j.petal1.rotation.z = -unfurl
+    j.sac.scale.setScalar(.23+1.52*toss*(1-lash)*(1-smoothstep(attack,.655,.71)))
     inv.copy(pelvis.quaternion).invert()
     for (const { s, upper, lower, hand, thigh, shin, foot } of limbs) {
       const leading = s === lead
@@ -1362,31 +1363,23 @@ export function createEnemy(kind = 0) {
       const strike = quick ? 2.03 : leading ? heavy ? 1.47 : 1.886 : .119
       const flare = quick ? .531 : heavy ? .397 : leading ? .24 : .327
       const slap = leading || quick
-      upper.rotation.set(lerp(ready+.12*twitch+cock*wind,strike,slash)+.43*hit+.61*buckle,
+      upper.rotation.set(lerp(ready+.12*twitch+cock*wind,strike,slash)+.43*hit+.61*buckle+.24*stagger
+        +toss*(leading ? .672+.93*wind : -.382),
         s*(.42*wind-.455*lash-.069),
-        s*(flare+.63*wind+(slap ? -flare+.056 : .469)*slash+.098*roll+.38*hit))
+        s*(flare+.63*wind+(slap ? -flare+.056 : .469)*slash+.098*roll+.38*hit+.411*stagger))
       lower.rotation.set((quick ? .714 : leading ? .615 : .386)+.205*weight*s
         +.367*wind-(slap ? .487 : -.31)*slash,.21*s,-.19*s)
       hand.rotation.set((heavy ? .019 : -.342)+.19*roll-.33*wind+.286*lash,
         s*(.137+.291*weight-.52*lash),s*(.15*twitch+.34*wind-.33*lash))
 
-      // Traverse the planted half-stride linearly to match the ground.
-      // Lift the toe early, carry the knee through, ease into heel strike.
-      const u = (cycle+(s<0 ? .5 : 0))%1
-      const planted = (quick ? .372 : heavy ? .548 : .491)+s*limp*.097
-      const air = max(0,(u-planted)/(1-planted))
-      const step = air ? smoothstep(air,0,1)*2-1 : 1-2*u/planted
-      const lift = sin(PI*air)*stride
-      const height = quick ? .281 : heavy ? .153 : leading ? .164 : .069
-      const travel = quick ? .351 : heavy ? .378 : .31
-      goal.set((heavy ? .243 : .159)*s + s*lift*.056,
-        .108 + height*lift + collapse*.061,
-        -travel*step*stride+.111*s*lead*(1-stride)+.172*s*lead*slash-.426*buckle)
+      const boot=drive.boots[s<0 ? 0 : 1]
+      goal.set(boot.x,boot.y+collapse*.061+stagger*(leading ? .131 : .062),
+        boot.z+.172*s*lead*slash-.426*buckle+.193*s*lead*stagger)
       goal.sub(pelvis.position).applyQuaternion(inv)
-      orient.setFromEuler(euler.set(lift*(1.19*air-1.11)+.42*collapse,-.19*s,0)).premultiply(inv)
-      reach(thigh,shin,foot,goal,.196*s+.182*lead*slash,0,-1,orient)
+      orient.setFromEuler(euler.set(boot.roll+.42*collapse,boot.yaw,0)).premultiply(inv)
+      reach(drive,thigh,shin,foot,goal,.196*s+.182*lead*slash,0,-1,orient)
     }
   }
   update({},0)
-  return { root, update }
+  return { root, update, reset }
 }

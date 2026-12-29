@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { preserveMotion, writeMotion } from './shutter.js'
 
 const skySample = `
   uniform sampler2D atmosphere;
@@ -124,7 +125,9 @@ export function lighting(assets) {
     atmosphere:{value:assets.sky}, toSun:{value:assets.sun}, evening:{value:0}, storm:{value:0},
     stationDepth:{value:null}, stationMatrix:{value:new T.Matrix4()},
     transport:{value:null}, irradiance:{value:null}, bent:{value:null},
-    mirrors:{value:null}, economy:{value:false}, wind:{value:0}
+    mirrors:{value:null}, economy:{value:false}, wind:{value:0},
+    lastCamera:{value:new T.Matrix4()}, trackPose:{value:false},
+    frameJitter:{value:new T.Vector2()}, framePixel:{value:new T.Vector2()}
   }
 }
 
@@ -331,14 +334,17 @@ export function colorPipeline(assets,uniforms) {
   const installed=new WeakSet()
   function bind(object) {
     const m=object.material
-    if (!m || installed.has(m) || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial)) return
+    if (!m || installed.has(m)) return
     installed.add(m)
+    preserveMotion(m)
+    if(!(m.isMeshStandardMaterial || m.isMeshLambertMaterial)) return
     const floor=object.name==='courtyard', actor=object.isSkinnedMesh || !!object.geometry.attributes.finish
     const foliage=!!m.alphaTest
     const prev=m.onBeforeCompile, key=m.customProgramCacheKey()
     m.customProgramCacheKey=()=>key+'/island/'+floor+'/'+actor+'/'+foliage
     m.onBeforeCompile=(shader,renderer)=>{
       prev.call(m,shader,renderer)
+      if(actor) writeMotion(shader)
       Object.assign(shader.uniforms,uniforms,{agxCube:{value:assets.grade},cloudCover:{value:assets.weather}})
       shader.vertexShader='varying vec3 locus;\n'+shader.vertexShader.replace('#include <project_vertex>',`
         #include <project_vertex>

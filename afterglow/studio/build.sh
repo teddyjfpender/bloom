@@ -16,6 +16,7 @@ cp afterglow/studio/props.blood "$out"
 cp afterglow/studio/light.blood "$out"
 cp afterglow/studio/probes.blood "$out"
 cp afterglow/studio/mount.blood "$out"
+cp afterglow/studio/motion.blood "$out"
 cp afterglow/studio/environment.blood "$out"
 cp afterglow/studio/package.blood "$out"
 
@@ -31,6 +32,8 @@ take() {
   take scene/camera/viewfinder '6p'
   take scene/camera/support '7,104p'
   take scene/camera/crane3d '19,50p'
+  take core/ease '44,328p'
+  take character/rig/bones '7,8p;23,53p;65,73p;107,164p'
   take geometry/mesh/mesh3d '28,37p;202,$p'
   take geometry/mesh/mesh3d_primitives '4,8p;75,298p;399,$p'
   take geometry/mesh/mesh3d_ops '7,299p'

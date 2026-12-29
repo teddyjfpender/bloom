@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { visibility } from './daylight.js'
+import { exposure, shutterFraction } from './shutter.js'
 
 // Two complementary subpixel samples. Retain raw color and depth for one
 // frame to bound trails without another full-resolution resolve pass.
@@ -52,7 +53,7 @@ const air = sources + visibility + `
   }
 `
 
-const composite = sources + `
+const composite = sources + exposure + `
   uniform sampler2D glow;
   uniform sampler2D history;
   uniform sampler2D lastDepth;
@@ -66,16 +67,21 @@ const composite = sources + `
 
   // Reproject with the centered matrices. Reject depth changes, cuts
   // and newly visible surfaces. Bound moving limbs by local color.
-  vec3 temporal(vec3 current, vec3 lo, vec3 hi, float z) {
+  vec3 temporal(vec3 current, vec3 lo, vec3 hi, float z, float tag, out vec2 velocity) {
+    velocity=vec2(0.);
     if(!valid) return current;
     vec3 center=origin+ray(uv0+jitter)*z;
     vec4 last=lastCamera*vec4(center,1.);
     if(last.w<=0.) return current;
-    vec2 st=.5+.5*last.xy/last.w;
+    bool limb=tag<=224.;
+    velocity=limb ? limbVelocity(tag) : (.5+.5*last.xy/last.w-uv0);
+    vec2 st=uv0+velocity;
     if(any(greaterThan(abs(st-.5),vec2(.499)))) return current;
     float depth=planes.x/(planes.y-texture2D(lastDepth,st).x);
     float accept=1.-smoothstep(.007,.038,abs(depth-last.w)/max(1.,last.w));
-    vec3 prior=texture2D(history,st).rgb;
+    vec4 old=texture2D(history,st);
+    if(limb!=(old.a<.92)) return current;
+    vec3 prior=old.rgb;
     vec3 safe=clamp(prior,lo-.012,hi+.012);
     accept*=1.-smoothstep(.12,.36,length(prior-safe));
     return mix(current,safe,.50*accept);
@@ -135,7 +141,9 @@ const composite = sources + `
 
   void main(){
     vec2 u=vec2(texel.x,0.), v=vec2(0.,texel.y);
-    vec3 m=readColor(uv0),a=readColor(uv0-u),b=readColor(uv0+u);
+    vec4 center=texelFetch(picture,ivec2(gl_FragCoord.xy),0);
+    float tag=floor(center.a*255.+.5);
+    vec3 m=center.rgb,a=readColor(uv0-u),b=readColor(uv0+u);
     vec3 c=readColor(uv0-v),d=readColor(uv0+v);
     vec3 lo=min(min(a,b),min(c,d)),hi=max(max(a,b),max(c,d));
     float span=lum(hi-lo);
@@ -147,8 +155,10 @@ const composite = sources + `
     float edge=smoothstep(.052,.32,span);
     vec3 aa=(readColor(uv0+offset)+readColor(uv0-offset))*.5;
     float z=range(uv0);
-    vec3 stable=temporal(m,min(m,lo),max(m,hi),z);
+    vec2 velocity;
+    vec3 stable=temporal(m,min(m,lo),max(m,hi),z,tag,velocity);
     vec3 rgb=mix(max(stable+(stable-neighbors)*.13,vec3(0.)),mix(aa,neighbors,.37),edge*.45);
+    rgb=expose(rgb,velocity,z,tag<=224.);
     {
       vec3 r=ray(uv0);
       rgb=wetSurface(rgb,r,z);
@@ -180,7 +190,7 @@ export function optics(renderer, camera, light, assets) {
   const frame=()=>new T.WebGLRenderTarget(1,1,{
     colorSpace:T.SRGBColorSpace,depthTexture:new T.DepthTexture(1,1)
   })
-  let picture=frame(), previous=frame(), ready=false
+  let picture=frame(), previous=frame(), ready=false, discontinuity=true
   const glow=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
   const {near,far}=camera
   const uniforms={
@@ -188,8 +198,8 @@ export function optics(renderer, camera, light, assets) {
     picture:{value:picture.texture}, rangeMap:{value:picture.depthTexture}, glow:{value:glow.texture},
     origin:{value:camera.position}, cameraAxes:{value:new T.Matrix3()},
     lens:{value:new T.Vector2()}, planes:{value:new T.Vector2(near*far/(far-near),far/(far-near))},
-    texel:{value:new T.Vector2()}, jitter:{value:new T.Vector2()},
-    lastCamera:{value:new T.Matrix4()}, valid:{value:false},
+    texel:light.framePixel, jitter:light.frameJitter,
+    shutter:{value:0}, valid:{value:false},
     history:{value:null}, lastDepth:{value:null}
   }
   function pass(fragmentShader) {
@@ -218,13 +228,14 @@ export function optics(renderer, camera, light, assets) {
   const haze=pass(air), finish=pass(composite)
   const size=new T.Vector2()
   renderer.info.autoReset=false
-  function draw(scene) {
+  function draw(scene,seconds,angle) {
     renderer.getDrawingBufferSize(size)
     picture.setSize(size.x,size.y)
     uniforms.picture.value=picture.texture
     uniforms.rangeMap.value=picture.depthTexture
     uniforms.texel.value.set(1/size.x,1/size.y)
     if(light.economy.value) {
+      light.trackPose.value=false
       if(ready) {
         previous.dispose()
         glow.dispose()
@@ -238,7 +249,11 @@ export function optics(renderer, camera, light, assets) {
       return
     }
     const reuse=ready && previous.width===size.x && previous.height===size.y
-    uniforms.valid.value=reuse
+    uniforms.valid.value=reuse && !discontinuity && seconds>0 && seconds<.12
+    discontinuity=false
+    // Write the tags even on the first frame for the next AA sample.
+    light.trackPose.value=true
+    uniforms.shutter.value=uniforms.valid.value ? shutterFraction(seconds,angle) : 0
     if(!reuse) {
       // Even the first frame needs complete sampler bindings.
       previous.setSize(1,1)
@@ -285,5 +300,5 @@ export function optics(renderer, camera, light, assets) {
       renderer.setRenderTarget(previousTarget)
     }
   }
-  return {draw,warm}
+  return {draw,warm,cut(){discontinuity=true}}
 }

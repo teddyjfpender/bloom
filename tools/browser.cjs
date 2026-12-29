@@ -44,6 +44,7 @@ async function main() {
   try {
     const page = await browser.newPage({viewport:{width,height},hasTouch:touch,isMobile:touch})
     const errors=[]
+    page.on('crash',()=>{console.error('Chromium renderer crashed');page.close().catch(()=>{})})
     page.on('pageerror',e=>{console.error(e);errors.push(e.message)})
     page.on('console',m=>{if (m.type()==='error') { console.error(m.text()); errors.push(m.text()) }})
     page.on('response',r=>{if (r.status()>=400) errors.push(r.url())})
@@ -143,6 +144,47 @@ async function main() {
     await page.waitForFunction(()=>document.body.dataset.view==='intro',null,{polling:100,timeout:60000})
     const driver=await startRun(page)
     console.log(driver)
+    if(env.CHECK_MOTION==='1') {
+      // Inspect the opaque pass *before* the final resolve forces alpha=1.
+      // The probes live only in the test page and never in timed draws.
+      const result=await page.evaluate(()=>{
+        const canvas=document.querySelector('#world'), gl=canvas.getContext('webgl2')
+        const {width,height}=canvas
+        const pixels=new Uint8Array(width*height*4)
+        let pose=0, moving=0, world=0, sample=false
+        const bind=gl.bindFramebuffer
+        gl.bindFramebuffer=function(target,next) {
+          if(sample && target===gl.FRAMEBUFFER && gl.getParameter(gl.FRAMEBUFFER_BINDING)) {
+            const size=gl.getParameter(gl.VIEWPORT)
+            if(size[2]===width && size[3]===height) {
+              gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+              for(let i=3;i<pixels.length;i+=4){
+                if(pixels[i]===255) world++
+                if(pixels[i]<=224) {
+                  pose++
+                  if(pixels[i]!==112) moving++
+                }
+              }
+              sample=false
+            }
+          }
+          return bind.call(gl,target,next)
+        }
+        window.renderStep()
+        window.sampleFrame(['+w','+Shift'],30,false)
+        window.renderStep(false,30)
+        sample=true
+        window.sampleFrame(['+ArrowRight'],30,false)
+        gl.bindFramebuffer=bind
+        return {pose,moving,world,total:width*height,error:gl.getError()}
+      })
+      console.log(JSON.stringify(result))
+      assert.equal(result.error,0)
+      assert.ok(result.world>result.total*.25 && result.pose>result.total*.01)
+      assert.ok(result.moving>result.pose*.025)
+      assert.deepEqual(errors,[])
+      return
+    }
     const step=async()=>{
       const res=await page.evaluate(()=>window.renderStep())
       if(env.LOG_STEPS) console.log(res)
@@ -194,15 +236,29 @@ async function main() {
       assert.deepEqual(errors,[])
       return
     }
-    for(let i=0;i<5;i++)await step()
-    const results=[]
-    await page.keyboard.down('f')
-    for(let i=0;i<count;i++){
-      if (i===Math.floor(count/3)) await page.keyboard.down('z')
-      if (i===Math.floor(2*count/3)) await page.keyboard.up('z')
-      results.push(await step())
+    let results=[]
+    if(env.BATCH==='1'){
+      results=await page.evaluate(count=>{
+        for(let i=0;i<5;i++) window.renderStep()
+        const timings=[]
+        for(let i=0;i<count;i++){
+          const keys=i===0?['+f']:i===Math.floor(count/3)?['+z']:
+            i===Math.floor(2*count/3)?['-z']:[]
+          timings.push(window.sampleFrame(keys,60,false))
+        }
+        window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyF'}))
+        return timings
+      },count)
+    } else {
+      for(let i=0;i<5;i++)await step()
+      await page.keyboard.down('f')
+      for(let i=0;i<count;i++){
+        if (i===Math.floor(count/3)) await page.keyboard.down('z')
+        if (i===Math.floor(2*count/3)) await page.keyboard.up('z')
+        results.push(await step())
+      }
+      await page.keyboard.up('f')
     }
-    await page.keyboard.up('f')
     const stats={}
     for (const key of ['ms','submit','calls','triangles']) {
       const values=results.map(r=>r[key]).sort((a,b)=>a-b)

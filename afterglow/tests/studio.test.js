@@ -111,9 +111,10 @@ test('BVH rays resolve both sides of a suspended red canopy, including the shade
 })
 
 import { createHero } from '../actors.js'
+import { createMotion } from '../studio/motion.js'
 
 test('radar and equipment are rasterized from the playable meshes',async()=>{
-  const {guns}=createHero()
+  const {guns}=createHero(await createMotion(code))
   const crate=new Mesh(new BoxGeometry(4,3,4),new MeshLambertMaterial())
   crate.castShadow=true
   const {cards,map}=await gather(code,collectTriangles(crate),weaponFaces(guns))

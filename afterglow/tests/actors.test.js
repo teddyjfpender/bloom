@@ -4,6 +4,8 @@ import { test } from 'node:test'
 import { Vector3 } from 'three'
 import { createSim } from '../sim/sim.js'
 import { createHero, createEnemy } from '../actors.js'
+import { createMotion } from '../studio/motion.js'
+const motion=await createMotion(readFileSync(new URL('../studio/studio.wasm',import.meta.url)))
 
 function verifyPose(root) {
   root.updateMatrixWorld(true)
@@ -26,7 +28,7 @@ function verifyPose(root) {
 }
 
 test('all weapon tiers, shoulders and close-range poses keep a finite skeleton and grip',()=>{
-  const hero=createHero(), muzzle=new Vector3()
+  const hero=createHero(motion), muzzle=new Vector3()
   assert.ok(hero.pack.isBone)
   for (const side of [-1,1]) {
     for(let weapon=0;weapon<3;weapon++) for(let level=0;level<=3;level++) {
@@ -44,7 +46,7 @@ test('all weapon tiers, shoulders and close-range poses keep a finite skeleton a
 
 test('all three infected strains share a rig between detailed and distant meshes',()=>{
   for (let i=0;i<3;i++) {
-    const enemy=createEnemy(i)
+    const enemy=createEnemy(i,motion)
     const near=enemy.root.geometry.index.count
     enemy.update({speed:4,attack:.68,distance:4},1/60)
     verifyPose(enemy.root)
@@ -58,7 +60,7 @@ test('all three infected strains share a rig between detailed and distant meshes
 
 test('slide, dash and recovery move the pilot while keeping the trigger hand seated',()=>{
   for (const side of [-1,1]) {
-    const {root,update} = createHero()
+    const {root,update} = createHero(motion)
     const joint = name => root.skeleton.getBoneByName(name).getWorldPosition(new Vector3())
     const pose = state => {
       update({side,...state},1/60)
@@ -85,7 +87,7 @@ test('slide, dash and recovery move the pilot while keeping the trigger hand sea
 
 test('crowds reuse each indexed costume and keep both detail levels aligned with head hits',()=>{
   for (let kind=0; kind<3; kind++) {
-    const a=createEnemy(kind), b=createEnemy(kind)
+    const a=createEnemy(kind,motion), b=createEnemy(kind,motion)
     assert.equal(a.root.geometry,b.root.geometry)
     assert.notEqual(a.root.skeleton,b.root.skeleton)
     const head=a.root.skeleton.getBoneByName('head')
@@ -109,7 +111,7 @@ test('crowds reuse each indexed costume and keep both detail levels aligned with
 })
 
 test('directional shadows share the animation palette and exclude subpixel costume details',()=>{
-  for(const r of [createHero(),createEnemy(0),createEnemy(1),createEnemy(2)]){
+  for(const r of [createHero(motion),createEnemy(0,motion),createEnemy(1,motion),createEnemy(2,motion)]){
     const caster=r.root.getObjectByName('silhouette')
     assert.equal(caster.skeleton,r.root.skeleton)
     assert.equal(caster.layers.isEnabled(0),false)
@@ -122,7 +124,7 @@ test('directional shadows share the animation palette and exclude subpixel costu
 })
 
 test('Fast streamlines the suit while preserving the rig, joint attachments and muzzle',()=>{
-  const a=createHero(), b=createHero()
+  const a=createHero(motion), b=createHero(motion)
   const high=a.root.geometry
   const p={side:-1,weapon:1,level:2,sprint:.3,forward:3,strafe:.7}
   for(let i=0;i<40;i++) {
@@ -147,7 +149,7 @@ test('mantles plant both hands on the simulated lip and vaults free the weapon h
   const bytes=readFileSync(new URL('../sim/sim.wasm',import.meta.url))
   for(const height of [1.3,2.7]) {
     const scene=await createSim([[0,9.5,3,3,height]],bytes)
-    const hero=createHero()
+    const hero=createHero(motion)
     const p=scene.player
     let contacts=0
     for(let i=0;i<36;i++) {
@@ -169,7 +171,7 @@ test('mantles plant both hands on the simulated lip and vaults free the weapon h
 
 test('each infected strain winds up and leads with the jaw at the simulated strike frame',()=>{
   for(let kind=0;kind<3;kind++) {
-    const enemy=createEnemy(kind)
+    const enemy=createEnemy(kind,motion)
     const at = t => {
       enemy.update({attack:t,distance:2},1/60)
       const end=name=>enemy.root.skeleton.getBoneByName(name).getWorldPosition(new Vector3())
