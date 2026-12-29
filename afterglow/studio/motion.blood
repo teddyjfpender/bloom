@@ -60,6 +60,7 @@ pub struct MotionDrive {
     recoil: f32, shot_age: f32, impact: f32, flinch_age: f32
     anchors: [MotionPlant; 2]
     previous: [ClothPoint; 14]
+    arm_start: f32, arm_target: f32, arm_time: f32
 }
 
 @repr(C)
@@ -215,6 +216,8 @@ priv fn controller(mut d: MotionDrive, mut p: MotionPose, k: MotionInput, kind: 
         d.flinch_age = 1.0
         p.time = k.seed
         p.shoulder = k.side
+        d.arm_start = k.side
+        d.arm_target = k.side
         p.dz = -1.0
     }
     p.time += dt
@@ -223,7 +226,17 @@ priv fn controller(mut d: MotionDrive, mut p: MotionPose, k: MotionInput, kind: 
     p.turn_lag = glide_to(p.turn_lag,motion_limit(rate*0.17),9.0,dt)
     p.bank = glide_to(p.bank,motion_limit(k.strafe*0.197),8.0,dt)
     p.coast = glide_to(p.coast,motion_limit(k.forward*0.14),8.0,dt)
-    p.shoulder = glide_to(p.shoulder,k.side,16.0,dt)
+    // Share the camera's Bloodshot acceleration profile. A reversal
+    // starts from the actual grip position on this frame.
+    if hero {
+        if d.arm_target != k.side {
+            d.arm_start = p.shoulder
+            d.arm_target = k.side
+            d.arm_time = 0.0
+        }
+        d.arm_time += dt
+        p.shoulder = d.arm_start+(k.side-d.arm_start)*crane_travel(d.arm_time,0.0,0.225,0.082)
+    }
     p.slide = glide_to(p.slide,k.slide,27.0,dt)
     p.run = glide_to(p.run,k.sprint*(1.0-k.aim),18.0,dt)
     if d.air > 0.0 && k.air == 0.0 {

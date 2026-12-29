@@ -19,7 +19,7 @@ test('pose and costume packet sizes agree with the Blood ABI',()=>{
     }
   }
   assert.deepEqual(words,{f32:1, u32:1, MotionInput:34, MotionPose:50, MotionBoot:6, MotionHinge:8,
-    ClothPoint:3, MotionPlant:4, MotionDrive:66, MotionPacket:212, SuitPacket:215040})
+    ClothPoint:3, MotionPlant:4, MotionDrive:69, MotionPacket:215, SuitPacket:215040})
 })
 
 test('Bloodshot two-bone solver softens extension and preserves both link lengths',()=>{

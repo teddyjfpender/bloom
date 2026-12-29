@@ -317,3 +317,24 @@ test('distant animation keeps a fractional 24 Hz cadence and avoids detail flick
   enemy.update({distance:10},1/60)
   assert.equal(enemy.root.geometry,near)
 })
+
+test('shoulder exchange keeps the hands apart with one palm on the trigger',()=>{
+  const hero=createHero(motion)
+  const point=name=>hero.root.skeleton.getBoneByName(name).getWorldPosition(new Vector3())
+  const trigger=hero.root.skeleton.getBoneByName('gun')
+  for(const fps of [30,60,120,144]){
+    hero.reset()
+    hero.update({side:1,aim:1},0)
+    let previous=point('hand-1')
+    for(let i=0;i<fps*.4;i++){
+      hero.update({side:-1,aim:1},1/fps)
+      const left=point('hand-1'), right=point('hand1')
+      const grip=trigger.localToWorld(new Vector3(0,.012,0))
+      assert.ok(left.distanceTo(right)>.11)
+      assert.ok(Math.min(left.distanceTo(grip),right.distanceTo(grip))<.064)
+      assert.ok(left.distanceTo(previous)*fps<6)
+      previous=left
+    }
+    assert.ok(previous.distanceTo(trigger.localToWorld(new Vector3(0,.012,0)))<.001)
+  }
+})

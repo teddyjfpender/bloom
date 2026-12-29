@@ -1121,9 +1121,12 @@ export function createHero(motion) {
       else ledge.set(0,liftToEdge,-.36+.97*across)
     }
     for (const { s, upper, lower, hand, cell } of limbs) {
-      const support = (1-s*shoulder)*.5
+      // Keep the trigger covered during a shoulder switch. Carry the
+      // free palm below the receiver while its partner takes the grip.
+      const support = max(0,-s*shoulder)
+      const release = (1-smoothstep(s*shoulder,-.47,.47))*(1-support)
       cell.scale.setScalar(max(.0001,handoff*support))
-      goal.set(.054*s*support,.012,-.243*support)
+      goal.set(s*(.054*support+.115*release),.012-.049*release,-.243*support)
       if(reload) {
         goal.y -= (.108*handoff+.052*seat)*support
         goal.z += (.113*handoff+.053*seat)*support

@@ -1,8 +1,8 @@
 // One isolated studio instance per game. The ABI has 34 input words,
 // 50 pose channels, two six-word ankle targets, one eight-word IK scratch
-// slot, 14 scarf points and 66 words of persistent drive/cloth state.
+// slot, 14 scarf points and 69 words of persistent drive/cloth state.
 const poseStart=34, bootStart=84, hingeStart=96, clothStart=104
-const words=212
+const words=215
 
 export async function createMotion(code) {
   const result=await WebAssembly.instantiate(code)
