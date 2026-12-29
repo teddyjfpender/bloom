@@ -52,7 +52,7 @@ dd{color:var(--acid);margin:0;text-align:right}
 #touch [data-key=Space]{right:calc(4vw + var(--g))}
 #touch [data-key=KeyC]{right:calc(4vw + 2*var(--g))}
 #touch [data-key=KeyZ]{right:calc(4vw + 2*var(--g));bottom:calc(23vh + var(--g))}
-#touch [data-key=KeyR]{right:calc(4vw + 3*var(--g));bottom:5vh}
+#touch [data-key=KeyR]{right:calc(4vw + 3.85*var(--g));bottom:5vh}
 #touch [data-key=next]{bottom:5vh}
 #touch [data-key=KeyB],#touch [data-key=KeyT],#touch [data-key=KeyQ]{top:20vh;left:4vw}
 #touch [data-key=KeyT]{left:calc(4vw + var(--g))}
@@ -77,4 +77,11 @@ dd{color:var(--acid);margin:0;text-align:right}
   p{margin:3vh 0}
   .actions button{min-height:34px;height:10vh;padding:0 8px}
   #restart{margin-top:12px;min-height:32px}
+}
+#touch [data-key=KeyE]{right:calc(4vw + 3*var(--g));bottom:calc(23vh + var(--g))}
+#touch [data-key=KeyX]{right:calc(4vw + 3*var(--g))}
+#touch [data-key=KeyU]{left:calc(4vw + 3*var(--g));top:20vh}
+@media(aspect-ratio < 1/1){
+  #touch [data-key=KeyE],#touch [data-key=KeyX]{right:calc(4vw + 2*var(--g));bottom:calc(23vh + 2*var(--g))}
+  #touch [data-key=KeyX]{right:4vw;bottom:calc(23vh + 2.55*var(--g))}
 }

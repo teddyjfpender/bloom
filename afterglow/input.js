@@ -44,7 +44,7 @@ export function controls(canvas, pause, playing) {
   addEventListener('keydown', e => {
     if (!playing() || e.metaKey || e.altKey || e.ctrlKey) return
     if (e.code === 'KeyP' || e.code === 'Escape') { pause(); return }
-    if (!/^(Key[WASDFRCQZBTV]|Arrow\w+|Space|Shift(Left|Right)|Digit[123]|F3)$/.test(e.code)) return
+    if (!/^(Key[WASDFRCQZBTVEXU]|Arrow\w+|Space|Shift(Left|Right)|Digit[123]|F3)$/.test(e.code)) return
     e.preventDefault()
     if (!e.repeat) press(e.code)
   })
@@ -119,6 +119,9 @@ export function controls(canvas, pause, playing) {
     state.build = down('KeyB')
     state.turret = down('KeyT')
     state.pulse = down('KeyQ')
+    state.dash = down("KeyX")
+    state.melee = down("KeyE")
+    state.upgrade = down("KeyU")
     tapped.clear()
     return state
   }

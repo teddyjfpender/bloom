@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 
 const { PI, cos, sin, abs, hypot, min, max, sqrt } = Math
-const { lerp, clamp, damp } = THREE.MathUtils
+const { lerp, clamp, damp, smoothstep } = THREE.MathUtils
 const V = THREE.Vector3
 const tau = 2 * PI
 const X = [PI / 2, 0, 0], Z = [0, 0, PI / 2]
@@ -168,23 +168,35 @@ function pilot() {
     box(denim,.161*s,.058,.123,.107,.047,.055,textile,[0,.52*s,0])
     drum(gold,.165*s,.061,.155,.012,.012)
   }
-  box(silver,0,.052,-.143,.12,.07,.032,steel)
+  box(silver,0,.047,-.151,.135,.078,.031,steel)
+  box(gold,0,.047,-.169,.096,.053,.014)
+  box(ink,0,.047,-.177,.058,.023,.008)
   joint('spine','pelvis',0,.067,0)
-  shell(ink, [[0,.155,.115],[.12,.18,.12],[.255,.21,.146],[.42,.23,.14],[.51,.106,.10]])
+  // Overlap the belt with a flexible undersuit. Terminate it inside the
+  // coat, so no buried vest panel can poke through a twist of the waist.
+  shell(ink,[[-.048,.149,.104],[.022,.173,.127],[.084,.17,.106]],textile,20)
+  shell(wine,[[.009,.178,.125],[.039,.202,.148],[.092,.206,.153],[.115,.19,.137]],textile,20)
+  shell(gold,[[.055,.205,.151],[.076,.208,.154]],enamel,20)
   shell(red, [
-    [.085,.181,.124],[.11,.195,.131],[.13,.19,.14],[.16,.183,.143],
-    [.175,.193,.148],[.21,.198,.147],[.285,.224,.16],[.36,.244,.17],
-    [.43,.237,.15],[.47,.21,.127],[.51,.136,.106]
-  ], textile, 20)
-  shell(wine, [[.053,.174,.119],[.065,.199,.14],[.123,.195,.14],[.14,.181,.129]])
-  shell(gold, [[.092,.198,.142],[.112,.198,.144]], enamel, 18)
-  box(cream,0,.324,-.142,.312,.198,.06,enamel,[-.1,0,0])
+    [.082,.207,.155],[.105,.212,.157],[.135,.202,.153],[.167,.194,.147],
+    [.194,.201,.152],[.215,.21,.152],[.285,.229,.16],[.36,.244,.17],
+    [.43,.237,.15],[.486,.21,.127],[.527,.136,.106]
+  ],textile,24)
+  shell(cream,[[.217,.113,.032,0,-.133],[.264,.167,.051,0,-.126],
+    [.376,.181,.058,0,-.128],[.424,.145,.044,0,-.121],[.445,.087,.025,0,-.118]],enamel,16)
+  box(coal,0,.348,-.186,.109,.063,.014)
   for (const s of sides) {
-    box(ink,.158*s,.316,-.135,.052,.33,.036,textile,[0,-s*.34,-s*.2])
+    box(red,.015*s,.347,-.195,.016,.054,.009,enamel,[0,0,.57*s])
+    shell(ink,[[.117,.024,.026,.122*s,-.117],[.242,.029,.034,.147*s,-.124],
+      [.385,.03,.033,.169*s,-.124],[.471,.024,.029,.174*s,-.069]],
+      textile,10,origin,origin,.36)
     box(ink,.165*s,.329,.108,.051,.282,.046,textile,[0,s*.38,-s*.13])
-    box(silver,.166*s,.316,-.162,.064,.055,.013,steel,[0,-s*.34,-s*.2])
-    box(coal,.175*s,.176,.015,.077,.15,.122,textile,[0,0,-s*.12])
-    box(citrus,.19*s,.205,.017,.067,.05,.123,enamel)
+    box(silver,.16*s,.32,-.159,.062,.053,.014,steel,[0,-s*.305,-s*.148])
+    box(ink,.16*s,.32,-.167,.042,.022,.014,enamel,[0,-s*.305,-s*.148])
+    box(coal,.198*s,.178,.016,.092,.148,.127,textile,[0,0,-s*.095])
+    box(citrus,.223*s,.218,.017,.064,.056,.126)
+    box(ink,.255*s,.208,.017,.019,.062,.035)
+    drum(gold,.267*s,.203,.017,.01,.009,steel,Z)
     // Lug and tank retaining clips on either side of the power pack.
     box(coal,.148*s,.287,.185,.048,.32,.106,steel)
     for (const y of [.172,.396]) {
@@ -207,7 +219,7 @@ function pilot() {
   }
 
   joint('neck','spine',0,.506,0)
-  drum(ink,0,.032,0,.094,.136,textile,origin)
+  shell(ink,[[-.041,.107,.096],[.041,.142,.132],[.138,.116,.128,0,-.008]],textile,18)
   shell(wine,[[-.052,.16,.141],[-.022,.196,.17],[.006,.204,.174],[.031,.17,.142]],textile,20)
   const fold = [.044,0,.081]
   shell(citrus,[[-.021,.163,.147],[.003,.195,.177],[.022,.188,.163],[.043,.141,.13]],
@@ -225,14 +237,24 @@ function pilot() {
     }
   }
 
-  joint('head','neck',0,.207,-.033)
-  shell(ink,[[-.129,.096,.106,0,-.02],[-.092,.142,.149],[-.035,.166,.17],
+  joint('head','neck',0,.199,-.021)
+  shell(ink,[[-.152,.117,.126,0,-.007],[-.096,.158,.175,0,-.012],[-.035,.172,.177],
     [.036,.16,.179],[.128,.116,.136]],enamel,24)
   shell(0x084059,[[-.096,.075,.05,0,-.112],[-.068,.142,.077,0,-.103],
     [-.018,.161,.113,0,-.089],[.05,.16,.108,0,-.087],[.085,.137,.079,0,-.075]],glass,24)
+  // A respirator curves around the visor and tucks inside the scarf.
+  shell(cream,[[-.147,.113,.092,0,-.049],[-.124,.146,.129,0,-.051],
+    [-.091,.162,.137,0,-.046],[-.071,.155,.108,0,-.048]],enamel,24)
+  shell(petrol,[[-.143,.068,.028,0,-.136],[-.115,.094,.045,0,-.147],
+    [-.084,.086,.039,0,-.159],[-.067,.045,.023,0,-.166]],steel,16)
+  for (let i = -2; i <= 2; i++)
+    box(ink,i*.019,-.105,-.194+.003*i*i,.011,.037,.011,enamel,[.17,-.18*i,.08*i])
   for (const s of sides) {
-    box(cyan,s*.06,-.014,-.193,.066,.013,.012,led,[0,-s*.28,s*.065])
-    box(cream,s*.09,-.099,-.112,.092,.06,.04,enamel,[.18,-s*.47,s*.24])
+    box(cyan,s*.065,-.012,-.194,.075,.016,.012,hot,[0,-s*.28,s*.09])
+    box(white,s*.041,.022,-.198,.039,.005,.006,glass,[0,-s*.19,0])
+    drum(wine,s*.143,-.083,-.108,.043,.036,enamel,Z)
+    drum(gold,s*.161,-.083,-.108,.027,.017,steel,Z)
+    drum(ink,s*.171,-.083,-.108,.018,.013,steel,Z)
   }
   shell(cream,[[-.089,.128,.061,0,.104],[-.065,.155,.086,0,.092],
     [.013,.173,.127,0,.061],[.05,.169,.138,0,.018],[.089,.142,.121,0,.004]],enamel,24)
@@ -276,7 +298,7 @@ function pilot() {
   drum(gold,-.187,.174,.054,.013,.031,enamel,origin)
   for (const s of sides) {
     joint('upper'+s,'spine',s*.25,.425,0)
-    oval(wine,0,-.106,0,.114,.168,.109)
+    oval(wine,0,-.098,0,.102,.113,.093)
     shell(red,[[-.294,.071,.069],[-.248,.089,.096],[-.216,.106,.102],
       [-.183,.102,.094],[-.145,.118,.117],[-.079,.11,.116],[-.02,.086,.103]])
     shell(cream,[[-.1,.124,.129],[-.08,.132,.139],[-.019,.132,.14],
@@ -289,7 +311,9 @@ function pilot() {
     joint('lower'+s,'upper'+s,0,-.316,0)
     oval(ink,0,0,0,.076,.09,.078)
     shell(petrol,[[-.265,.061,.06],[-.193,.071,.07],[-.132,.091,.085],[-.048,.088,.09],[.002,.067,.072]])
-    shell(denim,[[-.159,.085,.081],[-.077,.096,.096],[-.066,.09,.092]],enamel)
+    shell(denim,[[-.167,.092,.092],[-.09,.103,.101],[-.072,.102,.098],[-.068,.094,.09]],enamel)
+    box(ink,s*.088,-.115,0,.023,.101,.106)
+    for (const r of sides) box(gold,s*.101,-.115+r*.014,0,.012,.015,.068)
     drum(coal,0,-.232,0,.077,.099,steel,origin)
     drum(gold,0,-.207,0,.079,.027,enamel,origin)
     joint('hand'+s,'lower'+s,0,-.28,0)
@@ -305,8 +329,11 @@ function pilot() {
     box(denim,.132*s,-.154,.004,.044,.075,.145,textile)
     box(citrus,.152*s,-.164,0,.014,.052,.032)
     joint('shin'+s,'thigh'+s,0,-.437,0)
-    oval(coal,0,0,0,.088,.105,.089)
-    oval(red,0,-.021,-.069,.092,.109,.052,enamel)
+    oval(coal,0,0,0,.097,.114,.095)
+    shell(red,[[-.126,.048,.03,0,-.067],[-.086,.092,.065,0,-.064],
+      [.037,.094,.068,0,-.068],[.069,.056,.046,0,-.076]],enamel,14)
+    box(wine,0,-.033,-.13,.083,.058,.013)
+    box(gold,0,-.028,-.14,.047,.013,.009)
     shell(ink,[[-.409,.072,.076],[-.321,.077,.08],[-.212,.089,.098,0,.016],
       [-.123,.101,.104,0,.015],[-.059,.077,.079]])
     shell(wine,[[-.359,.081,.084],[-.219,.098,.109,0,.011],[-.126,.109,.117,0,.013]],enamel)
@@ -328,34 +355,72 @@ function pilot() {
 // All three assemblies have their origin at the trigger hand. The barrel
 // tip is part of the same specification used by tracers and muzzle flashes.
 const tips = [.706, .81, .736]
-function weapon(id) {
+function weapon(id, level) {
   const { box, drum, bake } = sculpt()
-  const tint = [citrus, red, cyan][id]
+  const trim = [cream, 0x2bb9bf, 0x8357dd, gold][level]
+  const light = [cyan, 0x69ffbe, 0xef85ff, 0xffdd6a][level]
+  const tint = level ? trim : [citrus, red, cyan][id]
   const end = tips[id]
   box(ink,0,.075,-.121,.096,.126,.48,steel)
   box(coal,0,-.02,.01,.057,.171,.077,textile,[.23,0,0])
   box(coal,0,.068,.112,.078,.058,.097,steel)
   box(petrol,0,.028,.17,.079,.11,.061,enamel,[.14,0,0])
   box(ink,0,.027,.206,.081,.119,.024,textile,[.14,0,0])
-  box(cream,0,.107,-.056,.108,.093,.301,enamel)
+  box(level ? ink : cream,0,.107,-.056,.108,.093,.301,enamel)
   for (const s of sides) {
     box(tint,.053*s,.117,-.073,.012,.037,.193)
     for (let i = 0; i < 3; i++) box(ink,.062*s,.118,-.095-.025*i,.008,.043,.012,steel,[.3,0,0])
     drum(silver,.055*s,.101,.047,.013,.012,steel,Z)
   }
   box(ink,0,.157,-.074,.073,.027,.201,steel)
-  drum(coal,0,.189,-.081,.043,.148,steel)
-  drum(cyan,0,.189,-.006,.028,.009,led)
-  drum(ink,0,.189,-.002,.017,.009)
+  const lens = .043 + level*.005
+  drum(coal,0,.189,-.081,lens,.148,steel)
+  drum(light,0,.189,-.006,lens-.012,.009,led)
+  drum(ink,0,.189,.001,lens-.022,.009,glass)
+  drum(trim,0,.189,-.152,lens+.006,.024)
+  drum(petrol,0,.189,-.164,lens-.006,.013,glass)
+  drum(cyan,0,.189,-.171,lens-.018,.005,glass)
+  // Each upgrade adds readable shapes above the weapon's shoulder line.
+  // All the attachments are baked into the gun's existing indexed draw.
+  if (level >= 1) {
+    drum(trim,0,.189,-.022,lens+.008,.027,enamel,X,16)
+    for (const s of sides) {
+      box(trim,s*.041,.18,-.084,.032,.078,.142,enamel)
+      box(light,s*.058,.183,-.077,.008,.019,.093,led)
+      for (let i = 0; i < level; i++)
+        box(light,s*(.013+.014*i),.128,.098,.009,.022,.008,hot)
+    }
+  }
+  if (level >= 2) {
+    for (const s of sides) {
+      const x = s*[.061,.106,.131][id]
+      drum(ink,x,.119,-.404,.041,.279,steel)
+      drum(trim,x,.119,-.37,.046,.167,enamel)
+      drum(light,x,.119,-.276,.037,.025,hot)
+      drum(light,x,.119,-.522,.036,.065,led)
+      box(trim,s*.061,.223,-.105,.019,.121,.095,enamel,[-.58,0,-.26*s])
+      box(light,s*.069,.261,-.129,.021,.022,.097,hot,[-.58,0,-.26*s])
+    }
+  }
+  if (level === 3) {
+    drum(gold,0,.189,.009,.043,.012,enamel,X,6)
+    drum(ink,0,.189,.015,.035,.013,steel,X,6)
+    drum(light,0,.189,.024,.024,.009,hot,X,4)
+    for (const s of sides) {
+      for (let i = 0; i < 3; i++)
+        box(i===1 ? light : gold,s*(.063+i*.013),.196-i*.018,-.25-i*.061,
+          .029,.128-i*.02,.042,i===1 ? led : enamel,[-.706,0,-.45*s])
+    }
+  }
   if (id === 0) {
     box(coal,0,-.053,-.134,.076,.214,.102,steel,[-.20,0,0])
     box(gold,0,-.126,-.148,.082,.027,.109,enamel,[-.20,0,0])
     drum(ink,0,.09,-.42,.051,.515,steel)
     box(petrol,0,.079,-.343,.113,.129,.273)
-    box(citrus,0,.129,-.347,.117,.047,.276)
+    box(tint,0,.129,-.347,.117,.047,.276)
     for (let i = 0; i < 5; i++) box(ink,0,.061,-.304-.032*i,.121,.091,.015)
     drum(silver,0,.09,-.495,.067,.048,steel)
-    drum(gold,0,.09,-.605,.047,.041,enamel)
+    drum(level ? light : gold,0,.09,-.586,.054,.053,level ? led : enamel)
     drum(coal,0,.09,-.66,.062,.092,steel)
   } else if (id === 1) {
     drum(ink,0,.029,-.136,.109,.168,steel,Z,20)
@@ -363,7 +428,7 @@ function weapon(id) {
       drum(red,s*.089,.029,-.136,.085,.028,enamel,Z)
       drum(cream,s*.104,.029,-.136,.051,.012,steel,Z)
       drum(coal,s*.055,.09,-.511,.055,.594,steel)
-      drum(red,s*.055,.09,-.684,.059,.144)
+      drum(tint,s*.055,.09,-.684,.059,.144)
       drum(silver,s*.055,.09,-.776,.063,.059)
       drum(ink,s*.055,.09,-.806,.046,.009)
     }
@@ -372,20 +437,91 @@ function weapon(id) {
     box(gold,0,.147,-.714,.046,.047,.051)
   } else {
     drum(petrol,0,.086,-.349,.13,.395)
-    drum(cyan,0,.09,-.53,.091,.389,led)
+    drum(light,0,.09,-.53,.091,.389,led)
     for (let i = 0; i < 6; i++) {
       const a = i * tau / 6
       box(i % 2 ? cream : silver,.114*sin(a),.09+.114*cos(a),-.512,.072,.054,.312,
         enamel,[0,0,-a])
     }
     for (const z of [-.264,-.351,-.669]) drum(ink,0,.09,z,.149,.048,steel)
-    drum(cyan,0,.09,-.309,.134,.03,led)
+    drum(light,0,.09,-.309,.134,.03,led)
     drum(cream,0,.09,-.698,.145,.064)
     drum(coal,0,.09,-.731,.121,.01)
-    drum(cyan,0,.09,-.737,.081,.012,hot)
+    drum(light,0,.09,-.737,.081,.012,hot)
   }
-  if (id === 0) drum(ink,0,.09,-end,.046,.012,steel)
+  if (id === 0) {
+    drum(silver,0,.09,-end,.059,.014,steel)
+    drum(ink,0,.09,-end-.007,.043,.014,steel)
+    drum(0x100c20,0,.09,-end-.013,.027,.011)
+  }
   return bake().geo
+}
+
+// A compact halligan axe. Extend the hot cutting edge along the swing
+// direction and mirror it when the user changes firing shoulders.
+function rescueAxe() {
+  const { box, shell, drum, bake } = sculpt()
+  drum(ink,0,0,-.346,.034,1.06,steel)
+  drum(red,0,0,-.51,.04,.46)
+  for (const z of [-.77,-.705,-.281,-.151,.124]) drum(gold,0,0,z,.048,.043)
+  drum(cyan,0,0,-.645,.043,.057,led)
+  drum(coal,0,0,.166,.053,.079)
+  const edge = [-PI/2,0,0]
+  shell(red,[[-.263,.008,.008,-.205],[-.164,.108,.044,-.079],
+    [-.062,.214,.052,-.035],[.019,.224,.054,-.016],[.115,.14,.04,-.101],
+    [.225,.01,.009,-.219]],enamel,12,[0,0,-.823],edge,.53)
+  shell(cyan,[[-.282,.002,.004,-.206],[-.148,.042,.022,-.229],
+    [0,.056,.028,-.254],[.135,.041,.022,-.244],[.246,.003,.004,-.219]],
+    hot,12,[0,0,-.823],edge,.41)
+  box(coal,0,0,-.823,.151,.149,.184)
+  for (const s of sides) {
+    drum(gold,0,s*.077,-.823,.06,.017,enamel,origin,8)
+    drum(cyan,0,s*.089,-.823,.03,.014,led,origin)
+  }
+  return bake().geo
+}
+
+// Reveal a tapered sweep over the same 120° arc and 2.5 m range as the
+// Blood slash. One translucent draw runs only during the active cut.
+function bladeTrail() {
+  const segments = 36, p = [], c = [], indices = []
+  const stops = [[1.15,0],[1.83,.14],[2.29,.41],[2.38,1],[2.5,0]]
+  for (let i = 0; i <= segments; i++) {
+    const a = PI/3 * (1 - 2*i/segments)
+    const taper = sin(PI*i/segments)
+    for (const [r, brightness] of stops) {
+      const intensity = taper * brightness
+      const x = r*sin(a)
+      p.push(x,.39*x,-r*cos(a))
+      c.push(.48*intensity,intensity,intensity)
+    }
+    if (i) for (let j = 0; j < stops.length-1; j++) {
+      const b = i*stops.length+j, a = b-stops.length
+      indices.push(a,b,a+1,b,b+1,a+1)
+    }
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3))
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(c,3))
+  geo.setIndex(indices)
+  const material = new THREE.MeshBasicMaterial({
+    vertexColors:true, transparent:true, toneMapped:false, fog:false,
+    blending:THREE.AdditiveBlending, side:THREE.DoubleSide, depthWrite:false, forceSinglePass:true
+  })
+  const mesh = new THREE.Mesh(geo,material)
+  mesh.name = 'Axe sweep'
+  function update(phase, direction, y) {
+    mesh.visible = phase>.17 && phase<.77
+    if (!mesh.visible) return
+    const first = Math.floor(segments*smoothstep(phase,.37,.77))
+    const end = Math.ceil(segments*smoothstep(phase,.17,.51))
+    const step = (stops.length-1)*6
+    geo.setDrawRange(first*step,(end-first)*step)
+    mesh.scale.x = direction
+    mesh.position.y = y
+    material.opacity = 1-smoothstep(phase,.42,.77)
+  }
+  return { mesh, update }
 }
 
 // Closed-form two-link IK. Solve in the shoulder/hip parent's coordinates,
@@ -394,7 +530,7 @@ function weapon(id) {
 const down = new V(0,-1,0)
 const line = new V(), bend = new V(), leg = new V(), goal = new V()
 const inv = new THREE.Quaternion(), q = new THREE.Quaternion(), orient = new THREE.Quaternion()
-const euler = new THREE.Euler()
+const euler = new THREE.Euler(), swingPose = new THREE.Euler(0,0,0,'YXZ')
 
 function reach(upper, lower, end, target, poleX, poleY, poleZ, rotation) {
   const a = -lower.position.y, b = -end.position.y
@@ -412,7 +548,7 @@ function reach(upper, lower, end, target, poleX, poleY, poleZ, rotation) {
   end.quaternion.copy(q).invert().multiply(rotation)
 }
 
-let ranger
+let ranger, axe
 const guns = []
 
 /** Drive with the Blood player snapshot plus aim [0,1], pitch in radians,
@@ -420,7 +556,13 @@ const guns = []
  * Attach the Bloodshot backpack to pack and read muzzle in world space. */
 export function createHero() {
   const { root, j, limbs } = rig(ranger ??= pilot())
-  if (!guns.length) for (let i = 0; i < tips.length; i++) guns.push(weapon(i))
+  if (!guns.length) {
+    for (let level = 0; level <= 3; level++)
+      for (let id = 0; id < tips.length; id++) guns.push(weapon(id,level))
+    axe = rescueAxe()
+  }
+  const trail = bladeTrail()
+  root.add(trail.mesh)
   const gun = j.gun, pelvis = j.pelvis, spine = j.spine
   const muzzle = new THREE.Object3D()
   const mesh = new THREE.Mesh(guns[0], regular)
@@ -433,8 +575,12 @@ export function createHero() {
   function update(state, dt) {
     const { forward = 0, strafe = 0, pitch = 0, sprint = 0, aim = 0,
       recoil = 0, side = 1, crouch = 0, reload = 0, air = false, vy = 0,
-      weapon: id = 0, hit = 0, hp = 100, cooldown = 0 } = state
-    mesh.geometry = guns[id]
+      weapon: id = 0, hit = 0, hp = 100, cooldown = 0, level = 0,
+      melee = 0, dash = 0 } = state
+    const armed = melee > 0 && melee < 1
+    mesh.geometry = armed ? axe : guns[level*tips.length+id]
+    mesh.scale.x = armed ? side : 1
+    trail.update(melee,side,1.09-.4*crouch)
     for (let i = 0; i < 3; i++) {
       j['pulse'+i].position.z = cooldown <= 8-4*i ? .116 : .11
       j['vital'+i].position.z = hp > i*100/3 ? .116 : .11
@@ -460,17 +606,27 @@ export function createHero() {
     phase = (phase + dt * min(speed*3.18,17) * (air ? .26 : 1)) % tau
     const swing = sin(phase)*stride, bob = cos(phase*2)*stride
     const breath = sin(t*2.9)
-    const load = sin(PI*reload)
-    const duck = max(crouch*.395 + .087*sin(PI*land),slide*.773)
-    pelvis.position.set(.032*swing, .942 - duck + .004*breath - .026*bob - .027*stride, slide*.049)
-    pelvis.rotation.set(.033*stride,-.18*shoulder + swing*.204 - slide*.42 - .19*dx*stride,.055*swing)
+    const load = armed ? 0 : sin(PI*reload)
+    // The Blood strike lands on tick 8/24. Lead with the hips, then drive
+    // the blade through the centreline exactly one third into the swing.
+    const wind = smoothstep(melee,0,.156)
+    const cut = smoothstep(melee,.156,.51)
+    const recover = 1-smoothstep(melee,.57,1)
+    const turn = (2*cut-wind)*recover*side
+    const plant = wind*recover
+    const rush = sin(PI*dash)
+    const duck = max(crouch*.395 + .087*sin(PI*land) + .114*plant + .106*rush,slide*.773)
+    pelvis.position.set(.032*swing - .073*turn,.942-duck + .004*breath - .026*bob - .027*stride,
+      slide*.049 - .095*plant - .076*rush)
+    pelvis.rotation.set(.033*stride,-.18*shoulder + swing*.204 - slide*.42 - .19*dx*stride + .355*turn + .156*plant*side,
+      .055*swing-.07*turn)
     inv.copy(pelvis.quaternion).invert()
     for (const { s, thigh, shin, foot } of limbs) {
       const step = swing*s * (.343 + .069*sprint) * (1 - .314*crouch)
       const lift = max(0,cos(phase)*s + .168*sprint)*stride
-      const x = (.159 + .035*abs(dx)*stride)*s + step*dx*(1-.49*abs(dx)) + crouch*.048*s
+      const x = (.159 + .035*abs(dx)*stride + .067*plant)*s + step*dx*(1-.49*abs(dx)) + crouch*.048*s
       const y = .117 + slide*.028 + (.18+.095*sprint)*lift + fall*(.174 - s*.072 + clamp(vy*.01,-.048,.048))
-      const z = step*dz + .082*s*(1-stride) + s*.119*fall - s*.119*dx*stride
+      const z = step*dz + .082*s*(1-stride) + s*.119*fall - s*.119*dx*stride + .205*s*side*plant*(1-stride)
       goal.set(x,y,lerp(z,s===-1 ? -.769 : -.381,slide))
       goal.sub(pelvis.position).applyQuaternion(inv)
       orient.setFromEuler(euler.set(-lift*(.45 + .56*sprint) + slide*1.04 + fall*.22,-.167*s,0))
@@ -478,31 +634,43 @@ export function createHero() {
       reach(thigh,shin,foot,goal,.19*s,0,-1,orient)
     }
 
-    const lean = -.123 - .201*sprint - .204*crouch - .103*slide + .26*pitch
+    const lean = -.123 - .201*sprint - .204*crouch - .103*slide + .26*pitch - .326*rush - .199*plant*cut
     spine.rotation.set(lean + .031*bob + recoil*.058,
-      -.213*shoulder + slide*.31 - swing*.258 + .19*dx*stride,-.113*dx*stride - .037*swing)
-    j.neck.rotation.set(-lean*.66,.328*shoulder-.132*slide,.046*dx*stride)
-    j.head.rotation.set(.56*pitch - .149*load + recoil*.054,.06*swing - .055*load,.068*load)
+      -.213*shoulder + slide*.31 - swing*.258 + .19*dx*stride + .377*turn,
+      -.113*dx*stride - .037*swing + .166*turn - .129*rush*dx)
+    j.neck.rotation.set(-lean*.66,.328*shoulder-.132*slide-.43*turn,.046*dx*stride)
+    j.head.rotation.set(.56*pitch - .149*load + recoil*.054,.06*swing - .055*load - .147*turn,.068*load)
     for (const { s, scarf, tip } of limbs) {
-      scarf.rotation.set(-1.1 - .32*stride + .145*sin(t*6+s),.09*s,.26*s - .53)
+      scarf.rotation.set(-1.1 - .32*stride + .145*sin(t*6+s)-.29*rush,.09*s-.53*turn,.26*s - .53)
       tip.rotation.set(.42 + .247*sin(t*8+s),.27*sin(t*5),.251*sin(t*6+s))
     }
 
     // Stabilize weapon independently of gait. During a reload the support
     // hand travels to the belt, then snaps back to seat the magazine.
     inv.copy(pelvis.quaternion).multiply(spine.quaternion).invert()
-    orient.setFromEuler(euler.set(pitch*.88 + .129*recoil + .365*load - .378*sprint - .021*(1-aim),
-      (.188*load + .204*sprint - .035)*shoulder - .023*dx*stride,.45*load*shoulder + .041*swing))
+    if (armed) {
+      // One-handed cut. The trailing arm guards the chest on the backswing.
+      orient.setFromEuler(swingPose.set(.63*plant - 1.23*cut*recover,
+        1.26*turn,(.59-.84*turn*side)*side))
+      goal.set((.244-.163*plant)*side-.24*turn,.321-.096*turn*side,-.34+.176*turn*turn)
+    } else {
+      orient.setFromEuler(euler.set(pitch*.88 + .129*recoil + .365*load - .378*sprint - .021*(1-aim),
+        (.188*load + .204*sprint - .035)*shoulder - .023*dx*stride,.45*load*shoulder + .041*swing))
+      const hold = .412 + .061*aim - .109*sprint - .078*load + .013*bob - .106*(crouch-slide)
+      goal.set((.272 - .061*aim)*shoulder,hold - .124*(1-abs(shoulder)),-.076)
+      leg.set(0,-.041,-.16 + .086*recoil + .069*load + .084*max(0,pitch))
+      goal.add(leg.applyQuaternion(orient))
+    }
     gun.quaternion.copy(inv).multiply(orient)
-    const hold = .412 + .061*aim - .109*sprint - .078*load + .013*bob - .106*(crouch-slide)
-    goal.set((.272 - .061*aim)*shoulder,hold - .124*(1-abs(shoulder)),-.076)
-    leg.set(0, -.041, -.16 + .086*recoil + .069*load + .084*max(0,pitch)).applyQuaternion(orient)
-    gun.position.copy(goal).add(leg).applyQuaternion(inv)
+    gun.position.copy(goal).applyQuaternion(inv)
     for (const { s, upper, lower, hand } of limbs) {
       const support = (1-s*shoulder)*.5
       goal.set(.051*s*support,.022,-.263*support)
       goal.applyQuaternion(gun.quaternion).add(gun.position)
-      if (reload) {
+      if (armed) {
+        if (s === side) goal.copy(gun.position)
+        else goal.set(s*(.175 + .207*plant),.282-.136*turn*side,-.321+.38*cut*plant)
+      } else if (reload) {
         const grab = sin(PI*min(1,reload/.64))
         goal.lerp(leg.set(s*.196,.067,-.167),grab*grab*support)
       }
@@ -532,6 +700,8 @@ function infected(kind, coarse) {
   shell(skin,[[-.058,.143,.113],[.13,w*.78,.125],[.24,w,.17],
     [.374,w*1.17,.203],[.46,w,.164],[.5,.12,.107]],textile,10)
   shell(bark,[[.116,w*.82,.143],[.23,w*1.056,.176],[.376,w*1.23,.217],[.477,w,.18]],enamel,10)
+  // The trunk extends under the jaw even during a backward head snap.
+  shell(bark,[[.397,.159,.146],[.526,.122,.133,0,-.013],[.631,.105,.119,0,-.061]],textile,9)
   // A live core framed by rib-like leaf sheaths and a row of thorns.
   oval(ember,0,.29,-.198,.082,.129,.048,led,origin,10)
   if (!coarse) {
@@ -549,10 +719,20 @@ function infected(kind, coarse) {
         oval(i === 2 ? leaf : skin,s*w*.569,.205+.077*i,-.148,w*.573,.045,.041,
           enamel,[0,s*.402,s*.47],9)
     }
-    if (heavy) {
+    if (quick) {
+      // Fins stream aft on the skitter even in the low detail silhouette.
+      shell(bloom,[[0,.067,.072],[.095,.071,.107,.048*s,.136],[.187,.012,.015,.157*s,.463]],
+        enamel,7,[s*.145,.331,.07])
+    } else if (heavy) {
       oval(bloom,s*.28,.369,.013,.167,.159,.219)
       shell(leaf,[[0,.121],[.094,.103,.092,.041*s],[.29,.003,.01,.161*s,.083]],
         enamel,8,[s*.312,.399,.056])
+      shell(bark,[[0,.09,.108],[.077,.073,.127,.153*s,0],[.297,.003,.004,.206*s,.07]],
+        enamel,7,[s*.231,.352,.164])
+    } else if (!coarse) {
+      // Torn leaf mantle on the infected station workers.
+      shell(leaf,[[-.186,.033,.037,.045*s,.087],[-.083,.095,.098,.03*s,.073],
+        [.041,.089,.101]],textile,8,[s*.108,.056,.024])
     }
   }
   // Hooded seed pod with a crown of curling petals and an inset, luminous
@@ -562,10 +742,13 @@ function infected(kind, coarse) {
     [.035,.202,.181],[.135,.181,.15],[.191,.094,.099]],textile,12)
   oval(pit,0,-.01,-.097,.183,.151,.122,textile,origin,12)
   for (const s of sides) {
-    oval(eyes,s*.085,.018,-.209,.076,.036,.018,hot,[0,-s*.39,s*.381],9)
+    const wide = kind===0 && s===1
+    oval(eyes,s*.085,.018,-.209,.076,wide ? .052 : .034,.018,hot,[0,-s*.39,s*.381],9)
+    if (!coarse && wide)
+      oval(pit,.081,.018,-.231,.012,.032,.009,enamel,[0,-.39,.18],7)
     oval(leaf,s*.102,.074,-.157,.12,.042,.055,enamel,[0,-s*.356,s*.374],9)
     shell(bloom,[[0,.084,.091],[.097,.099,.077,.044*s,.011],
-      [.178,.066,.061,.095*s,.053],[.247,.004,.01,(quick ? .22 : .119)*s,.113]],
+      [.178,.066,.061,.095*s,.053],[wide ? .142 : .247,.004,.01,(quick ? .22 : wide ? .237 : .119)*s,.113]],
       enamel,9,[s*.111,.047,-.036])
     shell(bloom,[[0,.064,.073],[.074,.061,.06,.092*s,.038],[.131,.003,.008,.144*s,.119]],
       enamel,8,[s*.139,-.089,.006])
@@ -580,7 +763,8 @@ function infected(kind, coarse) {
     }
   }
   shell(bloom,[[0,.064,.089],[.127,.098,.085,.011,.022],
-    [heavy ? .294 : .231,.008,.014,.036,.156]],enamel,9,[0,.111,.012])
+    [heavy ? .294 : .231,.008,.014,kind ? .036 : -.129,quick ? .341 : .156]],
+    enamel,9,[0,.111,.012])
   if (!coarse) {
     oval(ember,0,.142,-.124,.043,.063,.042,led,origin,8)
     oval(eyes,0,.145,-.153,.021,.036,.019,hot,origin,8)
@@ -588,8 +772,8 @@ function infected(kind, coarse) {
   joint('jaw','head',0,-.116,-.057)
   oval(skin,0,-.033,-.041,.14,.064,.108,textile,origin,10)
   oval(bloom,0,-.022,-.107,.088,.021,.076,led,origin,8)
-  if (!coarse) for (const s of sides) {
-    shell(cream,[[0,.026],[.081,.003,.003,s*.013,-.021]],enamel,6,[s*.114,-.034,-.094])
+  if (!coarse || heavy) for (const s of sides) {
+    shell(cream,[[0,.026],[heavy ? .133 : .081,.003,.003,s*.013,-.021]],enamel,6,[s*.114,-.034,-.094])
   }
 
   const arm = heavy ? .135 : .087
@@ -652,6 +836,8 @@ export function createEnemy(kind = 0) {
   root.name = ['Briar','Skitter','Graft'][kind]
   // Offset both gait and distant updates so a wave does not step in unison.
   let t = (++serial * .618034) % 1
+  const lead = t < .5 ? -1 : 1
+  const rhythm = (heavy ? 2.59 : quick ? 6.45 : 3.31) * (1+t*.45)
   let phase = tau*t, debt = t / 20, stride = 0
 
   function update(state, dt) {
@@ -667,30 +853,42 @@ export function createEnemy(kind = 0) {
     stride = damp(stride,min(1,speed*1.1),15,debt)
     debt = 0
 
-    const sway = sin(phase)*stride
-    const bob = cos(phase*2)*stride
+    // Briars drag one foot, runners coil low and spring, and the heavy
+    // plants both feet before an overhand blow. The active claw crosses
+    // the player's line at roughly 70% of the Blood attack cycle.
+    const limp = kind === 0 ? lead*.29 : 0
+    const gait = phase + limp*cos(phase)
+    const sway = sin(gait)*stride
+    const bob = cos(gait*2)*stride
     const wind = sin(PI*min(1,attack/.68))
     const slash = sin(PI*clamp((attack-.51)/.38,0,1))
-    const twitch = sin(t*4.3)
-    const lean = quick ? -.409 : heavy ? -.213 : -.193
+    const twitch = sin(t*rhythm)
+    const roll = cos(t*rhythm*.61)
+    const lean = quick ? -.419 : heavy ? -.235 : -.202
+    const twist = lead*(.36*slash - .29*wind)
     const { pelvis, spine, head, jaw } = j
-    pelvis.position.set(.037*sway, .867 - .028*bob + .008*twitch - .746*death, death*.196)
-    pelvis.rotation.set(death*1.46,.183*sway,.082*sway + .28*death)
-    spine.rotation.set(lean - .05*bob + .114*wind - .152*slash + .127*hit,
-      -.326*sway + .18*wind - .245*slash, .094*twitch - .168*hit)
-    head.rotation.set(-lean + .051*twitch + .129*hit,.192*sway,.114*twitch + .168*wind)
+    pelvis.position.set(.039*sway,.867-.028*bob+.008*twitch-.746*death-.033*slash,
+      death*.196 - (quick ? .164 : .089)*slash + .036*wind)
+    pelvis.rotation.set(death*1.46,.183*sway+.42*twist,.082*sway+.28*death)
+    spine.rotation.set(lean - .05*bob + .114*wind - .089*slash + .127*hit,
+      -.326*sway + .79*twist + .094*roll, .068*twitch - .168*hit + .193*limp + .25*twist)
+    head.rotation.set(-lean + .071*twitch + .129*hit,.192*sway-.68*twist+.091*roll,
+      .135*roll + .477*limp - .185*wind*lead)
     jaw.rotation.x = -.19 - .115*twitch - .68*wind - .299*slash
     inv.copy(pelvis.quaternion).invert()
     for (const { s, upper, lower, thigh, shin, foot } of limbs) {
-      const reachOut = heavy ? .27 : quick ? -.2 : .612
-      const ready = reachOut - s*sway*(quick ? .93 : .559) + .19*twitch + 1.49*wind
-      const strike = quick ? 2.10 : heavy ? 1.56 : 1.76
-      upper.rotation.set(lerp(ready,strike,slash) + .52*death,
-        -.146*s, s*(.31 + .51*wind - .19*slash))
-      lower.rotation.set(.557 + .172*sway*s + .304*wind - .469*slash, .24*s, -.179*s)
-      const lift = max(0,cos(phase)*s)*stride
-      goal.set((heavy ? .234 : .166)*s, .107 + (quick ? .244 : .132)*lift,
-        -.261*sway*s + .083*s)
+      const leading = s === lead
+      const reachOut = heavy ? .25 : quick ? -.26 : leading ? .907 : .081
+      const ready = reachOut - s*sway*(quick ? .99 : .42) + .21*twitch
+        + (leading ? heavy ? 2.43 : 1.23 : -.56)*wind
+      const strike = leading ? quick ? 2.04 : heavy ? 1.51 : 1.71 : .18
+      upper.rotation.set(lerp(ready,strike,slash)+.52*death,
+        s*(.348*wind-.353*slash-.065),s*(.28+.51*wind+(leading ? -.25 : .48)*slash+.083*roll))
+      lower.rotation.set((leading ? .57 : .325)+.172*sway*s+.304*wind-(leading ? .46 : -.315)*slash,
+        .24*s,-.179*s)
+      const lift = max(0,cos(gait)*s)*stride
+      goal.set((heavy ? .234 : .166)*s,.107 + (quick ? .244 : .132)*(1-s*limp)*lift,
+        -.261*sway*s + .083*s + s*lead*.116*slash)
       goal.sub(pelvis.position).applyQuaternion(inv)
       orient.setFromEuler(euler.set(-lift*.62,-.177*s,0)).premultiply(inv)
       reach(thigh,shin,foot,goal,.219*s,0,-1,orient)

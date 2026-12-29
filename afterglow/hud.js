@@ -67,7 +67,8 @@ export function createHud(canvas,sim,cover) {
       bearing=Math.atan2(e.x-p.x,p.z-e.z)
     } else if (e.type==='wave') announce('WAVE  0'+e.value,1.7)
     else if (e.type==='pickup') announce('+'+e.value+'  '+rewards[e.kind])
-    else if (e.type==='blocked') announce(e.value===1?'NEED MORE SCRAP':'AREA BLOCKED')
+    else if (e.type==='blocked') announce(e.value===1?'NEED MORE SCRAP':e.value===3?'MAX TIER':'AREA BLOCKED')
+    else if (e.type==='upgrade') announce('UPGRADED   +'+(25*e.value)+'%')
     else if (e.type==='build') announce(e.kind?'SENTRY ONLINE':'WALL PLACED')
     else if (e.type==='break') announce(e.kind?'SENTRY LOST':'WALL LOST')
   }
@@ -166,9 +167,11 @@ export function createHud(canvas,sim,cover) {
     panel(gap+6,bottom-84,lifeWidth+48,30)
     label((input.coarse?'':'Q   ')+(p.cooldown?'PULSE  '+Math.ceil(p.cooldown)+'s':'PULSE  READY'),gap+18,bottom-68,14,p.cooldown?white:ice)
     label(p.scrap+' SCRAP',gap+lifeWidth+44,bottom-68,14,yellow,'right')
+    panel(gap+8,bottom-111,134,23)
+    label((input.coarse?'':'X   ')+(p.dashCooldown?'DASH  '+p.dashCooldown.toFixed(1)+'s':'DASH  READY'),gap+18,bottom-99,13,p.dashCooldown?white:ice)
     if(!small && !input.coarse){
-      panel(W/2-156,H-61,312,31,'#07172ec7')
-      label('B    WALL   5       /       T    SENTRY   10       /       V    SIDE',W/2,H-45,12,white,'center')
+      panel(W/2-197,H-61,394,31,'#07172ec7')
+      label('B   WALL  5     /     T   SENTRY  10     /     E   MELEE     /     V   SIDE',W/2,H-45,12,white,'center')
     }
     ctx.save()
     ctx.translate(W-gap-(input.coarse&&!small?100:0),bottom)
@@ -185,6 +188,9 @@ export function createHud(canvas,sim,cover) {
       ctx.restore()
       label(i+1,x+9,y+40,11,cur?navy:white)
     }
+    panel(-204,-131,199,24)
+    label((p.level===3?'MAX':input.coarse?'BOOST 8':'U   BOOST  8'),-194,-118,12,p.scrap>=8?yellow:white)
+    for(let i=0;i<3;i++) panel(-80+i*21,-125,14,11,i<p.level?yellow:'#5a738e')
     panel(-211,-104,206,38)
     label(p.ammo,-197,-83,29,p.ammo?white:yellow,'left',true)
     label('/ '+p.reserve,-152,-82,16)

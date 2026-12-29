@@ -2,8 +2,9 @@
 // offsets against the Blood declarations, including struct and array strides.
 const PLAYER = 12, ENEMY = PLAYER + 35, DROP = ENEMY + 32 * 14
 const WALL = DROP + 32 * 4, COUNT = WALL + 12 * 10, COVER = COUNT + 1 + 128 * 9
+const PROGRESS = COVER + 1 + 64 * 5
 const tags = ['', 'shot', 'hit', 'crit', 'kill', 'hurt', 'pickup', 'build',
-  'break', 'blocked', 'wave', 'reload', 'spawn', 'pulse']
+  'break', 'blocked', 'wave', 'reload', 'spawn', 'pulse', 'upgrade', 'slash', 'dash']
 const slots = n => Array.from({ length: n }, () => ({}))
 const idle = {}
 
@@ -58,6 +59,10 @@ export async function createSim(cover = [], bytes) {
     p.ammo = u[i+26+p.weapon]
     p.reserve = u[i+29+p.weapon]
     p.capacity = u[i+32+p.weapon]
+    p.level = u[PROGRESS + p.weapon]
+    p.dashCooldown = u[PROGRESS+3] / 60
+    p.melee = u[PROGRESS+4] / 24
+    p.dash = u[PROGRESS+5] / 12
     for (let j = 0; j < enemies.length; j++) {
       const e = enemies[j], d = drops[j], a = ENEMY + j*14, b = DROP + j*4
       e.x = f[a]
@@ -128,7 +133,8 @@ export async function createSim(cover = [], bytes) {
     u[10] = k.weapon ?? player.weapon
     u[11] = (k.jump ? 1 : 0) | (k.sprint ? 2 : 0) | (k.crouch ? 4 : 0) |
       (k.aim ? 8 : 0) | (k.fire ? 16 : 0) | (k.reload ? 32 : 0) |
-      (k.build ? 64 : 0) | (k.turret ? 128 : 0) | (k.pulse ? 256 : 0)
+      (k.build ? 64 : 0) | (k.turret ? 128 : 0) | (k.pulse ? 256 : 0) |
+      (k.upgrade ? 512 : 0) | (k.melee ? 1024 : 0) | (k.dash ? 2048 : 0)
     tick(offset)
     read()
   }

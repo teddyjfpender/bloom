@@ -14,6 +14,11 @@ const RELOAD: u32 = 32
 const BUILD: u32 = 64
 const TURRET: u32 = 128
 const PULSE: u32 = 256
+const UPGRADE: u32 = 512
+const MELEE: u32 = 1024
+const DASH: u32 = 2048
+const DASH_FRAMES: u32 = 12
+const DASH_COOLDOWN: u32 = 150
 
 const SHOT: u32 = 1
 const HIT: u32 = 2
@@ -28,6 +33,9 @@ const WAVE: u32 = 10
 const LOADING: u32 = 11
 const SPAWN: u32 = 12
 const BURST: u32 = 13
+const UPGRADED: u32 = 14
+const SLASH: u32 = 15
+const DODGE: u32 = 16
 
 const CAPACITY: [u32; 3] = [30, 6, 8]
 const RELOAD_TIME: [u32; 3] = [83, 108, 94]
@@ -108,6 +116,10 @@ pub struct State {
     events: [Event; 128]
     size: u32
     cover: [Box; 64]
+    levels: [u32; 3]
+    dash_cooldown: u32
+    melee: u32
+    dash: u32
 
     seed: u32
     last: u32
@@ -181,8 +193,23 @@ fn move_player(mut s: State, pressed: u32) {
     let r = k.strafe
     let scale = 1.0 / max(1.0, mag(f, r))
     let run = k.buttons & SPRINT != 0 && k.buttons & (AIM | FIRE) == 0 && f > 0.1
+    let dx = (k.cs*r - k.sn*f)*scale
+    let dz = (-k.sn*r - k.cs*f)*scale
     s.slide_lock = dec(s.slide_lock)
-    if pressed & CROUCH != 0 && s.slide_lock == 0 && s.player.air == 0 && (run || sq(s.player.vel.x, s.player.vel.z) > 30.0) {
+    s.dash_cooldown = dec(s.dash_cooldown)
+    if s.dash == DASH_FRAMES { s.dash = 0 }
+    if pressed & DASH != 0 && s.dash_cooldown == 0 {
+        s.slide = 0
+        s.dash_cooldown = DASH_COOLDOWN
+        s.invulnerable = std.num.max(s.invulnerable, DASH_FRAMES)
+        // Commit to the requested movement direction, falling back to forward.
+        let speed = mag(dx, dz)
+        s.player.vel.x = 21.0 * (if speed < 0.05 { -k.sn } else { dx/speed })
+        s.player.vel.z = 21.0 * (if speed < 0.05 { -k.cs } else { dz/speed })
+        note(mut s, DODGE, s.player.pos, 0, 0)
+    }
+    let dashing = s.dash_cooldown > DASH_COOLDOWN-DASH_FRAMES
+    if !dashing && pressed & CROUCH != 0 && s.slide_lock == 0 && s.player.air == 0 && (run || sq(s.player.vel.x, s.player.vel.z) > 30.0) {
         s.slide = 35
         s.slide_lock = 66
     }
@@ -196,9 +223,10 @@ fn move_player(mut s: State, pressed: u32) {
     s.player.sprint = clamp(s.player.sprint + (if run && !low { 0.12 } else { -0.12 }), 0.0, 1.0)
     s.player.slide = min(1.0, s.slide.to_f32() * 0.14)
     let speed = if low { 2.9 } else if run { 8.5 } else if k.buttons & AIM != 0 { 3.45 } else { 5.65 }
-    let dx = (k.cs*r - k.sn*f)*scale
-    let dz = (-k.sn*r - k.cs*f)*scale
-    if s.slide > 0 {
+    if dashing {
+        // The regular per-axis collision checks still run every 35 cm.
+        s.dash += 1
+    } else if s.slide > 0 {
         let v = max(0.01, mag(s.player.vel.x, s.player.vel.z))
         if s.slide == 35 && v < 1.0 {
             s.player.vel.x = dx * 13.0
@@ -219,6 +247,11 @@ fn move_player(mut s: State, pressed: u32) {
     let z = clamp(s.player.pos.z + s.player.vel.z * DT, -24.0, 24.0)
     if open(s, x, s.player.pos.z, s.player.pos.y, 0.33) { s.player.pos.x = x } else { s.player.vel.x = 0.0 }
     if open(s, s.player.pos.x, z, s.player.pos.y, 0.33) { s.player.pos.z = z } else { s.player.vel.z = 0.0 }
+
+    if s.dash == DASH_FRAMES {
+        s.player.vel.x *= 0.27
+        s.player.vel.z *= 0.27
+    }
 
     // Vertical motion uses the top of the actual box, including deployables.
     let floor = 0.0
@@ -389,6 +422,72 @@ fn pulse(mut s: State) {
     }
 }
 
+fn upgrade(mut s: State) {
+    let w = s.player.weapon
+    if s.levels[w] >= 3 { note(mut s, BLOCKED, s.player.pos, w, 3); return }
+    if s.player.scrap < 8 { note(mut s, BLOCKED, s.player.pos, w, 1); return }
+    s.player.scrap -= 8
+    s.levels[w] += 1
+    note(mut s, UPGRADED, s.player.pos, w, s.levels[w])
+}
+
+// Each upgrade adds a quarter of base damage, rounded once per impact.
+fn scaled(s: State, amount: u32) -> u32 {
+    (amount * (4+s.levels[s.player.weapon]) + 2) / 4
+}
+
+fn in_arc(k: Input, d: Point) -> bool {
+    let forward = -k.sn*d.x - k.cs*d.z
+    // Horizontal half-angle 60 degrees, with a 2.5 m reach.
+    forward >= 0.0 && 4.0*forward*forward >= sq(d.x,d.z) && dot(d,d) <= 6.25
+}
+
+fn slash(mut s: State) {
+    let p = s.player.pos
+    let k = s.input
+    let origin = point(p.x, p.y+1.0-0.4*s.player.crouch, p.z)
+    note(mut s, SLASH, point(p.x-k.sn, origin.y, p.z-k.cs), s.player.weapon, 48)
+    for i in 0..32u32 {
+        let e = s.enemies[i]
+        if e.hp == 0 { continue }
+        let chest = point(e.x, HEAD[e.kind]*0.7, e.z)
+        let ray = minus(chest, origin)
+        if !in_arc(k, ray) || barrier(s, origin, ray, NONE) < 1.0 { continue }
+        s.enemies[i].swing = 0
+        s.enemies[i].attack = 0.0
+        s.enemies[i].rest = 12
+        s.enemies[i].repel = 2.5
+        damage(mut s, i, 48, false, chest)
+    }
+
+    // Recover only the nearest visible structure. Use the near face, so the
+    // player can dismantle wide walls from either end. Damaged builds return
+    // scrap in proportion to their remaining health, with a minimum of one.
+    let target = NONE
+    let best = INF
+    for i in 0..12u32 {
+        let w = s.walls[i]
+        if w.hp == 0 { continue }
+        let b = w.box
+        let ray = point(clamp(p.x,b.x-b.w*0.5,b.x+b.w*0.5)-p.x, min(0.0,b.h-origin.y),
+                        clamp(p.z,b.z-b.d*0.5,b.z+b.d*0.5)-p.z)
+        if !in_arc(k, ray) || barrier(s, origin, ray, s.size+i) < 1.0 { continue }
+        if dot(ray,ray) < best {
+            target = i
+            best = dot(ray,ray)
+        }
+    }
+    if target == NONE { return }
+    let w = s.walls[target]
+    let cost = if w.kind == 0 { 5u32 } else { 10 }
+    let refund = std.num.max(1, cost*w.hp/100)
+    s.walls[target].hp = 0
+    s.player.scrap += refund
+    let pos = point(w.box.x, w.box.h*0.5, w.box.z)
+    note(mut s, BROKEN, pos, w.kind, refund)
+    note(mut s, PICKUP, pos, 3, refund)
+}
+
 fn splash(mut s: State, at: Point, direct: u32) {
     for i in 0..32u32 {
         let e = s.enemies[i]
@@ -397,7 +496,7 @@ fn splash(mut s: State, at: Point, direct: u32) {
         let ray = minus(chest, at)
         let dist = std.f32.sqrt(dot(ray, ray))
         if dist >= 4.6 || barrier(s, at, ray, NONE) < 0.999 { continue }
-        damage(mut s, i, (108.0 - 21.0*dist).to_u32(), false, chest)
+        damage(mut s, i, scaled(s, (108.0 - 21.0*dist).to_u32()), false, chest)
     }
 }
 
@@ -467,14 +566,14 @@ fn shot(mut s: State, dir: Point) {
     emit(mut s, Event { tag: SHOT, pos: end, kind: weapon, value: hit.surface, origin: muzzle })
     if hit.enemy != NONE {
         let amount = [30u32, 19, 108][weapon] * (if hit.critical { 2 } else { 1 })
-        damage(mut s, hit.enemy, amount, hit.critical, end)
+        damage(mut s, hit.enemy, scaled(s, amount), hit.critical, end)
     }
     if weapon == 2 && hit.surface > 0 {
         splash(mut s, along(end, line, -0.025), hit.enemy)
     }
 }
 
-fn weapons(mut s: State) {
+fn weapons(mut s: State, pressed: u32) {
     let k = s.input
     if k.weapon < 3 && k.weapon != s.player.weapon {
         s.player.weapon = k.weapon
@@ -483,7 +582,14 @@ fn weapons(mut s: State) {
         s.delay = std.num.max(6, s.delay)
     }
     let w = s.player.weapon
+    if pressed & UPGRADE != 0 { upgrade(mut s) }
     s.delay = dec(s.delay)
+    if s.melee == 24 { s.melee = 0 }
+    if k.buttons & MELEE != 0 || s.melee > 0 {
+        s.melee += 1
+        if s.melee == 8 { slash(mut s) }
+        return
+    }
     if s.reload > 0 {
         s.reload -= 1
         s.player.reload = 1.0 - s.reload.to_f32() / RELOAD_TIME[w].to_f32()
@@ -864,7 +970,7 @@ pub fn tick(mut s: State) {
     if pressed & TURRET != 0 { construct(mut s, 1) }
     else if pressed & BUILD != 0 { construct(mut s, 0) }
     collect(mut s)
-    weapons(mut s)
+    weapons(mut s, pressed)
     turrets(mut s)
     horde(mut s)
     advance(mut s)
