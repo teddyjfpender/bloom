@@ -32,7 +32,7 @@ pub struct MotionPose {
     wall_x: f32, wall_z: f32, handoff: f32, seat: f32
     slash: f32, bite: f32, lash: f32, buckle: f32
     collapse: f32, stagger: f32, toss: f32, flinch: f32
-    strike: f32, tuck: f32
+    strike: f32, port: f32
 }
 
 @repr(C)
@@ -323,7 +323,7 @@ priv fn ranger_motion(mut d: MotionDrive, mut p: MotionPose, k: MotionInput) {
     // Ease the rifle into high port before a near physical obstruction.
     // Use the sim's already-swept sight distance, never a second ray test.
     let port = (1.0-motion_beat(k.cover,0.47,1.39))*(1.0-p.load)
-    p.tuck = glide_to(p.tuck,port,if port > p.tuck { 39.0 } else { 21.0 },k.dt)
+    p.port = glide_to(p.port,port,if port > p.port { 39.0 } else { 21.0 },k.dt)
 }
 
 /// Match the three attack lengths in sim.blood. Ranged attacks open the
@@ -401,5 +401,77 @@ pub fn motion(mut m: MotionPacket, kind: u32) {
     for i in 0..2 {
         let s = if i == 0 { -1.0f32 } else { 1.0f32 }
         support_step(mut m.boots[i],mut m.drive.anchors[i],k,m.pose,kind,s,scale,m.drive.phase,cycle,pivot,cut)
+    }
+}
+
+/// Build once, in bind space. Each shell or inset panel belongs to one
+/// rigid part. Ambient darkening is local to that part, so turning the
+/// head never leaves the silhouette of a shoulder baked onto its visor.
+@repr(C)
+pub struct SuitPacket {
+    points: [f32; 49152]
+    normals: [f32; 49152]
+    shade: [f32; 16384]
+    indices: [u32; 98304]
+    parts: [u32; 2048]
+}
+
+@derive(Copy)
+priv struct CavityShape {
+    start: u64, end: u64, joint: u32
+    center: V3, inverse: V3
+}
+
+@export("suit")
+pub fn suit(mut p: SuitPacket, vertices: u32, indices: u32, count: u32) {
+    if vertices > 16384 || indices > 98304 || count > 1024 { return }
+    let mesh = Mesh3D {}
+    mesh.positions = Vec.with_capacity(vertices.to_u64())
+    mesh.indices = Vec.with_capacity(indices.to_u64())
+    for i in 0..vertices.to_u64() {
+        mesh.positions.push(v3(p.points[3*i],p.points[3*i+1],p.points[3*i+2]))
+    }
+    for i in 0..indices.to_u64() { mesh.indices.push(p.indices[i]) }
+    mesh_recompute_normals(mut mesh)
+    let shapes: Vec<CavityShape> = Vec.with_capacity(count.to_u64())
+    for i in 0..count.to_u64() {
+        let start = p.parts[2*i].to_u64()
+        let end = if i+1 == count.to_u64() { vertices.to_u64() } else { p.parts[2*i+2].to_u64() }
+        if end > vertices.to_u64() || start >= end { return }
+        let lo = mesh.positions[start]
+        let hi = lo
+        for j in start..end {
+            lo = lo.min(mesh.positions[j])
+            hi = hi.max(mesh.positions[j])
+        }
+        let r = hi.sub(lo).mul(0.5).add(v3(0.003,0.003,0.003))
+        let inv = v3(1.0/(r.x*r.x),1.0/(r.y*r.y),1.0/(r.z*r.z))
+        shapes.push(CavityShape { start, end, joint: p.parts[2*i+1], center: lo.add(hi).mul(0.5), inverse: inv })
+    }
+    // A projected ellipsoid per shell estimates crevice occlusion without
+    // sampling an entire actor BVH. Restrict each query to its bone run.
+    let first = 0u64
+    while first < shapes.len() {
+        let stop = first+1
+        while stop < shapes.len() && shapes[stop].joint == shapes[first].joint { stop += 1 }
+        for i in first..stop {
+            for j in shapes[i].start..shapes[i].end {
+                let n = mesh.normals[j]
+                let obscured = 0.0f32
+                for k in first..stop {
+                    if k == i { continue }
+                    let d = shapes[k].center.sub(mesh.positions[j])
+                    let radial = v3(d.x*d.x,d.y*d.y,d.z*d.z).dot(shapes[k].inverse)
+                    if radial >= 4.0 { continue }
+                    let facing = n.dot(d)/std.f32.max(0.001,d.length())
+                    obscured += clamp01(facing+0.33)*clamp01((4.0-radial)/3.0)
+                }
+                p.shade[j] = 1.0-0.51*obscured/(0.62+obscured)
+                p.normals[3*j] = n.x
+                p.normals[3*j+1] = n.y
+                p.normals[3*j+2] = n.z
+            }
+        }
+        first = stop
     }
 }

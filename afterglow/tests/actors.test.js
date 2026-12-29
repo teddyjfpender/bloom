@@ -237,3 +237,83 @@ test('pooled enemies discard the collapsed pose on the first distant frame',()=>
     assert.ok(height()>fallen+.38)
   }
 })
+
+test('the dive arcs downward, strikes at ground contact and releases fire after eight ticks',()=>{
+  const hero=createHero(motion)
+  const sweep=hero.root.getObjectByName('Axe sweep')
+  const gun=hero.root.skeleton.getBoneByName('gun').children.find(child=>child.isMesh)
+  for(const side of [-1,1]) {
+    const fall=y=>hero.update({side,y,dive:1,vy:-14,air:true},1/60)
+    fall(2)
+    assert.equal(sweep.visible,false)
+    assert.ok(!hero.guns.includes(gun.geometry))
+    fall(.54)
+    assert.ok(sweep.visible && sweep.geometry.drawRange.count>0)
+    assert.equal(sweep.rotation.z,Math.PI*.5)
+    hero.update({side,slam:1},1/60)
+    assert.ok(sweep.visible)
+    hero.update({side,slam:.5},1/60)
+    assert.equal(gun.geometry,hero.guns[0])
+    assert.equal(sweep.visible,false)
+    hero.update({side,melee:.42},1/60)
+    assert.ok(sweep.visible)
+    assert.equal(sweep.rotation.z,0)
+    assert.equal(sweep.scale.x,side)
+  }
+})
+
+test('ranged infected open their crown and then hook the claws as the projectile leaves',()=>{
+  for(let kind=0;kind<3;kind++){
+    const enemy=createEnemy(kind,motion)
+    const joint=name=>enemy.root.skeleton.getBoneByName(name)
+    enemy.update({attack:.32,ranged:true},1/60)
+    const anticipation=joint('claw1').rotation.x
+    assert.ok(joint('sac').scale.x>1.4)
+    assert.ok(joint('petal-1').rotation.z>.38)
+    enemy.update({attack:.705,ranged:true},1/60)
+    assert.ok(joint('sac').scale.x<.26)
+    assert.ok(joint('claw1').rotation.x>anticipation+.85)
+  }
+})
+
+test('both costume resolutions keep the pointed shells closed and the normals unit length',()=>{
+  const normal=new Vector3()
+  for(const actor of [createHero(motion),...[0,1,2].map(kind=>createEnemy(kind,motion))]){
+    for(const fast of [false,true]){
+      actor.update({fast,distance:fast ? 30 : 2},1/60)
+      const {index,attributes}=actor.root.geometry
+      const n=attributes.position.count
+      if(typeof Float16Array==='function') assert.equal(attributes.position.array.BYTES_PER_ELEMENT,2)
+      for(let i=0;i<n;i++) assert.ok(Math.abs(normal.fromBufferAttribute(attributes.normal,i).length()-1)<.001)
+      // Every directed edge must have exactly one reverse edge.
+      const edges=new Set()
+      for(let j=0;j<index.count;j+=3) for(let k=0;k<3;k++) {
+        const a=index.getX(j+k), b=index.getX(j+(k+1)%3)
+        assert.ok(a<n && a!==b && !edges.has(a*n+b))
+        edges.add(a*n+b)
+      }
+      for(const key of edges) assert.ok(edges.has(key%n*n+Math.floor(key/n)))
+    }
+  }
+})
+
+test('distant animation keeps a fractional 24 Hz cadence and avoids detail flicker',()=>{
+  const enemy=createEnemy(0,motion)
+  const near=enemy.root.geometry
+  const jaw=enemy.root.skeleton.getBoneByName('jaw')
+  enemy.update({distance:11.2},1/60)
+  assert.equal(enemy.root.geometry,near)
+  enemy.update({distance:12},1/60)
+  const far=enemy.root.geometry
+  assert.notEqual(far,near)
+  let changes=0
+  for(let i=0;i<180;i++) {
+    const previous=jaw.rotation.x
+    enemy.update({speed:3,distance:11+.35*Math.sin(i)},1/60)
+    if(jaw.rotation.x!==previous) changes++
+    assert.equal(enemy.root.geometry,far)
+  }
+  assert.ok(Math.abs(changes-72)<=1)
+  enemy.update({distance:10},1/60)
+  assert.equal(enemy.root.geometry,near)
+})

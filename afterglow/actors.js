@@ -13,7 +13,7 @@ const origin = [0, 0, 0]
 // Saturated shadow colors below the ceramic and cotton highlights keep
 // the suit readable against both the apricot sunset and the blue labs.
 const silk = [.82,0,.19], textile = [.79,0,.045], enamel = [.467,.071,.019]
-const steel = [.46,.23,0], rubber = [.69,.025,0]
+const steel = [.46,.23,0], rubber = [.69,.025,0], wax = [.43,.054,.055]
 const brass = 0xe39849, slate = 0x5c809d, bone = 0xedca98
 const glass = [.27,.14,.09], led = [.46,.04,1.5], hot = [.42,.05,2.94]
 const ink = 0x263958, coal = 0x344c70, petrol = 0x21738a
@@ -83,6 +83,7 @@ function contour(n,shape) {
 // rectangles and cloth folds use the same swept surface as the anatomy.
 function sculpt(coarse = false, distant = false) {
   const pos = [], rgb = [], joins = [], finish = [], faces = [], bones = []
+  const parts = [], clothRows = []
   const color = new THREE.Color(), transform = new THREE.Quaternion(), rotator = new THREE.Euler(), p = new V()
 
   function joint(name, parent, x = 0, y = 0, z = 0) {
@@ -95,33 +96,48 @@ function sculpt(coarse = false, distant = false) {
     color.setHex(tint)
     if (rot !== origin) transform.setFromEuler(rotator.set(...rot))
     const start = pos.length / 3, path = contour(n,shape)
-    for (let r = 0; r < rings.length; r++) {
+    parts.push(start,max(0,bones.length-1))
+    // End each thorn or talon in one vertex. A tiny cylindrical cap
+    // costs as much as the entire facet below it and softens the point.
+    const last=rings.length-1
+    const pointed = ([,w,d=w],[,next])=>shape===1 && w<.009 && d<.023 && next>1.5*w
+    const bottom=pointed(rings[0],rings[1]), top=pointed(rings[last],rings[last-1])
+    let prev=start
+    for (let r = 0; r <= last; r++) {
       const [y, w, d = w, x = 0, z = 0, paint] = rings[r]
       if (paint!==undefined) color.setHex(paint)
-      // Soft baked occlusion at the bottom edge of layered clothing.
-      const shade = .68 + .37 * r / (rings.length - 1)
-      for (let i = 0; i < n; i++) {
-        p.set(x+w*path[2*i], y, z+d*path[2*i+1])
+      const point = r===0 && bottom || r===last && top
+      const row=pos.length/3
+      for (let i = 0; i < (point ? 1 : n); i++) {
+        const u=point ? 0 : path[2*i], v=point ? 0 : path[2*i+1]
+        p.set(x+w*u, y, z+d*v)
         if (rot !== origin) p.applyQuaternion(transform)
         pos.push(p.x + at[0], p.y + at[1], p.z + at[2])
+        // Pale central veins taper into darker edges on the waxy petals.
+        let shade = .68+.37*r/last
+        if(mat===wax) shade *= point ? 1.29 : .66+.68*v*v
         rgb.push(color.r * shade, color.g * shade, color.b * (.81*shade+.17))
         finish.push(Math.round(255*mat[0]),Math.round(255*mat[1]),Math.round(63.75*mat[2]))
         joins.push(max(0, bones.length - 1), 0, 0, 0)
-        if (r) {
-          const a = start + (r - 1) * n + i, b = a + 1 - (i === n - 1 ? n : 0)
-          faces.push(a, b, a + n, b, b + n, a + n)
-        }
       }
+      if(r) for(let i=0;i<n;i++) {
+        const k=(i+1)%n
+        if(point) faces.push(prev+i,prev+k,row)
+        else if(bottom && r===1) faces.push(prev,row+k,row+i)
+        else faces.push(prev+i,prev+k,row+i,prev+k,row+k,row+i)
+      }
+      prev=row
     }
-    const end = start + (rings.length - 1) * n
-    for (let i = 1; i < n - 1; i++)
-      faces.push(start, start + i + 1, start + i, end, end + i, end + i + 1)
+    for (let i = 1; i < n - 1; i++) {
+      if(!bottom) faces.push(start,start+i+1,start+i)
+      if(!top) faces.push(prev,prev+i,prev+i+1)
+    }
   }
 
   function box(tint, x, y, z, w, h, d, mat = enamel, rot = origin) {
     const a = w / 2, b = h / 2, c = d / 2, e = min(a, b, c) * .34
     // Flat stitch lines and fast-mode clips need only two profile rings.
-    if(coarse || e<.0035)
+    if(coarse || e<.0048)
       return shell(tint,[[-b,a,c],[b,a,c]],mat,4,[x,y,z],rot,.08)
     shell(tint, [[-b, a-e, c-e], [-b+e, a, c], [b-e, a, c], [b, a-e, c-e]],
       mat, 8, [x, y, z], rot, .21)
@@ -149,6 +165,7 @@ function sculpt(coarse = false, distant = false) {
   // highlight on the bevel, independent of the silhouette's corner angles.
   function panel(tint, path, at, thickness, mat = enamel, rot = origin, bevel = .1) {
     const n = path.length, first = pos.length/3
+    parts.push(first,max(0,bones.length-1))
     let cx=0, cy=0, area=0
     for (let i=0;i<n;i++) {
       const [x,y] = path[i], [u,v] = path[(i+1)%n]
@@ -199,17 +216,25 @@ function sculpt(coarse = false, distant = false) {
       const angle = (k-start)%n*tau/n, a=sin(angle)
       const t = hem[i], j=k*3
       joins[4*k] = base+i
-      pos[j+1] += len*t + .027*a*t*t + (i===hem.length-1 ? .039*(1-abs(a)) : 0)
+      clothRows.push(j+1,len*t)
+      pos[j+1] += .027*a*t*t + (i===hem.length-1 ? .039*(1-abs(a)) : 0)
       pos[j+2] += a*a*.023
       rgb[j+1] *= .92+.42*a
       rgb[j+2] *= .82+.53*a
     }
   }
 
-  function bake() {
+  function bake(motion) {
     const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3))
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(rgb,3))
+    const normals = motion.finish(pos,faces,parts,rgb)
+    // Keep the scarf stretched for its normals. Center each row on the
+    // driving joint only when all surface attributes are ready to upload.
+    for(let i=0;i<clothRows.length;i+=2) pos[clothRows[i]]+=clothRows[i+1]
+    // Joint-local coordinates stay within one metre. Half precision keeps
+    // sub-millimetre spacing and HDR color where the host supports it.
+    const Attribute = typeof Float16Array === 'function' ? THREE.Float16BufferAttribute : THREE.Float32BufferAttribute
+    geo.setAttribute('position',new Attribute(pos,3))
+    geo.setAttribute('color',new Attribute(rgb,3))
     // One byte per finish channel. Emission is stored over [0,4].
     geo.setAttribute('finish', new THREE.Uint8BufferAttribute(finish,3,true))
     if (bones.length) {
@@ -219,11 +244,7 @@ function sculpt(coarse = false, distant = false) {
       geo.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(weights, 4))
     }
     geo.setIndex(faces)
-    geo.computeVertexNormals()
-    const normals = geo.attributes.normal.array
-    const packed = new Int16Array(normals.length)
-    for (let i=0;i<normals.length;i++) packed[i] = Math.round(normals[i]*32767)
-    geo.setAttribute('normal', new THREE.BufferAttribute(packed,3,true))
+    geo.setAttribute('normal',new THREE.BufferAttribute(normals,3,true))
     return { geo, bones }
   }
 
@@ -249,11 +270,9 @@ const directions=(()=>{
 function casterGeometry(model) {
   const {position,skinIndex}=model.geo.attributes
   const groups=model.bones.map(()=>[])
-  const point=new V()
-  for(let i=0;i<position.count;i++){
-    const v=point.fromBufferAttribute(position,i)
-    groups[skinIndex.getX(i)].push(v.clone())
-  }
+  // Widen packed halves once before testing each point in 42 directions.
+  const coords=position.isFloat16BufferAttribute ? new Float32Array(position.array) : position.array
+  for(let i=0;i<position.count;i++) groups[skinIndex.getX(i)].push(i)
   // A coarser set of support directions preserves the major limb shapes
   // on distant infected and keeps their shadow casters small.
   const samples = model.bones.some(b => b.name==='jaw')
@@ -263,18 +282,19 @@ function casterGeometry(model) {
   const hull=new ConvexHull()
   for(let j=0;j<groups.length;j++) {
     const pts=groups[j]
-    if(pts.length<4 || model.bones[j].name.startsWith('hem')) continue
+    // The subpixel indicators sit on a larger shadow-casting pack.
+    if(pts.length<4 || /^(hem|pulse|vital|cell|aerial)/.test(model.bones[j].name)) continue
     const extrema=new Set()
     for(const dir of samples) {
       let max=-Infinity, winner
-      for(const v of pts) {
-        const value=dir.dot(v)
-        if(value>max) { max=value; winner=v }
+      for(const i of pts) {
+        const value=dir.x*coords[i*3]+dir.y*coords[i*3+1]+dir.z*coords[i*3+2]
+        if(value>max) { max=value; winner=i }
       }
       extrema.add(winner)
     }
     if(extrema.size<4) continue
-    hull.setFromPoints([...extrema])
+    hull.setFromPoints(Array.from(extrema,i=>new V().fromBufferAttribute(position,i)))
     for(const face of hull.faces){
       let edge=face.edge
       do {
@@ -343,7 +363,7 @@ function rig(model) {
   const limbs = sides.map(s => ({
     s, thigh: j['thigh'+s], shin: j['shin'+s], foot: j['foot'+s],
     upper: j['upper'+s], lower: j['lower'+s], hand: j['hand'+s],
-    cell: j['cell'+s],
+    cell: j['cell'+s], claw: j['claw'+s], flap: j['flap'+s],
     ribbon: j.neck && hem.map((_,i) => j['hem'+s+'_'+i])
   }))
   return { root, j, limbs, caster }
@@ -351,7 +371,7 @@ function rig(model) {
 
 // Ember, a wildfire rescue pilot. The helmet has a flared neck guard,
 // inset visor, side intercoms and a high-visibility ridge along the crown.
-function pilot(fast = false) {
+function pilot(motion,fast = false) {
   const { joint, shell, oval, drum, box, panel, streamer, bake } = sculpt(fast)
   joint('pelvis', null, 0, .95, 0)
   shell(petrol,[[-.14,.128,.094],[-.101,.169,.119],[-.067,.183,.128,0,.009],
@@ -563,8 +583,9 @@ function pilot(fast = false) {
     shell(cream,[[.052,.008,.029,s*.153,.058],[.086,.019,.034,s*.132,.109],
       [.108,.019,.018,s*.098,.136],[.121,.008,.009,s*.079,.139]],enamel,9)
   }
-  drum(coal,-.153,.073,.058,.01,.202,rubber,[.338,0,.071])
-  drum(cyan,-.16,.169,.092,.009,.028,led,[.338,0,.071])
+  joint('aerial','head',-.146,-.023,.025)
+  drum(coal,0,.101,0,.01,.202,rubber,origin)
+  drum(cyan,0,.205,0,.009,.028,led,origin)
   for (const s of sides) {
     joint('upper'+s,'spine',s*.256,.414,0)
     // Compression liner, bunched work shirt and an offset floating
@@ -638,14 +659,6 @@ function pilot(fast = false) {
       [-.288,.091,.099],[-.264,.089,.105],[-.202,.098,.111],[-.137,.108,.117],
       [-.082,.108,.121],[-.057,.116,.12],[-.034,.106,.116],[.046,.074,.079]],
       textile,16)
-    // Split tails of the jacket hang from the outside of the hip. Each
-    // follows its own leg through crouch, jumps and lateral movement.
-    shell(wine,[[-.168,.018,.012,.061*s,.113],[-.11,.081,.024,.027*s,.107],
-      [-.033,.108,.037,0,.09],[.02,.086,.019,0,.094]],
-      textile,14,origin,[.11,0,.26*s])
-    shell(red,[[-.13,.013,.012,.076*s,.132],[-.086,.067,.021,.046*s,.138],
-      [-.033,.104,.02,.008*s,.111],[.025,.073,.017,0,.09]],
-      textile,12,origin,[.11,0,.26*s])
     // The loaded thigh carries a hard-shell trauma case. The opposite
     // leg has one cinch strap above the knee to break up the silhouette.
     const tilt = [.083,0,.138*s]
@@ -663,6 +676,16 @@ function pilot(fast = false) {
       box(coal,-.099,-.238,.018,.043,.079,.089,rubber,tilt)
       box(citrus,-.119,-.236,.018,.014,.041,.056,enamel,tilt)
     }
+    // The coat panels pivot from the belt. Each lip is folded over
+    // the dark lining, with a single inset of high-vis material.
+    joint('flap'+s,'pelvis',.099*s,0,0)
+    const drape=[.088,.203*s,.179*s]
+    shell(wine,[[-.202,.024,.016,.055*s,.136],[-.174,.078,.021,.034*s,.14],
+      [-.088,.101,.031,.009*s,.118],[-.013,.102,.038,-.012*s,.094],
+      [.017,.097,.026,-.017*s,.083]],textile,10,origin,drape)
+    shell(citrus,[[-.171,.034,.018,.052*s,.147],[-.156,.071,.021,.034*s,.146],
+      [-.149,.079,.022,.028*s,.146,red],[-.096,.096,.028,.011*s,.128],
+      [-.032,.108,.029,-.013*s,.106],[.018,.086,.015,-.022*s,.078]],textile,10,origin,drape)
     joint('shin'+s,'thigh'+s,0,-.437,0)
     oval(coal,0,0,0,.097,.114,.095)
     shell(red,[[-.126,.048,.03,0,-.067],[-.086,.092,.065,0,-.064],
@@ -686,13 +709,13 @@ function pilot(fast = false) {
     box(gold,0,-.037,.125,.115,.032,.01)
   }
   joint('gun','spine')
-  return bake()
+  return bake(motion)
 }
 
 // All three assemblies have their origin at the trigger hand. The barrel
 // tip is part of the same specification used by tracers and muzzle flashes.
 const tips = [.706, .81, .736]
-function weapon(id, level) {
+function weapon(id, level, motion) {
   const { box, drum, bake } = sculpt()
   const trim = [cream, 0x2bb9bf, 0x8357dd, gold][level]
   const light = [cyan, 0x69ffbe, 0xef85ff, 0xffdd6a][level]
@@ -791,12 +814,12 @@ function weapon(id, level) {
     drum(ink,0,.09,-end-.007,.043,.014,steel)
     drum(0x100c20,0,.09,-end-.013,.027,.011)
   }
-  return bake().geo
+  return bake(motion).geo
 }
 
 // A compact halligan axe. Extend the hot cutting edge along the swing
 // direction and mirror it when the user changes firing shoulders.
-function rescueAxe() {
+function rescueAxe(motion) {
   const { box, shell, drum, bake } = sculpt()
   drum(ink,0,0,-.346,.034,1.06,steel)
   drum(red,0,0,-.51,.04,.46)
@@ -815,7 +838,7 @@ function rescueAxe() {
     drum(gold,0,s*.077,-.823,.06,.017,enamel,origin,8)
     drum(cyan,0,s*.089,-.823,.03,.014,led,origin)
   }
-  return bake().geo
+  return bake(motion).geo
 }
 
 // Reveal a tapered sweep over the same 120° arc and 2.5 m range as the
@@ -847,15 +870,22 @@ function bladeTrail() {
   })
   const mesh = new THREE.Mesh(geo,material)
   mesh.name = 'Axe sweep'
-  function update(phase, direction, y) {
+  function update(phase, direction, y, plunge) {
     mesh.visible = phase>.17 && phase<.77
     if (!mesh.visible) return
     const first = Math.floor(segments*smoothstep(phase,.37,.77))
     const end = Math.ceil(segments*smoothstep(phase,.17,.51))
     const step = (stops.length-1)*6
     geo.setDrawRange(first*step,(end-first)*step)
-    mesh.scale.x = direction
-    mesh.position.y = y
+    // The same tapered sweep turns upright for a falling strike.
+    mesh.rotation.z = plunge ? PI*.5 : 0
+    if(plunge) {
+      mesh.scale.set(.495,.173*direction,.449)
+      mesh.position.set(.213*direction,1.079,-.149)
+    } else {
+      mesh.scale.set(direction,1,1)
+      mesh.position.set(0,y,0)
+    }
     material.opacity = 1-smoothstep(phase,.42,.77)
   }
   return { mesh, update }
@@ -868,6 +898,7 @@ const down = new V(0,-1,0), ledge = new V()
 const line = new V(), bend = new V(), leg = new V(), goal = new V()
 const basis = new THREE.Matrix4(), right = new V(), normal = new V()
 const inv = new THREE.Quaternion(), q = new THREE.Quaternion(), orient = new THREE.Quaternion()
+const parentPose = new THREE.Quaternion()
 const euler = new THREE.Euler(), swingPose = new THREE.Euler(0,0,0,'YXZ')
 
 function reach(drive,upper,lower,end,target,poleX,poleY,poleZ,rotation) {
@@ -887,8 +918,10 @@ function reach(drive,upper,lower,end,target,poleX,poleY,poleZ,rotation) {
   upper.quaternion.setFromUnitVectors(down,leg.normalize())
   leg.copy(line).multiplyScalar(h[6]-h[4]).sub(bend)
   q.setFromUnitVectors(down,leg.normalize())
-  lower.quaternion.copy(upper.quaternion).invert().multiply(q)
-  end.quaternion.copy(q).invert().multiply(rotation)
+  // Compose in scratch space. Writing a Bone quaternion also synchronizes
+  // its Euler angles, so commit only the final parent-relative rotations.
+  lower.quaternion.multiplyQuaternions(parentPose.copy(upper.quaternion).invert(),q)
+  end.quaternion.multiplyQuaternions(q.invert(),rotation)
 }
 
 let ranger, lightRanger, axe
@@ -899,14 +932,14 @@ const guns = []
  * Attach the Bloodshot backpack to pack and read muzzle in world space. */
 export function createHero(motion) {
   const drive=motion.allocate(0)
-  const { root, j, limbs } = rig(ranger ??= pilot())
+  const { root, j, limbs } = rig(ranger ??= pilot(motion))
   // Auto quality can change during an attack. Cache both resolutions
   // before play so the change is just a pointer swap on that frame.
-  lightRanger ??= pilot(true).geo
+  lightRanger ??= pilot(motion,true).geo
   if (!guns.length) {
     for (let level = 0; level <= 3; level++)
-      for (let id = 0; id < tips.length; id++) guns.push(weapon(id,level))
-    axe = rescueAxe()
+      for (let id = 0; id < tips.length; id++) guns.push(weapon(id,level,motion))
+    axe = rescueAxe(motion)
   }
   const trail = bladeTrail()
   root.add(trail.mesh)
@@ -924,13 +957,14 @@ export function createHero(motion) {
       shoulder, slide, sprinting, fall, land, dx, dz, acceleration, turn, load,
       grab, cut, recover, plant, rush, push, latch, transfer, across,
       draw, weapon:id, recoil, brace, kick, dive, slam, wallX, wallZ,
-      handoff, seat, flinch, strike, tuck:port } = drive.step(state,root,dt)
+      handoff, seat, flinch, strike, port } = drive.step(state,root,dt)
     const plunging = dive > 0 || state.slam > .5
     root.geometry = state.fast ? lightRanger : ranger.geo
     const armed = plunging || melee > 0 && melee < 1
     mesh.geometry = armed ? axe : guns[level*tips.length+id]
     mesh.scale.x = armed ? side : 1
-    trail.update(melee,side,1.09-.4*crouch)
+    const arc = slam ? .51+.8*(1-state.slam) : .17+.34*strike
+    trail.update(plunging ? arc : melee,side,1.09-.4*crouch,plunging)
     for (let i = 0; i < 3; i++) {
       j['pulse'+i].position.z = cooldown <= 8-4*i ? .116 : .11
       j['vital'+i].position.z = hp > i*100/3 ? .116 : .11
@@ -951,7 +985,7 @@ export function createHero(motion) {
       -.243*shoulder + swing*.191 - slide*.39*side - .19*dx*stride + .355*turn + .156*plant*side+side*transfer*(vault ? .761 : .272)+side*(.431*dive-.352*slam),
       .069*swing-.07*turn+.183*slide*side + .098*dx*rush-.183*transfer*side-.186*wallX*kick)
     inv.copy(pelvis.quaternion).invert()
-    for (const { s, thigh, shin, foot } of limbs) {
+    for (const { s, thigh, shin, foot, flap } of limbs) {
       const boot=drive.boots[s===-1 ? 0 : 1]
       const trailing = s===side
       const spread = .179 + .022*abs(dx)*stride + .064*plant + .041*crouch
@@ -998,6 +1032,13 @@ export function createHero(motion) {
       orient.premultiply(inv)
       reach(drive,thigh,shin,foot,goal,.19*s+slide*s*(trailing ? 1.16 : .169)+s*.61*transfer,
         slide*.8+transfer*.57,-1,orient)
+      // A trailing leg carries the coat out. A lifted knee leaves the
+      // panel behind, with the same gust that drives the scarf above it.
+      const following = .28 + .64*smoothstep(z,-.142,.267)
+      const gust = drive.cloth[s<0 ? 19 : 40]
+      q.setFromEuler(euler.set(-.136-.19*stride-.296*gust-.189*fall,
+        -.117*turnLag+.063*bank,s*(.063+.043*stride)))
+      flap.quaternion.slerpQuaternions(q,thigh.quaternion,following)
     }
 
     const lean = -.198 - .191*sprinting - .146*crouch + .483*slide + .26*pitch
@@ -1013,6 +1054,8 @@ export function createHero(motion) {
     j.head.rotation.set(-.171*latch + .61*pitch - .139*load + recoil*.042-.014*breath-.097*flinch-.23*dive+.18*slam,
       .048*swing - .055*load - .147*turn + .21*turnLag + .031*braced*sway,
       .068*load+.019*braced*breath)
+    j.aerial.rotation.set(.338 + .16*acceleration - .29*land - .136*recoil + .107*fall,
+      0,.071 + .17*turnLag + .11*flinch - .036*swing)
     // Interpolate the constrained six-link chains at the garment's uneven
     // stripe spacing. Align each row with its local tangent for a clean
     // highlight as the scarf rolls from edge-on to broadside.
@@ -1031,8 +1074,9 @@ export function createHero(motion) {
         normal.crossVectors(right,line).normalize()
         right.crossVectors(line,normal)
         basis.makeBasis(right,line,normal)
-        knot.quaternion.setFromRotationMatrix(basis)
-        knot.rotateY(.43*sin(t*5.7-4.4*hem[i]+s)+.26*turnLag)
+        q.setFromRotationMatrix(basis)
+        parentPose.setFromAxisAngle(down,-.43*sin(t*5.7-4.4*hem[i]+s)-.26*turnLag)
+        knot.quaternion.multiplyQuaternions(q,parentPose)
       }
     }
 
@@ -1063,7 +1107,7 @@ export function createHero(motion) {
       leg.set(0,-.041,-.16 + .086*recoil + .069*load + .084*max(0,pitch))
       goal.add(leg.applyQuaternion(orient))
     }
-    gun.quaternion.copy(inv).multiply(orient)
+    gun.quaternion.multiplyQuaternions(inv,orient)
     gun.position.copy(goal).applyQuaternion(inv)
     if (mantle>0) {
       // Short vaults leave the weapon in the trigger hand. On a full
@@ -1126,7 +1170,7 @@ export function createHero(motion) {
 
 // Briar, Skitter, and Graft. The three infections share a rig but differ
 // in posture, silhouette, armor, rhythm, and the color of their spores.
-function infected(kind, coarse) {
+function infected(kind, coarse, motion) {
   const { joint, shell, oval, panel, bake } = sculpt(coarse,coarse)
   const heavy = kind===2, quick = kind===1, worker = kind===0
   const skin = [0x55aa84,0x9672cb,0x985968][kind]
@@ -1164,18 +1208,29 @@ function infected(kind, coarse) {
       [.424,.026,.044,x*1.111,-.107,leaf],[.492,.006,.019,x*1.221,-.055]],rubber,7)
     shell(leaf,[[.249,.006,.006,x*.347,-.202],[.31,.046,.031,x*.591,-.193],
       [.354,.079,.039,x*.759,-.162],[.453,.066,.061,x*.946,-.108],
-      [.541,.005,.009,x*1.109,-.011]],rubber,7)
+      [.541,.005,.009,x*1.109,-.011]],wax,7)
+    if(!coarse) {
+      // Overlapping ribs cup the glowing core. The lower pair emerges
+      // from the waist, leaving a dark gap between successive ridges.
+      for(let i=0;i<3;i++) {
+        const y=.087+.054*i
+        shell(leaf,[[y,.004,.007,x*(.09+i*.044),-.146],
+          [y+.046,.031,.026,x*(.35+i*.068),-.157,i===1 ? skin : bark],
+          [y+.094,.039,.027,x*(.69+i*.067),-.112],
+          [y+.143,.004,.009,x*(.79+i*.088),-.036,leaf]],wax,6)
+      }
+    }
     if (quick) {
       // Paired sickle fins extend off the back in the direction of travel.
       shell(bloom,[[0,.061,.081],[.137,.082,.152,.071*s,.121],
-        [.223,.061,.131,.166*s,.296,leaf],[.313,.004,.022,.36*s,.479]],rubber,7,[s*.123,.343,.082])
+        [.223,.061,.131,.166*s,.296,leaf],[.313,.004,.022,.36*s,.479]],wax,7,[s*.123,.343,.082])
       if(!coarse) shell(bark,[[0,.043,.083],[.139,.064,.095,.082*s,.186],
         [.143,.009,.016,.274*s,.466,skin]],rubber,6,[s*.102,.227,.034])
     } else if(heavy) {
       // Woody ridges run from the spine into the raised shoulders.
       shell(bloom,[[.297,.065,.116,.27*s],[.414,.199,.201,.308*s],
         [.532,.175,.158,.33*s,.059],[.631,.098,.113,.406*s,.119,leaf],
-        [.751,.005,.013,.528*s,.139]],rubber,9)
+        [.751,.005,.013,.528*s,.139]],wax,9)
       shell(bark,[[.298,.066,.117,.186*s,.109],[.529,.14,.153,.251*s,.138],
         [.641,.11,.122,.287*s,.137],[.826,.007,.014,.221*s,.053,bloom]],rubber,8)
     } else if(s===-1) {
@@ -1183,7 +1238,7 @@ function infected(kind, coarse) {
       for(let i=-1;i<=1;i++) {
         shell(bloom,[[0,.067,.079],[.113,.081,.104,-.069,.106*i],
           [.187,.067,.079,-.141,.145*i,citrus],
-          [.31-.087*i,.005,.014,-.249-.073*i,.279*i]],rubber,7,[s*.256,.409,.035])
+          [.31-.087*i,.005,.014,-.249-.073*i,.279*i]],wax,7,[s*.256,.409,.035])
       }
     } else {
       shell(bark,[[0,.046,.066],[.092,.069,.114,.053,.081],
@@ -1205,7 +1260,7 @@ function infected(kind, coarse) {
     if (!coarse && split) oval(pit,.075,.014,-.216,.009,.023,.006,rubber,[0,-.39,.18],6)
     shell(leaf,[[-.043,.003,.014,.019*s,-.201],[.044,.023,.019,.036*s,-.2],
       [.088,.064,.046,.091*s,-.154],[.139,.042,.047,.157*s,-.085],
-      [.194,.006,.017,.194*s,-.029]],rubber,7)
+      [.194,.006,.017,.194*s,-.029]],wax,7)
     // Cheek spikes frame the gaping jaw and keep the face distinct
     // from the mass of taller foliage behind it.
     shell(skin,[[-.155,.003,.008,.091*s,-.164],[-.081,.034,.029,.127*s,-.147],
@@ -1220,10 +1275,10 @@ function infected(kind, coarse) {
       shell(bloom,[[0,.074,.081],[.079,.091,.082,.044*s,.016],
         [.157,.071,.073,.102*s,.069,split ? citrus : leaf],
         [split ? .139 : quick ? .182 : .221,.006,.012,tip*s,quick ? .276 : .148]],
-        rubber,8,[s*.102,.056,-.032])
+        wax,8,[s*.102,.056,-.032])
       if(quick || split)
         shell(bloom,[[0,.054,.043],[.077,.065,.081,.119*s,.061],
-          [.09,.006,.018,.252*s,.174,leaf]],rubber,6,[s*.133,-.061,-.006])
+          [.09,.006,.018,.252*s,.174,leaf]],wax,6,[s*.133,-.061,-.006])
     }
     if(!coarse) for(let i=0;i<3;i++) {
       const x=(.015+i*.031)*s
@@ -1241,7 +1296,7 @@ function infected(kind, coarse) {
   for(const s of sides) {
     joint('petal'+s,'head',s*.097,.088,-.019)
     shell(bloom,[[0,.038,.041],[.084,.061,.059,.047*s,-.026],
-      [.137,.049,.042,.092*s,-.019,leaf],[.204,.003,.004,.179*s,.022]],rubber,6)
+      [.137,.049,.042,.092*s,-.019,leaf],[.204,.003,.004,.179*s,.022]],wax,6)
     if(!coarse) shell(eyes,[[.015,.008,.013,.018*s,-.043],[.084,.021,.019,.053*s,-.075],
       [.156,.002,.003,.125*s,-.034]],led,5)
   }
@@ -1268,7 +1323,7 @@ function infected(kind, coarse) {
       [.11,radius*.468,radius*.574,0,0,skin]],rubber,9)
     if(heavy || outer) {
       shell(bloom,[[0,radius*.697],[.113,radius*.777,radius*.709,.083*s],
-        [.196,.007,.012,.177*s,.071,leaf]],rubber,7,[s*radius*.96,-.011,.032])
+        [.196,.007,.012,.177*s,.071,leaf]],wax,7,[s*radius*.96,-.011,.032])
       if(!coarse) for(const r of sides)
         shell(ember,[[-.046,.003,.009],[.008,.032,.019,.019*s],
           [.088,.004,.011,.048*s,.044]],led,5,[s*(.068+.042*r),-.067,-radius*1.364+.017*r])
@@ -1281,35 +1336,46 @@ function infected(kind, coarse) {
       shell(leaf,[[-.337,.004,.007,.009*s,-.046],[-.226,radius*.49,radius*.41,.012*s,-radius],
         [-.115,radius*.661,radius*.619,.03*s,-radius],
         [.022,radius*.354,radius*.461,.064*s,-.019],[.121,.004,.016,.096*s,.112]],
-        rubber,7,[radius*.706*s,0,0])
+        wax,7,[radius*.706*s,0,0])
     if(!coarse)
       shell(ember,[[-.319,.004,.006,0,-radius],[-.213,.022,.018,0,-radius*1.374],
         [-.084,.005,.007,.023*s,-radius*1.14]],led,6)
     joint('hand'+s,'lower'+s,0,-.327,0)
     shell(skin,[[-.133,radius*.733,radius*.708,0,-.013],[-.093,radius*1.143,radius*.992],
       [-.02,radius*.968,radius*.911],[.029,radius*.603,radius*.546]],textile,8)
+    if(!coarse) shell(leaf,[[-.212,.004,.007,-.032*s,-.174],
+      [-.154,radius*.31,radius*.32,-radius*.86*s,-.123],
+      [-.09,radius*.51,radius*.41,-radius*.87*s,-.055],
+      [-.048,.006,.01,-radius*.45*s,-.031]],wax,6)
+    joint('claw'+s,'hand'+s,0,-.071,0)
     for(let i=-1;i<=1;i++) {
       if(coarse && !i) continue
       const reach=quick ? .347 : heavy ? .246 : .212
       shell(heavy ? gold : leaf,[[-reach+.023*abs(i),.004,.009,.051*i,-.127],
         [-reach*.721,radius*.31,radius*.28,.043*i,-.067],
         [-.062,radius*.451,radius*.472,.022*i,-.019],[.004,.023,.031]],
-        enamel,6,[i*radius*.667,-.071,0])
+        wax,6,[i*radius*.667,0,0])
     }
     joint('thigh'+s,'pelvis',s*(heavy ? .148 : .101),0,0)
-    shell(skin,[[-.42,.067,.067],[-.304,.084,.09],[-.184,.103,.116],[-.029,.114,.119],[.043,.086,.098]],textile,8)
+    shell(bark,[[-.42,.067,.067],[-.304,.084,.09,0,0,skin],[-.184,.103,.116],
+      [-.029,.114,.119],[.043,.086,.098,0,0,bark]],textile,8)
     if (!coarse) shell(bark,[[-.308,.014,.019,.069*s,-.068],[-.219,.078,.092,.058*s,-.036],
       [-.133,.083,.117,.061*s,-.026],[-.031,.059,.098,.039*s]],rubber,7)
     joint('shin'+s,'thigh'+s,0,-.411,0)
-    shell(bark,[[-.404,.063,.077],[-.247,.081,.09,0,.019],[-.147,.102,.106,0,.038],[.053,.079,.087]],textile,9)
+    shell(bark,[[-.404,.063,.077],[-.305,.07,.074,0,.008],[-.247,.081,.09,0,.019,skin],
+      [-.147,.102,.106,0,.038,bark],[.053,.079,.087]],textile,9)
+    if(!coarse) shell(leaf,[[-.35,.005,.007,.038*s,-.048],
+      [-.245,.031,.044,.071*s,-.026,bark],[-.167,.041,.052,.087*s,.045],
+      [-.082,.004,.012,.142*s,.148,leaf]],wax,6)
     if (!coarse) shell(leaf,[[-.177,.006,.009,.041*s,-.071],[-.065,.047,.048,0,-.082],
-      [.019,.067,.043,0,-.076],[.084,.007,.016,.039*s,-.121]],rubber,7)
+      [.019,.067,.043,0,-.076],[.084,.007,.016,.039*s,-.121]],wax,7)
     joint('foot'+s,'shin'+s,0,-.398,0)
     shell(bark,[[-.107,.114,.181,0,-.065],[-.052,.099,.166,0,-.064],[.053,.081,.106]],textile,9)
     if (!coarse) for (const r of sides)
-      shell(leaf,[[-.103,.047,.087,0,-.031],[-.03,.036,.042]],enamel,6,[r*.056,0,-.157])
+      shell(leaf,[[-.102,.006,.01,0,-.15],[-.075,.046,.081,0,-.058],
+        [-.008,.023,.042,0,.016,bark]],wax,6,[r*.056,0,-.147])
   }
-  return bake()
+  return bake(motion)
 }
 
 const strains = []
@@ -1319,7 +1385,7 @@ let serial = 0
  * plus camera distance in metres. All animation deltas are in seconds. */
 export function createEnemy(kind, motion) {
   const { near, far } = strains[kind] ??= {
-    near: infected(kind,false), far: infected(kind,true)
+    near: infected(kind,false,motion), far: infected(kind,true,motion)
   }
   const { root, j, limbs, caster } = rig(near)
   const heavy = kind === 2, quick = kind === 1
@@ -1332,27 +1398,32 @@ export function createEnemy(kind, motion) {
   const rhythm = (heavy ? 2.59 : quick ? 6.45 : 3.31) * (1+seed*.45)
   const limp = kind===0 ? .32*lead : 0
   const drive = motion.allocate(kind+1,seed)
-  let debt = 0, fresh = true
+  const interval = 1/24
+  let debt = 0, due = 0, distant = false
   function reset(){
     drive.reset()
     root.skeleton.cut()
     debt=0
-    fresh=true
+    due=0
+    distant=false
   }
 
   function update(state, dt) {
     const { hit = 0, attack = 0, death = 0, distance = 0 } = state
-    const farAway = distance > 11*scale
-    root.geometry = farAway ? far.geo : near.geo
+    // Keep the current detail through small camera oscillations.
+    distant = distance > (distant ? 10.5 : 11.5)*scale
+    root.geometry = distant ? far.geo : near.geo
     caster.castShadow = distance < 19*scale
     root.material = hit > .58 ? impact : attack > .28 && attack < .71 ? warn : regular
     debt += dt
-    if (!fresh && farAway && !hit && !attack && !death && !state.stagger && debt < 1/24) return
+    const throttle = distant && !hit && !attack && !death && !state.stagger
+    if (throttle && debt < due) return
     const {time:t, stride, sway, swing:weight, bob, wind, slash, bite, lash,
       buckle, collapse, toss, stagger, flinch} = drive.step(state,root,debt)
-    // Always present a fresh pose on reuse, even at distant update rates.
-    debt = fresh && farAway ? seed/24 : 0
-    fresh = false
+    // Never skip the initial frame or add a seed offset to elapsed time.
+    // Preserve fractional time so 60 Hz presentation averages 24 Hz poses.
+    due = !throttle ? 0 : due ? max(.001,due+interval-debt) : seed*interval
+    debt = 0
     const twitch = sin(t*rhythm)
     const roll = cos(t*rhythm*.61)
     const breath = .014*twitch+.006*roll
@@ -1377,7 +1448,7 @@ export function createEnemy(kind, motion) {
     j.petal1.rotation.z = -unfurl
     j.sac.scale.setScalar(.23+1.52*toss*(1-lash)*(1-smoothstep(attack,.655,.71)))
     inv.copy(pelvis.quaternion).invert()
-    for (const { s, upper, lower, hand, thigh, shin, foot } of limbs) {
+    for (const { s, upper, lower, hand, claw, thigh, shin, foot } of limbs) {
       const leading = s === lead
       const sweep = -s*sway
       // The runner sweeps both sickles out before a two-handed lunge.
@@ -1397,6 +1468,8 @@ export function createEnemy(kind, motion) {
       hand.rotation.set((heavy ? .019 : -.342)+.19*roll-.33*wind+.286*lash,
         s*(.137+.291*weight-.52*lash),s*(.15*twitch+.34*wind-.33*lash))
 
+      // Uncurl during anticipation, then hook the talons as the jaw closes.
+      claw.rotation.x = (heavy ? .37 : .14)+.155*twitch-.56*wind+.61*lash+.44*collapse
       const boot=drive.boots[s<0 ? 0 : 1]
       goal.set(boot.x,boot.y+collapse*.061+stagger*(leading ? .131 : .062),
         boot.z+.172*s*lead*slash-.426*buckle+.193*s*lead*stagger)

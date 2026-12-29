@@ -8,7 +8,7 @@ export async function createMotion(code) {
   const result=await WebAssembly.instantiate(code)
   const e=(result.instance ?? result).exports
   e.__wasm_call_ctors?.()
-  if (typeof e.motion !== 'function') throw Error('Missing Blood motion kernel')
+  if (typeof e.motion !== 'function' || typeof e.suit !== 'function') throw Error('Missing Blood motion kernel')
 
   // The actor pool retains its packets. Rebind all views if allocating
   // a new character grew Wasm memory after an earlier rig was initialized.
@@ -122,7 +122,7 @@ export async function createMotion(code) {
         pose.handoff=out[38]
         pose.seat=out[39]
         pose.strike=out[48]
-        pose.tuck=out[49]
+        pose.port=out[49]
       }
       for(let i=0;i<2;i++) {
         const j=bootStart+6*i, b=boots[i]
@@ -147,5 +147,40 @@ export async function createMotion(code) {
     }
     return { step, solve, boots, reset, get cloth(){return cloth} }
   }
-  return { allocate }
+
+  // Shell boundaries are ordered by vertex and paired with their joint
+  // IDs. Positions are still in bind space here, including the long scarf.
+  function finish(pos,faces,parts,rgb) {
+    const n=16384, maxParts=1024
+    if(pos.length>3*n || faces.length>6*n || parts.length>2*maxParts) {
+      throw Error('Costume exceeds Bloodshot mesh budget')
+    }
+    if(pos.length%3 || faces.length%3 || rgb.length!==pos.length || parts.length%2 || parts[0]!==0) {
+      throw Error('Invalid costume mesh layout')
+    }
+    for(let i=0;i<parts.length;i+=2) {
+      if(parts[i]>=pos.length/3 || i && parts[i]<=parts[i-2]) throw Error('Invalid panel boundary')
+    }
+    const bytes=(13*n+2*maxParts)*4
+    const base=e.blood_alloc(bytes,16)
+    if(!base) throw Error('Could not allocate costume mesh buffer')
+    try {
+      new Float32Array(e.memory.buffer,base,pos.length).set(pos)
+      new Uint32Array(e.memory.buffer,base+7*n*4,faces.length).set(faces)
+      new Uint32Array(e.memory.buffer,base+13*n*4,parts.length).set(parts)
+      e.suit(base,pos.length/3,faces.length,parts.length/2)
+      // Mesh construction can grow the heap.
+      const normals=new Float32Array(e.memory.buffer,base+3*n*4,pos.length)
+      const shade=new Float32Array(e.memory.buffer,base+6*n*4,pos.length/3)
+      const out=new Int16Array(pos.length)
+      for(let i=0;i<normals.length;i++) {
+        out[i]=Math.round(normals[i]*32767)
+        rgb[i]*=shade[Math.floor(i/3)]
+      }
+      return out
+    } finally {
+      e.blood_free(base,bytes)
+    }
+  }
+  return { allocate, finish }
 }

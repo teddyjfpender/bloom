@@ -8,9 +8,9 @@ const bytes = readFileSync(new URL('../studio/studio.wasm',import.meta.url))
 const motion = await createMotion(await WebAssembly.compile(bytes))
 const near=(a,b,e=1e-5)=>assert.ok(Math.abs(a-b)<e,`${a} != ${b}`)
 
-test('every motion packet offset agrees with the Blood ABI',()=>{
+test('pose and costume packet sizes agree with the Blood ABI',()=>{
   const src=readFileSync(new URL('../studio/motion.blood',import.meta.url),'utf8')
-  const words={f32:1}
+  const words={f32:1,u32:1}
   for(const [,type,fields] of src.matchAll(/@repr\(C\)[^{]*?pub struct (\w+) \{([^}]*)\}/g)){
     words[type]=0
     for(const [,child,n=1] of fields.matchAll(/\w+: \[?(\w+)(?:; (\d+))?/g)){
@@ -18,8 +18,8 @@ test('every motion packet offset agrees with the Blood ABI',()=>{
       words[type]+=words[child]*n
     }
   }
-  assert.deepEqual(words,{f32:1, MotionInput:34, MotionPose:50, MotionBoot:6, MotionHinge:8,
-    ClothPoint:3, MotionPlant:4, MotionDrive:66, MotionPacket:212})
+  assert.deepEqual(words,{f32:1, u32:1, MotionInput:34, MotionPose:50, MotionBoot:6, MotionHinge:8,
+    ClothPoint:3, MotionPlant:4, MotionDrive:66, MotionPacket:212, SuitPacket:215040})
 })
 
 test('Bloodshot two-bone solver softens extension and preserves both link lengths',()=>{
@@ -114,4 +114,18 @@ test('weapon exchange, recoil, magazine seating and ground strikes follow the ac
   near(land.strike,1)
   for(let i=0;i<4;i++) step({slam:.8})
   assert.ok(land.land>.96)
+})
+
+test('Bloodshot bakes crevice shade only between panels sharing a rigid attachment',()=>{
+  const pos=[0,0,0, .01,0,0, 0,.01,0, -.1,-.1,.003, .1,-.1,.003, 0,.1,.003]
+  const indices=[0,1,2,3,4,5]
+  const rgb=new Float32Array(pos.length).fill(1)
+  const normals=motion.finish(pos,indices,[0,1,3,1],rgb)
+  assert.ok(rgb[0]<.72 && rgb[0]>.6)
+  assert.equal(normals[2],32767)
+  rgb.fill(1)
+  motion.finish(pos,indices,[0,1,3,2],rgb)
+  assert.ok(rgb.every(x=>x===1))
+  assert.throws(()=>motion.finish(pos,indices,[0,1,7,2],rgb),/boundary/)
+  assert.throws(()=>motion.finish(new Float32Array(49155),indices,[0,1],rgb),/budget/)
 })
