@@ -3,6 +3,7 @@ import * as T from 'three'
 const { clamp, damp } = T.MathUtils
 
 import { createCarriage } from './studio/mount.js'
+import { movingShadows } from './shadows.js'
 import { optics } from './optics.js'
 import { skyDome, lighting, staticSun, squall } from './daylight.js'
 export { colorPipeline } from './daylight.js'
@@ -30,6 +31,7 @@ export function createView(canvas, assets) {
   sun.shadow.normalBias = .038
   sun.shadow.radius = 1.24
   sun.shadow.autoUpdate = false
+  const fit=movingShadows(sun,uniforms)
   const rain = squall(assets,uniforms)
   scene.add(sky, sun, rain)
 
@@ -61,7 +63,7 @@ export function createView(canvas, assets) {
   const daySun = sun.color.clone(), nightSun = new T.Color(0xff8559)
   const rainFog = new T.Color(0x425c9a), rainKey = new T.Color(0x708ddc)
   let dusk=0
-  function render(time,frameTime,playing,wave=1,angle=0) {
+  function render(time,frameTime,playing,wave=1,angle=0,casters) {
     dusk = wave===1 ? 0 : damp(dusk,(wave-1)*.25,1.1,Math.min(.1,frameTime))
     uniforms.evening.value = dusk
     sun.color.lerpColors(daySun,nightSun,dusk)
@@ -85,6 +87,7 @@ export function createView(canvas, assets) {
     }
     const hz = scale<=.73 ? 24 : quality==='high' ? 120 : 60
     if (lastShadow < 0 || time-lastShadow >= 1/hz-.001) {
+      if(casters) fit(casters)
       sun.shadow.needsUpdate = true
       lastShadow = time
     }

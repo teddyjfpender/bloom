@@ -222,7 +222,7 @@ async function run() {
       repair.hidden=!sim.repair.active
       climb.hidden=!p.canMantle
     }
-    view.render(time,elapsed,playing(),p.wave,boom.shutter)
+    view.render(time,elapsed,playing(),p.wave,boom.shutter,sim)
     if (!intro) {
       frames++
       sample+=elapsed

@@ -80,7 +80,10 @@ export function staticSun(renderer,scene,uniforms) {
   const map=shadow.depthTexture
   map.compareFunction=T.LessEqualCompare
   map.minFilter=map.magFilter=T.LinearFilter
-  const depth=new T.MeshDepthMaterial({side:T.DoubleSide,colorWrite:false})
+  // BasicDepthPacking writes 1-depth to the existing R8 attachment.
+  // Use that low-precision distance for penumbra size only. Depth
+  // comparisons still use the independent full-precision hardware map.
+  const depth=new T.MeshDepthMaterial({side:T.DoubleSide})
   const hidden=[]
   const fixed=[]
   scene.traverseVisible(o=>{
@@ -98,7 +101,7 @@ export function staticSun(renderer,scene,uniforms) {
       originals.set(mesh,m)
       if (m.map && m.alphaTest) {
         if (!masks.has(m)) masks.set(m,new T.MeshDepthMaterial({
-          side:T.DoubleSide,colorWrite:false,map:m.map,alphaTest:m.alphaTest
+          side:T.DoubleSide,map:m.map,alphaTest:m.alphaTest
         }))
         mesh.material=masks.get(m)
       } else mesh.material=depth
@@ -116,6 +119,7 @@ export function staticSun(renderer,scene,uniforms) {
   }
   for(const o of fixed) o.castShadow=false
   uniforms.stationDepth.value=map
+  uniforms.blocker.value=shadow.texture
   uniforms.stationMatrix.value.multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse)
   return shadow
 }
@@ -124,6 +128,7 @@ export function lighting(assets) {
   return {
     atmosphere:{value:assets.sky}, toSun:{value:assets.sun}, evening:{value:0}, storm:{value:0},
     stationDepth:{value:null}, stationMatrix:{value:new T.Matrix4()},
+    blocker:{value:null}, shadowStep:{value:new T.Vector2()},
     transport:{value:null}, irradiance:{value:null}, bent:{value:null},
     mirrors:{value:null}, economy:{value:false}, wind:{value:0},
     lastCamera:{value:new T.Matrix4()}, trackPose:{value:false},
@@ -163,18 +168,26 @@ const lookup = skySample+visibility+`
   uniform sampler2D cloudCover;
   uniform float wind;
   uniform bool economy;
+  uniform sampler2D blocker;
+  uniform vec2 shadowStep;
   float movingShadow(highp sampler2DShadow depth,vec4 p){
     vec3 q=p.xyz/p.w;
     q.z-=.00025;
     if(any(greaterThan(abs(q.xy-.5),vec2(.499)))) return 1.;
-    return texture(depth,q);
+    if(economy) return texture(depth,q);
+    vec3 o=vec3(shadowStep*vec2(.88,.39),0.);
+    vec3 v=vec3(shadowStep*vec2(-.39,.88),0.);
+    return .25*(texture(depth,q+o)+texture(depth,q-o)+texture(depth,q+v)+texture(depth,q-v));
   }
   float sunMask(vec3 p, vec3 n){
     vec3 q=(stationMatrix*vec4(p+.042*n,1.)).xyz*.5+.5;
     if(any(greaterThan(abs(q.xy-.5),vec2(.499)))) return 1.;
     q.z-=.00024;
     if(economy) return texture(stationDepth,q);
-    vec3 o=vec3(.000342,.000156,0.);
+    // Tight contact at the caster, a wider filter under hanging foliage.
+    // The derivative-free blocker lookup is bilinear at depth boundaries.
+    float gap=(texture2D(blocker,q.xy).r + q.z - 1.)*109.;
+    vec3 o=vec3(.000219,.000100,0.)*(1.+1.95*smoothstep(.16,5.5,gap));
     return .25*(texture(stationDepth,q+o)+texture(stationDepth,q-o)
       +texture(stationDepth,q+vec3(o.y,-o.x,0.))+texture(stationDepth,q-vec3(o.y,-o.x,0.)));
   }
