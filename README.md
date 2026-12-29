@@ -15,6 +15,8 @@ npm start
 
 Open [localhost](http://127.0.0.1:47935/). Choose **Clear** for daylight or **Squall** for a rainstorm, then select **Play solo**. If pointer capture is blocked, drag to turn or use the arrow keys. Touch controls work best in landscape. Pause to change graphics quality or weather. Only the best score is stored locally.
 
+For a **single-file offline build**, run `npm run build:offline` after installing dependencies. Open `dist/Bloom-Momentum.html` directly in a current desktop Chromium browser. It contains the station, equipment, Three.js, the workers and both Blood modules. The offline build includes only Afterglow. It needs WebGL 2, import maps, Blob workers and gzip decompression streams.
+
 | Action | Controls |
 |---|---|
 | Move, sprint, jump | WASD, Shift, Space |

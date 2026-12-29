@@ -55,6 +55,15 @@ git diff --stat -- '*.wasm'
 
 [build.sh](studio/build.sh) fetches the pinned Bloodshot revision into the ignored toolchain directory, or reads an existing checkout with `BLOODSHOT_ROOT=/path/to/bloodshot`. It selects complete declarations by line ranges at that exact commit. This avoids the native film host's UI, video and platform libraries. The selected code uses a locally supplied scalar clamp in place of the UI helper. The extracted color functions share the generated module's namespace. When updating the pin, review the extraction ranges and [MIT notice](studio/BLOODSHOT-LICENSE.txt) together. The build passes an explicit temporary database to Blood. The temporary source directory and its compiler cache leave together, even after a failed compilation. Keep the two Wasm modules alongside their sources. Both rebuilt byte-for-byte here using Blood 0.0.23 and LLVM 19.
 
+### Single-file export
+
+```sh
+npm run build:offline
+OFFLINE=1 WIDTH=512 HEIGHT=288 QUALITY=high FRAME_OUT=/tmp/offline.webp npm run test:browser
+```
+
+The offline packer reads the same public allowlist as the site, embeds the two Wasm binaries and packages the source modules as one gzip archive. The file reconstructs an in-memory import map. A local file can have an opaque origin, so the worker and its generator are combined in a single Blob. The offline browser test opens the file directly with network access disabled and rejects HTTP requests. See the next section for the optional Playwright setup.
+
 ## Reproducing measurements
 
 ```sh

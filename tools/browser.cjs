@@ -6,13 +6,15 @@ const assert = require('node:assert/strict')
 const { mkdirSync, writeFileSync } = require('node:fs')
 const { once } = require('node:events')
 const { join } = require('node:path')
+const { pathToFileURL } = require('node:url')
 const env = process.env
 const takes = require('./takes.cjs')
 if(env.TAKE) assert.ok(Object.hasOwn(takes,env.TAKE),'Unknown take')
 const width = +(env.WIDTH || 1280), height = +(env.HEIGHT || 720)
 const count = +(env.FRAMES || 120), quality = env.QUALITY || 'high'
 const touch = env.TOUCH === '1'
-const server = spawn(process.execPath,[join(__dirname,'../serve.js')],{
+const offline = env.OFFLINE==='1'
+const server = offline ? null : spawn(process.execPath,[join(__dirname,'../serve.js')],{
   env:{ ...env, PORT:0 }, stdio:['ignore','pipe','inherit']
 })
 
@@ -39,8 +41,8 @@ async function startRun(page) {
 }
 
 async function main() {
-  const [line] = await once(server.stdout,'data')
-  const url = new URL(String(line).trim())
+  const url = offline ? pathToFileURL(join(__dirname,'../dist/Bloom-Momentum.html'))
+    : new URL(String((await once(server.stdout,'data'))[0]).trim())
   console.log('Testing',url.href)
   const browser = await chromium.launch({
     executablePath:env.CHROMIUM || undefined,
@@ -50,6 +52,10 @@ async function main() {
   try {
     const page = await browser.newPage({viewport:{width,height},hasTouch:touch,isMobile:touch})
     const errors=[]
+    if(offline) {
+      await page.context().setOffline(true)
+      page.on('request',r=>{if(/^https?:/.test(r.url())) errors.push('External request '+r.url())})
+    }
     page.on('crash',()=>{console.error('Chromium renderer crashed');page.close().catch(()=>{})})
     page.on('pageerror',e=>{console.error(e);errors.push(e.message)})
     page.on('console',m=>{if (m.type()==='error') { console.error(m.text()); errors.push(m.text()) }})
@@ -355,4 +361,4 @@ async function main() {
     console.log('Browser smoke passed')
   } finally { await browser.close() }
 }
-main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.kill())
+main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server?.kill())
