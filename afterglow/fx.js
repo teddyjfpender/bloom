@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { sparkBatch } from './studio/particles.js'
 
 // Short, non-musical cues. Reuse the noise buffer for every weapon and
 // compress overlapping transients during a close-range fight.
@@ -72,7 +73,7 @@ export function audioBus() {
 
 const V = T.Vector3
 const dye = new T.Color(), temp = new T.Object3D()
-const max = 384, along = new V(0,1,0), dir = new V(), tip = new V()
+const along = new V(0,1,0), dir = new V(), tip = new V()
 const paints = [0xffd559,0xff8940,0x56ffff,0x96ffbe]
 function pool(scene, geometry, material, size) {
   const mesh = new T.InstancedMesh(geometry,material,size)
@@ -102,7 +103,7 @@ export function uploadInstances(batch) {
   }
 }
 
-export function effects(scene, kit, hero, sim, cover) {
+export function effects(scene, kit, hero, sim, cover, code) {
   // Windborne seeds. The Bloodshot field supplies an independent phase and
   // height per seed. One static buffer and one clock feed the vertex shader.
   const seeds = new Float32Array(256*3)
@@ -139,8 +140,7 @@ export function effects(scene, kit, hero, sim, cover) {
     })
   )
   scene.add(dust)
-  const bright = new T.MeshBasicMaterial({toneMapped:false, fog:false})
-  const sparks = pool(scene, new T.OctahedronGeometry(1),bright,max)
+  const sparks=sparkBatch(scene,code), spray=sparks.spray
   const rays = pool(scene,new T.CylinderGeometry(.003,.007,1,5),new T.MeshBasicMaterial({
     transparent:true,opacity:.92,fog:false,depthWrite:false,blending:T.AdditiveBlending
   }),36)
@@ -240,25 +240,8 @@ export function effects(scene, kit, hero, sim, cover) {
   g.fillRect(0,0,64,64)
   const contacts = pool(scene,new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
     new T.MeshBasicMaterial({ map:new T.CanvasTexture(gradient),transparent:true,depthWrite:false }),80)
-  const parts = Array.from({length:max},()=>({pos:new V(),vel:new V(),life:0}))
   const lines = Array.from({length:36},()=>({a:new V(),b:new V(),life:0}))
-  let next = 0, tracer = 0, shockAge = 1
-  function spray(e,n,color,power) {
-    for (let i=0; i<n; i++) {
-      const particle = parts[next++%max]
-      particle.pos.set(e.x,e.y,e.z)
-      particle.vel.set(Math.random()-.5, Math.random()-.16, Math.random()-.5).multiplyScalar(power)
-      if(e.nx || e.ny || e.nz){
-        const v=particle.vel
-        const lift=Math.abs(v.x*e.nx+v.y*e.ny+v.z*e.nz)+power*.25
-        v.x+=lift*e.nx
-        v.y+=lift*e.ny
-        v.z+=lift*e.nz
-      }
-      particle.life = .16+Math.random()*.4
-      particle.color = i%4 ? color : 0xfff5c9
-    }
-  }
+  let tracer = 0, shockAge = 1
   function event(e) {
     if (e.type==='shot' || e.type==='pierce') {
       const ray = lines[tracer++%lines.length]
@@ -314,7 +297,7 @@ export function effects(scene, kit, hero, sim, cover) {
       flare.scale.setScalar(.15+.043*flame.intensity)
     }
     dust.material.uniforms.clock.value=time
-    sparks.count = rays.count = contacts.count = 0
+    rays.count = contacts.count = 0
     temp.rotation.set(0,0,0)
     const p=sim.player
     let h=0
@@ -355,19 +338,7 @@ export function effects(scene, kit, hero, sim, cover) {
       if(dt>0) spray(s,1,0xff574a,1.1)
     }
     uploadInstances(spores)
-    for (const part of parts) if (part.life>0) {
-      temp.position.copy(part.pos)
-      const length=part.vel.length()
-      temp.scale.setScalar(Math.min(.024,.072*part.life))
-      temp.scale.y*=1.+length*1.3
-      temp.quaternion.setFromUnitVectors(along,dir.copy(part.vel).normalize())
-      put(sparks,part.color)
-      part.vel.y-=dt*11
-      part.pos.addScaledVector(part.vel,dt)
-      part.life-=dt
-      if (part.pos.y<0) part.life=0
-    }
-    uploadInstances(sparks)
+    sparks.update(dt)
     for (const r of lines) if (r.life>0) {
       dir.subVectors(r.b,r.a)
       const fraction=Math.min(1,r.life/.055)
@@ -385,16 +356,14 @@ export function effects(scene, kit, hero, sim, cover) {
     shockAge+=dt
   }
   function reset() {
-    for (const p of parts) p.life=0
+    sparks.reset()
     for (const r of lines) r.life=0
     flame.intensity=0
     shockAge=1
   }
   // Allocate instance colors before compiling. Otherwise the first shot
   // changes the shader variant even if the material was already visited.
-  sparks.setColorAt(0,dye)
   rays.setColorAt(0,dye)
-  sparks.instanceColor.setUsage(T.DynamicDrawUsage)
   rays.instanceColor.setUsage(T.DynamicDrawUsage)
   return { event, update, reset }
 }

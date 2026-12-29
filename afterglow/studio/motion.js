@@ -1,8 +1,8 @@
-// One isolated studio instance per game. The ABI has 32 input words,
-// 48 pose channels, two six-word ankle targets, one eight-word IK scratch
+// One isolated studio instance per game. The ABI has 34 input words,
+// 50 pose channels, two six-word ankle targets, one eight-word IK scratch
 // slot, 14 scarf points and 66 words of persistent drive/cloth state.
-const poseStart=32, bootStart=80, hingeStart=92, clothStart=100
-const words=208
+const poseStart=34, bootStart=84, hingeStart=96, clothStart=104
+const words=212
 
 export async function createMotion(code) {
   const result=await WebAssembly.instantiate(code)
@@ -27,6 +27,8 @@ export async function createMotion(code) {
     function reset() {
       bind()
       data.fill(0)
+      data[12]=seed<.5 ? -1 : 1
+      data[31]=seed
     }
     reset()
 
@@ -37,33 +39,37 @@ export async function createMotion(code) {
       data[2]=root.position.z
       data[3]=root.rotation.y
       data[4]=(kind ? k.speed : k.forward) ?? 0
-      data[5]=k.strafe ?? 0
-      data[6]=k.sprint ?? 0
-      data[7]=k.aim ?? 0
-      data[8]=k.slide ?? 0
-      data[9]=k.crouch ?? 0
-      data[10]=k.air ? 1 : 0
-      data[11]=k.vy ?? 0
-      data[12]=kind ? (seed<.5 ? -1 : 1) : k.side ?? 1
-      data[13]=k.reload ?? 0
-      data[14]=k.weapon ?? 0
-      data[15]=k.recoil ?? 0
       data[16]=k.hit ?? 0
-      data[17]=k.melee ?? 0
-      data[18]=k.dash ?? 0
-      data[19]=k.mantle ?? 0
-      data[20]=k.brace ?? 0
-      data[21]=k.kick ?? 0
-      data[22]=k.dive ?? 0
-      data[23]=k.slam ?? 0
-      data[24]=k.wallX ?? 0
-      data[25]=k.wallZ ?? 0
-      data[26]=k.landedSpeed ?? 0
-      data[27]=k.stagger ?? 0
-      data[28]=k.attack ?? 0
-      data[29]=k.death ?? 0
-      data[30]=k.ranged ? 1 : 0
-      data[31]=seed
+      if(kind) {
+        data[27]=k.stagger ?? 0
+        data[28]=k.attack ?? 0
+        data[29]=k.death ?? 0
+        data[30]=k.ranged ? 1 : 0
+      } else {
+        data[5]=k.strafe ?? 0
+        data[6]=k.sprint ?? 0
+        data[7]=k.aim ?? 0
+        data[8]=k.slide ?? 0
+        data[9]=k.crouch ?? 0
+        data[10]=k.air ? 1 : 0
+        data[11]=k.vy ?? 0
+        data[12]=k.side ?? 1
+        data[13]=k.reload ?? 0
+        data[14]=k.weapon ?? 0
+        data[15]=k.recoil ?? 0
+        data[17]=k.melee ?? 0
+        data[18]=k.dash ?? 0
+        data[19]=k.mantle ?? 0
+        data[20]=k.brace ?? 0
+        data[21]=k.kick ?? 0
+        data[22]=k.dive ?? 0
+        data[23]=k.slam ?? 0
+        data[24]=k.wallX ?? 0
+        data[25]=k.wallZ ?? 0
+        data[26]=k.landedSpeed ?? 0
+        data[32]=Math.max(0,(k.y ?? 0)-(k.floor ?? 0))
+        data[33]=k.blocked || k.target===1 ? (k.targetDistance ?? 75) : 75
+      }
       e.motion(base,kind)
       pose.time=out[0]
       pose.stride=out[1]
@@ -115,6 +121,8 @@ export async function createMotion(code) {
         pose.wallZ=out[37]
         pose.handoff=out[38]
         pose.seat=out[39]
+        pose.strike=out[48]
+        pose.tuck=out[49]
       }
       for(let i=0;i<2;i++) {
         const j=bootStart+6*i, b=boots[i]

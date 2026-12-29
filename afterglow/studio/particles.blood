@@ -1,0 +1,83 @@
+/// Live adaptation of Bloodshot's emitter. Advance a dense pool of
+/// ballistic particles. Keep simulation slots and the GPU record separate
+/// so we can stream the 32-byte active prefix without a matrix rebuild.
+namespace bloodshot
+
+@repr(C)
+@derive(Copy)
+pub struct Ember {
+    pos: V3, vel: V3
+    radius: f32, life: f32, color: f32, bounce: f32
+}
+
+@repr(C)
+pub struct Spray {
+    count: u32, sequence: u32, next: u32, reserved: u32
+    origin: V3, normal: V3, power: f32, color: f32
+    particles: [Ember; 384]
+    gpu: [f32; 3072]
+}
+
+// Pass an emission count to spawn or zero to advance and pack. Particle
+// zero is always allowed, even when it is the only ember in a spore trail.
+@export("spray")
+pub fn spray(mut s: Spray, burst: u32, seconds: f32) {
+    if burst > 0 {
+        let n = std.num.min<u32>(burst,384)
+        let aimed = s.normal.dot(s.normal) > 0.1
+        let up = v3(0.0,1.0,0.0)
+        let axis = if aimed { s.normal } else { up }
+        for j in 0..n {
+            let slot = if s.count < 384 { s.count } else { s.next }
+            if s.count < 384 { s.count += 1 } else { s.next = (s.next+1)%384 }
+            let seed = s.sequence.to_u64()
+            s.sequence = (s.sequence+1)%1000000000
+            let dir = if aimed {
+                spark_cone_dir(axis,1.34,seed,0,1)
+            } else { spark_unit_sphere(seed,0,1).add(up.mul(0.48)) }
+            let speed = (0.31+0.81*spark_rand01(seed,2))*s.power
+            let white = n>2 && j%5==0
+            s.particles[slot] = Ember {
+                pos: s.origin.add(axis.mul(0.016)), vel: dir.mul(speed)
+                radius: 0.009+0.021*spark_rand01(seed,3)
+                life: 0.17+0.39*spark_rand01(seed,4)
+                color: if white { 16774345.0 } else { s.color }
+                bounce: 0.29+0.24*spark_rand01(seed,5)
+            }
+        }
+        return
+    }
+    let dt = std.f32.clamp(seconds,0.0,0.1)
+    let gravity = v3(0.0,-12.6,0.0)
+    let (a,b,decay) = particle_motion(dt.to_f64(),1.42)
+    let i = 0u32
+    while i < s.count {
+        let e = s.particles[i]
+        e.life -= dt
+        if e.life <= 0.0 {
+            s.count -= 1
+            s.particles[i] = s.particles[s.count]
+            continue
+        }
+        e.pos = e.pos.add(e.vel.mul(a)).add(gravity.mul(b))
+        e.vel = e.vel.mul(decay).add(gravity.mul(a))
+        if e.pos.y < e.radius {
+            let contact = spark_resolve_contact(e.pos,e.vel,v3(0.0,1.0,0.0),e.pos.y-e.radius,e.bounce,0.32)
+            e.pos = contact.0
+            e.vel = contact.1
+            e.bounce *= 0.7
+        }
+        s.particles[i] = e
+        let k = i*8
+        let width = e.radius * smoother(e.life*8.0)
+        s.gpu[k] = e.pos.x
+        s.gpu[k+1] = e.pos.y
+        s.gpu[k+2] = e.pos.z
+        s.gpu[k+3] = e.color
+        s.gpu[k+4] = e.vel.x
+        s.gpu[k+5] = e.vel.y
+        s.gpu[k+6] = e.vel.z
+        s.gpu[k+7] = width
+        i += 1
+    }
+}

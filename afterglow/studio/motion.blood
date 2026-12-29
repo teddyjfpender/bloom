@@ -14,6 +14,7 @@ pub struct MotionInput {
     brace: f32, kick: f32, dive: f32, slam: f32
     wall_x: f32, wall_z: f32, landed: f32, stagger: f32
     attack: f32, death: f32, ranged: f32, seed: f32
+    clearance: f32, cover: f32
 }
 
 @repr(C)
@@ -31,6 +32,7 @@ pub struct MotionPose {
     wall_x: f32, wall_z: f32, handoff: f32, seat: f32
     slash: f32, bite: f32, lash: f32, buckle: f32
     collapse: f32, stagger: f32, toss: f32, flinch: f32
+    strike: f32, tuck: f32
 }
 
 @repr(C)
@@ -55,7 +57,7 @@ pub struct MotionDrive {
     initialized: f32, last_x: f32, last_z: f32, last_yaw: f32
     phase: f32, speed: f32, air: f32, landing_age: f32
     weight: f32, held_id: f32, drawn_id: f32, draw_age: f32
-    recoil: f32, kick_age: f32, impact: f32, flinch_age: f32
+    recoil: f32, shot_age: f32, impact: f32, flinch_age: f32
     anchors: [MotionPlant; 2]
     previous: [ClothPoint; 14]
 }
@@ -103,6 +105,21 @@ priv fn solve_hinge(mut h: MotionHinge) {
     h.valid = 1.0
 }
 
+@inline
+priv fn stride_length(kind: u32, speed: f32) -> f32 {
+    if kind == 0 { 1.24+std.f32.min(2.46,0.254*speed) }
+    else if kind == 2 { 2.01 } else if kind == 3 { 1.47 } else { 1.31 }
+}
+@inline
+priv fn stride_scale(kind: u32) -> f32 {
+    if kind == 2 { 0.81 } else if kind == 3 { 1.42 } else { 1.0 }
+}
+@inline
+priv fn stance_width(kind: u32, p: MotionPose, crouch: f32) -> f32 {
+    if kind == 0 { (0.278+0.026*p.run-0.061*crouch)*(1.0-0.32*p.dx.abs()) }
+    else if kind == 2 { 0.29 } else if kind == 3 { 0.266 } else { 0.251 }
+}
+
 /// Travel is measured along the root path. The stance interval is a linear
 /// counter-translation. A minimum-jerk return cancels exactly one stride in
 /// swing, so position and velocity agree at heel strike and toe-off. Keep
@@ -120,21 +137,26 @@ priv fn support_step(
     let u = phase + (if s < 0.0 { 0.5 } else { 0.0 })
     if u >= 1.0 { u -= 1.0 }
     let width = if hero { 0.179 + k.crouch*0.041 } else if heavy { 0.243 } else { 0.159 }
-    let sweep = if hero { (0.312+0.049*p.run-0.061*k.crouch)*(1.0-0.24*p.dx.abs()) }
-        else if quick { 0.31 } else if heavy { 0.303 } else { 0.267 }
+    let sweep = stance_width(kind,p,k.crouch)
     let stance = std.f32.min(0.56,2.0*sweep/cycle)
     let swing = clamp01((u-stance)/(1.0-stance))
-    let along = (0.5*stance-u+smoother(swing))*cycle*stride*(1.0-turning)
-    let carry = std.f32.sin(std.f32.PI*swing)*stride
+    let along = (0.5*stance-u+smoother(swing))*cycle
+    // On a sprint the heel trails past the end of its support interval.
+    // Limit overreach as the knee folds and lifts through the early swing.
+    let reach = std.f32.min(sweep,0.5*stance*cycle)
+    let extra = std.f32.max(0.0,along.abs()-reach)
+    let cushion = (0.245+0.072*p.run)*(1.0-0.42*p.dx.abs())
+    along *= (reach+extra/(1.0+extra/cushion))/(reach+extra)*stride*(1.0-turning)
+    let carry = std.f32.sin(std.f32.PI*swing)*stride*(1.0+0.29*std.f32.cos(std.f32.PI*swing))
     let sole = if hero { 0.119 } else { 0.108 }
     let side_step = p.dx.abs()*stride
     let rest = if hero { 0.129*p.shoulder } else { 0.111*k.side }
     let spread = width + 0.024*side_step + 0.035*carry
     let x = s*spread + p.dx*along
-    let z = p.dz*along + s*(rest*(1.0-stride)-0.139*p.dx*stride)
+    let z = p.dz*along + s*(rest*(1.0-stride)-0.103*p.dx*stride)
     let yaw = -0.185*s - 0.48*p.dx*stride + 0.16*p.turn_lag
-    let heel = (0.13*motion_accent(swing,0.64,0.85,1.0)-0.84*motion_accent(swing,0.0,0.33,0.74))*stride
-    let lift = if hero { 0.151+0.082*p.run-0.038*k.crouch }
+    let heel = (0.13*motion_accent(swing,0.64,0.85,1.0)-(0.91+0.23*p.run)*motion_accent(swing,0.0,0.29,0.77))*stride
+    let lift = if hero { 0.171+0.125*p.run-0.038*k.crouch }
         else if quick { 0.211 } else if heavy { 0.142 } else if s == k.side { 0.13 } else { 0.074 }
     // Roll the foot around the low edge of the sole. A long toe needs more
     // clearance than the heel when the ankle pitches into push-off.
@@ -189,7 +211,7 @@ priv fn controller(mut d: MotionDrive, mut p: MotionPose, k: MotionInput, kind: 
         d.drawn_id = k.weapon
         d.draw_age = 1.0
         d.landing_age = 1.0
-        d.kick_age = 1.0
+        d.shot_age = 1.0
         d.flinch_age = 1.0
         p.time = k.seed
         p.shoulder = k.side
@@ -227,9 +249,8 @@ priv fn controller(mut d: MotionDrive, mut p: MotionPose, k: MotionInput, kind: 
         p.dx = glide_to(p.dx,k.strafe/speed,17.0,dt)
         p.dz = glide_to(p.dz,-k.forward/speed,17.0,dt)
     }
-    let cycle = if hero { 1.24+std.f32.min(2.46,0.254*speed) }
-        else if kind == 2 { 2.01 } else if kind == 3 { 1.47 } else { 1.31 }
-    let scale = if kind == 2 { 0.81 } else if kind == 3 { 1.42 } else { 1.0 }
+    let cycle = stride_length(kind,speed)
+    let scale = stride_scale(kind)
     let steps = if cut || travel < 0.00001 { speed*dt } else { travel }
     let distance = std.f32.min(steps/scale+rate.abs()*pivot*0.46*dt,cycle*dt*3.35)
     d.phase += distance/cycle*(1.0-k.air*0.82)*(1.0-p.slide)
@@ -237,7 +258,9 @@ priv fn controller(mut d: MotionDrive, mut p: MotionPose, k: MotionInput, kind: 
     let a = d.phase*std.f32.TAU
     let gait = if kind == 1 { a + 0.17*k.side*std.f32.sin(a) } else { a }
     p.swing = std.f32.sin(gait)*p.stride
-    p.bob = (std.f32.cos(2.0*gait)-(if hero { 0.0 } else { 0.16 }))*p.stride
+    // The pelvis passes its lowest point above the load-bearing foot.
+    let mid = std.f32.TAU*stance_width(kind,p,k.crouch)/cycle
+    p.bob = std.f32.cos(2.0*(gait-mid))*p.stride
     p.sway = if hero { std.f32.sin(p.time*1.47+0.6) } else { std.f32.cos(gait)*p.stride }
     p.breath = std.f32.sin(p.time*2.59)
     d.last_x = k.x
@@ -255,7 +278,7 @@ priv fn ranger_motion(mut d: MotionDrive, mut p: MotionPose, k: MotionInput) {
     d.draw_age += k.dt
     let firing = k.recoil > d.recoil+0.08
     if firing {
-        d.kick_age = 0.0
+        d.shot_age = 0.0
         d.draw_age = 1.0
     }
     d.recoil = k.recoil
@@ -264,9 +287,9 @@ priv fn ranger_motion(mut d: MotionDrive, mut p: MotionPose, k: MotionInput) {
     p.draw = if d.draw_age < 0.041 { ease_at(.CubicInOut,d.draw_age/0.041) }
         else { 1.0-ease_at(.BackOut,(d.draw_age-0.041)/0.082) }
     let factor = if k.weapon == 1.0 { 1.68f32 } else if k.weapon == 2.0 { 1.37f32 } else { 0.94f32 }
-    let age = d.kick_age/(factor*0.12)
+    let age = d.shot_age/(factor*0.12)
     p.recoil = factor*(1.0-ease_at(.BackOut,age))*(1.0-0.36*k.aim)
-    d.kick_age += k.dt
+    d.shot_age += k.dt
     let reload = if k.melee > 0.0 { 0.0 } else { k.reload }
     p.load = ease_at(.CubicOut,reload/0.29)*(1.0-ease_at(.CubicInOut,(reload-0.67)/0.33))
     p.grab = motion_beat(reload,0.03,0.29)*(1.0-motion_beat(reload,0.36,0.62))
@@ -287,8 +310,20 @@ priv fn ranger_motion(mut d: MotionDrive, mut p: MotionPose, k: MotionInput) {
     p.wall_z = k.wall_z*std.f32.cos(k.yaw)+k.wall_x*std.f32.sin(k.yaw)
     p.brace = ease_at(.QuadOut,k.brace)
     p.kick = ease_at(.QuadInOut,k.kick)
-    p.dive = ease_at(.CubicOut,k.dive)
+    p.dive = motion_beat(k.dive,0.0,0.56)
     p.slam = ease_at(.QuadInOut,k.slam)
+    // Lead the axe down to the floor, even when the fall lasts much
+    // longer than the initial hang. The sim releases fire on frame 8.
+    let impact = k.clearance/std.f32.max(9.0,-k.vy)
+    p.strike = if k.dive > 0.0 && k.vy < 0.0 { 1.0-motion_beat(impact,0.0,0.105) }
+        else { motion_beat(k.slam,0.13,0.59) }
+    if k.slam > 0.0 && k.slam <= 0.5 && k.recoil == 0.0 {
+        p.draw = motion_beat(k.slam,0.0,0.5)
+    }
+    // Ease the rifle into high port before a near physical obstruction.
+    // Use the sim's already-swept sight distance, never a second ray test.
+    let port = (1.0-motion_beat(k.cover,0.47,1.39))*(1.0-p.load)
+    p.tuck = glide_to(p.tuck,port,if port > p.tuck { 39.0 } else { 21.0 },k.dt)
 }
 
 /// Match the three attack lengths in sim.blood. Ranged attacks open the
@@ -312,7 +347,7 @@ priv fn infected_motion(mut p: MotionPose, k: MotionInput, kind: u32) {
 priv fn animate_tail(mut cloth: [ClothPoint], mut prev: [ClothPoint], p: MotionPose, dt: f32, cut: bool) {
     let steps = std.f32.max(1.0,std.f32.ceil(dt*90.0)).to_u32()
     let h = dt/steps.to_f32()
-    let decay = std.f32.exp(-12.5*h)
+    let decay = std.f32.exp(-24.0*h)
     let draft = clamp01(0.76*p.stride+0.57*p.fall+0.5*p.slide+p.rush+p.dive)
     let yaw = 0.34*p.bank+0.46*p.turn_lag+0.29*p.turn
     for r in 0..2 {
@@ -320,7 +355,7 @@ priv fn animate_tail(mut cloth: [ClothPoint], mut prev: [ClothPoint], p: MotionP
         let side = if r == 0 { -1.0f32 } else { 1.0f32 }
         let rest = (if r == 0 { 0.68f32 } else { 0.458f32 })/6.0
         let frequency = if r == 0 { 6.21f32 } else { 5.67f32 }
-        let phase = p.time*frequency+1.4*side+0.53*p.swing
+        let phase = p.time*frequency+1.4*side+0.24*p.swing
         let root = v3(-0.153,0.037,0.154)
         cloth[base] = ClothPoint { x: root.x, y: root.y, z: root.z }
         for step in 0..steps {
@@ -360,9 +395,8 @@ pub fn motion(mut m: MotionPacket, kind: u32) {
         ranger_motion(mut m.drive,mut m.pose,k)
         animate_tail(mut m.cloth,mut m.drive.previous,m.pose,k.dt,cut)
     } else { infected_motion(mut m.pose,k,kind) }
-    let scale = if kind == 2 { 0.81f32 } else if kind == 3 { 1.42f32 } else { 1.0f32 }
-    let cycle = if kind == 0 { 1.24+std.f32.min(2.46,0.254*m.drive.speed) }
-        else if kind == 2 { 2.01 } else if kind == 3 { 1.47 } else { 1.31 }
+    let scale = stride_scale(kind)
+    let cycle = stride_length(kind,m.drive.speed)
     let pivot = clamp01(m.pose.turn_lag.abs()*2.4)*(1.0-clamp01(m.drive.speed))
     for i in 0..2 {
         let s = if i == 0 { -1.0f32 } else { 1.0f32 }

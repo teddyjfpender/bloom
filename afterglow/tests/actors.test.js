@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import { createSim } from '../sim/sim.js'
 import { createHero, createEnemy } from '../actors.js'
 import { createMotion } from '../studio/motion.js'
@@ -180,5 +180,60 @@ test('each infected strain winds up and leads with the jaw at the simulated stri
     const start=at(.37), hit=at(.7)
     assert.ok(hit.jaw.z < start.jaw.z-.1)
     assert.ok(hit.claws.some((p,i)=>p.distanceTo(start.claws[i])>.35))
+  }
+})
+
+test('the rig keeps a loaded boot on the ground as the player runs through support',()=>{
+  const hero=createHero(motion)
+  const feet=[-1,1].map(s=>hero.root.skeleton.getBoneByName('foot'+s))
+  const old=[null,null]
+  for(const speed of [5.65,8.5]){
+    let contacts=0
+    for(let i=0;i<120;i++){
+      hero.root.position.z-=speed/60
+      hero.update({forward:speed,sprint:Number(speed>6)},1/60)
+      for(const [j,foot] of feet.entries()) {
+        const point=foot.getWorldPosition(new Vector3())
+        assert.ok(point.y>.1189)
+        if(i>30 && point.y<.1191 && old[j].y<.1191) {
+          assert.ok(point.distanceTo(old[j])<.002)
+          contacts++
+        }
+        old[j]=point
+      }
+    }
+    assert.ok(contacts>20)
+  }
+})
+
+test('close cover raises the gun, the free hand braces and the kicking sole faces the wall',()=>{
+  const hero=createHero(motion)
+  const joint=name=>hero.root.skeleton.getBoneByName(name)
+  for(const side of [-1,1]) {
+    for(const n of [new Vector3(0,0,1),new Vector3(side,0,0)]) {
+      hero.reset()
+      const wall={wallX:n.x,wallZ:n.z,side}
+      for(let i=0;i<12;i++) hero.update({...wall,brace:1,blocked:true,targetDistance:.42},1/60)
+      assert.ok(hero.muzzle.getWorldPosition(new Vector3()).z>-.33)
+      const palm=joint('hand'+(-side)).getWorldPosition(new Vector3())
+      assert.ok(Math.abs(palm.dot(n)+.26)<.005)
+      hero.update({...wall,air:true,kick:1},1/60)
+      const foot=joint('foot'+(n.x ? -side : side))
+      const sole=new Vector3(0,1,0).applyQuaternion(foot.getWorldQuaternion(new Quaternion()))
+      assert.ok(sole.dot(n)>.97)
+      assert.ok(foot.getWorldPosition(new Vector3()).dot(n)<-.36)
+    }
+  }
+})
+
+test('pooled enemies discard the collapsed pose on the first distant frame',()=>{
+  for(let kind=0;kind<3;kind++){
+    const enemy=createEnemy(kind,motion)
+    const height=()=>enemy.root.skeleton.getBoneByName('head').getWorldPosition(new Vector3()).y
+    enemy.update({distance:30,death:1},1/60)
+    const fallen=height()
+    enemy.reset()
+    enemy.update({distance:30},1/144)
+    assert.ok(height()>fallen+.38)
   }
 })

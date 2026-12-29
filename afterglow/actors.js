@@ -924,8 +924,8 @@ export function createHero(motion) {
       shoulder, slide, sprinting, fall, land, dx, dz, acceleration, turn, load,
       grab, cut, recover, plant, rush, push, latch, transfer, across,
       draw, weapon:id, recoil, brace, kick, dive, slam, wallX, wallZ,
-      handoff, seat, flinch } = drive.step(state,root,dt)
-    const plunging = dive > 0 || slam > 0
+      handoff, seat, flinch, strike, tuck:port } = drive.step(state,root,dt)
+    const plunging = dive > 0 || state.slam > .5
     root.geometry = state.fast ? lightRanger : ranger.geo
     const armed = plunging || melee > 0 && melee < 1
     mesh.geometry = armed ? axe : guns[level*tips.length+id]
@@ -942,7 +942,7 @@ export function createHero(motion) {
     const tuck = .752*latch*(1-smoothstep(liftToEdge,.01,1.28))
     const loadFoot = land
     const duck = max(.37*crouch+.126*loadFoot+.077*plant+.096*rush+.051*push+.086*brace+.186*dive+.259*slam,slide*.696)
-    const pelvisY = .909-duck-tuck + .006*breath - .028*bob + .006*stride
+    const pelvisY = .909-duck-tuck + .006*breath - .031*bob - .014*stride
     const sideLean = (turnLag*.12 - bank*.16)*braced
     const recoilWall=brace*.043+kick*.112
     pelvis.position.set(.024*swing - .09*turn - .022*shoulder + .062*slide*side + .077*dx*rush-.114*side*transfer+wallX*recoilWall-.114*side*dive,
@@ -970,10 +970,10 @@ export function createHero(motion) {
       // The wall-facing boot pushes off the surface. Its partner folds
       // above the hip until the ranger falls into the landing stance.
       const pushes = abs(wallX)>.36 ? s*wallX<0 : trailing
-      const kickReach = pushes ? .162 : -.249
-      x = lerp(x,.133*s-wallX*kickReach,kick)
-      z = lerp(z,-wallZ*kickReach,kick)
-      y = lerp(y,pushes ? .53 : .719,kick)
+      const kickReach = pushes ? .38 : -.239
+      x = lerp(x,.133*s*wallZ-wallX*kickReach,kick)
+      z = lerp(z,-.133*s*wallX-wallZ*kickReach,kick)
+      y = lerp(y,pushes ? .483 : .719,kick)
       const plunge = max(dive,slam)
       x = lerp(x,.242*s,plunge)
       z = lerp(z,trailing ? .243 : -.316,plunge)
@@ -990,6 +990,11 @@ export function createHero(motion) {
       const toe = boot.roll - .352*latch+.14*fall-kick*(pushes ? .81 : .37)-.46*dive*trailing
       orient.setFromEuler(euler.set(lerp(toe,trailing ? .362 : .951,slide),
         boot.yaw,-s*slide*(trailing ? .71 : .12)))
+      if(kick && pushes) {
+        // Push with the sole, regardless of which way the camera faces.
+        q.setFromEuler(swingPose.set(1.408,Math.atan2(wallX,wallZ),0))
+        orient.slerp(q,kick)
+      }
       orient.premultiply(inv)
       reach(drive,thigh,shin,foot,goal,.19*s+slide*s*(trailing ? 1.16 : .169)+s*.61*transfer,
         slide*.8+transfer*.57,-1,orient)
@@ -1036,8 +1041,9 @@ export function createHero(motion) {
     inv.copy(pelvis.quaternion).multiply(spine.quaternion).invert()
     if (plunging) {
       // The overhead axe leads the dive and finishes low at contact.
-      orient.setFromEuler(swingPose.set(.94*dive-.93*slam,side*(.31*slam-.42*dive),side*.24))
-      goal.set(side*(.179+.16*dive),.243+.392*dive-.195*slam,-.321)
+      const windup = dive*(1-strike)
+      orient.setFromEuler(swingPose.set(.94*windup-.93*strike,side*(.31*strike-.42*windup),side*.24))
+      goal.set(side*(.179+.16*windup),.243+.392*windup-.195*strike,-.321)
     } else if (armed) {
       // One-handed cut. The trailing arm guards the chest on the backswing.
       orient.setFromEuler(swingPose.set(.63*plant - 1.23*cut*recover,
@@ -1045,14 +1051,15 @@ export function createHero(motion) {
       goal.set((.244-.163*plant)*side-.24*turn,.321-.096*turn*side,-.34+.176*turn*turn)
     } else {
       const jogging = sprinting*(1-slide)
-      orient.setFromEuler(euler.set(pitch*.88 + .129*recoil + .365*load - .49*jogging
-        - .099*(1-aim) - .092*fall + .018*bob + .011*braced*breath - 1.037*draw + 1.07*brace + .421*kick + .078*seat,
+      const guard = max(port,brace*.81)*(1-max(draw,latch))
+      orient.setFromEuler(euler.set(lerp(pitch*.88 + .129*recoil + .365*load - .49*jogging
+        - .099*(1-aim) - .092*fall + .018*bob + .011*braced*breath - 1.037*draw + .421*kick + .078*seat,1.46,guard),
         (.188*load + .312*jogging + .073*braced - .032)*shoulder - .026*bank - .095*turnLag + .179*draw*shoulder,
         (.45*load + .177*jogging - .135*slide)*shoulder + .075*swing+.058*bank-.179*dx*rush + (.337*draw+.192*kick)*side))
       const hold = .397 + .078*aim - .084*jogging - .078*load + .009*bob - .079*(crouch-slide)
-      goal.set((.257 - .048*aim)*shoulder + .013*swing,
-        hold-.124*(1-abs(shoulder))-.073*push-.054*fall+.006*breath-.163*draw+.048*brace-.029*seat,
-        -.088+.101*slide+.106*brace)
+      goal.set((.257 - .048*aim + .152*guard)*shoulder + .013*swing,
+        hold-.124*(1-abs(shoulder))-.073*push-.054*fall+.006*breath-.163*draw-.05*guard-.029*seat,
+        -.088+.101*slide+.153*guard)
       leg.set(0,-.041,-.16 + .086*recoil + .069*load + .084*max(0,pitch))
       goal.add(leg.applyQuaternion(orient))
     }
@@ -1086,6 +1093,21 @@ export function createHero(motion) {
         goal.lerp(leg.set(s*.196,.067,-.167),grab*support)
       }
       orient.copy(gun.quaternion)
+      if (s!==side && !armed && !reload && (brace || port)) {
+        // Release the fore-end and brace the free palm against the same
+        // collision plane used for the wall kick. The capsule radius is
+        // .33 m, with another .07 m from the wrist to the padded knuckles.
+        const palm = brace && (wallZ>.36 || s*wallX<-.53)
+        const nx = palm ? wallX : 0, nz = palm ? wallZ : 1
+        const x = .257*s, z = -.252
+        const depth = x*nx+z*nz+.26
+        leg.set(x-depth*nx,pelvisY+.438+.074*port,z-depth*nz).sub(pelvis.position)
+        leg.sub(bend.copy(spine.position).applyQuaternion(pelvis.quaternion)).applyQuaternion(inv)
+        q.setFromEuler(swingPose.set(-.224,Math.atan2(nx,nz),s*.26)).premultiply(inv)
+        const weight = max(palm ? brace : 0,port)
+        goal.lerp(leg,weight)
+        orient.slerp(q,weight)
+      }
       if (latch>0 && (!vault || s!==side)) {
         leg.set(.222*s,.057,-.046).add(ledge).sub(pelvis.position)
         leg.sub(bend.copy(spine.position).applyQuaternion(pelvis.quaternion))
@@ -1310,11 +1332,12 @@ export function createEnemy(kind, motion) {
   const rhythm = (heavy ? 2.59 : quick ? 6.45 : 3.31) * (1+seed*.45)
   const limp = kind===0 ? .32*lead : 0
   const drive = motion.allocate(kind+1,seed)
-  let debt = seed/20
+  let debt = 0, fresh = true
   function reset(){
     drive.reset()
     root.skeleton.cut()
-    debt=seed/20
+    debt=0
+    fresh=true
   }
 
   function update(state, dt) {
@@ -1324,10 +1347,12 @@ export function createEnemy(kind, motion) {
     caster.castShadow = distance < 19*scale
     root.material = hit > .58 ? impact : attack > .28 && attack < .71 ? warn : regular
     debt += dt
-    if (farAway && !hit && !attack && !death && !state.stagger && debt < 1/21) return
+    if (!fresh && farAway && !hit && !attack && !death && !state.stagger && debt < 1/24) return
     const {time:t, stride, sway, swing:weight, bob, wind, slash, bite, lash,
       buckle, collapse, toss, stagger, flinch} = drive.step(state,root,debt)
-    debt = 0
+    // Always present a fresh pose on reuse, even at distant update rates.
+    debt = fresh && farAway ? seed/24 : 0
+    fresh = false
     const twitch = sin(t*rhythm)
     const roll = cos(t*rhythm*.61)
     const breath = .014*twitch+.006*roll
@@ -1337,7 +1362,7 @@ export function createEnemy(kind, motion) {
     const { pelvis, spine, head, jaw } = j
     const drop = .347*buckle+.369*collapse+.082*stagger
     pelvis.position.set((heavy ? .066 : .046)*weight-.067*lead*slash,
-      (quick ? .825 : .857)+(quick ? .049 : .027)*bob+breath-drop-.028*slash+.012*wind,
+      (quick ? .825 : .857)-(quick ? .049 : .027)*bob+breath-.009*stride-drop-.028*slash+.012*wind,
       .233*collapse - .111*slash + .053*wind + .053*stagger)
     pelvis.rotation.set(.086*hit+1.11*collapse,-.174*sway+.31*twist,
       .058*weight+.57*collapse*lead+.146*stagger*lead)
@@ -1381,5 +1406,6 @@ export function createEnemy(kind, motion) {
     }
   }
   update({},0)
+  reset()
   return { root, update, reset }
 }

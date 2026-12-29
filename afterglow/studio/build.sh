@@ -16,6 +16,7 @@ cp afterglow/studio/props.blood "$out"
 cp afterglow/studio/light.blood "$out"
 cp afterglow/studio/probes.blood "$out"
 cp afterglow/studio/mount.blood "$out"
+cp afterglow/studio/particles.blood "$out"
 cp afterglow/studio/motion.blood "$out"
 cp afterglow/studio/environment.blood "$out"
 cp afterglow/studio/package.blood "$out"
@@ -28,11 +29,15 @@ take() {
   echo
 }
 {
-  take geometry/mesh/transform3d '1,48p;64,184p'
+  take geometry/mesh/transform3d '1,48p;64,184p' | sed '5i@repr(C)'
   take scene/camera/viewfinder '6p'
   take scene/camera/support '7,104p'
   take scene/camera/crane3d '19,50p'
   take core/ease '44,328p'
+  # Specialize the standalone emitter methods to a fixed arena pool.
+  take core/field '12p;126,156p'
+  take sim/particles/emitter '16p;151,155p;173,205p' | sed 's/Emitter[.]/spark_/g'
+  take sim/particles/system '287,308p'
   take character/rig/bones '7,8p;23,53p;65,73p;107,164p'
   take geometry/mesh/mesh3d '28,37p;202,$p'
   take geometry/mesh/mesh3d_primitives '4,8p;75,298p;399,$p'
