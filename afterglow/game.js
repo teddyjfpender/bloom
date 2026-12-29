@@ -59,10 +59,11 @@ async function run() {
   const fx=effects(scene,kit,hero,sim,cover)
   const grading=colorPipeline(kit,view.uniforms)
   scene.traverse(grading.bind)
-  const { transfer, light, direction, map, cards }=await chart
+  const [{ transfer, light, direction, mirror, map, cards }]=await Promise.all([chart,view.warm(scene)])
   view.uniforms.transport.value=transfer
   view.uniforms.irradiance.value=light
   view.uniforms.bent.value=direction
+  view.uniforms.mirrors.value=mirror
   const hud=createHud(el('hud'),sim,arena.floor.material.map.image,map,cards)
   const input=controls(canvas,pause,playing)
   const keys=input.state

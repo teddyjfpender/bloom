@@ -74,7 +74,8 @@ export async function traceProbes(code, triangles) {
   const { instance } = await WebAssembly.instantiate(code)
   const e = instance.exports
   e.__wasm_call_ctors?.()
-  const size = capacity * 4 + 2 * volume
+  const mirrorBytes = 128 * 64 * 15 * 4
+  const size = capacity * 4 + 2 * volume + mirrorBytes
   const base = e.blood_alloc(size, 16)
   if (!base) throw Error('Could not allocate station probes')
   new Float32Array(e.memory.buffer,base,triangles.length).set(triangles)
@@ -82,6 +83,7 @@ export async function traceProbes(code, triangles) {
   const offset = base+capacity*4
   const light = new Uint8Array(e.memory.buffer,offset,volume).slice()
   const direction = new Uint8Array(e.memory.buffer,offset+volume,volume).slice()
+  const mirror = new Uint8Array(e.memory.buffer,offset+2*volume,mirrorBytes).slice()
   e.blood_free(base,size)
-  return { light, direction }
+  return { light, direction, mirror }
 }

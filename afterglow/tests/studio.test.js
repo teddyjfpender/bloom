@@ -127,3 +127,15 @@ test('radar and equipment are rasterized from the playable meshes',async()=>{
     for(let j=0;j<i;j++) assert.ok(!Buffer.from(card).equals(Buffer.from(cards[j])))
   }
 })
+
+test('off-screen reflections see a sunlit reflector, block the sky and preserve the horizon',async()=>{
+  const red = new Float32Array([-5,0,-4,5,0,-4,5,5,-4,255, -5,0,-4,5,5,-4,-5,5,-4,255])
+  const {mirror}=await traceProbes(code,red)
+  assert.equal(mirror.length,15*128*64*4)
+  const at = (x,y)=>[...mirror.slice(4*((7*64+y)*128+x),4*((7*64+y)*128+x+1))]
+  const [r,g,b,a]=at(0,30)
+  assert.ok(r>70 && g===0 && b===0 && a===255)
+  assert.deepEqual(at(64,30),[0,0,0,0])
+  assert.deepEqual(at(0,1),[0,0,0,0])
+  assert.equal(at(0,62)[3],255)
+})

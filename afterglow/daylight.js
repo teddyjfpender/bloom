@@ -4,8 +4,10 @@ const skySample = `
   uniform sampler2D atmosphere;
   uniform vec3 toSun;
   uniform float evening;
-  vec4 skyTexel(vec3 d,float lod){
-    vec2 st=vec2(.5-atan(d.x,d.z)*.15915494,acos(clamp(d.y,-1.,1.))*.31830989);
+  vec2 skyCoords(vec3 d){
+    return vec2(.5-atan(d.x,d.z)*.15915494,acos(clamp(d.y,-1.,1.))*.31830989);
+  }
+  vec4 skyTexel(vec2 st,float lod){
     vec4 raw=textureLod(atmosphere,st,lod);
     return vec4(raw.rgb*raw.rgb*8.,raw.a);
   }
@@ -32,7 +34,7 @@ export function skyDome(assets, uniforms) {
         vec2 uv = d.xz*.31/(h+.14)+vec2(clock*.002,0.);
         vec4 cirrus = texture2D(field,uv);
         vec3 breeze=normalize(d+vec3(cirrus.r-.5,cirrus.g-.5,0.)*.037);
-        vec4 layer=skyTexel(breeze,.25);
+        vec4 layer=skyTexel(skyCoords(breeze),.25);
         float mist=exp(-h*6.);
         float cover=smoothstep(.02,.94,layer.a);
         vec3 air=mix(vec3(.021,.20,.715),vec3(.27,.80,1.22),exp(-h*3.4));
@@ -115,7 +117,8 @@ export function lighting(assets) {
   return {
     atmosphere:{value:assets.sky}, toSun:{value:assets.sun}, evening:{value:0},
     stationDepth:{value:null}, stationMatrix:{value:new T.Matrix4()},
-    transport:{value:null}, irradiance:{value:null}, bent:{value:null}, economy:{value:false}, wind:{value:0}
+    transport:{value:null}, irradiance:{value:null}, bent:{value:null},
+    mirrors:{value:null}, economy:{value:false}, wind:{value:0}
   }
 }
 
@@ -135,6 +138,18 @@ const lookup = skySample+visibility+`
   uniform sampler2D transport;
   uniform highp sampler3D irradiance;
   uniform highp sampler3D bent;
+  uniform highp sampler2DArray mirrors;
+
+  // Four neighboring, mip-filtered Bloodshot ray captures. Alpha is hit
+  // coverage, allowing a smooth transition from the station to the sky.
+  vec4 reflectedStation(vec3 point,vec2 uv,float lod) {
+    vec2 q=clamp(point.xz*.1+vec2(1.,2.),vec2(0.),vec2(1.9999,3.9999));
+    float k=dot(floor(q),vec2(1.,3.));
+    vec2 f=fract(q);
+    vec4 a=mix(textureLod(mirrors,vec3(uv,k),lod),textureLod(mirrors,vec3(uv,k+1.),lod),f.x);
+    vec4 b=mix(textureLod(mirrors,vec3(uv,k+3.),lod),textureLod(mirrors,vec3(uv,k+4.),lod),f.x);
+    return mix(a,b,f.y);
+  }
   uniform highp sampler3D agxCube;
   uniform sampler2D cloudCover;
   uniform float wind;
@@ -242,10 +257,13 @@ const gloss = `
     float fh=1.-max(0.,dot(eye,H));
     vec3 spec=mix(base,vec3(1.),fh*fh*fh*fh*fh);
     reflectedLight.directSpecular=min(vec3(1.75),spec*sun*max(0.,nl)*dist/att);
-    vec3 env=skyTexel(reflection,rough*6.45).rgb;
+    vec2 coordEnv=skyCoords(reflection);
+    vec3 env=skyTexel(coordEnv,rough*6.45).rgb;
+    vec4 station=reflectedStation(locus,coordEnv,max(0.,rough*5.1-.97));
     vec3 lacquer=mix(base,vec3(.68),fresnel);
     float access=openSky*mix(.18,1.,smoothstep(-.03,.68,reflection.y));
-    reflectedLight.indirectSpecular=env*lacquer*access*(1.-.90*rough)*(1.-.46*evening);
+    vec3 surroundings=env*access*(1.-station.a)+station.rgb*2.;
+    reflectedLight.indirectSpecular=surroundings*lacquer*(1.-.90*rough)*(1.-.46*evening);
   }else{
     float shine=max(0.,dot(reflection,toSun));
     shine*=shine; shine*=shine; shine*=shine; shine*=shine;

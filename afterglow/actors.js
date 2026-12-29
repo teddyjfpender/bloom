@@ -19,8 +19,9 @@ const ink = 0x263958, coal = 0x344c70, petrol = 0x21738a
 const cream = 0xffefcd, silver = 0x9fc2cd, gold = 0xffc039, citrus = 0xff781a
 const red = 0xf4472b, wine = 0xb62940, cyan = 0x42faff
 const sides = [-1, 1]
-// The last three stations define the diagonal reflective stripe and tip.
+// Rows 7 and 8 bound the reflective stripe near the forked end.
 const hem = [0,.1,.23,.37,.52,.65,.76,.774,.835,.849,.92,1]
+const ribbonLength = side => side<0 ? .68 : .458
 
 // The costumes are rigid at each joint. Reuse Three's skeleton upload and
 // CPU skinning, but sample one bone matrix per vertex instead of four in
@@ -182,7 +183,7 @@ function sculpt(coarse = false, distant = false) {
   // without adding a second joint lookup for any vertex on the outfit.
   function streamer(s) {
     const tint = s<0 ? citrus : red
-    const len = s<0 ? .68 : .458
+    const len = ribbonLength(s)
     const start = pos.length/3, base = bones.length, rows=[]
     for(let i=0;i<hem.length;i++) {
       const t = hem[i]
@@ -252,9 +253,9 @@ function casterGeometry(model) {
     const v=point.fromBufferAttribute(position,i)
     groups[skinIndex.getX(i)].push(v.clone())
   }
-  // The smaller infected hulls need only the 12 icosahedron poles
-  // plus six axial extrema, well below a texel at the first LOD switch.
-  const samples = model.bones.length<24
+  // A coarser set of support directions preserves the major limb shapes
+  // on distant infected and keeps their shadow casters small.
+  const samples = model.bones.some(b => b.name==='jaw')
     ? directions.filter(v=>abs(v.x*v.y*v.z)<1e-5) : directions
   const positions=[], joints=[], faces=[]
   const ids=new Map()
@@ -519,8 +520,7 @@ function pilot(fast = false) {
     [.149,.084,.082,0,.033],[.159,.047,.048,0,.025]],enamel,32,origin,origin,.77)
   shell(citrus,[[.022,.167,.196,0,-.013],[.037,.169,.198,0,-.012],
     [.046,.156,.172,0,-.014]],enamel,24,origin,[.082,0,0],.72)
-  // Wrap a broad ivory keel from visor to crown. Its orange tip follows
-  // the radius of the helmet and rises slightly over the back.
+  // The ivory stripe rises off the shell at the back of the crown.
   shell(cream,[[-.193,.021,.009,0,.047],[-.174,.05,.021,0,.081],
     [-.129,.059,.029,0,.128],[-.075,.054,.028,0,.149],[-.009,.045,.02,0,.156],
     [.065,.037,.024,0,.148],[.129,.035,.022,0,.118],[.18,.044,.013,0,.07],
@@ -1026,7 +1026,7 @@ export function createHero() {
     // follow separate arcs with increasing amplitude toward their tips.
     const draft = min(1,.78*stride+.42*fall+.56*slide+rush)
     for (const { s,ribbon } of limbs) {
-      const length = s<0 ? .68 : .458
+      const length = ribbonLength(s)
       const cycle = t*(s<0 ? 6.21 : 5.67)+1.4*s+.53*swing
       for(let i=0;i<hem.length;i++) {
         const a=hem[i], knot=ribbon[i], d=a*length

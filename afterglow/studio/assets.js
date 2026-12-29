@@ -117,6 +117,12 @@ export async function bakeStation(scene,guns) {
     grid.needsUpdate = true
     return grid
   }
-  return { transfer, light:volume(data.light), direction:volume(data.direction),
+  const mirror = new T.DataArrayTexture(data.mirror,128,64,15)
+  mirror.generateMipmaps=true
+  mirror.minFilter=T.LinearMipmapLinearFilter
+  mirror.magFilter=T.LinearFilter
+  mirror.wrapS=T.RepeatWrapping
+  mirror.needsUpdate=true
+  return { transfer, mirror, light:volume(data.light), direction:volume(data.direction),
     map:data.map, cards:data.cards }
 }

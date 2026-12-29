@@ -41,3 +41,20 @@ test('initial shoulder view can land a shot exactly at the reticle',async()=>{
   sim.step(k)
   assert.ok(sim.events.some(e=>e.type==='hit'||e.type==='crit'))
 })
+
+test('shoulder remains on the aim axis throughout a moving vault and landing',()=>{
+  const camera=new PerspectiveCamera(57,16/9)
+  const boom=shoulderCamera(camera,[])
+  const k={yaw:0,pitch:-.18,side:1}
+  for(let i=0;i<70;i++){
+    const mantle=Math.min(1,i/35)
+    const p={...player,y:Math.min(1.4,Math.max(0,(50-i)*.09),i*.09),
+      vy:i<17?5:i>34&&i<50?-5:0,landedSpeed:i===50?6:0,mantle}
+    boom.follow(p,k,[],1/60)
+    const y=camera.position.y
+    boom.follow(p,k,[],0)
+    assert.equal(camera.position.y,y)
+    assert.ok(y>=.14 && Number.isFinite(y))
+    assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(k.direction)<1e-6)
+  }
+})

@@ -196,25 +196,44 @@ export function optics(renderer, camera, light, assets) {
     mesh.frustumCulled=false
     return mesh
   }
+  // Both paths use the same output color space for scene shading. Switching
+  // quality therefore never recompiles every material. Fast only resolves
+  // the current color and softens pixel stair steps, with no history or rays.
+  const fast=pass(sources+`
+    void main(){
+      vec3 c=texture2D(picture,uv0).rgb;
+      vec2 d=texel*.49;
+      vec3 a=texture2D(picture,uv0-d).rgb;
+      vec3 b=texture2D(picture,uv0+d).rgb;
+      vec3 p=texture2D(picture,uv0+vec2(d.x,-d.y)).rgb;
+      vec3 q=texture2D(picture,uv0+vec2(-d.x,d.y)).rgb;
+      vec3 diff=max(abs(a-b),abs(p-q));
+      float mixAA=.36*smoothstep(.07,.32,max(diff.r,max(diff.g,diff.b)));
+      gl_FragColor=vec4(mix(c,(a+b+p+q)*.25,mixAA),1.);
+      #include <colorspace_fragment>
+    }`)
   const haze=pass(air), finish=pass(composite)
   const size=new T.Vector2()
   renderer.info.autoReset=false
-  return scene=>{
+  function draw(scene) {
+    renderer.getDrawingBufferSize(size)
+    picture.setSize(size.x,size.y)
+    uniforms.picture.value=picture.texture
+    uniforms.rangeMap.value=picture.depthTexture
+    uniforms.texel.value.set(1/size.x,1/size.y)
     if(light.economy.value) {
-      // Keep the fast path in the default framebuffer. It never pays for
-      // screen-space rays, sRGB conversions, intermediate attachments or AA.
       if(ready) {
-        // Auto can stay on Fast for a whole match. Release the surfaces.
-        picture.dispose()
         previous.dispose()
         glow.dispose()
         ready=false
       }
       renderer.info.reset()
+      renderer.setRenderTarget(picture)
       renderer.render(scene,camera)
+      renderer.setRenderTarget(null)
+      renderer.render(fast,camera)
       return
     }
-    renderer.getDrawingBufferSize(size)
     const reuse=ready && previous.width===size.x && previous.height===size.y
     uniforms.valid.value=reuse
     if(!reuse) {
@@ -223,12 +242,8 @@ export function optics(renderer, camera, light, assets) {
       renderer.setRenderTarget(previous)
       renderer.clear()
     }
-    picture.setSize(size.x,size.y)
-    uniforms.picture.value=picture.texture
-    uniforms.rangeMap.value=picture.depthTexture
     uniforms.history.value=previous.texture
     uniforms.lastDepth.value=previous.depthTexture
-    uniforms.texel.value.set(1/size.x,1/size.y)
     const p=camera.projectionMatrix.elements
     uniforms.lens.value.set(1/p[0],1/p[5])
     renderer.info.reset()
@@ -258,4 +273,14 @@ export function optics(renderer, camera, light, assets) {
     picture=old
     ready=true
   }
+  function warm(scene) {
+    const previousTarget=renderer.getRenderTarget()
+    renderer.setRenderTarget(picture)
+    try {
+      return renderer.compileAsync(scene,camera)
+    } finally {
+      renderer.setRenderTarget(previousTarget)
+    }
+  }
+  return {draw,warm}
 }

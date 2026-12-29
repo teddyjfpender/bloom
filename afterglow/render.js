@@ -79,12 +79,12 @@ export function createView(canvas, assets) {
       sun.shadow.needsUpdate = true
       lastShadow = time
     }
-    expose(scene)
+    expose.draw(scene)
   }
   function freeze() {
     return staticSun(renderer,scene,uniforms)
   }
-  return { scene, camera, renderer, render, setQuality, uniforms, freeze, get scale() { return scale } }
+  return { scene, camera, renderer, render, setQuality, uniforms, freeze, warm:expose.warm, get scale() { return scale } }
 }
 
 // Slab intersection in segment coordinates. Expand by the camera's near-plane
