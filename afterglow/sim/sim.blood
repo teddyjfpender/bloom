@@ -5,6 +5,7 @@ namespace afterglow
 const DT: f32 = 1.0 / 60.0
 const INF: f32 = 10000.0
 const NONE: u32 = 65535
+const CLOSED: u32 = 65534
 const JUMP: u32 = 1
 const SPRINT: u32 = 2
 const CROUCH: u32 = 4
@@ -36,6 +37,9 @@ const BURST: u32 = 13
 const UPGRADED: u32 = 14
 const SLASH: u32 = 15
 const DODGE: u32 = 16
+const PIERCE: u32 = 17
+const HEADSHOT: u32 = 1
+const OBSTRUCTED: u32 = 2
 
 const CAPACITY: [u32; 3] = [30, 6, 8]
 const RELOAD_TIME: [u32; 3] = [83, 108, 94]
@@ -49,7 +53,8 @@ const REACH: [f32; 3] = [1.38, 1.19, 1.92]
 const RADIUS: [f32; 3] = [0.35, 0.32, 0.62]
 const HEAD: [f32; 3] = [1.57, 1.20, 2.21]
 const BROW: [f32; 3] = [0.20, 0.28, 0.34]
-const SKULL: [f32; 3] = [0.28, 0.24, 0.42]
+const SCALE: [f32; 3] = [1.0, 0.81, 1.42]
+const SKULL: [f32; 3] = [0.255, 0.218, 0.365]
 const WAVES: [u32; 5] = [7, 11, 15, 21, 28]
 
 @repr(C)
@@ -103,6 +108,8 @@ pub struct Wall {
 pub struct Event {
     tag: u32, pos: Point, kind: u32, value: u32
     origin: Point = Point { x: 0.0, y: 0.0, z: 0.0 }
+    normal: Point = Point { x: 0.0, y: 0.0, z: 0.0 }
+    flags: u32 = 0, chain: u32 = 0
 }
 
 @repr(C)
@@ -120,7 +127,15 @@ pub struct State {
     dash_cooldown: u32
     melee: u32
     dash: u32
+    focus: u32
+    focus_distance: f32
+    obstructed: u32
+    chain: u32
+    chain_time: u32
 
+    // Upper bounds on occupied slots avoid scanning the whole capacity.
+    slots: u32
+    structures: u32
     seed: u32
     last: u32
     slide: u32
@@ -179,7 +194,7 @@ fn inside(b: Box, x: f32, z: f32, r: f32) -> bool {
     abs(x-b.x) < b.w*0.5 + r && abs(z-b.z) < b.d*0.5 + r
 }
 fn open(s: State, x: f32, z: f32, y: f32, r: f32) -> bool {
-    for i in 0..(s.size + 12) {
+    for i in 0..(s.size + s.structures) {
         if !solid(s, i) { continue }
         let b = box_at(s, i)
         if y < b.h && inside(b, x, z, r) { return false }
@@ -256,7 +271,7 @@ fn move_player(mut s: State, pressed: u32) {
     // Vertical motion uses the top of the actual box, including deployables.
     let floor = 0.0
     if s.player.pos.y > 0.0 {
-        for i in 0..(s.size + 12) {
+        for i in 0..(s.size + s.structures) {
             if !solid(s, i) { continue }
             let b = box_at(s, i)
             if b.h <= s.player.pos.y && inside(b, s.player.pos.x, s.player.pos.z, 0.33) { floor = max(floor, b.h) }
@@ -276,26 +291,73 @@ fn move_player(mut s: State, pressed: u32) {
 
 // Intersect the ray with a box expanded horizontally by r. Also used as a
 // swept visibility test to steer the horde around the static architecture.
-fn inv(x: f32) -> f32 { if abs(x) < 0.000001 { 1.0e8 } else { 1.0 / x } }
+// A zero reciprocal marks a parallel axis. An artificial large reciprocal
+// would reject valid rays along the face or leak through a thin wall.
+fn inv(x: f32) -> f32 { if abs(x) < 0.000001 { 0.0 } else { 1.0 / x } }
 fn reciprocal(d: Point) -> Point { point(inv(d.x), inv(d.y), inv(d.z)) }
+
 fn slab(o: Point, v: Point, b: Box, r: f32) -> f32 {
-    let tx = (b.x-o.x)*v.x
-    let tz = (b.z-o.z)*v.z
-    let ty = (b.h*0.5-o.y)*v.y
-    let dx = abs(v.x)*(b.w*0.5+r)
-    let dz = abs(v.z)*(b.d*0.5+r)
-    let dy = abs(v.y)*b.h*0.5
-    let near = max(0.0, max(tx-dx, max(ty-dy, tz-dz)))
-    if near <= min(tx+dx, min(ty+dy, tz+dz)) { near } else { INF }
-}
-fn barrier(s: State, o: Point, d: Point, skip: u32) -> f32 {
-    let v = reciprocal(d)
-    let nearest = if d.y < -0.0001 { -o.y / d.y } else { INF }
-    for i in 0..(s.size + 12) {
-        if i == skip || !solid(s, i) { continue }
-        nearest = min(nearest, slab(o, v, box_at(s, i), 0.0))
+    let x = b.x-o.x
+    let z = b.z-o.z
+    let w = b.w*0.5+r
+    let d = b.d*0.5+r
+    let near = 0.0f32
+    let far = INF
+    if v.x == 0.0 {
+        if abs(x) > w { return INF }
+    } else {
+        let a = (x-w)*v.x
+        let c = (x+w)*v.x
+        near = max(near, min(a,c))
+        far = min(far, max(a,c))
+        if near > far { return INF }
     }
-    nearest
+    if v.z == 0.0 {
+        if abs(z) > d { return INF }
+    } else {
+        let a = (z-d)*v.z
+        let c = (z+d)*v.z
+        near = max(near, min(a,c))
+        far = min(far, max(a,c))
+        if near > far { return INF }
+    }
+    if v.y == 0.0 {
+        if o.y < 0.0 || o.y > b.h { return INF }
+    } else {
+        let a = -o.y*v.y
+        let c = (b.h-o.y)*v.y
+        near = max(near, min(a,c))
+        far = min(far, max(a,c))
+    }
+    if near <= far && far > 0.0 { near } else { INF }
+}
+
+@derive(Copy)
+struct Stop { t: f32, index: u32 = NONE }
+
+fn first_stop(s: State, o: Point, d: Point, skip: u32) -> Stop {
+    let v = reciprocal(d)
+    let stop = Stop { t: if v.y < 0.0 { max(0.0, -o.y*v.y) } else { INF } }
+    for i in 0..(s.size + s.structures) {
+        if i == skip || !solid(s, i) { continue }
+        let t = slab(o, v, box_at(s, i), 0.0)
+        if t < stop.t { stop = Stop { t, index: i } }
+    }
+    stop
+}
+
+fn barrier(s: State, o: Point, d: Point, skip: u32) -> f32 {
+    first_stop(s, o, d, skip).t
+}
+
+fn stop_normal(s: State, at: Point, index: u32) -> Point {
+    if index == NONE { return point(0.0, 1.0, 0.0) }
+    let b = box_at(s, index)
+    let x = abs(abs(at.x-b.x) - b.w*0.5)
+    let z = abs(abs(at.z-b.z) - b.d*0.5)
+    if abs(at.y-b.h) <= min(x,z) { return point(0.0, 1.0, 0.0) }
+    if x <= z { return point(if at.x < b.x { -1.0 } else { 1.0 }, 0.0, 0.0) }
+    point(0.0, 0.0, if at.z < b.z { -1.0 } else { 1.0 })
 }
 
 // Find an unoccupied approach, preferentially outside melee distance.
@@ -330,6 +392,7 @@ fn spawn(mut s: State) {
         } else { false }
         if occupied { continue }
         let scale = 1.0 / mag(p.x-x,p.z-z)
+        s.slots = std.num.max(s.slots, slot+1)
         s.enemies[slot] = Enemy {
             kind, x, z, fx: (p.x-x)*scale, fz: (p.z-z)*scale, hp: HP[kind]
             speed: 0.0, attack: 0.0, hit: 0.0, death: 0.0
@@ -387,7 +450,15 @@ fn collect(mut s: State) {
 fn damage(mut s: State, i: u32, amount: u32, critical: bool, pos: Point) {
     let e = s.enemies[i]
     if e.hp == 0 { return }
-    note(mut s, if critical { CRIT } else { HIT }, pos, e.kind, amount)
+    if amount >= e.hp {
+        // A non-critical elimination ends the streak. The five-count cap
+        // affects the bonus only. Weapon damage remains independent of score.
+        s.chain = if critical { std.num.min(5, s.chain+1) } else { 0 }
+        s.chain_time = if critical { 240 } else { 0 }
+    }
+    let flags = if critical { HEADSHOT } else { 0 }
+    emit(mut s, Event { tag: if critical { CRIT } else { HIT }, pos, kind: e.kind,
+        value: amount, flags, chain: s.chain })
     e.hit = 1.0
     e.hp -= std.num.min(e.hp, amount)
     if e.hp == 0 {
@@ -397,10 +468,17 @@ fn damage(mut s: State, i: u32, amount: u32, critical: bool, pos: Point) {
         s.player.remaining -= 1
         s.player.kills += 1
         s.player.scrap += 2
-        let points = [100u32, 150, 350][e.kind] + (if critical { 50 } else { 0 })
+        let points = [100u32, 150, 350][e.kind] + 50*s.chain
         s.player.score += points
-        note(mut s, KILL, point(e.x, HEAD[e.kind]*0.7, e.z), e.kind, points)
+        emit(mut s, Event { tag: KILL, pos: point(e.x, HEAD[e.kind]*0.7, e.z),
+            kind: e.kind, value: points, flags, chain: s.chain })
         drop_loot(mut s, e)
+    } else if critical && e.swing > 0 && e.swing < STRIKE[e.kind] {
+        // A well-timed precision shot interrupts a charging melee attack.
+        e.swing = 0
+        e.attack = 0.0
+        e.rest = 14
+        e.repel = 2.5
     }
     s.enemies[i] = e
 }
@@ -410,7 +488,7 @@ fn pulse(mut s: State) {
     if s.player.cooldown > 0 { return }
     s.player.cooldown = 720
     note(mut s, BURST, point(p.x, p.y+0.9, p.z), 0, 7)
-    for i in 0..32u32 {
+    for i in 0..s.slots {
         let e = s.enemies[i]
         if e.hp > 0 && sq(e.x-p.x,e.z-p.z) <= 49.0 {
             s.enemies[i].swing = 0
@@ -447,7 +525,7 @@ fn slash(mut s: State) {
     let k = s.input
     let origin = point(p.x, p.y+1.0-0.4*s.player.crouch, p.z)
     note(mut s, SLASH, point(p.x-k.sn, origin.y, p.z-k.cs), s.player.weapon, 48)
-    for i in 0..32u32 {
+    for i in 0..s.slots {
         let e = s.enemies[i]
         if e.hp == 0 { continue }
         let chest = point(e.x, HEAD[e.kind]*0.7, e.z)
@@ -465,7 +543,7 @@ fn slash(mut s: State) {
     // scrap in proportion to their remaining health, with a minimum of one.
     let target = NONE
     let best = INF
-    for i in 0..12u32 {
+    for i in 0..s.structures {
         let w = s.walls[i]
         if w.hp == 0 { continue }
         let b = w.box
@@ -488,10 +566,10 @@ fn slash(mut s: State) {
     note(mut s, PICKUP, pos, 3, refund)
 }
 
-fn splash(mut s: State, at: Point, direct: u32) {
-    for i in 0..32u32 {
+fn splash(mut s: State, at: Point, excluded: u32) {
+    for i in 0..s.slots {
         let e = s.enemies[i]
-        if e.hp == 0 || i == direct { continue }
+        if e.hp == 0 || excluded & (1u32 << i) != 0 { continue }
         let chest = point(e.x, HEAD[e.kind]*0.7, e.z)
         let ray = minus(chest, at)
         let dist = std.f32.sqrt(dot(ray, ray))
@@ -501,76 +579,148 @@ fn splash(mut s: State, at: Point, direct: u32) {
 }
 
 @derive(Copy)
-struct Impact { t: f32, enemy: u32 = NONE, critical: bool = false, surface: u32 = 0 }
-
-fn intersect(e: Enemy, o: Point, d: Point) -> Impact {
-    // Vertical cylinder below an offset spherical head. Head slack includes
-    // the full vertical travel of the animation.
-    let k = e.kind
-    let c = point(e.x + BROW[k]*e.fx, HEAD[k], e.z + BROW[k]*e.fz)
-    let diff = minus(c, o)
-    let a = dot(diff, d)
-    let det = a*a + SKULL[k]*SKULL[k] - dot(diff, diff)
-    let head = INF
-    if det > 0.0 && a > 0.0 { head = max(0.0, a - std.f32.sqrt(det)) }
-    let dx = e.x - o.x
-    let dz = e.z - o.z
-    let aa = max(0.000001, sq(d.x, d.z))
-    let bb = dx*d.x + dz*d.z
-    let cc = sq(dx,dz) - RADIUS[k]*RADIUS[k]
-    let disc = bb*bb - aa*cc
-    let body = INF
-    if disc >= 0.0 {
-        let root = std.f32.sqrt(disc)
-        let y0 = -o.y * inv(d.y)
-        let y1 = (HEAD[k] - 0.08 - o.y) * inv(d.y)
-        let near = max(0.0, max((bb-root)/aa, min(y0,y1)))
-        if near <= min((bb+root)/aa, max(y0,y1)) { body = near }
-    }
-    if head < body { Impact { t: head, critical: true } } else { Impact { t: body } }
+struct Impact {
+    t: f32, enemy: u32 = NONE, critical: bool = false, surface: u32 = 0
+    normal: Point = Point { x: 0.0, y: 0.0, z: 0.0 }
 }
 
-fn trace(s: State, origin: Point, dir: Point, range: f32) -> Impact {
-    let t = barrier(s, origin, dir, NONE)
-    let hit = Impact { t: min(t, range), surface: if t < range { 1 } else { 0 } }
-    for i in 0..32u32 {
-        let e = s.enemies[i]
-        if e.hp == 0 { continue }
-        let candidate = intersect(e, origin, dir)
-        if candidate.t < hit.t { hit = Impact { enemy: i, surface: 2, ..candidate } }
+// Intersect a spheroid after scaling the vertical axis to a sphere. Using
+// displacement at closest approach keeps small head volumes stable at range.
+fn volume(mut best: Impact, o: Point, d: Point, center: Point, r: f32, h: f32, head: bool) {
+    let k = r/h
+    let local = minus(o, center)
+    local.y *= k
+    let line = point(d.x, d.y*k, d.z)
+    let a = dot(line,line)
+    if a < 0.000001 { return }
+    let mid = -dot(local,line)/a
+    let q = along(local, line, mid)
+    let det = r*r - dot(q,q)
+    if det < 0.0 { return }
+    let half = std.f32.sqrt(det/a)
+    if mid+half < 0.0 { return }
+    let t = max(0.0, mid-half)
+    if t >= best.t { return }
+    let n = along(local, line, t)
+    n.y *= k
+    let normal = if dot(n,n) < 0.000001 { point(-d.x,-d.y,-d.z) } else { unit(n) }
+    best = Impact { t, critical: head, normal, surface: 2 }
+}
+
+fn lobe(x: f32) -> f32 { max(0.0, 4.0*x*(1.0-x)) }
+
+fn intersect(e: Enemy, o: Point, d: Point, limit: f32) -> Impact {
+    // Reject the entire silhouette before evaluating the smaller volumes.
+    let hit = Impact { t: limit }
+    let k = e.kind
+    let size = SCALE[k]
+    let center = point(e.x, size, e.z)
+    let v = minus(center,o)
+    let closest = along(v,d,-clamp(dot(v,d),0.0,limit))
+    if dot(closest,closest) > 1.44*size*size { return hit }
+
+    // Root scale, head height and forward reach follow the three rigs.
+    // The head draws back on wind-up and leads the strike at phase .70.
+    let wind = lobe(e.attack / 0.68)
+    let slash = lobe((e.attack - 0.51) / 0.38)
+    let reach = BROW[k] + size*(0.15*slash - 0.11*wind - 0.065*e.hit)
+    let y = HEAD[k] + size*(0.029*wind - 0.052*slash)
+    let skull = point(e.x + reach*e.fx, y, e.z + reach*e.fz)
+    volume(mut hit, o,d, skull, SKULL[k], 0.26*size, true)
+    let lean = reach*0.40
+    let chest = point(e.x+lean*e.fx, 1.15*size, e.z+lean*e.fz)
+    volume(mut hit, o,d, chest, RADIUS[k], 0.36*size, false)
+    volume(mut hit, o,d, point(e.x,0.79*size,e.z), 0.235*size, 0.31*size, false)
+    // Two separate legs leave a visible gap below the pelvis.
+    let stance = (if k == 2 { 0.219f32 } else { 0.153f32 }) * size
+    for side in [-1.0f32, 1.0] {
+        let leg = point(e.x+side*stance*e.fz, 0.371*size, e.z-side*stance*e.fx)
+        volume(mut hit, o,d, leg, 0.148*size, 0.409*size, false)
     }
     hit
 }
 
-fn shot(mut s: State, dir: Point) {
+fn trace(s: State, origin: Point, dir: Point, range: f32, excluded: u32, skip: u32) -> Impact {
+    let stop = first_stop(s, origin, dir, skip)
+    let hit = Impact { t: min(stop.t, range), surface: if stop.t < range { 1 } else { 0 } }
+    for i in 0..s.slots {
+        let e = s.enemies[i]
+        if e.hp == 0 || excluded & (1u32 << i) != 0 { continue }
+        let candidate = intersect(e, origin, dir, hit.t)
+        if candidate.t < hit.t { hit = Impact { enemy: i, ..candidate } }
+    }
+    if hit.surface == 1 { hit.normal = stop_normal(s, along(origin,dir,hit.t), stop.index) }
+    hit
+}
+
+struct Sight {
+    hit: Impact, muzzle: Point, end: Point, line: Point, blocked: bool
+}
+
+fn sight(s: State, d: Point) -> Sight {
     let p = s.player.pos
-    let weapon = s.player.weapon
-    let d = unit(dir)
     let muzzle = point(p.x, p.y+1.37 - 0.56*s.player.crouch, p.z)
-    // Ignore targets between the camera and the player, behind the muzzle.
+    // Ignore targets behind the muzzle, between the camera and the player.
     let advance = max(0.0, dot(minus(muzzle, s.input.camera), d))
     let origin = along(s.input.camera, d, advance)
-    let hit = trace(s, origin, d, 75.0)
+    let hit = trace(s, origin, d, 75.0, 0, NONE)
     let end = along(origin, d, hit.t)
-
-    // Reticle selects the target. The second sweep prevents shooting through
-    // a wall using an unobstructed shoulder camera on the far side.
     let flight = minus(end, muzzle)
-    let length = std.f32.sqrt(dot(flight, flight))
-    let line = unit(flight)
-    let check = trace(s, muzzle, line, length)
-    if check.t + 0.01 < length {
-        hit = check
-        end = along(muzzle, line, check.t)
+    let distance = std.f32.sqrt(dot(flight, flight))
+    let line = if distance > 0.001 { unit(flight) } else { d }
+    hit.t = distance
+
+    // Sweep back from the gun to the selected target. The reticle and the
+    // first pellet share this exact result, including near-side obstruction.
+    let blocked = false
+    if distance > 0.001 {
+        let check = trace(s, muzzle, line, distance, 0, NONE)
+        if check.t + 0.001 < distance {
+            blocked = check.surface == 1
+            hit = check
+            end = along(muzzle, line, check.t)
+        }
     }
-    emit(mut s, Event { tag: SHOT, pos: end, kind: weapon, value: hit.surface, origin: muzzle })
+    Sight { hit, muzzle, end, line, blocked }
+}
+
+fn pierce(mut s: State, aim: Sight) {
+    // Stop on opaque geometry. Excluding earlier contacts prevents a single
+    // brute taking multiple direct hits or being counted again by splash.
+    let excluded = 0u32
+    let prev = aim.end
+    let range = 75.0 - aim.hit.t
+    if aim.hit.enemy != NONE {
+        excluded = 1u32 << aim.hit.enemy
+        for j in 0..2u32 {
+            if range <= 0.001 { break }
+            let next = trace(s, prev, aim.line, range, excluded, NONE)
+            if next.enemy == NONE { break }
+            excluded |= 1u32 << next.enemy
+            let pos = along(prev, aim.line, next.t)
+            let flags = if next.critical { HEADSHOT } else { 0 }
+            emit(mut s, Event { tag: PIERCE, pos, kind: 2, value: j+2, origin: prev,
+                normal: next.normal, flags })
+            let amount = [81u32, 54][j] * (if next.critical { 2 } else { 1 })
+            damage(mut s, next.enemy, scaled(s, amount), next.critical, pos)
+            prev = pos
+            range -= next.t
+        }
+    }
+    splash(mut s, along(aim.end, aim.line, -0.025), excluded)
+}
+
+fn shot(mut s: State, aim: Sight) {
+    let weapon = s.player.weapon
+    let hit = aim.hit
+    let flags = (if hit.critical { HEADSHOT } else { 0 }) | (if aim.blocked { OBSTRUCTED } else { 0 })
+    emit(mut s, Event { tag: SHOT, pos: aim.end, kind: weapon, value: hit.surface, origin: aim.muzzle,
+        normal: hit.normal, flags })
     if hit.enemy != NONE {
         let amount = [30u32, 19, 108][weapon] * (if hit.critical { 2 } else { 1 })
-        damage(mut s, hit.enemy, scaled(s, amount), hit.critical, end)
+        damage(mut s, hit.enemy, scaled(s, amount), hit.critical, aim.end)
     }
-    if weapon == 2 && hit.surface > 0 {
-        splash(mut s, along(end, line, -0.025), hit.enemy)
-    }
+    if weapon == 2 && hit.surface > 0 { pierce(mut s, aim) }
 }
 
 fn weapons(mut s: State, pressed: u32) {
@@ -582,6 +732,13 @@ fn weapons(mut s: State, pressed: u32) {
         s.delay = std.num.max(6, s.delay)
     }
     let w = s.player.weapon
+    let d = if dot(k.direction,k.direction) < 0.000001 {
+        point(-k.sn, 0.0, -k.cs)
+    } else { unit(k.direction) }
+    let aim = sight(s, d)
+    s.focus = if aim.hit.critical { 3 } else { aim.hit.surface }
+    s.focus_distance = aim.hit.t
+    s.obstructed = if aim.blocked { 1 } else { 0 }
     if pressed & UPGRADE != 0 { upgrade(mut s) }
     s.delay = dec(s.delay)
     if s.melee == 24 { s.melee = 0 }
@@ -611,13 +768,16 @@ fn weapons(mut s: State, pressed: u32) {
     s.player.ammo[w] -= 1
     s.player.recoil = 1.0
     s.delay = INTERVAL[w]
-    shot(mut s, k.direction)
+    shot(mut s, aim)
     if w == 1 {
         let spread = if k.buttons & AIM == 0 { 0.054f32 } else { 0.031f32 }
         for i in 0..8u32 {
             let dx = [1.0f32,0.7,0.0,-0.7,-1.0,-0.7,0.0,0.7][i] * spread
             let dy = [0.0f32,0.7,1.0,0.7,0.0,-0.7,-1.0,-0.7][i] * spread
-            shot(mut s, point(k.direction.x+k.cs*dx, k.direction.y+dy, k.direction.z-k.sn*dx))
+            // The pellet ring lies in the camera plane, even at steep pitch.
+            let pellet = point(d.x+k.cs*dx+k.sn*d.y*dy, d.y+mag(d.x,d.z)*dy,
+                               d.z-k.sn*dx+k.cs*d.y*dy)
+            shot(mut s, sight(s, unit(pellet)))
         }
     }
 }
@@ -625,7 +785,7 @@ fn weapons(mut s: State, pressed: u32) {
 fn permitted(s: State, b: Box) -> bool {
     if abs(b.x) + b.w*0.5 > 24.0 || abs(b.z) + b.d*0.5 > 24.0 { return false }
     if inside(b, s.player.pos.x, s.player.pos.z, 0.4) { return false }
-    for i in 0..(s.size+12) {
+    for i in 0..(s.size+s.structures) {
         if !solid(s, i) { continue }
         let a = box_at(s, i)
         if abs(a.x-b.x) < (a.w+b.w)*0.5+0.1 && abs(a.z-b.z) < (a.d+b.d)*0.5+0.1 { return false }
@@ -652,6 +812,7 @@ fn construct(mut s: State, kind: u32) {
     if permitted(s, b) {
         for i in 0..12u32 {
             if s.walls[i].hp > 0 { continue }
+            s.structures = std.num.max(s.structures, i+1)
             s.walls[i] = Wall { box: b, kind, hp: 100, fx: -s.input.sn, fz: -s.input.cs }
             s.player.scrap -= cost
             note(mut s, BUILT, point(x, b.h*0.5, z), kind, cost)
@@ -664,7 +825,7 @@ fn construct(mut s: State, kind: u32) {
 // A turret scans at most ten times per second. It shares the same occlusion
 // test as the player, excluding its own housing from the ray.
 fn turrets(mut s: State) {
-    for i in 0..12u32 {
+    for i in 0..s.structures {
         let w = s.walls[i]
         if w.hp == 0 || w.kind != 1 { continue }
         if w.timer > 0 { s.walls[i].timer -= 1; continue }
@@ -673,7 +834,7 @@ fn turrets(mut s: State) {
         let best = 18.0f32*18.0
         let target = NONE
         let to = from
-        for j in 0..32u32 {
+        for j in 0..s.slots {
             let e = s.enemies[j]
             if e.hp == 0 { continue }
             let q = point(e.x, HEAD[e.kind]*0.73, e.z)
@@ -688,9 +849,16 @@ fn turrets(mut s: State) {
         if target != NONE {
             s.walls[i].fx = to.x-from.x
             s.walls[i].fz = to.z-from.z
+            // Surface contacts and intervening bodies use the same geometry
+            // as the rifle. A sentry cannot score precision bonuses.
+            let line = unit(minus(to, from))
+            let hit = trace(s, from, line, 18.0, 0, s.size+i)
+            if hit.enemy == NONE { continue }
+            let impact = along(from, line, hit.t)
             s.walls[i].timer = 27
-            emit(mut s, Event { tag: SHOT, pos: to, kind: 3, value: 2, origin: from })
-            damage(mut s, target, 21, false, to)
+            emit(mut s, Event { tag: SHOT, pos: impact, kind: 3, value: 2, origin: from,
+                normal: hit.normal })
+            damage(mut s, hit.enemy, 21, false, impact)
         }
     }
 }
@@ -703,15 +871,16 @@ fn world(i: u32) -> Point { point((i%49).to_f32()-24.0, 0.0, (i/49).to_f32()-24.
 fn obstacles(mut s: State) {
     for i in 0..2401u32 {
         let q = world(i)
+        s.blocked[i] = NONE
         for j in 0..s.size {
-            if inside(s.cover[j], q.x, q.z, 0.72) { s.blocked[i] = 1; break }
+            if inside(s.cover[j], q.x, q.z, 0.72) { s.blocked[i] = CLOSED; break }
         }
     }
     s.goal = NONE
 }
 
 fn visit(mut s: State, i: u32, distance: u32, n: u32) -> u32 {
-    if s.dist[i] != NONE || s.blocked[i] != 0 { return n }
+    if s.dist[i] != NONE { return n }
     s.dist[i] = distance
     s.queue[n] = i
     n+1
@@ -725,13 +894,15 @@ fn navigate(mut s: State) {
     if here == s.goal { return }
     s.goal = here
     let goal = here
-    let best = INF
-    for i in 0..2401u32 {
-        s.dist[i] = NONE
-        if s.blocked[here] == 0 || s.blocked[i] != 0 { continue }
-        let q = world(i)
-        let d = sq(p.x-q.x, p.z-q.z)
-        if d < best { best = d; goal = i }
+    s.dist = s.blocked
+    if s.dist[here] == CLOSED {
+        let best = INF
+        for i in 0..2401u32 {
+            if s.dist[i] == CLOSED { continue }
+            let q = world(i)
+            let d = sq(p.x-q.x, p.z-q.z)
+            if d < best { best = d; goal = i }
+        }
     }
     let n = visit(mut s, goal, 0, 0)
     for j in 0..2401u32 {
@@ -746,9 +917,18 @@ fn navigate(mut s: State) {
 }
 
 fn accessible(s: State, from: Point, to: Point, r: f32) -> bool {
-    let v = reciprocal(point(to.x-from.x, 0.0, to.z-from.z))
+    // Separating axes for a horizontal segment against an expanded box.
+    // Zero-length and axis-parallel paths require no division.
+    let dx = (to.x-from.x)*0.5
+    let dz = (to.z-from.z)*0.5
+    let x = from.x+dx
+    let z = from.z+dz
     for j in 0..s.size {
-        if slab(from, v, s.cover[j], r) < 1.0 { return false }
+        let b = s.cover[j]
+        let w = b.w*0.5+r
+        let h = b.d*0.5+r
+        if abs(x-b.x) > w+abs(dx) || abs(z-b.z) > h+abs(dz) || from.y > b.h { continue }
+        if abs((x-b.x)*dz - (z-b.z)*dx) <= w*abs(dz) + h*abs(dx) { return false }
     }
     true
 }
@@ -771,7 +951,7 @@ fn steer(mut s: State, e: Enemy) -> Point {
         for b in 0..5u32 {
             if b+z < 2 || b+z > 50 { continue }
             let i = (a+x-2) + 49*(b+z-2)
-            if s.dist[i] == NONE { continue }
+            if s.dist[i] >= CLOSED { continue }
             let q = world(i)
             let rank = s.dist[i].to_f32() + 0.15*sq(e.x-q.x,e.z-q.z)
             if rank < best && accessible(s, from, q, r) {
@@ -822,7 +1002,7 @@ fn bite(mut s: State, e: Enemy) {
 
 fn target_wall(s: State, e: Enemy) -> u32 {
     let jaw = point(e.x, 0.8, e.z)
-    for i in 0..12u32 {
+    for i in 0..s.structures {
         let w = s.walls[i]
         if w.hp == 0 { continue }
         let b = w.box
@@ -856,7 +1036,7 @@ fn chase(mut s: State, i: u32, mut e: Enemy) {
     dx += push*(e.x-p.x)
     dz += push*(e.z-p.z)
     e.repel *= 0.88
-    for j in 0..32u32 {
+    for j in 0..s.slots {
         let other = s.enemies[j]
         if i == j || other.hp == 0 { continue }
         let x = e.x-other.x
@@ -890,7 +1070,7 @@ fn chase(mut s: State, i: u32, mut e: Enemy) {
 }
 
 fn horde(mut s: State) {
-    for i in 0..32u32 {
+    for i in 0..s.slots {
         let e = s.enemies[i]
         e.hit = max(0.0, e.hit-0.14)
         if e.hp == 0 {
@@ -913,6 +1093,15 @@ fn horde(mut s: State) {
             chase(mut s, i, mut e)
         }
         s.enemies[i] = e
+    }
+    for i in 0..s.slots {
+        let last = s.enemies[s.slots-1]
+        if last.hp > 0 || last.death > 0.0 { break }
+        s.slots -= 1
+    }
+    for i in 0..s.structures {
+        if s.walls[s.structures-1].hp > 0 { break }
+        s.structures -= 1
     }
 }
 
@@ -962,6 +1151,8 @@ pub fn tick(mut s: State) {
     let pressed = s.input.buttons & ~s.last
     s.last = s.input.buttons
     s.player.cooldown = dec(s.player.cooldown)
+    s.chain_time = dec(s.chain_time)
+    if s.chain_time == 0 { s.chain = 0 }
     s.player.hit = max(0.0, s.player.hit - 0.055)
     s.player.recoil = max(0.0, s.player.recoil - 0.2)
     s.invulnerable = dec(s.invulnerable)

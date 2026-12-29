@@ -24,7 +24,7 @@ test('snapshot ABI uses 32-bit words, fits the reserved page and requires no imp
     }
   }
   assert.deepEqual([words.Input, words.Player, words.Enemy, words.Drop,
-    words.Wall, words.Event, words.Box], [12,35,14,4,10,9,5])
+    words.Wall, words.Event, words.Box], [12,35,14,4,10,14,5])
   assert.ok(words.State > 9000 && words.State * 4 <= 65536)
 })
 
@@ -286,4 +286,163 @@ test('dash commits to a direction for 12 ticks, collides with cover and recovers
   const wall = await battle([[0,10,2,.1,4]])
   ticks(wall, 20, { dash:true })
   assert.ok(wall.player.z > 10.37 && wall.player.z < 11)
+})
+
+test('live reticle distinguishes the body, head and leg gap using the firing ray', async () => {
+  const s = await battle()
+  for (const [x,y,expected] of [[.5,1.57,3],[.5,1.2,2],[.5,.15,0],[.35,.2,2],[.5,1.9,0]]) {
+    s.reset()
+    const camera = { x, y, z:14.8 }
+    s.step({camera})
+    assert.equal(s.player.target, expected)
+    s.step({camera, fire:true})
+    const shot = event(s,'shot')
+    assert.equal(s.player.target,expected)
+    assert.equal(shot.headshot, expected === 3)
+    const distance = Math.hypot(shot.x-shot.fromX,shot.y-shot.fromY,shot.z-shot.fromZ)
+    assert.ok(Math.abs(distance - s.player.targetDistance) < .0001)
+    if (expected) assert.ok(Math.abs(Math.hypot(shot.nx,shot.ny,shot.nz) - 1) < .0001)
+  }
+})
+
+test('parallel, vertical and occluded shots return surface normals without shooting through cover', async () => {
+  const s = await battle([[0,9,.6,1,2]])
+  s.step({fire:true,camera:{x:.5,y:1.57,z:14.8}})
+  const wall = event(s,'shot')
+  assert.ok(s.player.blocked && wall.blocked)
+  assert.equal(s.player.target, 1)
+  assert.deepEqual([wall.nx,wall.ny,wall.nz], [0,0,1])
+  s.reset()
+  s.step({fire:true,direction:{x:0,y:-1,z:0}})
+  const ground = event(s,'shot')
+  assert.ok(!ground.blocked)
+  assert.deepEqual([ground.nx,ground.ny,ground.nz],[0,1,0])
+  assert.ok(Math.abs(ground.y) < .0001)
+  const thin = await battle([[0,10,1,.005,3]])
+  thin.step({fire:true,camera:{x:.5,y:1.57,z:14.8}})
+  assert.equal(event(thin,'shot').value,1)
+  assert.equal(thin.enemies[0].hp,84)
+})
+
+test('precision kills raise the bonus, cap the chain and expire after four seconds', async () => {
+  const s = await battle()
+  const p = s.player
+  for (let tick = 0; tick < 220 && p.kills < 6; tick++) {
+    const e = s.enemies.find(enemy => enemy.hp)
+    if (!e) { s.step(); continue }
+    const x = e.x-p.x, z = e.z-p.z
+    s.step({fire:true, direction:{x,y:.17,z}, yaw:Math.atan2(-x,-z)})
+    const kill = event(s,'kill')
+    if (!kill) continue
+    const chain = Math.min(p.kills,5)
+    assert.equal(p.chain,chain)
+    assert.equal(kill.value,100+chain*50)
+    assert.equal(kill.chain,chain)
+    assert.equal(p.chainTime,4)
+    assert.ok(kill.headshot && event(s,'crit').headshot)
+  }
+  assert.equal(p.kills,6)
+  ticks(s,239)
+  assert.equal(p.chain,5)
+  s.step()
+  assert.equal(p.chain,0)
+  assert.equal(p.chainTime,0)
+})
+
+test('a precision shot interrupts the attacker before its strike lands', async () => {
+  const s = await battle()
+  for(let i=0; i<500 && !s.enemies.some(e=>e.attack>.3); i++) s.step()
+  const e = s.enemies.find(e=>e.attack>.3)
+  assert.ok(e)
+  s.step({fire:true, direction:{x:e.x,y:.2,z:e.z-s.player.z}})
+  assert.ok(event(s,'crit'))
+  assert.ok(e.hp > 0)
+  assert.equal(e.attack,0)
+})
+
+test('one plasma charge can cross three bodies with falloff and never double-counts splash', async () => {
+  const s = await battle()
+  ticks(s,400,{weapon:2})
+  const camera = {x:0,y:1.37,z:12}
+  s.step({fire:true,camera,direction:{x:Math.sin(-.08),y:0,z:-Math.cos(-.08)}})
+  const rays = s.events.filter(e=>e.type === 'shot' || e.type === 'pierce')
+  assert.deepEqual(rays.map(e=>e.type),['shot','pierce','pierce'])
+  assert.equal(s.player.ammo,7)
+  for (let i=1; i<rays.length; i++) {
+    const a = rays[i-1], b = rays[i]
+    assert.deepEqual([a.x,a.y,a.z],[b.fromX,b.fromY,b.fromZ])
+    assert.ok(b.z < a.z)
+    assert.equal(b.value, i+1)
+  }
+  const damage = s.events.filter(e=>e.type==='hit').map(e=>e.value)
+  assert.deepEqual(damage.slice(0,3),[108,81,54])
+  assert.ok(s.enemies.some(e=>e.hp===3))
+  assert.ok(s.enemies.some(e=>e.hp===30))
+})
+
+test('plasma never continues through an opaque wall', async () => {
+  for (const covered of [false,true]) {
+    const s = await battle(covered ? [[0,-4,7,.18,2]] : [])
+    ticks(s,30,{weapon:2,strafe:1})
+    ticks(s,10)
+    const p=s.player,e=s.enemies[0]
+    s.step({fire:true,camera:{x:p.x,y:1.17,z:p.z},direction:{x:e.x-p.x,y:0,z:e.z-p.z}})
+    assert.equal(event(s,'hit').value,108)
+    assert.equal(!!event(s,'pierce'),!covered)
+    assert.equal(s.enemies[3].hp,covered?84:3)
+  }
+})
+
+test('animated head bones align with the Blood precision volumes for all three rigs', async () => {
+  const { createEnemy } = await import('../actors.js')
+  const { Vector3 } = await import('three')
+  const s = await battle()
+  const p = s.player, head = new Vector3()
+  const rigs = [0,1,2].map(k => createEnemy(k))
+  const hits = [0,0,0], misses = [0,0,0]
+  // Sample the nearest attacker across a whole run, including animation and
+  // recoil. The independent target here comes from the live skeleton.
+  for (let i=0; i<16000 && !p.status; i++) {
+    let e, distance = 16
+    for (const enemy of s.enemies) {
+      const d = Math.hypot(enemy.x-p.x, enemy.z-p.z)
+      if (enemy.hp && d < distance) { e = enemy; distance = d }
+    }
+    if (!e) { s.step(); continue }
+    const k = e.kind, rig = rigs[k]
+    rig.root.position.set(e.x,0,e.z)
+    rig.root.rotation.y = e.yaw
+    rig.update(e, 1/60)
+    rig.root.getObjectByName('head').getWorldPosition(head)
+    const x = head.x-p.x, y = head.y-1.4, z = head.z-p.z
+    s.step({ fire:true, aim:true, direction:{x,y,z}, yaw:Math.atan2(-x,-z),
+      pulse:Math.hypot(x,z)<3 && !p.cooldown })
+    if (p.target === 3) hits[k]++
+    else if (p.target !== 1) misses[k]++
+  }
+  assert.equal(p.status,2)
+  for (let k=0; k<3; k++) {
+    assert.ok(hits[k] > 100, 'insufficient samples for rig ' + k)
+    assert.ok(hits[k] / (hits[k]+misses[k]) > .98, 'head pose mismatch on rig ' + k)
+  }
+})
+
+test('replaying input reproduces every contact and score through a reset', async () => {
+  const s = await battle()
+  function replay() {
+    const frames = []
+    s.reset()
+    for (let i=0; i<1200; i++) {
+      s.step({ yaw:Math.sin(i*.021), weapon:Math.floor(i/170)%3,
+        dash:i%179===8, fire:i%41<30, melee:i%131===18, turret:i%251===99,
+        pulse:i%499===200, jump:i%211===86, strafe:Math.cos(i*.01) })
+      if (s.events.length || i%60===0) {
+        frames.push([i, {...s.player}, s.events.map(e => ({...e}))])
+      }
+    }
+    return frames
+  }
+  const first = replay()
+  assert.ok(first.some(([, , events])=>events.some(e=>e.type==='kill')))
+  assert.deepEqual(replay(), first)
 })

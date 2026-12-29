@@ -1,10 +1,11 @@
 // Shared 32-bit words in the @repr(C) prefix of State. The ABI test checks
 // offsets against the Blood declarations, including struct and array strides.
 const PLAYER = 12, ENEMY = PLAYER + 35, DROP = ENEMY + 32 * 14
-const WALL = DROP + 32 * 4, COUNT = WALL + 12 * 10, COVER = COUNT + 1 + 128 * 9
+const WALL = DROP + 32 * 4, COUNT = WALL + 12 * 10
+const EVENT_WORDS = 14, COVER = COUNT + 1 + 128 * EVENT_WORDS
 const PROGRESS = COVER + 1 + 64 * 5
 const tags = ['', 'shot', 'hit', 'crit', 'kill', 'hurt', 'pickup', 'build',
-  'break', 'blocked', 'wave', 'reload', 'spawn', 'pulse', 'upgrade', 'slash', 'dash']
+  'break', 'blocked', 'wave', 'reload', 'spawn', 'pulse', 'upgrade', 'slash', 'dash', 'pierce']
 const slots = n => Array.from({ length: n }, () => ({}))
 const idle = {}
 
@@ -63,6 +64,13 @@ export async function createSim(cover = [], bytes) {
     p.dashCooldown = u[PROGRESS+3] / 60
     p.melee = u[PROGRESS+4] / 24
     p.dash = u[PROGRESS+5] / 12
+    // Predicted central ray, including the barrel obstruction check. 0 misses,
+    // 1 hits cover, 2 hits a body and 3 is a headshot.
+    p.target = u[PROGRESS+6]
+    p.targetDistance = f[PROGRESS+7]
+    p.blocked = !!u[PROGRESS+8]
+    p.chain = u[PROGRESS+9]
+    p.chainTime = u[PROGRESS+10] / 60
     for (let j = 0; j < enemies.length; j++) {
       const e = enemies[j], d = drops[j], a = ENEMY + j*14, b = DROP + j*4
       e.x = f[a]
@@ -94,7 +102,7 @@ export async function createSim(cover = [], bytes) {
     }
     events.length = u[COUNT]
     for (let j = 0; j < events.length; j++) {
-      const e = pool[j], a = COUNT + 1 + j*9
+      const e = pool[j], a = COUNT + 1 + j*EVENT_WORDS
       e.type = tags[u[a]]
       e.x = f[a+1]
       e.y = f[a+2]
@@ -104,6 +112,12 @@ export async function createSim(cover = [], bytes) {
       e.fromX = f[a+6]
       e.fromY = f[a+7]
       e.fromZ = f[a+8]
+      e.nx = f[a+9]
+      e.ny = f[a+10]
+      e.nz = f[a+11]
+      e.headshot = !!(u[a+12] & 1)
+      e.blocked = !!(u[a+12] & 2)
+      e.chain = u[a+13]
       events[j] = e
     }
   }
