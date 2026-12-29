@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Object3D,Vector3,RepeatWrapping,LinearFilter } from 'three'
+import { Object3D,Vector3,RepeatWrapping,LinearFilter,BoxGeometry,Mesh,OrthographicCamera,
+  PerspectiveCamera,DoubleSide } from 'three'
 import { generate } from '../studio/generate.js'
 import { unpack } from '../studio/assets.js'
-import { surveyFlight } from '../arena.js'
+import { surveyFlight,cullDeck } from '../arena.js'
 
 const code=readFileSync(new URL('../studio/studio.wasm',import.meta.url))
 
@@ -51,4 +52,37 @@ test('survey flight follows its heading and keeps clear of the combat deck',()=>
     }
     last.copy(craft.position)
   }
+})
+
+test('deck batches reject back faces and hidden cells without cutting the shadow pass',()=>{
+  const mesh=new Mesh(new BoxGeometry(1,1,1))
+  const {geometry}=mesh
+  const {index,attributes:{normal}}=geometry
+  const camera=new PerspectiveCamera(55,1,.01,100)
+  const before=index.array.slice().sort()
+  cullDeck(mesh,4)
+  function draw(camera) {
+    camera.updateMatrixWorld()
+    mesh.onBeforeRender(null,null,camera)
+    return geometry.drawRange.count
+  }
+  for(const p of [new Vector3(0,0,4),new Vector3(-5,0,0),new Vector3(0,6,0)]) {
+    camera.position.copy(p)
+    camera.lookAt(0,0,0)
+    assert.equal(draw(camera),6)
+    for (let i=0;i<6;i++) {
+      assert.ok(new Vector3().fromBufferAttribute(normal,index.getX(i)).dot(p)>0)
+    }
+    const version=index.version
+    assert.equal(draw(camera),6)
+    assert.equal(index.version,version)
+    camera.rotateY(Math.PI)
+    assert.equal(draw(camera),0)
+    assert.equal(draw(new OrthographicCamera()),index.count)
+    assert.deepEqual(index.array.slice().sort(),before)
+  }
+  mesh.material.side=DoubleSide
+  cullDeck(mesh,4,.92)
+  camera.lookAt(0,0,0)
+  assert.equal(draw(camera),index.count)
 })

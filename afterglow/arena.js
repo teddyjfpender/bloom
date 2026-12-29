@@ -112,6 +112,72 @@ function cullRing(mesh,padding=1.6) {
   }
 }
 
+// A polar arc works for the skyline but sweeps in most of the deck when
+// the camera is on its edge. Group the nearby geometry into small islands,
+// reusing the same GPU index buffer and draw call. Opaque, axis-aligned
+// plates can also be rejected as a group from behind their common plane.
+export function cullDeck(mesh, size, padding=0) {
+  const {geometry}=mesh
+  const {index,attributes:{position,rotor}}=geometry
+  const groups=new Map()
+  const a=vec(), b=vec(), c=vec(), normal=vec(), edge=vec()
+  const twoSided=mesh.material.side===T.DoubleSide
+  for (let i=0;i<index.count;i+=3) {
+    a.fromBufferAttribute(position,index.getX(i))
+    b.fromBufferAttribute(position,index.getX(i+1))
+    c.fromBufferAttribute(position,index.getX(i+2))
+    let axis=-1, sign=0
+    if (!twoSided && !rotor?.getY(index.getX(i))) {
+      normal.subVectors(b,a).cross(edge.subVectors(c,a)).normalize()
+      for(let k=0;k<3;k++) {
+        const d=normal.getComponent(k)
+        if (Math.abs(d)>1-1e-9) { axis=k; sign=Math.sign(d); break }
+      }
+    }
+    const x=Math.floor(a.x/size), z=Math.floor(a.z/size)
+    const plane=sign ? sign*a.getComponent(axis) : 0
+    const key=x+','+z+','+axis+','+sign+','+Math.floor(plane)
+    if(!groups.has(key)) groups.set(key,{bounds:new T.Box3(),axis,sign,plane,indices:[],seen:true})
+    const cell=groups.get(key)
+    cell.bounds.expandByPoint(a).expandByPoint(b).expandByPoint(c)
+    cell.plane=Math.min(cell.plane,plane)
+    cell.indices.push(index.getX(i),index.getX(i+1),index.getX(i+2))
+  }
+  const cells=Array.from(groups.values())
+  for(const cell of cells) {
+    cell.bounds.expandByScalar(padding)
+    cell.indices=new index.array.constructor(cell.indices)
+  }
+  const clip=new T.Matrix4(), frustum=new T.Frustum(), eye=vec()
+  index.setUsage(T.DynamicDrawUsage)
+  mesh.onBeforeRender=(_renderer,_scene,camera)=>{
+    // The static sun bake needs *all* faces, including the reverse sides.
+    const full=!camera.isPerspectiveCamera
+    eye.setFromMatrixPosition(camera.matrixWorld)
+    clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(clip)
+    let changed=false
+    for(const cell of cells) {
+      const visible=full || ((!cell.sign || cell.sign*eye.getComponent(cell.axis)>cell.plane-.02) &&
+        frustum.intersectsBox(cell.bounds))
+      if (visible!==cell.seen) changed=true
+      cell.seen=visible
+    }
+    if (!changed) return
+    let count=0
+    for(const cell of cells) if(cell.seen) {
+      index.array.set(cell.indices,count)
+      count+=cell.indices.length
+    }
+    geometry.setDrawRange(0,count)
+    index.clearUpdateRanges()
+    if (count) {
+      index.addUpdateRange(0,count)
+      index.needsUpdate=true
+    }
+  }
+}
+
 function canvas(size,height=size) {
   const c = document.createElement('canvas')
   c.width = size
@@ -370,28 +436,99 @@ function glazing(rand) {
   return ctx.canvas
 }
 
-function glassMaterial(lab,dome) {
+// The grip and kick positions come directly from the simulation. Apply
+// the highlight to the substrate, labels and glass so a printed decal
+// can never hide the contact. Coordinates are shared across deck batches.
+function traversal(material,contact) {
+  const original=material.onBeforeCompile, key=material.customProgramCacheKey()
+  material.customProgramCacheKey=()=>key+'/traversal'
+  material.onBeforeCompile=shader=>{
+    original(shader)
+    shader.uniforms.contact=contact
+    shader.vertexShader='varying vec3 casing;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>','#include <begin_vertex>\ncasing=position;')
+    shader.fragmentShader='varying vec3 casing; uniform vec4 contact;\n'+shader.fragmentShader
+      .replace('#include <opaque_fragment>',`
+        if (contact.w!=0.) {
+          vec3 d=casing-contact.xyz;
+          if(contact.w>0.) {
+            float span=length(d.xz);
+            float strip=1.-smoothstep(.012,.039,abs(d.y+.14));
+            float glow=1.-smoothstep(.0,.33,abs(d.y+.14));
+            float reach=smoothstep(.086,.13,span)*(1.-smoothstep(.46,.55,span));
+            outgoingLight+=vec3(.051,1.,.91)*(1.37*strip+.091*glow)*reach*contact.w;
+          } else {
+            float ring=1.-smoothstep(.006,.034,abs(dot(d,d)-.095));
+            outgoingLight+=vec3(1.,.47,.075)*ring*(-contact.w);
+          }
+        }
+        #include <opaque_fragment>
+      `)
+  }
+  return material
+}
+
+function glassMaterial(lab,dome,lighting,breeze,storm) {
   const ctx=canvas(1024,768)
   ctx.drawImage(lab,0,0)
   ctx.drawImage(dome,0,256,1024,512)
   const m=new T.MeshBasicMaterial({map:paint(ctx),vertexColors:true})
+  if (!lighting) return m
   m.onBeforeCompile=shader=>{
+    const {mirrors,atmosphere,toSun,economy}=lighting
+    Object.assign(shader.uniforms,{mirrors,atmosphere,toSun,economy,breeze,storm})
     const varying='varying vec3 glassRay, glassNormal;\n'
     shader.vertexShader=varying+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       glassNormal = normal;
       glassRay = cameraPosition - position;
     `)
-    shader.fragmentShader=varying+shader.fragmentShader.replace('#include <map_fragment>',`
-      #include <map_fragment>
+    shader.fragmentShader=varying+`
+      uniform highp sampler2DArray mirrors;
+      uniform sampler2D atmosphere;
+      uniform vec3 toSun;
+      uniform float breeze,storm;
+      uniform bool economy;
+    `+shader.fragmentShader.replace('#include <map_fragment>',`
       vec3 eye=normalize(glassRay), n=normalize(glassNormal);
+      float facing=max(.001,dot(eye,n));
       vec3 ray=reflect(-eye,n);
-      float rim=1.-max(0.,dot(eye,n));
-      float sky=smoothstep(-.12,.47,ray.y);
-      float sparkle=max(0.,dot(ray,vec3(-.406,.382,-.83)));
-      vec3 hue=mix(vec3(.15,.55,.56),vec3(.05,.32,.61),sky);
-      diffuseColor.rgb+=hue*(.11+.46*rim*rim+.19*sky);
-      diffuseColor.rgb+=vec3(1.,.63,.29)*pow(sparkle,38.);
+      vec3 point=cameraPosition-glassRay;
+      vec2 uv=vMapUv;
+      bool lab=uv.y>.67;
+      if(lab) {
+        // Intersect the sight line with the grow racks behind the glass.
+        // The mullions and status lights stay fixed to the outer shell.
+        vec2 offset=vec2(dot(eye,vec3(n.z,0.,-n.x)),eye.y);
+        float border=min(uv.x,1.-uv.x);
+        uv-=vec2(.046,.057)*offset/max(.48,facing)*smoothstep(0.,.16,border);
+        uv=clamp(uv,vec2(.008,.677),vec2(.992));
+      }
+      vec2 at=vec2(.5-atan(ray.x,ray.z)*.15915494,acos(clamp(ray.y,-1.,1.))*.31830989);
+      vec4 sky=textureLod(atmosphere,at,2.4);
+      vec3 environment=mix(vec3(.031,.083,.075),sky.rgb*sky.rgb*4.8,smoothstep(-.15,.43,ray.y));
+      if (lab && !economy) {
+        // Both labs sit beyond the sides of the reflection grid. Sample
+        // only the two adjacent Bloodshot captures along this elevation.
+        float row=clamp(point.z*.1+2.,0.,3.999);
+        float layer=3.*floor(row)+step(0.,point.x)*2.;
+        vec4 station=mix(textureLod(mirrors,vec3(at,layer),.58),
+                         textureLod(mirrors,vec3(at,layer+3.),.58),fract(row));
+        environment=environment*(1.-station.a)+station.rgb*2.4;
+      }
+      float rim=1.-facing;
+      vec3 racks=texture2D(map,uv).rgb;
+      vec3 outside=environment*vec3(.78,.96,1.);
+      outside+=vec3(.082,.25,.33)*(.45+rim*rim);
+      outside+=vec3(1.,.63,.29)*pow(max(0.,dot(ray,toSun)),54.);
+      outside*=mix(vec3(1.),vec3(.22,.39,.72),storm);
+      diffuseColor.rgb=racks*(.84-.26*rim*rim)+outside*(.32+.47*rim*rim);
+      if(lab) {
+        vec2 rail=vMapUv*vec2(6.,3.);
+        vec2 led=vec2(fract(rail.x)-.5,rail.y-2.082)*vec2(5.,101.);
+        float pulse=smoothstep(.86,.99,cos(breeze*2.7-rail.x*1.12));
+        diffuseColor.rgb+=vec3(.07,.91,.87)*(.43+.74*pulse)*(1.-smoothstep(.58,1.,length(led)));
+      }
     `)
   }
   return m
@@ -400,7 +537,7 @@ function glassMaterial(lab,dome) {
 // Field signage and mechanical insets share one draw. Inset the samples to
 // keep mips from bleeding out of each 512×256 cell.
 function graphics() {
-  const ctx=canvas(1024)
+  const ctx=canvas(1024,1536)
   const ivory='#fff2d1',gold='#ffc252'
   function rect(x,y,w,h,c) {
     ctx.fillStyle=c
@@ -418,7 +555,7 @@ function graphics() {
     for (let i=0;i<13;i++) rect(10+i*44,0,21,21,c)
     ctx.restore()
   }
-  for (let i=0;i<8;i++) {
+  for (let i=0;i<12;i++) {
     ctx.save()
     ctx.translate((i%2)*512,(i>>1)*256)
     ctx.beginPath()
@@ -466,12 +603,56 @@ function graphics() {
         rect(42,27+k*31,429,6,'#9fb9bc')
         rect(42,33+k*31,429,7,'#41717f')
       }
-    } else {
+    } else if (i===7) {
       rect(0,11,512,234,'#fce7be')
       rect(37,63,198,111,'#18283b')
       type('07',50,158,111,gold)
       type('PORT',250,158,95,'#16334a',222)
       stripe(200,'#143955')
+    } else if(i===8 || i===9) {
+      // Frosted observation slots look through to illuminated nursery
+      // tanks, with a second set of braces on the far side.
+      for(let j=0;j<5;j++) {
+        const x=j*104+7
+        rect(x,8,86,218,'#092e40')
+        rect(x+6,35,69,148,j%2?'#247582':'#418b8c')
+        rect(x+9,51,7,128,'#6cdac063')
+        for(let k=0;k<5;k++) {
+          ctx.beginPath()
+          ctx.ellipse(x+39+9*Math.sin(j+k*i),166-k*18,18,12,k*.91,0,TAU)
+          ctx.fillStyle='#11394195'
+          ctx.fill()
+        }
+        rect(x+4,31,74,7,'#aafce7')
+        rect(x+34,197,16,5,gold)
+      }
+      rect(0,211,512,9,'#021621')
+      rect(0,49,512,6,'#183448')
+      rect(i===8?412:68,0,21,256,'#143342')
+      rect(0,0,512,256,'#4cbabc52')
+      ctx.save()
+      ctx.transform(1,0,-.35,1,47,0)
+      for(const x of [86,213,282,494]) rect(x,0,x===213?57:12,256,'#b0fff133')
+      ctx.restore()
+    } else if (i===10) {
+      // Door interlock, amber when the pressure seal is engaged.
+      rect(37,22,438,66,'#112338')
+      rect(54,31,404,14,'#ff7738')
+      type('SEALED',72,79,34,ivory,346)
+      for(let k=0;k<9;k++) {
+        const x=51+k%3*87,y=102+Math.floor(k/3)*42
+        rect(x,y,74,35,'#092940')
+        rect(x+6,y+3,62,26,'#537578')
+      }
+      rect(341,102,123,119,'#112333')
+      rect(357,118,91,79,'#fa773d')
+      rect(389,135,27,35,ivory)
+    } else {
+      rect(0,0,512,256,'#e9e1be')
+      rect(0,9,512,52,'#f69a31')
+      rect(12,23,239,24,'#321f2a')
+      for(let k=0;k<34;k++) rect(20+k*13,80,3+(k*k%7),91,'#192f41')
+      type('BT    4182    /    07',24,234,46,'#122a3a',455)
     }
     for (const x of [18,494]) for (const y of [19,237]) {
       rect(x-6,y-6,12,13,'#7795a2')
@@ -830,6 +1011,12 @@ function surveyCraft(scene,airship,breeze) {
         transformed.x+=flex*.19*cos(elapsed*1.43);
       `)
     shader.fragmentShader=shader.fragmentShader
+      .replace('#include <fog_fragment>',`
+        #ifdef USE_FOG
+          float haze=1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth*.55);
+          gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,haze);
+        #endif
+      `)
       .replace('#include <emissivemap_fragment>',`
         #include <emissivemap_fragment>
         totalEmissiveRadiance+=diffuseColor.rgb*vec3(.18,.13,.095);
@@ -841,6 +1028,66 @@ function surveyCraft(scene,airship,breeze) {
   airship.geometry.boundingSphere.radius+=.65
   surveyFlight(0,airship)
   scene.add(airship)
+}
+
+// Lamps, tapered wind indicators and the pennants along both docks share
+// a single draw. Signed distance along the cloth anchors each seam to its
+// cable or pole, while the high-frequency folds travel out toward the tips.
+function signals(batch,pennants,socks,breeze,storm) {
+  batch.flex=Array(batch.position.length/3).fill(-2)
+  const color=new T.Color()
+  function cloth(x,y,z,flex,tint,brightness) {
+    batch.position.push(x,y,z)
+    batch.normal.push(0,1,0)
+    batch.flex.push(flex)
+    color.setHex(tint).multiplyScalar(brightness)
+    batch.color.push(color.r,color.g,color.b)
+  }
+  for(const [{x,y,z},c] of pennants) {
+    const first=batch.flex.length
+    for(let k=0;k<=3;k++) {
+      const t=k/3, width=.52*(1.-t*.91)
+      for (const side of [-1,1]) cloth(x+side*width+.27*t,y-.88*t,z+.39*t,-t,c,.81-.18*side)
+      const i=first+2*k
+      if(k<3) batch.index.push(i,i+1,i+2,i+2,i+1,i+3)
+    }
+  }
+  for(const {x,y,z} of socks) {
+    for(let k=0;k<7;k++) {
+      const start=batch.flex.length
+      for(let j=0;j<8;j++) {
+        const a=j*TAU/8, d=Math.cos(a), s=Math.sin(a)
+        for(const edge of [0,1]) {
+          const t=(k+edge)/7, r=.414-.23*t
+          cloth(x+3.46*t-r*d*.32,y-.68*t*t+r*s,z+1.11*t+r*d,t,k%2?chalk:orange,.73+s*.31)
+        }
+        const i=start+j*2,n=start+(j+1)%8*2
+        batch.index.push(i,i+1,n,n,i+1,n+1)
+      }
+    }
+  }
+  const material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})
+  material.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{breeze,storm})
+    shader.vertexShader='attribute float flex; uniform float breeze,storm;\n'+shader.vertexShader
+      .replace('#include <color_vertex>',`
+        #include <color_vertex>
+        if(flex< -1.) vColor.rgb*=.63+1.38*smoothstep(.81,.99,sin(breeze*3.9+position.x*.062));
+      `)
+      .replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        if(flex>=-1.) {
+          float phase=position.x*1.93+position.z*.68-breeze*(4.6+storm*1.7);
+          float flap=sin(phase)+.41*sin(phase*1.7);
+          float sway=sin(breeze*1.61-position.x*.18);
+          float t=abs(flex);
+          transformed.x+=t*(.061*flap+(flex<0. ? .21*storm : 0.));
+          transformed.z+=t*(.29*sway+.12*flap);
+          transformed.y+=t*(.13*flap+.11*sway+.31*storm*t);
+        }
+      `)
+  }
+  return material
 }
 
 // Put the mesh budget where it matters, in the broken water around the
@@ -920,20 +1167,41 @@ function lagoon(scene,assets,breeze,storm) {
   scene.add(water)
 }
 
-export function createArena(scene, assets={}) {
+export function createArena(scene, assets={}, lighting) {
   let seed=1701
   const rand = () => ((seed = Math.imul(1664525,seed)+1013904223 >>> 0) / 4294967296)
   const windows=glazing(rand)
   const stone=exposed(assets.weather,true)
   const relay=exposed(assets.weather)
+  const patinate=relay.onBeforeCompile
   const solid = new T.MeshStandardMaterial({vertexColors:true,roughness:.72,metalness:.07})
-  solid.onBeforeCompile = relay.onBeforeCompile
+  const breeze = {value:0}, storm={value:0}
+  const contact={value:new T.Vector4()}
+  solid.onBeforeCompile=shader=>{
+    patinate(shader)
+    shader.uniforms.breeze=breeze
+    shader.vertexShader='attribute vec2 rotor; uniform float breeze;\n'+shader.vertexShader
+      .replace('#include <beginnormal_vertex>',`
+        #include <beginnormal_vertex>
+        mat2 spin;
+        if(rotor.y>0.) {
+          float angle=breeze*(2.25+.24*cos(rotor.x))*sign(rotor.x);
+          vec2 v=vec2(cos(angle),sin(angle));
+          spin=mat2(v,vec2(-v.y,v.x));
+          objectNormal.xy=spin*objectNormal.xy;
+        }
+      `)
+      .replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        if(rotor.y>0.) transformed.xy=rotor+spin*(transformed.xy-rotor);
+      `)
+  }
+  traversal(solid,contact)
   const matte = new T.MeshLambertMaterial({vertexColors:true})
-  const luminous = new T.MeshBasicMaterial({vertexColors:true})
+  const pennants=[], socks=[]
   const plants = { map:nursery(),side:T.DoubleSide,alphaTest:.37 }
   const foliage = new T.MeshLambertMaterial({...plants,vertexColors:true})
   // Wind displaces tips only. The static light map captures the resting pose.
-  const breeze = {value:0}, storm={value:0}
   const foot={value:new T.Vector4(0,-100,0,0)}
   const shock={value:new T.Vector4(0,-100,0,0)}
   let impact=0
@@ -1050,7 +1318,7 @@ export function createArena(scene, assets={}) {
       box(x,.8,-24.8,.24,.12,.28,ice)
     }
   }
-  finish()
+  cullDeck(finish(),7)
 
   function rooted(x,y,z,w,h,a,id,lean=0) {
     const dx=Math.cos(a), dz=Math.sin(a)
@@ -1145,8 +1413,20 @@ export function createArena(scene, assets={}) {
       batch.add(assets.flower.geometry,0xffffff,vec(x,y,z),vec(size,size,size),rotation(0,rand()*TAU,0))
     }
   }
-  function vent(x,y,z,size) {
-    if (assets.vent) batch.add(assets.vent.geometry,0xffffff,vec(x,y,z),vec(size,size,size),identity)
+  const blades=[]
+  function vent(x,y,z) {
+    if (!assets.vent) return
+    const geo=assets.vent.geometry
+    const {position}=geo.attributes
+    const origin=vec(x,y,z), first=batch.position.length/3
+    batch.add(geo,0xffffff,origin,vec(1,1,1),identity)
+    // fan() in props.blood has a stationary outer annulus, a backing
+    // disc at 66 mm and nine pitched vanes inside its 41 cm aperture.
+    const centre=origin.applyMatrix4(batch.frame)
+    for(let i=0;i<position.count;i++) {
+      const r=Math.hypot(position.getX(i),position.getY(i))
+      if (r<.41 && (r<.15 || position.getZ(i)>.07)) blades.push([first+i,centre.x,centre.y])
+    }
   }
   const markings=new Batch(), glazingBatch=new Batch()
   function panel(id,x,y,z,w,h) {
@@ -1160,7 +1440,7 @@ export function createArena(scene, assets={}) {
       target.normal.push(normal.x,normal.y,normal.z)
       target.color.push(1,1,1)
       if (id<0) target.uv.push(u,(2.03+.94*v)/3)
-      else target.uv.push(((id%2)+.009+.982*u)/2,1-((id>>1)+.01+.98*(1-v))/4)
+      else target.uv.push(((id%2)+.009+.982*u)/2,1-((id>>1)+.01+.98*(1-v))/6)
     }
     target.index.push(index,index+1,index+2,index+2,index+1,index+3)
   }
@@ -1217,8 +1497,8 @@ export function createArena(scene, assets={}) {
           box(0,4.57,.16,width-1.51,.24,.36,paint)
         } else {
           box(0,1.81,.08,4.32,3.6,.26,graphite,.12)
-          box(0,1.25,.3,.42,.54,.08,petrol)
-          box(0,1.25,.35,.21,.12,.06,orange)
+          box(0,1.3,.31,.43,.57,.13,graphite,.054)
+          panel(10,0,1.3,.384,.33,.45)
           for (const s of [-1,1]) {
             for (let k=0;k<4;k++) {
               plate(s*(.62+.33*k),1.07,.29,.15,.29,yellow,rotation(0,0,-.49*s))
@@ -1228,10 +1508,15 @@ export function createArena(scene, assets={}) {
           for (const side of [-1,1]) {
             box(side*.97,1.61,.23,1.88,3.22,.1,steel)
             box(side*.97,2.35,.31,1.58,.7,.1,petrol,.05)
-            plate(side*.97,2.37,.38,1.42,.48,0x70c9ca)
+            panel(side>0?9:8,side*.97,2.37,.38,1.42,.48)
             plate(side*.97,.48,.307,1.86,.21,yellow)
             box(side*.24,1.35,.32,.16,.47,.1,graphite)
-            vent(side*2.67,2.79,.08,1)
+            box(side*1.68,1.5,.29,.12,.59,.05,petrol)
+            plate(side*1.68,1.55,.319,.07,.3,ice)
+            plate(side*.97,.76,.293,1.79,.064,petrol)
+            plate(side*1.2,2.99,.289,1.13,.092,petrol)
+            panel(11,side*1.13,1.64,.302,.42,.19)
+            vent(side*2.67,2.79,.08)
             panel(6,side*2.67,1.57,.15,.93,.68)
           }
           panel(i,0,4.11,.277,3.81,1.04)
@@ -1244,9 +1529,15 @@ export function createArena(scene, assets={}) {
         box(x-2,6.37,z-2+j*1.8,2.61,.12,1.65,chalk)
       }
       for (const side of [-1,1]) {
-        const p=vec(x+w*.35,5.5,z+side*d*.34)
+        const p=vec(x+(i===0 ? .35 : -.35)*w,5.5,z+side*d*.34)
         rod(p,p.clone().add(vec(0,2.8,0)),.065,petrol)
         rod(p.clone().add(vec(0,2.75,0)),p.clone().add(vec(0,3.06,0)),.105,orange,8,1,lights)
+        if(side===i*2-1) {
+          const eye=p.clone().add(vec(0,2.14,0))
+          const mouth=eye.clone().add(vec(.52,0,.16))
+          for(const sign of [-1,1]) rod(eye,mouth.clone().add(vec(0,.41*sign,0)),.026,petrol,4)
+          socks.push(mouth)
+        }
       }
       for (let j=0;j<6;j++) shrub(x+1.7,5.47,z+rand()*5-2.5,.9)
       // Escaped specimens spill from the rain gutters over the glass.
@@ -1276,12 +1567,20 @@ export function createArena(scene, assets={}) {
           for (let j=-2;j<=2;j++) box(j*(width-.95)*.2,h*.5,.02,.12,h-.78,.12,petrol)
           box(0,h*.5,.07,width-.85,.18,.09,yellow)
           panel(4+i%2,0,h*.5,.121,Math.min(width-1,.7+h*.42),h*.25)
+          if(h>2) {
+            panel(11,-width*.5+.95,.72,.097,.54,.25)
+            for(const s of [-1,1]) {
+              box(s*(width*.5-.74),2.07,.091,.49,.21,.094,graphite)
+              plate(s*(width*.5-.74),2.1,.141,.34,.061,yellow)
+            }
+          }
         } else {
           panel(2+i%2,0,.68,.024,1.07,.49)
           for (const dir of [-1,1]) {
             plate(dir*(width*.5-.79),.69,.017,.31,.058,ice)
             box(dir*(width*.5-.28),.64,.05,.18,.26,.1,graphite)
             plate(dir*(width*.5-.28),.64,.111,.13,.072,yellow)
+            plate(dir*(width*.5-.26),.94,.017,.142,.045,ice)
           }
         }
       }
@@ -1293,7 +1592,14 @@ export function createArena(scene, assets={}) {
         for (const side of [-1,1]) shrub(x+side*.77,h,z+rand()-.5,.54,side===1?14:15)
       }
     }
-    if (i<2 || i>=6) finish(solid)
+    if (i<2 || i>=6) {
+      const mesh=finish(solid)
+      const rotor=new T.BufferAttribute(new Float32Array(mesh.geometry.attributes.position.count*2),2)
+      for(const [k,px,py] of blades) rotor.setXY(k,px,py)
+      mesh.geometry.setAttribute('rotor',rotor)
+      cullDeck(mesh,6,blades.length ? .84 : 0)
+      blades.length=0
+    }
     if (i===5) finishLeaves(true)
   }
 
@@ -1465,8 +1771,8 @@ export function createArena(scene, assets={}) {
       shrub(px,.14,pz,1.04,j%3?4:14)
     }
   }
-  finish(stone)
-  finishLeaves(true)
+  cullDeck(finish(stone),9)
+  cullDeck(finishLeaves(true),9,1.2)
   seed=9771
   for (const side of [-1,1]) {
     for (let i=0;i<44;i++) for (let j=0;j<88;j++) {
@@ -1475,7 +1781,7 @@ export function createArena(scene, assets={}) {
       if (density>.28 && rand()<.047+1.24*density) drift(x,z,density)
     }
   }
-  cullRing(finishLeaves(),.98)
+  cullDeck(finishLeaves(),4,.98)
   patina(turf,assets.weather)
 
   // A faceted solar conservatory. Opaque coloured facets mimic reflected sky
@@ -1502,7 +1808,7 @@ export function createArena(scene, assets={}) {
       rod(p,q,.104,chalk,4)
     }
   }
-  panes.finish(scene,glassMaterial(windows,hothouse(rand)),false)
+  panes.finish(scene,traversal(glassMaterial(windows,hothouse(rand),lighting,breeze,storm),contact),false)
   for (const [y,r,c] of [[-6,9,steel],[.61,10.09,orange],[1.31,10.17,petrol],[1.76,10,chalk]]) {
     rod(vec(-14,y,-38),vec(-14,y+(y<0?7:.71),-38),r,c,24,1,batch,true)
   }
@@ -1550,7 +1856,7 @@ export function createArena(scene, assets={}) {
       rod(vec(side*.16,.86,3.95),vec(side*.16,4.82,3.03),.107,petrol,5)
     }
   }
-  markings.finish(scene,graphics(),false)
+  markings.finish(scene,traversal(graphics(),contact),false)
   // Maintenance ladder, water lines and warning bands on the seaward face.
   for (const [y,r,c] of [[.6,3.55,petrol],[2.49,3.39,steel],[5,3.065,petrol],[7.47,3.03,steel],[9.49,3.14,petrol]]) {
     rod(mast.clone().setY(y),mast.clone().setY(y+.16),r,c,16,1,batch,true)
@@ -1587,7 +1893,7 @@ export function createArena(scene, assets={}) {
     const q=vec(12+Math.cos(angle+TAU/24)*3.38,11.36,-32+Math.sin(angle+TAU/24)*3.38)
     rod(p.clone().setY(11.36),q,.06,yellow,4)
   }
-  finish(relay,false)
+  cullDeck(finish(relay,false),10)
   const turret=new T.Group()
   turret.position.set(12,16.04,-32)
   scene.add(turret)
@@ -1629,9 +1935,8 @@ export function createArena(scene, assets={}) {
       rod(p,next,.042,graphite,3)
       if (i%2) {
         const mid = p.clone().lerp(next,.5)
-        const point=mid.clone().add(vec(.34,-.81,.41))
         const c=[orange,chalk,yellow,teal][i%7%4]
-        rod(mid,point,.43,c,3,.05)
+        pennants.push([mid,c])
       }
       p=next
     }
@@ -1668,7 +1973,7 @@ export function createArena(scene, assets={}) {
   turn(0)
   scene.add(farm)
   finish(matte,false)
-  lights.finish(scene,luminous,false)
+  lights.finish(scene,signals(lights,pennants,socks,breeze,storm),false)
 
   if (assets.tide) lagoon(scene,assets,breeze,storm)
   if (assets.aerostat) surveyCraft(scene,assets.aerostat,breeze)
@@ -1681,6 +1986,13 @@ export function createArena(scene, assets={}) {
       if (pose) {
         const {x,y,z,slam=0,sprint=0,slide=0}=pose
         foot.value.set(x,y,z,.58+.28*sprint+.32*slide)
+        if(pose.canMantle || pose.mantle>0) {
+          const t=pose.mantle || 0
+          contact.value.set(pose.gripX,pose.gripY,pose.gripZ,
+            t>0 ? 1.28*(1-t*t) : .56+.14*Math.sin(7*time))
+        } else if (pose.canKick) {
+          contact.value.set(x-pose.wallX*.37,y+.46,z-pose.wallZ*.37,-.73)
+        } else contact.value.w=0
         if (slam>impact) shock.value.set(x,y,z,slam)
         shock.value.w=impact=slam
       }
