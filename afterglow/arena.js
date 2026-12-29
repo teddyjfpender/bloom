@@ -805,6 +805,121 @@ function nursery() {
   return atlas
 }
 
+// The survey craft follows the wind farm outside the playable volume. Its
+// path rises above the west and south turbines, then descends over the bay.
+// The velocity sets the yaw so the cabin stays tangent through each turn.
+export function surveyFlight(t,craft) {
+  const a=t*.067-.128
+  const high=.5-.5*Math.cos(a)
+  const x=54*Math.sin(a), z=-55*Math.cos(a)
+  const y=23.3+5.8*high+1.09*Math.sin(.37*t)+.32*Math.cos(.71*t)
+  craft.position.set(x,y,z)
+  craft.rotation.set(-.09*Math.cos(.37*t),Math.atan2(-z*54*54,x*55*55),.093*Math.sin(.43*t)-.076,'YXZ')
+}
+
+function surveyCraft(scene,airship,breeze) {
+  const paint=new T.MeshStandardMaterial({vertexColors:true,roughness:.54,metalness:.09})
+  paint.onBeforeCompile=shader=>{
+    shader.uniforms.elapsed=breeze
+    shader.vertexShader='uniform float elapsed;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        // Articulate the flukes around the keel, leaving the cabin rigid.
+        float flex=smoothstep(3.9,6.9,-position.z);
+        transformed.y+=flex*.58*sin(elapsed*2.86+position.z*.49);
+        transformed.x+=flex*.19*cos(elapsed*1.43);
+      `)
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <emissivemap_fragment>',`
+        #include <emissivemap_fragment>
+        totalEmissiveRadiance+=diffuseColor.rgb*vec3(.18,.13,.095);
+      `)
+  }
+  airship.material=paint
+  airship.castShadow=airship.receiveShadow=false
+  airship.geometry.computeBoundingSphere()
+  airship.geometry.boundingSphere.radius+=.65
+  surveyFlight(0,airship)
+  scene.add(airship)
+}
+
+// Put the mesh budget where it matters, in the broken water around the
+// station. Heights, displaced normals and compressed crests are sampled
+// from Bloodshot's 3-second FFT loop. A second, smaller pass through the
+// same volume at a different speed avoids synchronous repeats.
+function lagoon(scene,assets,breeze,storm) {
+  const positions=[], indices=[]
+  const shelf=[24.94,25.42,26.32,27.7,29.4,32.5,36.1,41,56,84]
+  const step=16
+  for(let side=0;side<4;side++) {
+    const a=side*PI*.5, x=Math.cos(a), z=Math.sin(a)
+    for(let j=0;j<=step;j++) {
+      const u=2*j/step-1
+      for(let k=0;k<shelf.length;k++) {
+        const r=shelf[k]
+        const i=positions.length/3,n=i+shelf.length
+        positions.push((x-z*u)*r,-.55,(z+x*u)*r)
+        if(j<step && k+1<shelf.length)indices.push(i,n,i+1,i+1,n,n+1)
+      }
+    }
+  }
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+  geometry.setIndex(indices)
+  const material=new T.ShaderMaterial({
+    uniforms:{
+      tide:{value:assets.tide},sun:{value:assets.sun},sky:{value:assets.sky},
+      clock:breeze,storm
+    },
+    vertexShader:`
+      uniform highp sampler3D tide;
+      uniform float clock,storm;
+      varying vec3 world;
+      void main() {
+        vec4 w=texture(tide,vec3(position.xz/28.,clock/3.));
+        float h=(w.b-.5)*(.90+.38*storm);
+        world=position+vec3(0.,h,0.);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(world,1.);
+      }`,
+    fragmentShader:`
+      uniform highp sampler3D tide;
+      uniform sampler2D sky;
+      uniform vec3 sun;
+      uniform float clock,storm;
+      varying vec3 world;
+      void main(){
+        vec4 w=texture(tide,vec3(world.xz/28.,clock/3.));
+        vec4 crossSea=texture(tide,vec3(world.zx/9.3,clock*.461));
+        vec2 slopes=(w.rg-.5)+.52*(crossSea.gr-.5);
+        vec3 n=normalize(vec3(slopes.x,.84-.21*storm,slopes.y));
+        vec3 eye=normalize(cameraPosition-world);
+        vec3 ray=reflect(-eye,n);
+        vec2 uv=vec2(.5-atan(ray.x,ray.z)*.15915494,acos(clamp(ray.y,0.,1.))*.31830989);
+        vec4 cloud=textureLod(sky,uv,2.8);
+        vec3 reflection=mix(vec3(.14,.44,.79),vec3(.95,.87,.77),cloud.a);
+        float skyWeight=smoothstep(-.16,.24,ray.y);
+        reflection=mix(vec3(.023,.17,.22),reflection,skyWeight);
+        float glint=smoothstep(.971,.998,dot(ray,sun));
+        float fresnel=pow(clamp(1.-dot(n,eye),0.,1.),4.);
+        float edge=max(abs(world.x),abs(world.z));
+        vec3 water=mix(vec3(.037,.68,.57),vec3(.003,.19,.34),smoothstep(25.,37.,edge));
+        vec3 rgb=mix(water*(.84+.31*w.b),reflection,.13+.58*fresnel);
+        rgb+=glint*vec3(1.,.89,.66);
+        float wash=1.-smoothstep(.09,.74,edge-25.-.72*(w.b-.43));
+        float foam=smoothstep(.22,.84,.77*w.a+.24*crossSea.a+wash);
+        rgb=mix(rgb,vec3(.74,1.,.93),foam);
+        rgb*=mix(vec3(1.),vec3(.19,.27,.61),storm);
+        gl_FragColor=vec4(rgb,1.);
+        #include <colorspace_fragment>
+      }`
+  })
+  const water=new T.Mesh(geometry,material)
+  water.renderOrder=90
+  water.name='lagoon'
+  cullRing(water,.86)
+  scene.add(water)
+}
+
 export function createArena(scene, assets={}) {
   let seed=1701
   const rand = () => ((seed = Math.imul(1664525,seed)+1013904223 >>> 0) / 4294967296)
@@ -818,18 +933,33 @@ export function createArena(scene, assets={}) {
   const plants = { map:nursery(),side:T.DoubleSide,alphaTest:.37 }
   const foliage = new T.MeshLambertMaterial({...plants,vertexColors:true})
   // Wind displaces tips only. The static light map captures the resting pose.
-  const breeze = {value:0}
+  const breeze = {value:0}, storm={value:0}
+  const foot={value:new T.Vector4(0,-100,0,0)}
+  const shock={value:new T.Vector4(0,-100,0,0)}
+  let impact=0
   foliage.onBeforeCompile = shader => {
-    shader.uniforms.breeze = breeze
+    Object.assign(shader.uniforms,{breeze,foot,shock,storm})
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(.36,.33,.17);')
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;')
-    shader.vertexShader = 'uniform float breeze; attribute float flex;\n' + shader.vertexShader
+    shader.vertexShader = 'uniform float breeze,storm; uniform vec4 foot,shock; attribute float flex;\n' + shader.vertexShader
       .replace('#include <begin_vertex>', `
         #include <begin_vertex>
         float phase = dot(position.xz, vec2(.63,.29)) - breeze * 1.82;
         float gust = sin(phase) + .36 * sin(phase * 1.83 + position.y * .57);
-        transformed += flex * gust * vec3(.82, .18, .36);
+        transformed += flex * (gust+.36*storm*sin(phase*2.5-breeze*1.7)) * vec3(.82,.18,.36);
+        // Keep the roots pinned. Fold low stems in the runner's wake,
+        // then propagate an expanding depression from the impact point.
+        if (position.y<4. && flex>0.) {
+          vec3 leg=position-foot.xyz;
+          vec3 wave=position-shock.xyz;
+          float radius=length(wave.xz);
+          float wake=(1.-smoothstep(.18,1.26,dot(leg,leg)))*foot.w;
+          float ring=(1.-smoothstep(.0,1.11,abs(radius-(1.-shock.w)*6.6)+.55*abs(wave.y)))*shock.w;
+          vec2 force=leg.xz*(wake*4.7)+wave.xz*(ring*3.5/(.4+radius));
+          transformed.xz+=flex*force;
+          transformed.y-=flex*min(3.7,2.2*wake+3.4*ring);
+        }
       `)
   }
   const unit = new T.BoxGeometry()
@@ -1345,7 +1475,7 @@ export function createArena(scene, assets={}) {
       if (density>.28 && rand()<.047+1.24*density) drift(x,z,density)
     }
   }
-  cullRing(finishLeaves(),.28)
+  cullRing(finishLeaves(),.98)
   patina(turf,assets.weather)
 
   // A faceted solar conservatory. Opaque coloured facets mimic reflected sky
@@ -1540,29 +1670,23 @@ export function createArena(scene, assets={}) {
   finish(matte,false)
   lights.finish(scene,luminous,false)
 
-  const waves=canvas(512)
-  waves.fillStyle='#21a8bd'
-  waves.fillRect(0,0,512,512)
-  for (let i=0;i<620;i++) {
-    waves.fillStyle=i%3?'#79eee951':'#c7fff9a6'
-    waves.fillRect(rand()*512,rand()*512,rand()*19+3,rand()*2+.45)
-  }
-  const sea = paint(waves)
-  sea.wrapS=sea.wrapT=T.RepeatWrapping
-  sea.repeat.set(9,9)
-  const ocean = new T.Mesh(new T.PlaneGeometry(340,340),new T.MeshBasicMaterial({map:sea}))
-  ocean.position.y=-2.1
-  ocean.rotation.x=-PI/2
-  scene.add(ocean)
+  if (assets.tide) lagoon(scene,assets,breeze,storm)
+  if (assets.aerostat) surveyCraft(scene,assets.aerostat,breeze)
 
   return {
     floor,
-    update(time) {
+    update(time,pose,weather=0) {
       breeze.value = time
+      storm.value = weather
+      if (pose) {
+        const {x,y,z,slam=0,sprint=0,slide=0}=pose
+        foot.value.set(x,y,z,.58+.28*sprint+.32*slide)
+        if (slam>impact) shock.value.set(x,y,z,slam)
+        shock.value.w=impact=slam
+      }
       turn(time)
       turret.rotation.y = -.68+.39*Math.sin(time*.25)
-      sea.offset.x = time*.007
-      sea.offset.y = time*.003
+      if (assets.aerostat) surveyFlight(time,assets.aerostat)
     }
   }
 }
