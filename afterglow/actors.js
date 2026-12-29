@@ -1,6 +1,7 @@
 // Afterglow's cast. Build each costume once, in joint-local coordinates. Each
 // costume stays in one indexed draw as the number of layers grows.
 import * as THREE from 'three'
+import { ConvexHull } from 'three/addons/math/ConvexHull.js'
 
 const { PI, cos, sin, abs, hypot, min, max, sqrt, atan2 } = Math
 const { lerp, clamp, damp, smoothstep } = THREE.MathUtils
@@ -100,7 +101,7 @@ function paint(emissive) {
   return m
 }
 
-const regular = paint(0x000000), impact = paint(0xffb47a), warn = paint(0x761428)
+const regular = paint(0x000000), impact = paint(0xd25926), warn = paint(0x761428)
 
 // Most buckle, cuff and barrel profiles repeat. Share the contours
 // across outfits and weapon tiers to avoid repeating trigonometry on boot.
@@ -237,10 +238,76 @@ function sculpt(coarse = false) {
   return { joint, shell, oval, drum, box, panel, bake }
 }
 
+// The color mesh includes tiny seams and hardware well below one shadow
+// texel. Fit one convex volume per rigid joint, then concatenate the hulls
+// into one shadow-only skin. The original bone palette drives both meshes.
+// Sample extrema in 42 directions. Only the support vertices reach
+// Quickhull, bounding startup work even on a heavily tessellated helmet.
+const directions=(()=>{
+  const dirs = new Map()
+  const shape = new THREE.IcosahedronGeometry(1,1)
+  const p=shape.attributes.position
+  for(let i=0;i<p.count;i++){
+    const v=new V().fromBufferAttribute(p,i)
+    dirs.set(v.toArray().join(','),v)
+  }
+  shape.dispose()
+  return [...dirs.values()]
+})()
+function casterGeometry(model) {
+  const {position,skinIndex}=model.geo.attributes
+  const groups=model.bones.map(()=>[])
+  const point=new V()
+  for(let i=0;i<position.count;i++){
+    const v=point.fromBufferAttribute(position,i)
+    groups[skinIndex.getX(i)].push(v.clone())
+  }
+  const positions=[], joints=[], faces=[]
+  const ids=new Map()
+  const hull=new ConvexHull()
+  for(let j=0;j<groups.length;j++) {
+    const pts=groups[j]
+    if(pts.length<4) continue
+    const extrema=new Set()
+    for(const dir of directions) {
+      let max=-Infinity, winner
+      for(const v of pts) {
+        const value=dir.dot(v)
+        if(value>max) { max=value; winner=v }
+      }
+      extrema.add(winner)
+    }
+    if(extrema.size<4) continue
+    hull.setFromPoints([...extrema])
+    for(const face of hull.faces){
+      let edge=face.edge
+      do {
+        const v=edge.head().point
+        let index=ids.get(v)
+        if(index===undefined){
+          index=positions.length/3
+          ids.set(v,index)
+          positions.push(v.x,v.y,v.z)
+          joints.push(j,0,0,0)
+        }
+        faces.push(index)
+        edge=edge.next
+      } while(edge!==face.edge)
+    }
+  }
+  const geo=new THREE.BufferGeometry()
+  const weights=new Uint8Array(joints.length)
+  for(let i=0;i<joints.length;i+=4) weights[i]=1
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3))
+  geo.setAttribute('skinIndex',new THREE.Uint8BufferAttribute(joints,4))
+  geo.setAttribute('skinWeight',new THREE.Uint8BufferAttribute(weights,4))
+  geo.setIndex(faces)
+  return geo
+}
+
 function rig(model) {
   const root = new THREE.SkinnedMesh(model.geo, regular)
-  root.customDepthMaterial = depth
-  root.castShadow = root.receiveShadow = true
+  root.receiveShadow = true
   root.boundingSphere = new THREE.Sphere(new V(0, 1, 0), 1.65)
   const j = {}
   const bones = model.bones.map(({ name, parent, x, y, z }) => {
@@ -255,13 +322,21 @@ function rig(model) {
   // inverses. A conventional bind would subtract the rest offsets twice.
   const inverses = bones.map(() => new THREE.Matrix4())
   root.bind(new THREE.Skeleton(bones, inverses), new THREE.Matrix4())
+  const caster = new THREE.SkinnedMesh(model.caster ??= casterGeometry(model), regular)
+  caster.name = 'silhouette'
+  caster.layers.set(1)
+  caster.castShadow = true
+  caster.customDepthMaterial = depth
+  caster.boundingSphere = root.boundingSphere
+  caster.bind(root.skeleton,root.bindMatrix)
+  root.add(caster)
   // Resolve joint names once, outside the crowd animation loop.
   const limbs = sides.map(s => ({
     s, thigh: j['thigh'+s], shin: j['shin'+s], foot: j['foot'+s],
     upper: j['upper'+s], lower: j['lower'+s], hand: j['hand'+s],
     scarf: j['tail'+s+0], tip: j['tail'+s+1]
   }))
-  return { root, j, limbs }
+  return { root, j, limbs, caster }
 }
 
 // Ember, a wildfire rescue pilot. The helmet has a flared neck guard,
@@ -1144,7 +1219,7 @@ export function createEnemy(kind = 0) {
   const { near, far } = strains[kind] ??= {
     near: infected(kind,false), far: infected(kind,true)
   }
-  const { root, j, limbs } = rig(near)
+  const { root, j, limbs, caster } = rig(near)
   const heavy = kind === 2, quick = kind === 1
   const scale = [1,.81,1.42][kind]
   root.scale.setScalar(scale)
@@ -1159,7 +1234,7 @@ export function createEnemy(kind = 0) {
     const { speed = 0, hit = 0, attack = 0, death = 0, distance = 0 } = state
     const farAway = distance > 12*scale
     root.geometry = farAway ? far.geo : near.geo
-    root.castShadow = distance < 19*scale
+    caster.castShadow = distance < 19*scale
     root.material = hit > .58 ? impact : attack > .28 && attack < .71 ? warn : regular
     t += dt
     phase = (phase + dt*min(speed*3.68/scale,17)) % tau

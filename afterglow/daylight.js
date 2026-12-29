@@ -41,18 +41,18 @@ export function skyDome(assets, uniforms) {
         float mist = exp(-h*7.);
         float warmth = pow(facing,6.);
         // Teal high sky, warm sea haze and peach undersides on the anvil.
-        float cover = smoothstep(.63,1.22,radiance.r/(radiance.b+.002));
+        float cover = smoothstep(.67,1.19,radiance.r/(radiance.b+.002));
         vec3 air = mix(vec3(.012,.217,.86),vec3(.14,.56,1.15),mist);
         vec3 clouds = vec3(1.28,.98,.93)*radiance;
-        clouds = mix(vec3(.20,.255,.55),vec3(1.,.87,.77),clamp(clouds*.91,0.,1.));
+        clouds = mix(vec3(.13,.235,.52),vec3(1.,.80,.67),clouds/(.48+clouds));
         vec3 sky = mix(air, clouds, cover*.94);
-        sky += .085*radiance + .16*(cirrus.g-.46);
-        sky += cover*vec3(.31,.21,.17)*smoothstep(.47,.77,cirrus.r);
+        sky += .088*min(radiance,vec3(1.6)) + .14*(cirrus.g-.46);
+        sky += cover*vec3(.19,.15,.13)*smoothstep(.47,.77,cirrus.r);
         sky = mix(sky, vec3(1.,.55,.34),mist*.84);
         sky = mix(sky,sky*vec3(.66,.27,.55)+vec3(.09,.019,.122),evening);
         sky += vec3(.95,.30,.072)*exp(-h*5.)*evening;
         sky += vec3(.78,.24,.07)*warmth*.29;
-        sky += vec3(1.,.66,.30)*(.42*pow(facing,70.)+.91*pow(facing,570.));
+        sky += vec3(1.,.66,.30)*(.31*pow(facing,78.)+.71*pow(facing,520.));
         sky += vec3(1.,.99,.82)*smoothstep(.99918,.99938,facing);
         gl_FragColor=vec4(sky,1.);
         #include <colorspace_fragment>
@@ -191,6 +191,33 @@ const indirect = `
   float sunlit=shadow*(1.-.40*smoothstep(.44,.68,cloud));
   vec3 bounce=transfer.rgb*vec3(.50,.37,.29)*foot;
 `
+// On lower scales skip the general BRDF and the per-fragment DFG lookup.
+// Preserve key and fill directions, the Bloodshot sky, muzzle flash, both
+// shadow fields and the same material palette. The gloss lobe uses x^16.
+const directFast = `
+  if(economy){
+    float beam=sunlit;
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+      if(receiveShadow) beam*=movingShadow(directionalShadowMap[0],vDirectionalShadowCoord[0]);
+    #endif
+    vec3 key=beam*directionalLights[0].color*max(0.,dot(N,toSun));
+    vec3 fill=directionalLights[1].color*max(0.,dot(normal,directionalLights[1].direction));
+    #if NUM_POINT_LIGHTS > 0
+      vec3 delta=pointLights[0].position+vViewPosition;
+      float d2=dot(delta,delta);
+      if(d2<9.) fill+=pointLights[0].color*max(0.,dot(normal,delta))*inversesqrt(.001+d2)
+          *max(0.,1.-d2/9.)/(.08+d2);
+    #endif
+    reflectedLight.directDiffuse=diffuseColor.rgb*(key+fill)*.31831;
+    reflectedLight.indirectDiffuse=diffuseColor.rgb*mix(vec3(.31,.085,.081),vec3(.095,.18,.32),skyHeight);
+    #ifdef STANDARD
+      float shine=max(0.,dot(reflection,toSun));
+      shine*=shine; shine*=shine; shine*=shine; shine*=shine;
+      reflectedLight.directSpecular=shine*beam*vec3(.73,.50,.28)*(1.-roughnessFactor);
+    #endif
+  } else {
+`
+
 const transferLight = `
   reflectedLight.indirectDiffuse *= .29 + .71*openSky*openSky;
   reflectedLight.indirectDiffuse += diffuseColor.rgb*bounce;
@@ -247,7 +274,8 @@ export function colorPipeline(assets,uniforms) {
       `)
       shader.fragmentShader=lookup+shader.fragmentShader
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n'+(floor?pavement:''))
-        .replace('#include <lights_fragment_begin>',indirect+lights)
+        .replace('#include <lights_fragment_begin>',indirect+directFast+lights)
+        .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n}')
         .replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+transferLight+
           (m.isMeshStandardMaterial?gloss:'')+(actor?crown:''))
         .replace('#include <tonemapping_fragment>',grading)

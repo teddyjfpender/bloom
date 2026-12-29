@@ -16,6 +16,7 @@ export const files = new Map([
   ...game.map(path => ['/afterglow/' + path, 'afterglow/' + path]),
   ['/three/three.module.js', 'node_modules/three/build/three.module.js'],
   ['/three/three.core.js', 'node_modules/three/build/three.core.js'],
+  ['/three/math/ConvexHull.js', 'node_modules/three/examples/jsm/math/ConvexHull.js'],
   ['/three/LICENSE', 'node_modules/three/LICENSE'],
 ])
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

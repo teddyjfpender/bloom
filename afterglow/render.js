@@ -23,6 +23,7 @@ export function createView(canvas, assets) {
   sun.castShadow = true
   sun.shadow.mapSize.set(1024,1024)
   Object.assign(sun.shadow.camera, {left:-26, right:26, top:16, bottom:-16, near:2, far:88})
+  sun.shadow.camera.layers.enable(1)
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.bias = -.00025
   sun.shadow.normalBias = .038

@@ -98,3 +98,16 @@ test('crowds reuse each indexed costume and keep both detail levels aligned with
     }
   }
 })
+
+test('directional shadows share the animation palette and exclude subpixel costume details',()=>{
+  for(const r of [createHero(),createEnemy(0),createEnemy(1),createEnemy(2)]){
+    const caster=r.root.getObjectByName('silhouette')
+    assert.equal(caster.skeleton,r.root.skeleton)
+    assert.equal(caster.layers.isEnabled(0),false)
+    assert.equal(caster.layers.isEnabled(1),true)
+    assert.equal(r.root.castShadow,false)
+    assert.ok(caster.geometry.index.count<r.root.geometry.index.count*.28)
+    assert.ok(caster.geometry.index.count>300)
+    verifyPose(caster)
+  }
+})

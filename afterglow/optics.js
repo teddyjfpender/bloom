@@ -20,7 +20,7 @@ const sources = `
   uniform mat3 cameraAxes;
   uniform vec3 origin;
   uniform vec3 toSun;
-  uniform bool economy;
+
   float range(vec2 uv){
     float d=texture2D(rangeMap,uv).x;
     return planes.x/(planes.y-d);
@@ -118,7 +118,7 @@ const composite = sources + `
     float edge=smoothstep(.052,.32,span);
     vec3 aa=(readColor(uv0+offset)+readColor(uv0-offset))*.5;
     vec3 rgb=mix(max(m+(m-neighbors)*.12,vec3(0.)),mix(aa,neighbors,.30),edge*.58);
-    if(!economy){
+    {
       float z=range(uv0);
       vec3 r=ray(uv0);
       rgb=wetSurface(rgb,r,z);
@@ -133,7 +133,7 @@ const composite = sources + `
         +texture2D(glow,uv0+vec2(-spread.x,spread.y))+texture2D(glow,uv0+vec2(spread.x,-spread.y)))/6.;
       float aligned=pow(max(0.,dot(normalize(r),toSun)),6.);
       vec3 amber=mix(vec3(1.,.55,.21),vec3(1.,.29,.12),evening);
-      rgb+=amber*(.014+.19*aligned)*scatter.a + .115*scatter.rgb;
+      rgb+=amber*(.009+.14*aligned)*scatter.a + .115*scatter.rgb;
     }
     float l=lum(rgb);
     rgb=mix(vec3(l),rgb,1.09);
@@ -185,11 +185,9 @@ export function optics(renderer, camera, light, assets) {
     renderer.setRenderTarget(picture)
     renderer.render(scene,camera)
     uniforms.cameraAxes.value.setFromMatrix4(camera.matrixWorld)
-    {
-      glow.setSize(Math.ceil(size.x/4),Math.ceil(size.y/4))
-      renderer.setRenderTarget(glow)
-      renderer.render(haze,camera)
-    }
+    glow.setSize(Math.ceil(size.x/4),Math.ceil(size.y/4))
+    renderer.setRenderTarget(glow)
+    renderer.render(haze,camera)
     renderer.setRenderTarget(null)
     renderer.render(finish,camera)
   }
