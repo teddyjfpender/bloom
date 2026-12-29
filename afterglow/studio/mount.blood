@@ -59,10 +59,13 @@ pub fn carriage(mut c: Carriage) {
     let ledge = std.f32.sin(std.f32.PI*c.mantle)
     let push = std.f32.sin(std.f32.PI*c.dash)
     c.air = settle_mount(c.air,std.f32.clamp(c.vy*0.021,-0.12,0.19),16.0,dt)
-    c.dip = settle_mount(c.dip,0.45*c.crouch+0.30*c.slide,23.0,dt)
+    // Keep the floor strike in frame during the drop and recovery. Roll
+    // the carriage back under a rising axe without steering the reticle.
+    let attack = std.f32.max(c.dive,c.slam)
+    c.dip = settle_mount(c.dip,0.45*c.crouch+0.30*c.slide+0.30*attack*amount,23.0,dt)
     c.sway = settle_mount(c.sway,std.f32.clamp(c.right*0.115,-1.0,1.0),12.0,dt)
     c.running = settle_mount(c.running,c.sprint,12.0,dt)
-    c.drive = settle_mount(c.drive,0.22*push+0.25*c.dive+0.33*c.kick+0.13*c.slide,23.0,dt)
+    c.drive = settle_mount(c.drive,0.22*push+1.11*attack+0.33*c.kick+0.13*c.slide,23.0,dt)
     let pace = clamp01(c.speed*0.14)
     c.step = settle_mount(c.step,pace*c.grounded*(1.0-c.slide)*(1.0-c.mantle),19.0,dt)
     c.phase += dt*std.f32.min(15.0,c.speed*1.88)
@@ -97,6 +100,6 @@ pub fn carriage(mut c: Carriage) {
     c.lift = 0.18-0.12*ads+0.075*ledge
     c.range = 2.45 - 1.09*ads + 0.62*ledge + (0.34*c.running+c.drive)*amount - swing.dolly
     c.bank = std.f32.clamp(swing.roll_deg-amount*c.sway*(0.92+1.8*c.slide+2.1*push),-3.0,3.0)
-    c.fov = 57.0-17.0*ads+amount*(4.35*c.running+5.4*push+2.0*c.slide+2.9*c.dive+1.9*c.kick)
+    c.fov = 57.0-17.0*ads+amount*(4.35*c.running+5.4*push+2.0*c.slide+3.8*attack+1.9*c.kick)
     c.shutter = (1.0-ads)*clamped*(0.33+0.11*c.running+0.23*push+0.18*c.dive)
 }

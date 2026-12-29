@@ -118,3 +118,20 @@ test('steady mode suppresses motion impulses and banking without affecting shoul
   assert.equal(boom.aim,1)
   assert.equal(cam.fov,40)
 })
+
+test('a diving strike keeps the contact patch above the HUD without changing aim',()=>{
+  const camera=new PerspectiveCamera(57,16/9)
+  const control=shoulderCamera(camera,[],code)
+  const k={yaw:0,pitch:-.045,side:1}
+  const down=new Vector3(0,Math.sin(k.pitch),-Math.cos(k.pitch))
+  for(let i=0;i<=12;i++){
+    control.follow({...player,dive:Math.min(1,i/10),vy:-11},k,[],1/60)
+  }
+  control.follow({...player,slam:1},k,[],1/60)
+  camera.updateMatrixWorld()
+  const contact=new Vector3().project(camera)
+  assert.ok(contact.y>-.82 && contact.y<-.45)
+  assert.ok(down.distanceTo(k.direction)<1e-6)
+  for(let i=0;i<30;i++) control.follow(player,k,[],1/60)
+  assert.ok(Math.abs(camera.position.z-2.45)<.03)
+})
