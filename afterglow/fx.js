@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { wear, impactLight } from './wear.js'
 import { obstruction } from './render.js'
 import { trails, shockwave } from './trails.js'
 import { sparkBatch } from './studio/particles.js'
@@ -114,7 +115,7 @@ export function uploadInstances(batch) {
   }
 }
 
-export function effects(scene, kit, hero, sim, cover, code) {
+export function effects(scene, kit, hero, sim, cover, code, uniforms) {
   // Windborne seeds. The Bloodshot field supplies an independent phase and
   // height per seed. One static buffer and one clock feed the vertex shader.
   const seeds = new Float32Array(256*3)
@@ -242,6 +243,8 @@ export function effects(scene, kit, hero, sim, cover, code) {
         #include <colorspace_fragment>
       }`
   }),sim.spores.length)
+  const damage=wear(items[4])
+  const flashes=impactLight(uniforms)
   const gradient = document.createElement('canvas')
   gradient.width = gradient.height = 64
   const g = gradient.getContext('2d')
@@ -256,6 +259,8 @@ export function effects(scene, kit, hero, sim, cover, code) {
   const lines = Array.from({length:36},()=>({a:new V(),b:new V(),life:0}))
   let tracer = 0, shockAge = 1
   function event(e,secondary=false) {
+    damage.event(e,dust.material.uniforms.clock.value)
+    flashes.event(e)
     if (e.type==='shot' || e.type==='pierce') {
       const ray = lines[tracer++%lines.length]
       if (e.kind===3 || e.type==='pierce') tip.set(e.fromX,e.fromY,e.fromZ)
@@ -339,7 +344,10 @@ export function effects(scene, kit, hero, sim, cover, code) {
       temp.scale.setScalar(1)
       put(items[d.kind])
     }
-    for (const w of sim.walls) if (w.active) {
+    for (let slot=0;slot<sim.walls.length;slot++) {
+      const w=sim.walls[slot]
+      if(!w.active) continue
+      if(!w.kind) damage.bind(items[4].count,slot)
       temp.position.set(w.x,0,w.z)
       if (w.kind) {
         temp.rotation.y=w.yaw
@@ -362,6 +370,7 @@ export function effects(scene, kit, hero, sim, cover, code) {
     uploadInstances(spores)
     sparks.update(dt)
     streaks.update(dt,p,steady)
+    flashes.update(dt,steady)
     wave.update(dt)
     for (const r of lines) if (r.life>0) {
       dir.subVectors(r.b,r.a)
@@ -382,6 +391,8 @@ export function effects(scene, kit, hero, sim, cover, code) {
   function reset() {
     sparks.reset()
     streaks.reset()
+    damage.reset()
+    flashes.reset()
     wave.reset()
     for (const r of lines) r.life=0
     flame.intensity=0

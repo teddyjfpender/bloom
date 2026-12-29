@@ -64,7 +64,7 @@ async function run() {
     rig.root.visible=false
     free[kind].push(rig)
   }
-  const fx=effects(scene,kit,hero,sim,cover,code)
+  const fx=effects(scene,kit,hero,sim,cover,code,view.uniforms)
   const grading=colorPipeline(kit,view.uniforms)
   scene.traverse(grading.bind)
   const [{ transfer, light, direction, mirror, map, cards }]=await Promise.all([chart,view.warm(scene)])

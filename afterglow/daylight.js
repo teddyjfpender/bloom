@@ -130,6 +130,7 @@ export function lighting(assets) {
     stationDepth:{value:null}, stationMatrix:{value:new T.Matrix4()},
     blocker:{value:null}, shadowStep:{value:new T.Vector2()},
     transport:{value:null}, irradiance:{value:null}, bent:{value:null},
+    impact:{value:new T.Vector4(0,0,0,0)}, impactTint:{value:new T.Color()}, impactPlane:{value:new T.Vector3()},
     mirrors:{value:null}, economy:{value:false}, wind:{value:0},
     lastCamera:{value:new T.Matrix4()}, trackPose:{value:false},
     frameJitter:{value:new T.Vector2()}, framePixel:{value:new T.Vector2()}
@@ -149,6 +150,8 @@ export const visibility = `
 
 const lookup = skySample+visibility+`
   varying vec3 locus;
+  uniform vec4 impact;
+  uniform vec3 impactTint, impactPlane;
   uniform sampler2D transport;
   uniform highp sampler3D irradiance;
   uniform highp sampler3D bent;
@@ -278,6 +281,16 @@ const illumination = `
     if(d2<9.) direct+=pointLights[0].color*max(0.,dot(normal,delta))*inversesqrt(.001+d2)
         *max(0.,1.-d2/9.)/(.22+d2)*.31831;
   #endif
+  if(impact.w>0. && !economy){
+    vec3 source=impact.xyz-locus;
+    float reach=dot(source,source);
+    if(reach<10. && dot(source,impactPlane)<.26){
+      vec3 L=source*inversesqrt(reach+.001);
+      vec3 energy=impactTint*impact.w*(1.-.1*reach)/(.37+reach);
+      direct+=energy*max(0.,dot(L,N));
+      lampSpec+=energy*pow(max(0.,dot(reflection,L)),12.)*.52;
+    }
+  }
   vec3 pigment=diffuseColor.rgb;
   #ifdef STANDARD
     pigment*=1.-metalnessFactor*.81;

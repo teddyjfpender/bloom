@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('.', import.meta.url))
 const classic = ['index.html', 'card.png', 'bloom.png', 'doom.wasm', 'doom.blood', 'doom1.wad']
 const game = [
-  'index.html', 'game.css', 'game.js', 'input.js', 'shutter.js', 'optics.js', 'daylight.js', 'render.js', 'hud.js', 'fx.js', 'trails.js',
+  'index.html', 'game.css', 'game.js', 'input.js', 'shutter.js', 'optics.js', 'daylight.js', 'render.js', 'hud.js', 'fx.js', 'trails.js', 'wear.js',
   'arena.js', 'actors.js', 'shadows.js', 'sim/sim.js', 'sim/sim.wasm', 'studio/generate.js',
   'studio/assets.js', 'studio/mount.js', 'studio/motion.js', 'studio/particles.js', 'studio/worker.js', 'studio/studio.wasm', 'studio/BLOODSHOT-LICENSE.txt',
 ]
