@@ -204,7 +204,7 @@ const illumination = `
   float visibility=(.12+.88*openSky)*mix(1.,.31+.69*ground.a*ground.a,foot);
   vec3 indirect=mix(vec3(.16,.098,.127),vec3(.18,.36,.635),skyHeight*skyHeight);
   vec3 bounce=ground.rgb*vec3(.35,.28,.205)*foot;
-  bounce+=fieldLight.rgb*vec3(.46,.342,.227)*weight*(1.-outside);
+  bounce+=fieldLight.rgb*vec3(.38,.291,.207)*weight*(1.-outside);
   vec3 ambient=indirect*visibility+bounce;
   vec3 sun=directionalLights[0].color*(sunlit*.31831);
   vec3 direct=sun*max(0.,nl);
@@ -255,9 +255,9 @@ const gloss = `
 `
 
 const crown = `
-  vec3 cool=vec3(.105,.25,.50);
+  vec3 cool=vec3(.072,.164,.31);
   vec3 edge=mix(cool,vec3(1.,.58,.19),sunlit*max(0.,nl*.63+.37));
-  reflectedLight.indirectSpecular += f*f*edge*(.19+.62*skyHeight);
+  reflectedLight.indirectSpecular += f*f*edge*(.11+.47*skyHeight);
 `
 const leaf = `
   // Thin leaves transmit light from the reverse side.

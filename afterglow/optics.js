@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { visibility } from './daylight.js'
 
-// Single-sample color and depth. Rays stop at the first opaque surface.
+// Two complementary subpixel samples. Retain raw color and depth for one
+// frame to bound trails without another full-resolution resolve pass.
 // Use one oversized triangle so derivatives are continuous across the view.
 const vertexShader = `
   varying vec2 uv0;
@@ -16,6 +17,7 @@ const sources = `
   uniform sampler2D rangeMap;
   uniform vec2 texel;
   uniform vec2 lens;
+  uniform vec2 jitter;
   uniform vec2 planes;
   uniform mat3 cameraAxes;
   uniform vec3 origin;
@@ -25,7 +27,7 @@ const sources = `
     float d=texture2D(rangeMap,uv).x;
     return planes.x/(planes.y-d);
   }
-  vec3 ray(vec2 uv){ return cameraAxes*vec3((2.*uv-1.)*lens,-1.); }
+  vec3 ray(vec2 uv){ return cameraAxes*vec3((2.*(uv-jitter)-1.)*lens,-1.); }
 `
 
 // Quarter-width air buffer. Integrate shafts along the camera ray against
@@ -52,10 +54,31 @@ const air = sources + visibility + `
 
 const composite = sources + `
   uniform sampler2D glow;
+  uniform sampler2D history;
+  uniform sampler2D lastDepth;
+  uniform mat4 lastCamera;
+  uniform bool valid;
   uniform sampler2D pattern;
   uniform float evening;
   vec3 readColor(vec2 uv){return texture2D(picture,uv).rgb;}
   float lum(vec3 v){return dot(v,vec3(.24,.64,.12));}
+
+  // Reproject with the centered matrices. Reject depth changes, cuts
+  // and newly visible surfaces. Bound moving limbs by local color.
+  vec3 temporal(vec3 current, vec3 lo, vec3 hi, float z) {
+    if(!valid) return current;
+    vec3 center=origin+ray(uv0+jitter)*z;
+    vec4 last=lastCamera*vec4(center,1.);
+    if(last.w<=0.) return current;
+    vec2 st=.5+.5*last.xy/last.w;
+    if(any(greaterThan(abs(st-.5),vec2(.499)))) return current;
+    float depth=planes.x/(planes.y-texture2D(lastDepth,st).x);
+    float accept=1.-smoothstep(.007,.038,abs(depth-last.w)/max(1.,last.w));
+    vec3 prior=texture2D(history,st).rgb;
+    vec3 safe=clamp(prior,lo-.012,hi+.012);
+    accept*=1.-smoothstep(.12,.36,length(prior-safe));
+    return mix(current,safe,.50*accept);
+  }
 
   // Opposite samples estimate cross-sectional curvature. Reject unrelated
   // depths so a distant enemy doesn't acquire a dark halo against the sky.
@@ -75,12 +98,12 @@ const composite = sources + `
     float mask=smoothstep(.478,.606,film.r)*(1.-smoothstep(4.6,6.,abs(point.x)));
     if(mask<.02) return color;
     vec3 stepRay=vec3(r.x,-r.y,r.z)*cameraAxes;
-    vec3 v=vec3((uv0*2.-1.)*lens,-1.)*z;
+    vec3 v=vec3(((uv0-jitter)*2.-1.)*lens,-1.)*z;
     float t=.27;
     float last=0.;
     for(int i=0;i<9;i++){
       vec3 candidate=v+t*stepRay;
-      vec2 uv=.5-.5*candidate.xy/(candidate.z*lens);
+      vec2 uv=jitter+.5-.5*candidate.xy/(candidate.z*lens);
       if(any(greaterThan(abs(uv-.5),vec2(.498)))) break;
       float delta=-candidate.z-range(uv);
       if(delta>0.){
@@ -88,13 +111,17 @@ const composite = sources + `
         for(int k=0;k<3;k++){
           float mid=.5*(hi+last);
           candidate=v+mid*stepRay;
-          uv=.5-.5*candidate.xy/(candidate.z*lens);
+          uv=jitter+.5-.5*candidate.xy/(candidate.z*lens);
           delta=-candidate.z-range(uv);
           if(delta>0.) hi=mid; else last=mid;
         }
-        float trust=1.-smoothstep(.12,.8,abs(delta));
+        // Never stretch a foreground silhouette into a puddle.
+        float trust=1.-smoothstep(.042,.28,abs(delta));
+        trust*=smoothstep(.07,.43,hi);
+        trust*=1.-smoothstep(.438,.50,max(abs(uv.x-.5),abs(uv.y-.5)));
         float amount=mask*trust*(.27+.21*smoothstep(3.,14.,z));
-        vec2 ripple=(texture2D(pattern,point.xz*.31).rg-.5)*vec2(.008,.042);
+        vec2 ripple=(texture2D(pattern,point.xz*.31).rg-.5)*vec2(.004,.015);
+        if(abs(range(uv+ripple)+candidate.z)>.45) return color;
         vec3 reflected=readColor(uv+ripple);
         return mix(color,reflected*vec3(.82,.88,.97),amount);
       }
@@ -117,9 +144,10 @@ const composite = sources + `
     vec2 offset=vec2(-grad.y,grad.x)*texel*.77/max(.01,length(grad));
     float edge=smoothstep(.052,.32,span);
     vec3 aa=(readColor(uv0+offset)+readColor(uv0-offset))*.5;
-    vec3 rgb=mix(max(m+(m-neighbors)*.12,vec3(0.)),mix(aa,neighbors,.30),edge*.58);
+    float z=range(uv0);
+    vec3 stable=temporal(m,min(m,lo),max(m,hi),z);
+    vec3 rgb=mix(max(stable+(stable-neighbors)*.13,vec3(0.)),mix(aa,neighbors,.37),edge*.45);
     {
-      float z=range(uv0);
       vec3 r=ray(uv0);
       rgb=wetSurface(rgb,r,z);
       if(z<38.){
@@ -136,7 +164,7 @@ const composite = sources + `
       rgb+=amber*(.009+.14*aligned)*scatter.a + .115*scatter.rgb;
     }
     float l=lum(rgb);
-    rgb=mix(vec3(l),rgb,1.09);
+    rgb=mix(vec3(l),rgb,1.035);
     rgb*=.93+.17*smoothstep(.03,.55,l);
     gl_FragColor=vec4(max(rgb,vec3(0.)),1.);
     #include <colorspace_fragment>
@@ -146,9 +174,10 @@ const composite = sources + `
 export function optics(renderer, camera, light, assets) {
   const geometry=new T.BufferGeometry()
   geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3))
-  const picture=new T.WebGLRenderTarget(1,1,{
+  const frame=()=>new T.WebGLRenderTarget(1,1,{
     colorSpace:T.SRGBColorSpace,depthTexture:new T.DepthTexture(1,1)
   })
+  let picture=frame(), previous=frame(), ready=false
   const glow=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
   const {near,far}=camera
   const uniforms={
@@ -156,7 +185,9 @@ export function optics(renderer, camera, light, assets) {
     picture:{value:picture.texture}, rangeMap:{value:picture.depthTexture}, glow:{value:glow.texture},
     origin:{value:camera.position}, cameraAxes:{value:new T.Matrix3()},
     lens:{value:new T.Vector2()}, planes:{value:new T.Vector2(near*far/(far-near),far/(far-near))},
-    texel:{value:new T.Vector2()}
+    texel:{value:new T.Vector2()}, jitter:{value:new T.Vector2()},
+    lastCamera:{value:new T.Matrix4()}, valid:{value:false},
+    history:{value:null}, lastDepth:{value:null}
   }
   function pass(fragmentShader) {
     const mesh=new T.Mesh(geometry,new T.ShaderMaterial({
@@ -172,23 +203,59 @@ export function optics(renderer, camera, light, assets) {
     if(light.economy.value) {
       // Keep the fast path in the default framebuffer. It never pays for
       // screen-space rays, sRGB conversions, intermediate attachments or AA.
+      if(ready) {
+        // Auto can stay on Fast for a whole match. Release the surfaces.
+        picture.dispose()
+        previous.dispose()
+        glow.dispose()
+        ready=false
+      }
       renderer.info.reset()
       renderer.render(scene,camera)
       return
     }
     renderer.getDrawingBufferSize(size)
+    const reuse=ready && previous.width===size.x && previous.height===size.y
+    uniforms.valid.value=reuse
+    if(!reuse) {
+      // Even the first frame needs complete sampler bindings.
+      previous.setSize(1,1)
+      renderer.setRenderTarget(previous)
+      renderer.clear()
+    }
     picture.setSize(size.x,size.y)
+    uniforms.picture.value=picture.texture
+    uniforms.rangeMap.value=picture.depthTexture
+    uniforms.history.value=previous.texture
+    uniforms.lastDepth.value=previous.depthTexture
     uniforms.texel.value.set(1/size.x,1/size.y)
     const p=camera.projectionMatrix.elements
     uniforms.lens.value.set(1/p[0],1/p[5])
     renderer.info.reset()
-    renderer.setRenderTarget(picture)
-    renderer.render(scene,camera)
+    // Apply jitter only during rasterization. Input and HUD use centered rays.
+    const shift=uniforms.jitter.value
+    const direction=shift.x>0 ? -.25 : .25
+    shift.set(direction/size.x,-direction/size.y)
+    const x=p[8], y=p[9]
+    p[8]-=2*shift.x
+    p[9]-=2*shift.y
+    try {
+      renderer.setRenderTarget(picture)
+      renderer.render(scene,camera)
+    } finally {
+      p[8]=x
+      p[9]=y
+    }
     uniforms.cameraAxes.value.setFromMatrix4(camera.matrixWorld)
     glow.setSize(Math.ceil(size.x/4),Math.ceil(size.y/4))
     renderer.setRenderTarget(glow)
     renderer.render(haze,camera)
     renderer.setRenderTarget(null)
     renderer.render(finish,camera)
+    uniforms.lastCamera.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    const old=previous
+    previous=picture
+    picture=old
+    ready=true
   }
 }
