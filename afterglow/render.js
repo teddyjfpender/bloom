@@ -178,9 +178,9 @@ export function frameBudget() {
 export function frameClock() {
   const intervals=new Float32Array(36)
   const rates=[30,48,50,60,72,75,90,100,120,144,165,180,200,240,300,360,480]
-  let previous=-1,count=0,hz=60,deadline=0
+  let previous=-1,count=0,hz=60,deadline=0,calibrated=false
   function observe(now,idle) {
-    const gap=now-previous
+    const gap=previous<0?0:now-previous
     previous=now
     if(gap<1.9 || gap>45) return hz
     intervals[count++]=gap
@@ -192,11 +192,14 @@ export function frameClock() {
       for(const rate of rates) if(Math.abs(measured-rate)<Math.abs(measured-nearest)) nearest=rate
       // Never lower the target in response to overload during play.
       if(idle || nearest>hz) hz=nearest
+      calibrated=true
     }
     return hz
   }
   function due(now,limit) {
-    if(!limit || limit>=hz) return true
+    // A player can start before 36 browser callbacks have elapsed.
+    // Until we know the refresh rate, enforce even a 60+ FPS limit.
+    if(!limit || (calibrated && limit>=hz)) return true
     const interval=1000/limit
     if(now<deadline-.6) return false
     if(!deadline || now-deadline>=interval) deadline=now

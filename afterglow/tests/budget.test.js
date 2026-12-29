@@ -68,6 +68,19 @@ test('fractional display limits pace evenly without triggering automatic resolut
   }
 })
 
+test('a frame limit takes effect from the first callback on a high refresh display',()=>{
+  for(const [hz,limit] of [[120,60],[144,90],[240,144],[60,60],[60,120]]) {
+    const clock=frameClock()
+    let draws=0
+    for(let i=0;i<hz;i++) {
+      const now=i*1000/hz
+      clock.observe(now,false)
+      if(clock.due(now,limit)) draws++
+    }
+    assert.equal(draws,Math.min(hz,limit))
+  }
+})
+
 test('adaptive quality detects overload at a high refresh target',()=>{
   const budget=frameBudget()
   budget.rate(144)

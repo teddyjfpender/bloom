@@ -189,6 +189,31 @@ async function main() {
     await page.waitForFunction(()=>document.body.dataset.view==='intro',null,{polling:100,timeout:60000})
     const driver=await startRun(page)
     console.log(driver)
+    if(env.CHECK_PACING==='1') {
+      // Count frames that submit actual WebGL work. Start before the
+      // refresh estimate settles, then change the limit at each pause.
+      const counts=await page.evaluate(()=>{
+        const cap=document.querySelector('#cap')
+        return [60,90,30,0].map((limit,i)=>{
+          if(i) window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyP'}))
+          cap.value=String(limit)
+          cap.dispatchEvent(new Event('change'))
+          if(i) document.querySelector('#start').click()
+          window.resetTime(performance.now()+.25)
+          let drawn=0
+          for(let callback=0;callback<120;callback++) {
+            const result=window.renderStep(false,120)
+            if(result.error) throw Error('WebGL error '+result.error)
+            if(result.calls) drawn++
+          }
+          return drawn
+        })
+      })
+      console.log('Rendered frames per 120 callbacks',counts)
+      assert.deepEqual(counts,[60,90,30,120])
+      assert.deepEqual(errors,[])
+      return
+    }
     if(env.CHECK_MOTION==='1') {
       // Inspect the opaque pass *before* the final resolve forces alpha=1.
       // The probes live only in the test page and never in timed draws.
