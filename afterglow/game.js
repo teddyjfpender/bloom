@@ -37,13 +37,9 @@ async function run() {
   const view=createView(canvas,kit)
   const { scene, camera }=view
   const arena=createArena(scene,kit)
-  const chart=bakeStation(scene)
-  view.freeze()
-  const { transfer, light, direction }=await chart
-  view.uniforms.transport.value=transfer
-  view.uniforms.irradiance.value=light
-  view.uniforms.bent.value=direction
   const hero=createHero()
+  const chart=bakeStation(scene,hero.guns)
+  view.freeze()
   hero.pack.add(kit.pack)
   scene.add(hero.root)
   const actors=sim.enemies.map(()=>({ x:0,z:0,alive:false,kind:-1,rig:null }))
@@ -63,9 +59,14 @@ async function run() {
   const fx=effects(scene,kit,hero,sim,cover)
   const grading=colorPipeline(kit,view.uniforms)
   scene.traverse(grading.bind)
-  const hud=createHud(el('hud'),sim,cover)
+  const { transfer, light, direction, map, cards }=await chart
+  view.uniforms.transport.value=transfer
+  view.uniforms.irradiance.value=light
+  view.uniforms.bent.value=direction
+  const hud=createHud(el('hud'),sim,arena.floor.material.map.image,map,cards)
   const input=controls(canvas,pause,playing)
   const keys=input.state
+  const climb=document.querySelector('[data-key="KeyH"]')
   const repair=document.querySelector('[data-key="KeyG"]')
   const p=sim.player
   const pose={}, prev={}
@@ -192,7 +193,10 @@ async function run() {
     arena.update(time)
     grading.wind.value=time
     fx.update(dt,time,keys.preview)
-    if (keys.coarse) repair.hidden=!sim.repair?.active
+    if (keys.coarse) {
+      repair.hidden=!sim.repair.active
+      climb.hidden=!p.canMantle
+    }
     view.render(time,elapsed,playing(),p.wave)
     if (!intro) {
       frames++

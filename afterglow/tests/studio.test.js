@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { generate, names, traceProbes } from '../studio/generate.js'
-import { unpack } from '../studio/assets.js'
+import { unpack, weaponFaces } from '../studio/assets.js'
 
 const code = readFileSync(new URL('../studio/studio.wasm', import.meta.url))
 
@@ -76,14 +76,15 @@ test('station transfer tracks parent transforms, exposure, color and packet boun
   const triangles = collectTriangles(parent)
   assert.equal(triangles.length,120)
   for (let i=9;i<triangles.length;i+=10) triangles[i]=255
-  const data = await gather(code,triangles)
+  const result = await gather(code,triangles)
+  const data=result.transfer
   const at = (x,z)=>data.slice(((z+128)*256+x+128)*4,((z+128)*256+x+128)*4+4)
   assert.deepEqual([...at(-90,-90)],[0,0,0,255])
   const [red,green,blue,sky] = at(20,-7)
   assert.ok(red>30 && green===0 && blue===0 && sky<200)
   const stream = new Float32Array(65530+120)
   stream.set(triangles,65530)
-  assert.deepEqual(await gather(code,stream),data)
+  assert.deepEqual(await gather(code,stream),result)
   await assert.rejects(gather(code,new Float32Array(9)),/Invalid light/)
 })
 
@@ -107,4 +108,22 @@ test('BVH rays resolve both sides of a suspended red canopy, including the shade
   assert.deepEqual(await traceProbes(code,repeated),canopy)
   await assert.rejects(traceProbes(code,new Float32Array(10*131073)),/Invalid probe/)
   await assert.rejects(traceProbes(code,new Float32Array(10).fill(NaN)),/Invalid probe/)
+})
+
+import { createHero } from '../actors.js'
+
+test('radar and equipment are rasterized from the playable meshes',async()=>{
+  const {guns}=createHero()
+  const crate=new Mesh(new BoxGeometry(4,3,4),new MeshLambertMaterial())
+  crate.castShadow=true
+  const {cards,map}=await gather(code,collectTriangles(crate),weaponFaces(guns))
+  assert.equal(map[4*(128*256+128)+3],255)
+  assert.equal(map[4*(50*256+50)+3],0)
+  assert.equal(cards.length,12)
+  for (let i=0;i<cards.length;i++) {
+    const card=cards[i]
+    const n=card.filter((v,k)=>k%4===3 && v>0).length
+    assert.ok(n>2500 && n<24000)
+    for(let j=0;j<i;j++) assert.ok(!Buffer.from(card).equals(Buffer.from(cards[j])))
+  }
 })

@@ -4,11 +4,32 @@ const white='#fff', navy='#0b2038e6', yellow='#ffdc3c', ice='#65e8ff', mint='#57
 const weapons=['RANGER AR','SCATTERGUN','PLASMA']
 const paints=['#43c4e1','#ff993a','#bc82ff']
 const rewards=['AMMO','HEALTH','SHIELD','SCRAP']
-const icons = [
-  'M0 8h12V5h9V1h14v4h-8v2h19v3h8v3h-9v2H31l3 7h-6l-3-7h-6l-3 6h-5l2-7H7L0 18Z',
-  'M0 12l12-4h11V6h27v2h5v4H41v4H28v-3h-7l-2 7h-4v-6l-14 6Z',
-  'M2 9l8-5h8v3h5V2h15v3h8v3h7v9h-8v2H25v-3h-6l-3 6h-5l1-8H2Z'
-].map(path=>new Path2D(path))
+// The worker rasterizes each actual weapon tier and the static map once.
+// Keep the full-size floor art out of the frame loop on mobile.
+function image(bytes) {
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=256
+  const rgba=new Uint8ClampedArray(bytes.buffer,bytes.byteOffset,bytes.length)
+  canvas.getContext('2d').putImageData(new ImageData(rgba,256,256),0,0)
+  return canvas
+}
+
+function survey(ground,map) {
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=256
+  const ctx=canvas.getContext('2d')
+  ctx.fillStyle='#15556d'
+  ctx.fillRect(0,0,256,256)
+  ctx.drawImage(ground,28,28,200,200)
+  ctx.drawImage(image(map),0,0)
+  ctx.fillStyle='#0939525c'
+  ctx.fillRect(0,0,256,256)
+  ctx.strokeStyle='#f5feffab'
+  ctx.lineWidth=1.5
+  ctx.strokeRect(32,32,192,192)
+  return canvas
+}
+
 const tau=Math.PI*2
 const point = new Vector3()
 const shield = new Path2D('M0 -9L8 -6L7 3L0 10L-7 3L-8 -6Z')
@@ -17,7 +38,9 @@ const hazard = new Path2D('M0 -16L17 13H-17Z M-2 -6L-1 4H1L2 -6Z M-2 6V10H2V6Z')
 const shard = new Path2D('M-8 -4L1 -9L9 -5L7 4L-2 9L-9 5Z M-5 -2V3L0 5L5 2V-3L0 -5Z')
 const builds = [['B','Wall','5',77],['T','Sentry','10',95],['E','Axe','',57],['V','Shoulder','',96]]
 
-export function createHud(canvas,sim,cover) {
+export function createHud(canvas,sim,ground,map,cards) {
+  const plan=survey(ground,map), icons=cards.map(image)
+  const tier=[0,0,0]
   const ctx=canvas.getContext('2d')
   const p=sim.player
   let W,H,scale,hit=0,kill=false,message='',ttl=0,damage=0,bearing=0
@@ -104,22 +127,17 @@ export function createHud(canvas,sim,cover) {
     const zoom=r/27
     ctx.scale(zoom,zoom)
     ctx.translate(-p.x,-p.z)
-    ctx.fillStyle='#175066'
-    ctx.fillRect(-24,-24,48,48)
-    ctx.fillStyle='#248487'
-    ctx.fillRect(-22,-22,44,44)
-    ctx.fillStyle='#31708b'
-    ctx.fillRect(-5,-24,10,48)
-    ctx.fillRect(-24,-3.5,48,7)
-    dot(0,0,5.5,'#58889c')
-    dot(0,0,4,'#307496')
-    ctx.fillStyle='#69b9bf80'
+    ctx.drawImage(plan,-32,-32,64,64)
+    ctx.fillStyle='#85d6ed40'
     for (let i=-24;i<=24;i+=6) {
-      ctx.fillRect(i,-24,.16,48)
-      ctx.fillRect(-24,i,48,.16)
+      ctx.fillRect(i,-24,.14,48)
+      ctx.fillRect(-24,i,48,.14)
     }
-    ctx.fillStyle='#c0d9cf'
-    for (const [cx,cz,w,d] of cover) ctx.fillRect(cx-w/2,cz-d/2,w,d)
+    ctx.beginPath()
+    ctx.moveTo(p.x,p.z)
+    ctx.arc(p.x,p.z,18,-2.34-yaw,-.80-yaw)
+    ctx.fillStyle='#a2f4ff42'
+    ctx.fill()
     ctx.fillStyle=yellow
     for (const w of sim.walls) if (w.active) ctx.fillRect(w.x-w.width/2,w.z-w.depth/2,w.width,w.depth)
     for (const d of sim.drops) if (d.active) dot(d.x,d.z,.75,mint)
@@ -130,9 +148,21 @@ export function createHud(canvas,sim,cover) {
       dot(p.x+dx*k,p.z+dz*k,e.kind===2?2.1:1.4,'#ff6854')
     }
     ctx.restore()
+    for(let i=0;i<24;i++){
+      const a=i*tau/24+yaw
+      const x0=Math.sin(a),y0=-Math.cos(a)
+      ctx.beginPath()
+      ctx.moveTo(x+r*x0,y+r*y0)
+      const reach=r-(i%6?2.2:6)
+      ctx.lineTo(x+reach*x0,y+reach*y0)
+      ctx.strokeStyle=i%6?'#e1fbffad':white
+      ctx.lineWidth=i%6?1:2
+      ctx.stroke()
+    }
     const nx=x+r*Math.sin(yaw),ny=y-r*Math.cos(yaw)
     dot(nx,ny,9,navy)
     label('N',nx,ny+1,10,white,'center')
+    dot(x,y,10,'#041633aa')
     ctx.fillStyle=white
     ctx.beginPath()
     ctx.moveTo(x,y-10);ctx.lineTo(x+7,y+7);ctx.lineTo(x,y+4);ctx.lineTo(x-7,y+7)
@@ -240,6 +270,11 @@ export function createHud(canvas,sim,cover) {
       }
     }
     const q=sim.previews[input.preview], fix=sim.repair
+    if(p.canMantle && !q && !fix.active){
+      const key=input.coarse?'': 'H   '
+      panel(W*.5-65,H*.5+56,130,26,navy)
+      label(key+(p.mantleHeight>1.55?'CLIMB':'VAULT'),W*.5,H*.5+70,13,ice,'center')
+    }
     if(q || fix.active) {
       const enabled=q?q.valid:fix.valid
       const action=q?['RELEASE TO BUILD','NEED SCRAP','AREA BLOCKED','LIMIT REACHED'][q.code]
@@ -250,19 +285,20 @@ export function createHud(canvas,sim,cover) {
     }
     ctx.save()
     ctx.translate(W-gap-(input.coarse&&!small?100:0),bottom)
+    tier[p.weapon]=p.level
     for(let i=0;i<3;i++){
       const cur=i===p.weapon
       const x=(i-3)*71,y=cur?-59:-54
       if(cur) panel(x-3,y-3,71,60,white)
-      fade(x,y,65,54,cur?paints[i]:'#29445de3',cur?'#16465c':navy)
+      fade(x,y,65,54,cur?paints[i]:'#487593ee',cur?'#173b62':navy)
       panel(x,y+49,65,5,paints[i])
       ctx.save()
-      ctx.translate(x+8,y+17)
-      ctx.rotate(-.18)
-      ctx.fillStyle=white
-      ctx.fill(icons[i])
+      ctx.translate(x+34,y+24)
+      ctx.rotate(-.23)
+      ctx.drawImage(icons[3*tier[i]+i],-33,-33,66,66)
       ctx.restore()
-      label(i+1,x+9,y+40,11,white)
+      label(i+1,x+9,y+41,11,white)
+      for(let j=0;j<tier[i];j++) panel(x+51-j*9,y+40,5,4,yellow)
     }
     panel(-204,-131,199,24)
     label((p.level===3?'MAX':input.coarse?'BOOST 8':'U   BOOST  8'),-194,-118,12,p.scrap>=8?yellow:white)
@@ -302,6 +338,7 @@ export function createHud(canvas,sim,cover) {
   }
   function reset() {
     hit=damage=ttl=0
+    tier.fill(0)
     for (const n of numbers) n.life=0
   }
   return { event, draw, reset }

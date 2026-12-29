@@ -36,24 +36,31 @@ export async function generate(code) {
 
 // Scratch layout matches light.blood. Process 6,553 triangles at a time so
 // a large station never requires resizing the ABI packet in a wasm call.
-export async function gather(code, triangles) {
-  if (triangles.length % 10 || !triangles.every(Number.isFinite)) throw Error('Invalid light geometry')
+export async function gather(code, triangles, weapons=[]) {
   const { instance } = await WebAssembly.instantiate(code)
   const e = instance.exports
   e.__wasm_call_ctors?.()
   const base = e.blood_alloc(bytes, 16)
   if (!base) throw Error('Could not allocate lighting chart')
-  e.produce(base, 12)
-  const stream = new Float32Array(e.memory.buffer, base + 8 + 131072 * 4, 65530)
-  for (let i=0; i<triangles.length; i+=stream.length) {
-    const batch = triangles.subarray(i, i+stream.length)
-    stream.set(batch)
-    e.produce(base, 14 + batch.length / 10)
+  const stream = new Float32Array(e.memory.buffer, base+8+131072*4,65530)
+  const indexStart=base+8+words*4
+  const mapBytes=256*256*4
+  function draw(faces,card) {
+    if (faces.length%10 || !faces.every(Number.isFinite)) throw Error('Invalid light geometry')
+    e.produce(base,12)
+    for (let i=0; i<faces.length; i+=stream.length) {
+      const batch = faces.subarray(i, i+stream.length)
+      stream.set(batch)
+      e.produce(base, (card?6568:14) + batch.length/10)
+    }
+    e.produce(base,card?6568:13)
+    return new Uint8Array(e.memory.buffer,indexStart+mapBytes,mapBytes).slice()
   }
-  e.produce(base, 13)
-  const data = new Uint8Array(e.memory.buffer, base + 8 + words * 4, 256 * 256 * 4).slice()
-  e.blood_free(base, bytes)
-  return data
+  const map=draw(triangles,false)
+  const transfer=new Uint8Array(e.memory.buffer,indexStart,mapBytes).slice()
+  const cards=weapons.map(faces=>draw(faces,true))
+  e.blood_free(base,bytes)
+  return {transfer,map,cards}
 }
 
 // The packet holds the solid scene once, followed by two 40×40×8 RGBA8

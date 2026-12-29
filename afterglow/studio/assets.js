@@ -10,7 +10,7 @@ function bake(input) {
       if (data.error) reject(Error(data.error))
       else resolve(data)
     }
-    worker.postMessage(input, input ? [input.buffer] : [])
+    worker.postMessage(input, input ? [input.triangles.buffer,...input.weapons.map(w=>w.buffer)] : [])
   })
 }
 
@@ -97,8 +97,17 @@ export function collectTriangles(scene) {
   return faces
 }
 
-export async function bakeStation(scene) {
-  const data = await bake(collectTriangles(scene))
+export function weaponFaces(guns) {
+  const proxy=new T.Mesh()
+  proxy.castShadow=true
+  return guns.map(g=>{
+    proxy.geometry=g
+    return collectTriangles(proxy)
+  })
+}
+
+export async function bakeStation(scene,guns) {
+  const data = await bake({triangles:collectTriangles(scene),weapons:weaponFaces(guns)})
   const transfer = new T.DataTexture(data.transfer,256,256)
   transfer.magFilter = transfer.minFilter = T.LinearFilter
   transfer.needsUpdate = true
@@ -108,5 +117,6 @@ export async function bakeStation(scene) {
     grid.needsUpdate = true
     return grid
   }
-  return { transfer, light:volume(data.light), direction:volume(data.direction) }
+  return { transfer, light:volume(data.light), direction:volume(data.direction),
+    map:data.map, cards:data.cards }
 }

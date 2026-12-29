@@ -102,7 +102,55 @@ priv fn lighting(mut out: Packet, id: u32) {
         for i in 0..STREAM { out.data[i] = 0.0 }
     } else if id == 13 {
         gather(mut out)
+        illustration(mut out,false)
+    } else if id == 6568 {
+        illustration(mut out,true)
+    } else if id > 6568 && id <= 13121 {
+        for i in 0..(id-6568).to_u64() { card_face(mut out,STREAM+i*10) }
     } else if id <= 6567 {
         for i in 0..(id-14).to_u64() { project(mut out, STREAM+i*10) }
+    }
+}
+
+// Reuse the height chart as a depth buffer for radar and equipment.
+// Each equipment render uses the geometry of the actual upgraded weapon.
+priv fn card_face(mut out: Packet, i: u64) {
+    let a = v3(out.data[i],out.data[i+1],out.data[i+2])
+    let b = v3(out.data[i+3],out.data[i+4],out.data[i+5])
+    let c = v3(out.data[i+6],out.data[i+7],out.data[i+8])
+    let n = b.sub(a).cross(c.sub(a)).unit()
+    let shade = 0.58 + 0.95*clamp01(n.dot(v3(0.4,0.81,0.42)))
+    let color = out.data[i+9].to_u32()
+    let rgb = v3((color&255).to_f32(),((color>>8)&255).to_f32(),(color>>16).to_f32())
+    out.data[i+9] = rgba(rgb.mul(shade/255.0),0.0).to_f32()
+    for k in 0..3 {
+        let j = i+3*k
+        let x = out.data[j]
+        let y = out.data[j+1]
+        let z = out.data[j+2]
+        out.data[j] = 55.0*(-z-0.28+0.18*x)
+        out.data[j+1] = 1.0+x+0.22*y+0.18*z
+        out.data[j+2] = 55.0*(0.07-y+0.22*x)
+    }
+    project(mut out,i)
+}
+
+priv fn illustration(mut out: Packet, card: bool) {
+    for i in 0..CELLS {
+        let h = out.data[i]
+        let color = out.data[CELLS+i].to_u32()
+        let x = (i%256).to_f32()
+        let z = (i/256).to_f32()
+        let ink = 0u32
+        if h > 0.0 {
+            let edge = if out.data[cell(x-1.0,z-1.0)] > h+0.35 { 0.57f32 } else { 1.0f32 }
+            let r = std.f32.sqrt((color&255).to_f32()/255.0)
+            let g = std.f32.sqrt(((color>>8)&255).to_f32()/255.0)
+            let b = std.f32.sqrt(((color>>16)&255).to_f32()/255.0)
+            ink = rgba(v3(r,g,b).mul(edge),1.0)
+        } else if !card && out.data[cell(x-4.0,z+2.0)] > 1.0 {
+            ink = 0x910f0804
+        }
+        out.triangles[CELLS+i] = ink
     }
 }

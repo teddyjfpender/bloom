@@ -7,9 +7,10 @@ self.onmessage = async ({data}) => {
     if (!response.ok) throw Error('Could not load studio.wasm')
     const bytes = await response.arrayBuffer()
     if (data) {
-      const transfer = await gather(bytes, data)
-      const {light,direction} = await traceProbes(bytes,data)
-      postMessage({transfer,light,direction}, [transfer.buffer,light.buffer,direction.buffer])
+      const {transfer,map,cards} = await gather(bytes,data.triangles,data.weapons)
+      const {light,direction} = await traceProbes(bytes,data.triangles)
+      postMessage({transfer,map,cards,light,direction},
+        [transfer.buffer,map.buffer,light.buffer,direction.buffer,...cards.map(c=>c.buffer)])
     } else {
       const result = await generate(bytes)
       postMessage(result, [result.weather.buffer, result.grade.buffer, result.sky.buffer,
