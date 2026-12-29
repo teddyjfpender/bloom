@@ -152,7 +152,7 @@ async function run() {
       const blend=a.alive?alpha:1
       root.position.set(lerp(a.x,e.x,blend),0,lerp(a.z,e.z,blend))
       root.rotation.y=e.yaw
-      e.distance=root.position.distanceTo(camera.position)
+      e.distance=root.position.distanceTo(camera.position) * (view.scale<=.73?1.35:1)
       a.rig.update(e,dt)
       grading.bind(root)
     }
@@ -184,7 +184,7 @@ async function run() {
     arena.update(time)
     grading.wind.value=time
     fx.update(dt,time)
-    view.render(time,elapsed,playing())
+    view.render(time,elapsed,playing(),p.wave)
     if (!intro) {
       frames++
       sample+=elapsed

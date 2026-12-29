@@ -4,7 +4,11 @@
   "type": "module",
   "scripts": {
     "start": "node serve.js",
+    "build": "node site.js",
     "test": "node --test afterglow/tests/*.test.js afterglow/sim/*.test.js",
+    "bench": "node afterglow/sim/bench.js --abilities",
+    "test:browser": "node tools/browser.cjs",
+    "build:sim": "sh afterglow/sim/build.sh",
     "build:studio": "sh afterglow/studio/build.sh"
   },
   "dependencies": {

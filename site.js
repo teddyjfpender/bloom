@@ -1,6 +1,6 @@
 // Explicit public allowlist shared by the development server and Caddy build.
 // No source directories or arbitrary node_modules paths are served.
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -21,6 +21,7 @@ export const files = new Map([
 ])
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const [url, source] of files) {
+    if (source === 'doom1.wad' && !existsSync(join(root, source))) continue
     const dest = join(root, 'dist/site', url)
     mkdirSync(dirname(dest), { recursive: true })
     copyFileSync(join(root, source), dest)

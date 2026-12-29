@@ -51,6 +51,8 @@ export function audioBus() {
     } else if (e.type==='hurt') burst(240,42,.36,.86,true)
     else if (e.type==='pulse') { burst(70,250,.55,.78); burst(4700,90,.7,.82,true) }
     else if (e.type==='kill') burst(440,54,.27,.57,true)
+    else if (e.type==='upgrade') burst(150,1800,.42,.3)
+    else if (e.type==='dash'||e.type==='slash') burst(5100,120,.26,.55,true)
     else if (e.type==='pickup') burst(430,1400,.13,.18)
     else if (e.type==='reload'||e.type==='build') {
       burst(2700,560,.14,.46,true)
@@ -90,6 +92,42 @@ function upload(batch) {
 }
 
 export function effects(scene, kit, hero, sim, cover) {
+  // Windborne seeds. The Bloodshot field supplies an independent phase and
+  // height per seed. One static buffer and one clock feed the vertex shader.
+  const seeds = new Float32Array(256*3)
+  const field=kit.weather.image.data
+  for(let i=0; i<256; i++) {
+    seeds[3*i] = 48*(field[i*28+3]/255-.5)
+    seeds[3*i+1] = field[i*28+2]/20
+    seeds[3*i+2] = 48*(field[i*44+3]/255-.5)
+  }
+  const dust = new T.Points(
+    new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(seeds,3)),
+    new T.ShaderMaterial({
+      uniforms:{clock:{value:0}},transparent:true,depthWrite:false,
+      vertexShader:`
+        uniform float clock;
+        varying float fade;
+        void main() {
+          vec3 p = position;
+          float phase = clock + p.x*3.;
+          p.x = mod(p.x+clock*.78+24.,48.)-24.;
+          p.y += .56*sin(phase*.77);
+          p.z += .92*cos(phase*.56);
+          vec4 v = modelViewMatrix * vec4(p,1.);
+          gl_Position = projectionMatrix*v;
+          gl_PointSize = clamp(46./max(.1,-v.z),1.,5.);
+          fade = smoothstep(1.,4.,-v.z)*(1.-smoothstep(10.,25.,-v.z))*(.41+.32*sin(phase));
+        }`,
+      fragmentShader:`
+        varying float fade;
+        void main() {
+          float a = 1. - smoothstep(.14,.5,length(gl_PointCoord-.5));
+          gl_FragColor = vec4(1.,.88,.58,a*fade);
+        }`
+    })
+  )
+  scene.add(dust)
   const bright = new T.MeshBasicMaterial({toneMapped:false, fog:false})
   const sparks = pool(scene, new T.OctahedronGeometry(1),bright,max)
   const rays = pool(scene, new T.CylinderGeometry(.006,.017,1,5),bright,36)
@@ -145,6 +183,8 @@ export function effects(scene, kit, hero, sim, cover) {
       ray.life=.064
       if (e.value) spray(e,e.kind===2?32:4,ray.color,e.kind===2?7:3)
     } else if (e.type==='kill') spray(e,30,0xff5363,6)
+    else if (e.type==='dash') spray(e,27,0x89f7ff,5)
+    else if (e.type==='slash') spray(e,9,0xffce62,4)
     else if (e.type==='build'||e.type==='break'||e.type==='pickup') spray(e,22,0x6fffea,4)
     else if (e.type==='pulse') {
       shock.position.set(e.x,.22+sim.player.y,e.z)
@@ -158,6 +198,7 @@ export function effects(scene, kit, hero, sim, cover) {
     put(contacts)
   }
   function update(dt,time) {
+    dust.material.uniforms.clock.value=time
     sparks.count = rays.count = contacts.count = 0
     temp.rotation.set(0,0,0)
     const p=sim.player

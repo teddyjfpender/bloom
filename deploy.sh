@@ -2,6 +2,8 @@
 # Put the game on https://bloom.vogel.dev. Run ./build.sh first.
 set -e
 cd "$(dirname "$0")"
+[ -f doom1.wad ] || { echo "Deploying both games requires doom1.wad" >&2; exit 1; }
+[ -f node_modules/three/build/three.module.js ] || npm ci
 rm -rf dist && mkdir -p dist/site
 node site.js
 cp Caddyfile dist

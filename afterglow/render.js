@@ -7,7 +7,7 @@ const { clamp, damp } = T.MathUtils
 function skyDome(texture) {
   const material = new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false,
-    uniforms: { field: { value: texture }, clock: { value: 0 } },
+    uniforms: { field: { value: texture }, clock: { value: 0 }, dusk: { value: 0 } },
     vertexShader: `
       varying vec3 ray;
       void main(){
@@ -18,9 +18,10 @@ function skyDome(texture) {
       varying vec3 ray;
       uniform sampler2D field;
       uniform float clock;
+      uniform float dusk;
       void main(){
         vec3 d = normalize(ray);
-        vec3 sun = normalize(vec3(-.63,.29,-1.));
+        vec3 sun = normalize(vec3(-.63,.29-.19*dusk,-1.));
         float facing = max(0., dot(d,sun));
         float t = max(0.,d.y);
         vec3 sky = mix(vec3(1.,.61,.43), vec3(.063,.415,.96), smoothstep(-.09,.39,t));
@@ -34,6 +35,8 @@ function skyDome(texture) {
         vec3 vapor = mix(vec3(.54,.43,.74), vec3(1.,.87,.81),
           clamp(.22+silver*.68+w.r*.34,0.,1.));
         sky = mix(sky, vapor, cloud * .90);
+        sky = mix(sky, sky*vec3(.61,.27,.60) + vec3(.13,.03,.12), dusk);
+        sky += vec3(.61,.17,.03) * exp(-t*8.) * dusk;
         sky += vec3(1.,.45,.15)*pow(facing,12.)*.55;
         sky += vec3(1.,.76,.43)*(pow(facing,110.)*.34+smoothstep(.9978,.9983,facing));
         gl_FragColor = vec4(sky,1.);
@@ -74,6 +77,13 @@ export function createView(canvas, assets) {
   function resize() {
     const ratio = Math.min(devicePixelRatio, 1.75, Math.sqrt(2560*1440/(innerWidth*innerHeight)))
     renderer.setSize(Math.round(innerWidth*ratio*scale), Math.round(innerHeight*ratio*scale), false)
+    const size = scale <= .73 ? 1024 : 2048
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.dispose()
+      sun.shadow.map = null
+      sun.shadow.mapSize.set(size,size)
+      lastShadow = -1
+    }
     camera.aspect = innerWidth / innerHeight
     camera.updateProjectionMatrix()
   }
@@ -86,26 +96,45 @@ export function createView(canvas, assets) {
     frames = sample = 0
     resize()
   }
-  function render(time, frameTime, playing) {
+  const dayFog = scene.fog.color.clone(), nightFog = new T.Color(0xc59ac6)
+  const daySun = sun.color.clone(), nightSun = new T.Color(0xff9365)
+  let dusk=0
+  function render(time, frameTime, playing, wave=1) {
+    dusk = wave===1 ? 0 : damp(dusk,(wave-1)*.25,1.1,Math.min(.1,frameTime))
+    sky.material.uniforms.dusk.value = dusk
+    sun.color.lerpColors(daySun,nightSun,dusk)
+    scene.fog.color.lerpColors(dayFog,nightFog,dusk)
     sky.position.copy(camera.position)
     sky.material.uniforms.clock.value = time
-    // Shadow updates are decoupled from display refresh. Contacts stay live
-    // even on the fast preset, where the key light's projection is cached.
-    const hz = quality === 'high' ? 120 : quality === 'fast' || scale < .7 ? 8 : 30
-    if (lastShadow < 0 || time - lastShadow >= 1/hz - .001 || time < lastShadow) {
-      sun.shadow.needsUpdate = true
-      lastShadow = time
-    }
-    if (playing && quality === 'auto' && frameTime > 0 && frameTime < .25) {
-      sample += frameTime
-      if (++frames === 55) {
+    if (playing && quality === 'auto' && frameTime > 0) {
+      sample += Math.min(.1,frameTime)
+      if (++frames >= 55 || (frames >= 8 && sample > .45)) {
         const avg = sample/frames
         const next = clamp(scale + (avg > .020 ? -.12 : avg < .0172 ? .04 : 0), .55, 1)
         if (next !== scale) { scale = next; resize() }
         sample = frames = 0
       }
     }
-    renderer.render(scene, camera)
+    // Fast caches the sun's projection of the arena, excluding everything
+    // mobile. Character and pickup contact shadows still move every frame.
+    const cached = scale <= .73
+    const hz = quality === 'high' ? 120 : 30
+    const refresh = lastShadow < 0 || (!cached && time-lastShadow >= 1/hz-.001)
+    if (refresh) {
+      sun.shadow.needsUpdate = true
+      lastShadow = time
+    }
+    if (cached && refresh) {
+      const restore = []
+      scene.traverse(o => {
+        if (o.castShadow && (o.isSkinnedMesh || o.parent?.isBone || o.isInstancedMesh)) {
+          restore.push(o)
+          o.castShadow=false
+        }
+      })
+      renderer.render(scene,camera)
+      for (const o of restore) o.castShadow=true
+    } else renderer.render(scene, camera)
   }
   return { scene, camera, renderer, render, setQuality, get scale() { return scale } }
 }
