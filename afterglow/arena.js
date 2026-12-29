@@ -1,6 +1,7 @@
 // Each entry is an axis-aligned [centreX, centreZ, width, depth, height] in metres.
 // The same rectangles drive the art, camera obstruction and combat simulation.
 import * as T from 'three'
+import { visibility } from './daylight.js'
 
 export const cover = [
   [-16,-3,9,12,5.5], [17,4,8,10,5.5],
@@ -19,6 +20,7 @@ const orange = 0xff6334, yellow = 0xffbc42, teal = 0x1db9b1, ice = 0x9ffff5
 class Batch {
   constructor() {
     this.flex = []
+    this.joints = []
     this.uv = []
     this.position = []
     this.normal = []
@@ -118,7 +120,7 @@ function cullRing(mesh,padding=1.6) {
 // plates can also be rejected as a group from behind their common plane.
 export function cullDeck(mesh, size, padding=0) {
   const {geometry}=mesh
-  const {index,attributes:{position,rotor}}=geometry
+  const {index,attributes:{position,joint}}=geometry
   const groups=new Map()
   const a=vec(), b=vec(), c=vec(), normal=vec(), edge=vec()
   const twoSided=mesh.material.side===T.DoubleSide
@@ -127,7 +129,8 @@ export function cullDeck(mesh, size, padding=0) {
     b.fromBufferAttribute(position,index.getX(i+1))
     c.fromBufferAttribute(position,index.getX(i+2))
     let axis=-1, sign=0
-    if (!twoSided && !rotor?.getY(index.getX(i))) {
+    const moving=joint && joint.getY(index.getX(i))!==0
+    if (!twoSided && !moving) {
       normal.subVectors(b,a).cross(edge.subVectors(c,a)).normalize()
       for(let k=0;k<3;k++) {
         const d=normal.getComponent(k)
@@ -137,19 +140,21 @@ export function cullDeck(mesh, size, padding=0) {
     const x=Math.floor(a.x/size), z=Math.floor(a.z/size)
     const plane=sign ? sign*a.getComponent(axis) : 0
     const key=x+','+z+','+axis+','+sign+','+Math.floor(plane)
-    if(!groups.has(key)) groups.set(key,{bounds:new T.Box3(),axis,sign,plane,indices:[],seen:true})
+    if(!groups.has(key)) groups.set(key,{bounds:new T.Box3(),axis,sign,plane,indices:[],seen:true,padding:0})
     const cell=groups.get(key)
+    if (!joint || moving) cell.padding=padding
     cell.bounds.expandByPoint(a).expandByPoint(b).expandByPoint(c)
     cell.plane=Math.min(cell.plane,plane)
     cell.indices.push(index.getX(i),index.getX(i+1),index.getX(i+2))
   }
   const cells=Array.from(groups.values())
   for(const cell of cells) {
-    cell.bounds.expandByScalar(padding)
+    cell.bounds.expandByScalar(cell.padding)
     cell.indices=new index.array.constructor(cell.indices)
   }
   const clip=new T.Matrix4(), frustum=new T.Frustum(), eye=vec()
   index.setUsage(T.DynamicDrawUsage)
+  geometry.setDrawRange(0,index.count)
   mesh.onBeforeRender=(_renderer,_scene,camera)=>{
     // The static sun bake needs *all* faces, including the reverse sides.
     const full=!camera.isPerspectiveCamera
@@ -320,6 +325,30 @@ function courtyard(rand, growth) {
       for (let i=0;i<7;i++) fill(side*(.45+i*.5)-.14,z,.28,1.25,'#f7e9c5')
     }
   }
+  // The centre lift. Keep the metal structure and the painted station
+  // seal in the same sheet as the paving, including the tactical map.
+  const steel=ctx.createRadialGradient(0,0,.26,0,0,4.64)
+  steel.addColorStop(0,'#61787c')
+  steel.addColorStop(.84,'#385a67')
+  steel.addColorStop(1,'#233949')
+  ctx.fillStyle=steel
+  ctx.beginPath()
+  ctx.arc(0,0,4.65,0,TAU)
+  ctx.fill()
+  for(let i=0;i<16;i++) {
+    ctx.save()
+    ctx.rotate(TAU*i/16)
+    fill(-.044,2.58,.088,1.91,'#213948')
+    fill(.032,2.58,.044,1.71,'#667979')
+    if(i%2===0) {
+      fill(-.41,3.11,.82,.64,'#273b46')
+      fill(-.37,3.14,.74,.53,'#728282')
+      fill(-.28,3.22,.56,.31,'#394852')
+      fill(-.24,3.26,.48,.15,i?'#e4a249':'#ff6d40')
+      for (const s of [-1,1]) ring(.49*s,3.36,.076,.05,'#a3a493')
+    }
+    ctx.restore()
+  }
   ring(0,0,4.75,.63,'#486069')
   ring(0,0,4.48,.1,'#f4c464')
   for (let i=0;i<28;i++) {
@@ -327,10 +356,25 @@ function courtyard(rand, growth) {
     ring(0,0,4.78,.3,i%7?'#ffaf47':'#ff673d',a,a+.194)
     ring(0,0,3.92,.11,'#fff1cf',a,a+.14)
   }
-  ring(0,0,2.45,.21,'#eee1c7')
-  for (let i=0;i<3;i++) {
-    ctx.rotate(TAU/3)
-    fill(-.25,.95,.5,1.35,'#eee1c7')
+  ring(0,0,2.55,.13,'#273d49')
+  ring(0,0,2.39,.083,'#eee1c7')
+  fill(-.123,.61,.246,1.08,'#efe5ce')
+  for (const s of [-1,1]) {
+    ctx.save()
+    ctx.translate(.63*s,-.29)
+    ctx.rotate(.49*s)
+    ctx.beginPath()
+    ctx.ellipse(0,0,.46,1.33,0,0,TAU)
+    ctx.fillStyle='#efe5ce'
+    ctx.fill()
+    ctx.restore()
+    // Broken rubber tracks from loaded trolleys.
+    for(const dir of [-1,1]) for(let k=0;k<61;k++) {
+      const z=(6.25+k*.238)*dir
+      const x=(1.33+.23*Math.sin(z*.49)+.08*Math.sin(z*1.29))*s
+      fill(x,z,.31,.18,k%6 ? '#392f3911' : '#382d3b08')
+      fill(x+.06,z,.086,.19,'#2929320a')
+    }
   }
   for (const [x,z,w,d] of cover) {
     fill(x-w/2-.36,z-d/2-.36,w+.72,d+.72,'#ffbc62')
@@ -1090,11 +1134,33 @@ function signals(batch,pennants,socks,breeze,storm) {
   return material
 }
 
+const shoals=[[-29.4,-13,9],[-29,11,6],[29.5,10,11],[29.6,-11,8],
+  [-21,-29,11],[-5,-29.3,7.3],[18,-29.3,9],[20,29.2,8],[-15,29.5,10]]
+
+// Distance to the palm islets, in six-metre bands. Bake the falloff once
+// instead of testing every crest against all nine patches of rock.
+function shoreline() {
+  const n=128, pixels=new Uint8Array(n*n).fill(255)
+  for(const [x,z] of shoals) {
+    const u=(x+40)*n/80, v=(z+40)*n/80
+    const left=Math.floor(u)-10, top=Math.floor(v)-10
+    for(let j=top;j<=top+20;j++) for(let i=left;i<=left+20;i++) {
+      const distance=Math.hypot(i+.5-u,j+.5-v)*80/n
+      pixels[j*n+i]=Math.min(pixels[j*n+i],Math.round(distance*255/6))
+    }
+  }
+  const map=new T.DataTexture(pixels,n,n,T.RedFormat)
+  map.minFilter=map.magFilter=T.LinearFilter
+  map.needsUpdate=true
+  return map
+}
+
 // Put the mesh budget where it matters, in the broken water around the
 // station. Heights, displaced normals and compressed crests are sampled
 // from Bloodshot's 3-second FFT loop. A second, smaller pass through the
 // same volume at a different speed avoids synchronous repeats.
-function lagoon(scene,assets,breeze,storm) {
+function lagoon(scene,assets,breeze,storm,lighting) {
+  const {stationMatrix,stationDepth,evening}=lighting
   const positions=[], indices=[]
   const shelf=[24.94,25.42,26.32,27.7,29.4,32.5,36.1,41,56,84]
   const step=16
@@ -1116,7 +1182,7 @@ function lagoon(scene,assets,breeze,storm) {
   const material=new T.ShaderMaterial({
     uniforms:{
       tide:{value:assets.tide},sun:{value:assets.sun},sky:{value:assets.sky},
-      clock:breeze,storm
+      clock:breeze,storm,stationDepth,stationMatrix,evening,coast:{value:shoreline()}
     },
     vertexShader:`
       uniform highp sampler3D tide;
@@ -1128,11 +1194,11 @@ function lagoon(scene,assets,breeze,storm) {
         world=position+vec3(0.,h,0.);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(world,1.);
       }`,
-    fragmentShader:`
+    fragmentShader:visibility+`
       uniform highp sampler3D tide;
-      uniform sampler2D sky;
+      uniform sampler2D sky,coast;
       uniform vec3 sun;
-      uniform float clock,storm;
+      uniform float clock,storm,evening;
       varying vec3 world;
       void main(){
         vec4 w=texture(tide,vec3(world.xz/28.,clock/3.));
@@ -1146,15 +1212,24 @@ function lagoon(scene,assets,breeze,storm) {
         vec3 reflection=mix(vec3(.14,.44,.79),vec3(.95,.87,.77),cloud.a);
         float skyWeight=smoothstep(-.16,.24,ray.y);
         reflection=mix(vec3(.023,.17,.22),reflection,skyWeight);
-        float glint=smoothstep(.971,.998,dot(ray,sun));
+        float lit=visibleSun(world);
+        float glint=smoothstep(.971,.998,dot(ray,sun))*lit;
         float fresnel=pow(clamp(1.-dot(n,eye),0.,1.),4.);
         float edge=max(abs(world.x),abs(world.z));
-        vec3 water=mix(vec3(.037,.68,.57),vec3(.003,.19,.34),smoothstep(25.,37.,edge));
+        float shelf=texture2D(coast,world.xz/80.+.5).r*6.;
+        float bank=min(edge-25.,shelf-1.83);
+        vec3 water=mix(vec3(.034,.61,.54),vec3(.003,.19,.34),smoothstep(25.,37.,edge));
+        water*=.73+.27*smoothstep(-.13,1.75,bank);
         vec3 rgb=mix(water*(.84+.31*w.b),reflection,.13+.58*fresnel);
         rgb+=glint*vec3(1.,.89,.66);
-        float wash=1.-smoothstep(.09,.74,edge-25.-.72*(w.b-.43));
+        float wave=bank-.85*(w.b-.43)-.71*(crossSea.b-.42);
+        float wash=.83*(1.-smoothstep(.06,.63,abs(wave-.09)));
+        wash+=.39*(1.-smoothstep(.0,.145,abs(wave-.84)));
+        wash*=.46+.69*crossSea.g;
         float foam=smoothstep(.22,.84,.77*w.a+.24*crossSea.a+wash);
-        rgb=mix(rgb,vec3(.74,1.,.93),foam);
+        rgb=mix(rgb,vec3(.74,1.,.93),.82*foam);
+        rgb*=mix(vec3(.51,.61,.78),vec3(1.),lit);
+        rgb*=mix(vec3(1.),vec3(.78,.51,.72),evening);
         rgb*=mix(vec3(1.),vec3(.19,.27,.61),storm);
         gl_FragColor=vec4(rgb,1.);
         #include <colorspace_fragment>
@@ -1167,7 +1242,50 @@ function lagoon(scene,assets,breeze,storm) {
   scene.add(water)
 }
 
-export function createArena(scene, assets={}, lighting) {
+// Garden's packed arrays are shared with the texture uploader and the
+// four plant joints. The Blood instance allocates its own fixed-size
+// scratch space once. No per-frame views, copies or mesh rebuilds.
+export function createGarden(module) {
+  const {exports:e}=new WebAssembly.Instance(module)
+  e.__wasm_call_ctors?.()
+  const size=64, cells=size*size, capacity=33
+  const steps=capacity*4, plants=4*3
+  const field=steps+3*plants+4+3*cells
+  const base=e.blood_alloc(4*(field+cells),16)
+  if(!base) throw Error('Unable to allocate station garden')
+  const data=new Float32Array(e.memory.buffer,base,field)
+  const roots=data.subarray(steps,steps+plants)
+  const angles=data.subarray(steps+plants,steps+2*plants)
+  const rgba=new Uint8Array(e.memory.buffer,base+field*4,cells*4)
+  const map=new T.DataTexture(rgba,size,size)
+  map.minFilter=map.magFilter=T.LinearFilter
+  e.growth(base,0,0,0,0,0)
+  map.needsUpdate=true
+  function step(dt,time,storm,pose,enemies) {
+    if (dt<=0) return
+    let n=0
+    if(pose) {
+      data[0]=pose.x
+      data[1]=pose.y
+      data[2]=pose.z
+      data[3]=.76+.34*(pose.sprint||0)+.37*(pose.slide||0)+.23*(pose.dash||0)
+      n++
+    }
+    for(const enemy of enemies) {
+      if (!enemy.active || n===capacity) continue
+      const k=n++*4
+      data[k]=enemy.x
+      data[k+1]=0
+      data[k+2]=enemy.z
+      data[k+3]=enemy.kind===2 ? 1.18 : .82
+    }
+    e.growth(base,n,dt,time,storm,pose?.slam||0)
+    map.needsUpdate=true
+  }
+  return {roots,angles,map,step}
+}
+
+export function createArena(scene,assets,lighting,module,enemies=[]) {
   let seed=1701
   const rand = () => ((seed = Math.imul(1664525,seed)+1013904223 >>> 0) / 4294967296)
   const windows=glazing(rand)
@@ -1177,23 +1295,47 @@ export function createArena(scene, assets={}, lighting) {
   const solid = new T.MeshStandardMaterial({vertexColors:true,roughness:.72,metalness:.07})
   const breeze = {value:0}, storm={value:0}
   const contact={value:new T.Vector4()}
+  const garden=createGarden(module)
   solid.onBeforeCompile=shader=>{
     patinate(shader)
     shader.uniforms.breeze=breeze
-    shader.vertexShader='attribute vec2 rotor; uniform float breeze;\n'+shader.vertexShader
+    shader.uniforms.roots={value:garden.roots}
+    shader.uniforms.angles={value:garden.angles}
+    shader.vertexShader=`
+      attribute vec2 joint;
+      uniform float breeze;
+      uniform vec3 roots[4], angles[4];
+    `+shader.vertexShader
       .replace('#include <beginnormal_vertex>',`
         #include <beginnormal_vertex>
-        mat2 spin;
-        if(rotor.y>0.) {
-          float angle=breeze*(2.25+.24*cos(rotor.x))*sign(rotor.x);
+        mat3 turn;
+        vec3 pivot;
+        float squash=1.;
+        if(joint.y>0.) {
+          float angle=breeze*(2.25+.24*cos(joint.x))*sign(joint.x);
           vec2 v=vec2(cos(angle),sin(angle));
-          spin=mat2(v,vec2(-v.y,v.x));
-          objectNormal.xy=spin*objectNormal.xy;
+          turn=mat3(v,0.,-v.y,v.x,0.,0.,0.,1.);
+          pivot=vec3(joint,0.);
+          objectNormal=turn*objectNormal;
+        } else if (joint.y<0.) {
+          // Rotate the bloom away from the contact point, leaving the
+          // foot of each stem planted and compressing under a boot.
+          int k=int(-joint.y)-1;
+          pivot=roots[k];
+          vec3 lean=angles[k];
+          float mag=length(lean.xz);
+          float arc=min(1.2,mag)*smoothstep(.0,.46,position.y-pivot.y);
+          vec3 dir=vec3(lean.x,0.,lean.z)/max(.0001,mag);
+          vec3 y=vec3(0.,1.,0.);
+          turn=mat3(1.)+(cos(arc)-1.)*(outerProduct(dir,dir)+outerProduct(y,y))
+            +sin(arc)*(outerProduct(dir,y)-outerProduct(y,dir));
+          squash=1.-clamp(.62*lean.y,0.,.67);
+          objectNormal=turn*(objectNormal/vec3(1.,squash,1.));
         }
       `)
       .replace('#include <begin_vertex>',`
         #include <begin_vertex>
-        if(rotor.y>0.) transformed.xy=rotor+spin*(transformed.xy-rotor);
+        if(joint.y!=0.) transformed=pivot+turn*((transformed-pivot)*vec3(1.,squash,1.));
       `)
   }
   traversal(solid,contact)
@@ -1206,11 +1348,11 @@ export function createArena(scene, assets={}, lighting) {
   const shock={value:new T.Vector4(0,-100,0,0)}
   let impact=0
   foliage.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms,{breeze,foot,shock,storm})
+    Object.assign(shader.uniforms,{breeze,foot,shock,storm,trail:{value:garden.map}})
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(.36,.33,.17);')
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;')
-    shader.vertexShader = 'uniform float breeze,storm; uniform vec4 foot,shock; attribute float flex;\n' + shader.vertexShader
+    shader.vertexShader = 'uniform sampler2D trail; uniform float breeze,storm; uniform vec4 foot,shock; attribute float flex;\n' + shader.vertexShader
       .replace('#include <begin_vertex>', `
         #include <begin_vertex>
         float phase = dot(position.xz, vec2(.63,.29)) - breeze * 1.82;
@@ -1224,9 +1366,16 @@ export function createArena(scene, assets={}, lighting) {
           float radius=length(wave.xz);
           float wake=(1.-smoothstep(.18,1.26,dot(leg,leg)))*foot.w;
           float ring=(1.-smoothstep(.0,1.11,abs(radius-(1.-shock.w)*6.6)+.55*abs(wave.y)))*shock.w;
-          vec2 force=leg.xz*(wake*4.7)+wave.xz*(ring*3.5/(.4+radius));
-          transformed.xz+=flex*force;
-          transformed.y-=flex*min(3.7,2.2*wake+3.4*ring);
+          vec2 force=leg.xz*(wake*4.7);
+          float fold=2.2*wake;
+          if(position.y<1.) {
+            vec3 pressure=textureLod(trail,position.xz*.02+.5,0.).rgb;
+            force=(pressure.rg-.502)*6.3;
+            fold=pressure.b*3.3;
+            vColor.rgb*=1.-.28*pressure.b;
+          }
+          transformed.xz+=flex*(force+wave.xz*(ring*3.5/(.4+radius)));
+          transformed.y-=flex*min(3.7,fold+3.4*ring);
         }
       `)
   }
@@ -1285,6 +1434,21 @@ export function createArena(scene, assets={}, lighting) {
   const floorMap = courtyard(rand,growth)
   const floor = new T.Mesh(new T.PlaneGeometry(50,50),
     new T.MeshStandardMaterial({map:floorMap,roughness:.84}))
+  // The same contact field depresses wet turf and distorts puddle
+  // reflections briefly after a footfall. Tiled floor UVs run north.
+  floor.material.onBeforeCompile=shader=>{
+    shader.uniforms.trail={value:garden.map}
+    shader.fragmentShader='uniform sampler2D trail;\n'+shader.fragmentShader
+      .replace('#include <normal_fragment_maps>',`
+        #include <normal_fragment_maps>
+        vec3 footprint=texture2D(trail,vec2(vMapUv.x,1.-vMapUv.y)).rgb;
+        float dew=1.-smoothstep(.25,.56,roughnessFactor);
+        float turf=smoothstep(.015,.11,diffuseColor.g-diffuseColor.r);
+        vec2 flow=(footprint.rg-.502)*(.22*dew+.061*turf);
+        normal=normalize(normal+mat3(viewMatrix)*vec3(flow.x,0.,flow.y));
+        diffuseColor.rgb*=1.-footprint.b*(turf*.21+dew*.057);
+      `)
+  }
   const turf = floorMap.image.getContext('2d')
   // The low leaves are painted into the same courtyard texture. They continue
   // past the ribbons, which keeps the grass rooted even at a grazing angle.
@@ -1408,12 +1572,38 @@ export function createArena(scene, assets={}, lighting) {
       }
     }
   }
+  let specimen=0
+  function seedBed(x,h,z,w,d) {
+    box(x,h,z,w-.56,.06,d-.58,0x554533)
+    // Keep a separate scatter sequence so garden dressing never
+    // moves the surveyed plants or changes the rest of the island.
+    const saved=seed
+    for(let k=0;k<64;k++) {
+      const px=x+(rand()-.5)*(w-.82), pz=z+(rand()-.5)*(d-.84)
+      const a=rand()*TAU, r=.029+rand()*.079
+      const tint=[0x96664a,0x654c40,0x362e31,0x77843b,0xa9824a][k%5]
+      plate(px,h+.033+.009*rand(),pz,r*1.6,r*.66,tint,rotation(-PI/2,0,a))
+    }
+    for(const side of [-1,1]) {
+      const rail=x+side*(w*.5-.33)
+      box(rail,h+.036,z,.063,.049,d-.62,graphite)
+      for(let i=0;i<4;i++) {
+        const at=z+(d-.98)*(i/3-.5)
+        box(rail,h+.058,at,.092,.055,.088,yellow)
+        shrub(rail-side*(.31+rand()*.21),h+.027,at,.12+rand()*.12,i%2 ? 4 : 5)
+      }
+    }
+    seed=saved
+  }
   function flower(x,y,z,size) {
     if (assets.flower) {
+      const first=batch.position.length/3
+      garden.roots.set([x,y,z],3*specimen)
+      specimen++
       batch.add(assets.flower.geometry,0xffffff,vec(x,y,z),vec(size,size,size),rotation(0,rand()*TAU,0))
+      for(let j=first;j<batch.position.length/3;j++) batch.joints.push([j,0,-specimen])
     }
   }
-  const blades=[]
   function vent(x,y,z) {
     if (!assets.vent) return
     const geo=assets.vent.geometry
@@ -1425,7 +1615,7 @@ export function createArena(scene, assets={}, lighting) {
     const centre=origin.applyMatrix4(batch.frame)
     for(let i=0;i<position.count;i++) {
       const r=Math.hypot(position.getX(i),position.getY(i))
-      if (r<.41 && (r<.15 || position.getZ(i)>.07)) blades.push([first+i,centre.x,centre.y])
+      if (r<.41 && (r<.15 || position.getZ(i)>.07)) batch.joints.push([first+i,centre.x,centre.y])
     }
   }
   const markings=new Batch(), glazingBatch=new Batch()
@@ -1586,19 +1776,34 @@ export function createArena(scene, assets={}, lighting) {
       }
       batch.frame.identity()
       if (!cargo) {
-        box(x,h,z,w-.56,.06,d-.58,0x554533)
+        seedBed(x,h,z,w,d)
         for (let j=0;j<9;j++) shrub(x+(rand()-.5)*(w-.68),h,z+(rand()-.5)*(d-.54),.21+rand()*.31)
         flower(x,h,z+rand()-.5,.94)
         for (const side of [-1,1]) shrub(x+side*.77,h,z+rand()-.5,.54,side===1?14:15)
+      } else {
+        // Flush split lids and recessed grab rails preserve the top
+        // surface used by vaults, standing and collision queries.
+        batch.frame.makeRotationX(-PI/2).setPosition(x,h,z)
+        plate(0,0,.005,w-.48,d-.46,graphite)
+        for(const side of [-1,1]) {
+          const a=side*(w-.51)*.25
+          plate(a,0,.011,w*.5-.32,d-.61,steel)
+          for (const ridge of [-1,1]) plate(a+ridge*.17,0,.014,.047,d-.99,petrol)
+          plate(side*(w*.5-.49),0,.019,.21,d-.71,accent)
+          plate(side*(w*.5-.49),0,.026,.12,.65,graphite)
+          plate(side*(w*.5-.49),0,.028,.058,.51,yellow)
+        }
+        panel(11,-.49,-.31,.022,.46,.22)
+        batch.frame.identity()
       }
     }
     if (i<2 || i>=6) {
+      const {joints}=batch
       const mesh=finish(solid)
-      const rotor=new T.BufferAttribute(new Float32Array(mesh.geometry.attributes.position.count*2),2)
-      for(const [k,px,py] of blades) rotor.setXY(k,px,py)
-      mesh.geometry.setAttribute('rotor',rotor)
-      cullDeck(mesh,6,blades.length ? .84 : 0)
-      blades.length=0
+      const attr=new T.BufferAttribute(new Float32Array(mesh.geometry.attributes.position.count*2),2)
+      for(const [k,px,py] of joints) attr.setXY(k,px,py)
+      mesh.geometry.setAttribute('joint',attr)
+      cullDeck(mesh,6,1.1)
     }
     if (i===5) finishLeaves(true)
   }
@@ -1760,8 +1965,7 @@ export function createArena(scene, assets={}, lighting) {
   cullRing(finishLeaves())
   // The palms near the playing area also cast shadows onto the deck.
   // Leave a three-metre apron beyond the player boundary for the chase camera.
-  for (const [x,z,h] of [[-29.4,-13,9],[-29,11,6],[29.5,10,11],[29.6,-11,8],
-    [-21,-29,11],[-5,-29.3,7.3],[18,-29.3,9],[20,29.2,8],[-15,29.5,10]]) {
+  for (const [x,z,h] of shoals) {
     rock(x,-3,z,3.62,3.42,3.05,0xcf7351)
     palm(x,-.44,z,h)
     for (let j=0;j<6;j++) {
@@ -1975,12 +2179,13 @@ export function createArena(scene, assets={}, lighting) {
   finish(matte,false)
   lights.finish(scene,signals(lights,pennants,socks,breeze,storm),false)
 
-  if (assets.tide) lagoon(scene,assets,breeze,storm)
+  if (assets.tide) lagoon(scene,assets,breeze,storm,lighting)
   if (assets.aerostat) surveyCraft(scene,assets.aerostat,breeze)
 
   return {
     floor,
     update(time,pose,weather=0) {
+      garden.step(time-breeze.value,time,weather,pose,enemies)
       breeze.value = time
       storm.value = weather
       if (pose) {

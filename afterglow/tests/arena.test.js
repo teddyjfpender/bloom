@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Object3D,Vector3,RepeatWrapping,LinearFilter,BoxGeometry,Mesh,OrthographicCamera,
+import { Object3D,Vector3,RepeatWrapping,LinearFilter,BoxGeometry,Mesh,OrthographicCamera,BufferAttribute,
   PerspectiveCamera,DoubleSide } from 'three'
 import { generate } from '../studio/generate.js'
 import { unpack } from '../studio/assets.js'
-import { surveyFlight,cullDeck } from '../arena.js'
+import { surveyFlight,cullDeck,createGarden } from '../arena.js'
 
 const code=readFileSync(new URL('../studio/studio.wasm',import.meta.url))
 
@@ -85,4 +85,63 @@ test('deck batches reject back faces and hidden cells without cutting the shadow
   cullDeck(mesh,4,.92)
   camera.lookAt(0,0,0)
   assert.equal(draw(camera),index.count)
+})
+
+test('a moving joint can turn a hidden plate towards the viewer',()=>{
+  const mesh=new Mesh(new BoxGeometry(1,1,1)), {geometry}=mesh
+  const {position,normal}=geometry.attributes
+  const joint=new BufferAttribute(new Float32Array(position.count*2),2)
+  for(let i=0;i<position.count;i++) if(normal.getZ(i)<-.9) joint.setY(i,-1)
+  geometry.setAttribute('joint',joint)
+  cullDeck(mesh,4,1)
+  const camera=new PerspectiveCamera(60,1,.01,100)
+  camera.position.set(0,0,5)
+  camera.updateMatrixWorld()
+  mesh.onBeforeRender(null,null,camera)
+  assert.equal(geometry.drawRange.count,12)
+})
+
+test('Blood keeps player and infected pressure trails separate from the elevated flowers',()=>{
+  const garden=createGarden(new WebAssembly.Module(code))
+  const {map,angles,roots}=garden
+  roots.set([-7,1.35,5, 7,1.35,-5, -8,1.35,-14, 7,1.35,13])
+  const pose={x:-7.42,y:0,z:5,slide:1}
+  const crowd=[{x:-14,z:-8,active:true,kind:1},{x:6,z:9,active:false}]
+  const depth=(x,z)=>map.image.data[4*(Math.floor(x*1.28+32)+64*Math.floor(z*1.28+32))+2]
+  let t=0
+  function advance(n) {
+    for(let i=0;i<n;i++) garden.step(1/60,t+=1/60,0,pose,crowd)
+  }
+  advance(24)
+  assert.ok(depth(-7.42,5)>200 && depth(-14,-8)>100)
+  assert.equal(depth(6,9),0)
+  assert.equal(angles[1],0)
+  const version=map.version
+  garden.step(0,t,0,pose,crowd)
+  assert.equal(map.version,version)
+  pose.y=1.35
+  advance(8)
+  assert.ok(angles[0]>.6 && angles[1]>.65)
+  assert.ok(depth(-7.42,5)>50 && depth(-7.42,5)<210)
+  pose.y=3.5
+  advance(120)
+  assert.ok(Math.abs(angles[1])<.001)
+  assert.equal(depth(-7.42,5),0)
+  assert.ok(depth(-14,-8)>100)
+})
+
+test('flower springs withstand long frames, landing impulses and a full wave at deck edges',()=>{
+  const garden=createGarden(new WebAssembly.Module(code))
+  const crowd=Array.from({length:32},(_,i)=>({active:true,x:i%2 ? 25 : -25,z:i*1.5-24,kind:i%3}))
+  garden.roots.set([1,1.35,0,5,1.35,0,8,1.35,1,3,1.35,14])
+  const pose={x:0,y:0,z:0,slam:1}
+  let peak=0
+  for(let i=0;i<90;i++) {
+    pose.slam=Math.max(0,1-i/16)
+    garden.step(i<16 ? 1/60 : .7,i/60,1,pose,crowd)
+    assert.ok(garden.angles.every(v=>Number.isFinite(v) && Math.abs(v)<3))
+    peak=Math.max(peak,garden.angles[0])
+  }
+  assert.ok(peak>.49)
+  assert.equal(garden.map.image.data.length,64*64*4)
 })
