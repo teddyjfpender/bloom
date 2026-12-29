@@ -85,3 +85,4 @@ dd{color:var(--acid);margin:0;text-align:right}
   #touch [data-key=KeyE],#touch [data-key=KeyX]{right:calc(4vw + 2*var(--g));bottom:calc(23vh + 2*var(--g))}
   #touch [data-key=KeyX]{right:4vw;bottom:calc(23vh + 2.55*var(--g))}
 }
+#touch [data-key=KeyG]{left:calc(4vw + 4*var(--g));top:20vh;background:#126451ce}

@@ -24,7 +24,8 @@ test('snapshot ABI uses 32-bit words, fits the reserved page and requires no imp
     }
   }
   assert.deepEqual([words.Input, words.Player, words.Enemy, words.Drop,
-    words.Wall, words.Event, words.Box], [12,35,14,4,10,14,5])
+    words.Wall, words.Event, words.Box, words.Placement, words.Repair],
+    [12,35,14,4,10,15,5,8,4])
   assert.ok(words.State > 9000 && words.State * 4 <= 65536)
 })
 
@@ -445,4 +446,92 @@ test('replaying input reproduces every contact and score through a reset', async
   const first = replay()
   assert.ok(first.some(([, , events])=>events.some(e=>e.type==='kill')))
   assert.deepEqual(replay(), first)
+})
+
+test('both previews match committed dimensions, orientation, location, slot and cost', async () => {
+  const s = await battle([])
+  for (const kind of [0,1]) {
+    for (const yaw of [0,Math.PI/2,-.39,-1.25]) {
+      s.reset()
+      s.step({yaw})
+      const q = {...s.previews[kind]}
+      assert.ok(q.valid && q.code===0)
+      assert.equal(q.yaw, kind ? Math.atan2(Math.fround(Math.sin(yaw)),Math.fround(Math.cos(yaw)))
+        : q.depth>q.width ? Math.PI/2 : 0)
+      const balance = s.player.scrap
+      s.step({yaw, build:!kind, turret:!!kind})
+      const w = s.walls[q.index]
+      for (const key of ['x','z','width','depth','height','kind']) assert.equal(w[key],q[key])
+      assert.equal(s.player.scrap,balance-q.cost)
+      assert.equal(event(s,'build').cost,q.cost)
+      assert.ok(!s.previews[kind].valid)
+    }
+  }
+})
+
+test('preview rejects blocked ground and resource shortages before charging scrap', async () => {
+  const s = await battle([[0,9.2,1,1,2.5]])
+  for (const q of s.previews) assert.equal(q.code,2)
+  s.step({build:true})
+  assert.equal(event(s,'blocked').value,2)
+  assert.equal(s.player.scrap,10)
+  s.step({yaw:Math.PI,upgrade:true})
+  for (const q of s.previews) assert.equal(q.code,1)
+  s.step({yaw:Math.PI,turret:true})
+  assert.equal(event(s,'blocked').value,1)
+  assert.equal(s.player.scrap,2)
+  s.reset()
+  ticks(s,170,{forward:-1,yaw:0})
+  s.step({yaw:Math.PI})
+  assert.equal(s.player.z,24)
+  assert.ok(s.previews.every(q=>!q.valid && q.code===2))
+})
+
+function waitForDamage(s) {
+  for (let i=0; i<550 && s.walls[0].hp===100; i++) s.step()
+  assert.ok(s.walls[0].hp>0 && s.walls[0].hp<100)
+}
+
+test('repair quotes on damaged walls and sentries match the debit and restored health', async () => {
+  for (const kind of [0,1]) {
+    const s = await battle()
+    s.step({build:!kind, turret:!!kind})
+    assert.equal(s.repair.active,false)
+    waitForDamage(s)
+    const q = {...s.repair}, balance = s.player.scrap
+    assert.ok(q.active && q.valid)
+    assert.equal(q.kind,kind)
+    assert.equal(q.hp+q.amount,100)
+    assert.equal(q.cost,Math.ceil(q.amount*(kind?6:3)/100))
+    const camera = {x:.7,y:1.9,z:14.5}
+    const direction = {x:q.x-camera.x,y:q.y-camera.y,z:q.z-camera.z}
+    s.step({camera,direction,repair:true})
+    assert.equal(s.walls[q.index].hp,100)
+    assert.equal(s.player.scrap,balance-q.cost)
+    assert.equal(event(s,'repair').value,q.amount)
+    assert.equal(event(s,'repair').cost,q.cost)
+    assert.ok(!s.repair.active && !s.repair.valid)
+    s.step({repair:true})
+    assert.equal(event(s,'blocked'),undefined)
+    assert.equal(s.player.scrap,balance-q.cost)
+  }
+})
+
+test('repair rechecks distance, visibility, direction and affordability on the action tick', async () => {
+  for (const mode of ['distance','cover','direction','scrap']) {
+    const s = await battle(mode==='cover' ? [[0,10.5,1.3,.2,2]] : cover)
+    s.step({build:true})
+    if (mode==='scrap') {
+      s.step()
+      s.step({build:true,yaw:Math.PI})
+    }
+    waitForDamage(s)
+    if (mode==='distance') ticks(s,14,{forward:-1,dash:true})
+    if (mode==='scrap') assert.ok(s.repair.active && !s.repair.valid)
+    const balance=s.player.scrap, hp=s.walls[0].hp
+    s.step({repair:true,yaw:mode==='direction'?Math.PI:0})
+    assert.equal(event(s,'blocked').value,mode==='scrap'?1:4)
+    assert.equal(s.player.scrap,balance)
+    assert.equal(s.walls[0].hp,hp)
+  }
 })

@@ -54,7 +54,7 @@ export function audioBus() {
     else if (e.type==='upgrade') burst(150,1800,.42,.3)
     else if (e.type==='dash'||e.type==='slash') burst(5100,120,.26,.55,true)
     else if (e.type==='pickup') burst(430,1400,.13,.18)
-    else if (e.type==='reload'||e.type==='build') {
+    else if (e.type==='reload'||e.type==='build'||e.type==='repair') {
       burst(2700,560,.14,.46,true)
       burst(4300,510,.15,.62,true,.29)
     }
@@ -130,7 +130,64 @@ export function effects(scene, kit, hero, sim, cover) {
   scene.add(dust)
   const bright = new T.MeshBasicMaterial({toneMapped:false, fog:false})
   const sparks = pool(scene, new T.OctahedronGeometry(1),bright,max)
-  const rays = pool(scene, new T.CylinderGeometry(.006,.017,1,5),bright,36)
+  const rays = pool(scene,new T.CylinderGeometry(.003,.007,1,5),new T.MeshBasicMaterial({
+    transparent:true,opacity:.92,fog:false,depthWrite:false,blending:T.AdditiveBlending
+  }),36)
+  // Camera-facing flare with six feathered diffraction spikes and an
+  // incandescent core. It follows the Muzzle bone even during a shoulder swap.
+  const flare=new T.Sprite(new T.SpriteMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,fog:false
+  }))
+  const disc=document.createElement('canvas')
+  disc.width=disc.height=128
+  const paint=disc.getContext('2d')
+  const glow=paint.createRadialGradient(64,64,0,64,64,64)
+  for(const [r,col] of [[0,'#fff'],[.12,'#fffff4ef'],[.3,'#fff9c08c'],[.71,'#ffe78321'],[1,'#fffa8600']])
+    glow.addColorStop(r,col)
+  paint.fillStyle=glow
+  paint.fillRect(0,0,128,128)
+  paint.translate(64,64)
+  for(let i=0;i<6;i++){
+    paint.rotate(Math.PI/3)
+    paint.beginPath()
+    paint.moveTo(-8,1)
+    paint.lineTo(0,i%2 ? 38 : 58)
+    paint.lineTo(8,1)
+    paint.fillStyle='#fffee5cd'
+    paint.fill()
+  }
+  flare.material.map=new T.CanvasTexture(disc)
+  flare.visible=false
+  scene.add(flare)
+  const plan=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    uniforms:{tint:{value:new T.Color()},phase:{value:0}},
+    vertexShader:`
+      varying float edge;
+      varying float y;
+      void main(){
+        vec4 v=modelViewMatrix*vec4(position,1.);
+        edge=1.-abs(dot(normalize(normalMatrix*normal),normalize(v.xyz)));
+        y=(modelMatrix*vec4(position,1.)).y;
+        gl_Position=projectionMatrix*v;
+      }`,
+    fragmentShader:`
+      varying float edge;
+      varying float y;
+      uniform vec3 tint;
+      uniform float phase;
+      void main(){
+        float line=smoothstep(.69,.98,sin(y*73.-phase*5.));
+        gl_FragColor=vec4(tint+edge*edge*.45,.21+.43*line+.42*edge);
+        #include <colorspace_fragment>
+      }`
+  })
+  const ghosts=[kit.barrier,kit.turret].map(source=>{
+    const ghost=new T.Mesh(source.geometry,plan)
+    ghost.visible=false
+    scene.add(ghost)
+    return ghost
+  })
   const flame = new T.PointLight(0xff9a45,0,3,2)
   const shock = new T.Mesh(new T.TorusGeometry(1,.018,6,64),new T.MeshBasicMaterial({
     color:0x9cfff7,transparent:true,depthWrite:false,blending:T.AdditiveBlending
@@ -162,30 +219,39 @@ export function effects(scene, kit, hero, sim, cover) {
       const particle = parts[next++%max]
       particle.pos.set(e.x,e.y,e.z)
       particle.vel.set(Math.random()-.5, Math.random()-.16, Math.random()-.5).multiplyScalar(power)
+      if(e.nx || e.ny || e.nz){
+        const v=particle.vel
+        const lift=Math.abs(v.x*e.nx+v.y*e.ny+v.z*e.nz)+power*.25
+        v.x+=lift*e.nx
+        v.y+=lift*e.ny
+        v.z+=lift*e.nz
+      }
       particle.life = .16+Math.random()*.4
       particle.color = i%4 ? color : 0xfff5c9
     }
   }
   function event(e) {
-    if (e.type==='shot') {
+    if (e.type==='shot' || e.type==='pierce') {
       const ray = lines[tracer++%lines.length]
-      if (e.kind===3) tip.set(e.fromX,e.fromY,e.fromZ)
+      if (e.kind===3 || e.type==='pierce') tip.set(e.fromX,e.fromY,e.fromZ)
       else {
         hero.muzzle.getWorldPosition(tip)
         flame.position.copy(tip)
         flame.color.setHex(paints[e.kind])
         flame.intensity=6
+        flare.material.color.setHex(paints[e.kind])
+        flare.material.rotation=tracer*2.4
         if (e.kind !== 1 || tracer%3===0) spray(tip,5,paints[e.kind],2.5)
       }
       ray.a.copy(tip)
       ray.b.set(e.x,e.y,e.z)
       ray.color=paints[e.kind]
       ray.life=.064
-      if (e.value) spray(e,e.kind===2?32:4,ray.color,e.kind===2?7:3)
+      if (e.value) spray(e,e.kind===2?24:e.headshot?15:6,e.headshot?0xffb524:ray.color,e.kind===2?7:3)
     } else if (e.type==='kill') spray(e,30,0xff5363,6)
     else if (e.type==='dash') spray(e,27,0x89f7ff,5)
     else if (e.type==='slash') spray(e,9,0xffce62,4)
-    else if (e.type==='build'||e.type==='break'||e.type==='pickup') spray(e,22,0x6fffea,4)
+    else if (e.type==='build'||e.type==='repair'||e.type==='break'||e.type==='pickup') spray(e,22,0x6fffea,4)
     else if (e.type==='pulse') {
       shock.position.set(e.x,.22+sim.player.y,e.z)
       shockAge=0
@@ -194,10 +260,27 @@ export function effects(scene, kit, hero, sim, cover) {
   }
   function contact(x,z,y,r) {
     temp.position.set(x,y+.018,z)
-    temp.scale.set(r,r*.7,1)
+    temp.scale.set(r,r*.87,1)
     put(contacts)
   }
-  function update(dt,time) {
+  function update(dt,time,preview=-1) {
+    for (let i=0;i<ghosts.length;i++) {
+      const mesh=ghosts[i]
+      mesh.visible=i===preview
+      if(!mesh.visible) continue
+      const q=sim.previews[i]
+      mesh.position.set(q.x,0,q.z)
+      mesh.rotation.y=i?q.yaw:(q.depth>q.width ? Math.PI/2:0)
+      if(!i) mesh.scale.set(Math.max(q.width,q.depth),q.height,Math.min(q.width,q.depth))
+      plan.uniforms.tint.value.setHex(q.valid?0x16ffff:0xff3526)
+      plan.uniforms.phase.value=time
+    }
+    flare.visible=flame.intensity>.78
+    if(flare.visible){
+      hero.muzzle.getWorldPosition(flare.position)
+      flare.material.opacity=Math.min(1,flame.intensity*.22)
+      flare.scale.setScalar(.15+.043*flame.intensity)
+    }
     dust.material.uniforms.clock.value=time
     sparks.count = rays.count = contacts.count = 0
     temp.rotation.set(0,0,0)
@@ -209,7 +292,7 @@ export function effects(scene, kit, hero, sim, cover) {
     for(const w of sim.walls) if(w.active && Math.abs(p.x-w.x)<w.width*.5 &&
       Math.abs(p.z-w.z)<w.depth*.5 && p.y>=w.height-.03) h=w.height
     contact(p.x,p.z,h,1.52)
-    for (const e of sim.enemies) if (e.active) contact(e.x,e.z,0,e.kind===2?2.1:1.4)
+    for (const e of sim.enemies) if (e.active) contact(e.x,e.z,0,e.kind===2?2.45:1.72)
     for (const d of sim.drops) if (d.active) contact(d.x,d.z,0,.92)
     upload(contacts)
     for (const m of items) m.count=0
@@ -234,7 +317,10 @@ export function effects(scene, kit, hero, sim, cover) {
     temp.rotation.set(0,0,0)
     for (const part of parts) if (part.life>0) {
       temp.position.copy(part.pos)
-      temp.scale.setScalar(Math.min(.055,.14*part.life))
+      const length=part.vel.length()
+      temp.scale.setScalar(Math.min(.024,.072*part.life))
+      temp.scale.y*=1.+length*1.3
+      temp.quaternion.setFromUnitVectors(along,dir.copy(part.vel).normalize())
       put(sparks,part.color)
       part.vel.y-=dt*11
       part.pos.addScaledVector(part.vel,dt)

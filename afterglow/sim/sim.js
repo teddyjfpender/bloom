@@ -2,10 +2,11 @@
 // offsets against the Blood declarations, including struct and array strides.
 const PLAYER = 12, ENEMY = PLAYER + 35, DROP = ENEMY + 32 * 14
 const WALL = DROP + 32 * 4, COUNT = WALL + 12 * 10
-const EVENT_WORDS = 14, COVER = COUNT + 1 + 128 * EVENT_WORDS
+const EVENT_WORDS = 15, COVER = COUNT + 1 + 128 * EVENT_WORDS
 const PROGRESS = COVER + 1 + 64 * 5
+const PREVIEWS = PROGRESS + 11, REPAIR = PREVIEWS + 2 * 8
 const tags = ['', 'shot', 'hit', 'crit', 'kill', 'hurt', 'pickup', 'build',
-  'break', 'blocked', 'wave', 'reload', 'spawn', 'pulse', 'upgrade', 'slash', 'dash', 'pierce']
+  'break', 'blocked', 'wave', 'reload', 'spawn', 'pulse', 'upgrade', 'slash', 'dash', 'pierce', 'repair']
 const slots = n => Array.from({ length: n }, () => ({}))
 const idle = {}
 
@@ -27,6 +28,7 @@ export async function createSim(cover = [], bytes) {
   const u = new Uint32Array(memory.buffer, offset)
   const player = {}, enemies = slots(32), drops = slots(32), walls = slots(12)
   const pool = slots(128), events = []
+  const previews = slots(2), repair = {}
 
   function read() {
     const p = player, i = PLAYER
@@ -100,6 +102,34 @@ export async function createSim(cover = [], bytes) {
       w.kind = u[a+6]
       w.yaw = w.active ? Math.atan2(-f[a+7], -f[a+8]) : 0
     }
+    // Both placements are valid for the current tick only. The Blood commit
+    // repeats the same test after movement, before any scrap is consumed.
+    for (let j = 0; j < previews.length; j++) {
+      const q = previews[j], a = PREVIEWS + j*8
+      q.kind = j
+      q.x = f[a]
+      q.z = f[a+1]
+      q.width = f[a+2]
+      q.depth = f[a+3]
+      q.height = f[a+4]
+      q.cost = u[a+5]
+      q.code = u[a+7]
+      q.valid = q.code === 0
+      q.index = q.valid ? u[a+6] : -1
+      q.yaw = j === 1 ? Math.atan2(f[2], f[3]) : q.depth > q.width ? Math.PI/2 : 0
+    }
+    const selected = walls[u[REPAIR]]
+    repair.active = !!selected
+    repair.index = selected ? u[REPAIR] : -1
+    repair.kind = selected?.kind ?? -1
+    repair.hp = selected?.hp ?? 0
+    repair.x = selected?.x ?? 0
+    repair.y = (selected?.height ?? 0) * .5
+    repair.z = selected?.z ?? 0
+    repair.amount = u[REPAIR+1]
+    repair.cost = u[REPAIR+2]
+    repair.code = u[REPAIR+3]
+    repair.valid = repair.code === 0
     events.length = u[COUNT]
     for (let j = 0; j < events.length; j++) {
       const e = pool[j], a = COUNT + 1 + j*EVENT_WORDS
@@ -118,6 +148,7 @@ export async function createSim(cover = [], bytes) {
       e.headshot = !!(u[a+12] & 1)
       e.blocked = !!(u[a+12] & 2)
       e.chain = u[a+13]
+      e.cost = u[a+14]
       events[j] = e
     }
   }
@@ -148,10 +179,11 @@ export async function createSim(cover = [], bytes) {
     u[11] = (k.jump ? 1 : 0) | (k.sprint ? 2 : 0) | (k.crouch ? 4 : 0) |
       (k.aim ? 8 : 0) | (k.fire ? 16 : 0) | (k.reload ? 32 : 0) |
       (k.build ? 64 : 0) | (k.turret ? 128 : 0) | (k.pulse ? 256 : 0) |
-      (k.upgrade ? 512 : 0) | (k.melee ? 1024 : 0) | (k.dash ? 2048 : 0)
+      (k.upgrade ? 512 : 0) | (k.melee ? 1024 : 0) | (k.dash ? 2048 : 0) |
+      (k.repair ? 4096 : 0)
     tick(offset)
     read()
   }
   reset()
-  return { player, enemies, walls, drops, events, reset, step }
+  return { player, enemies, walls, drops, events, previews, repair, reset, step }
 }

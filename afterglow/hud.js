@@ -11,6 +11,11 @@ const icons = [
 ].map(path=>new Path2D(path))
 const tau=Math.PI*2
 const point = new Vector3()
+const shield = new Path2D('M0 -9L8 -6L7 3L0 10L-7 3L-8 -6Z')
+const heart = new Path2D('M-3 -8H3V-3H8V3H3V8H-3V3H-8V-3H-3Z')
+const hazard = new Path2D('M0 -16L17 13H-17Z M-2 -6L-1 4H1L2 -6Z M-2 6V10H2V6Z')
+const shard = new Path2D('M-8 -4L1 -9L9 -5L7 4L-2 9L-9 5Z M-5 -2V3L0 5L5 2V-3L0 -5Z')
+const builds = [['B','Wall','5',77],['T','Sentry','10',95],['E','Axe','',57],['V','Shoulder','',96]]
 
 export function createHud(canvas,sim,cover) {
   const ctx=canvas.getContext('2d')
@@ -42,6 +47,20 @@ export function createHud(canvas,sim,cover) {
     ctx.moveTo(x+5,y);ctx.lineTo(x+w+5,y);ctx.lineTo(x+w,y+h);ctx.lineTo(x,y+h)
     ctx.fill()
   }
+  function glyph(path,x,y,color,size=1) {
+    ctx.save()
+    ctx.translate(x,y)
+    ctx.scale(size,size)
+    ctx.fillStyle=color
+    ctx.fill(path,'evenodd')
+    ctx.restore()
+  }
+  function fade(x,y,w,h,from,to) {
+    const grad=ctx.createLinearGradient(x,y,x+w,y+h)
+    grad.addColorStop(0,from)
+    grad.addColorStop(1,to)
+    panel(x,y,w,h,grad)
+  }
   function dot(x,y,r,color) {
     ctx.fillStyle=color
     ctx.beginPath()
@@ -61,35 +80,45 @@ export function createHud(canvas,sim,cover) {
     } else if (e.type==='kill') {
       hit=.22
       kill=true
-      announce('+'+e.value+'    •    '+['BRIAR','SKITTER','GRAFT'][e.kind]+' DOWN',.89)
+      const title=e.headshot?'PRECISION  ×'+e.chain:['BRIAR','SKITTER','GRAFT'][e.kind]+' DOWN'
+      announce(title+'    +'+e.value,.89)
     } else if (e.type==='hurt') {
       damage=.58
       bearing=Math.atan2(e.x-p.x,p.z-e.z)
     } else if (e.type==='wave') announce('WAVE  0'+e.value,1.7)
     else if (e.type==='pickup') announce('+'+e.value+'  '+rewards[e.kind])
-    else if (e.type==='blocked') announce(e.value===1?'NEED MORE SCRAP':e.value===3?'MAX TIER':'AREA BLOCKED')
+    else if (e.type==='blocked') announce(e.value===1?'NEED MORE SCRAP':e.value===3?'MAX TIER':e.value===4?'AIM AT DAMAGED BUILD':'AREA BLOCKED')
     else if (e.type==='upgrade') announce('UPGRADED   +'+(25*e.value)+'%')
     else if (e.type==='build') announce(e.kind?'SENTRY ONLINE':'WALL PLACED')
+    else if (e.type==='repair') announce('REPAIRED   +'+e.value+' HP')
     else if (e.type==='break') announce(e.kind?'SENTRY LOST':'WALL LOST')
   }
   function radar(x,y,r,yaw) {
     ctx.save()
     ctx.translate(x,y)
-    dot(0,0,r+2,'#fff9')
+    dot(0,0,r+4,'#03132eae')
+    dot(0,0,r+2,'#e1fbfff2')
     dot(0,0,r,navy)
     ctx.clip()
     ctx.rotate(yaw)
     const zoom=r/27
     ctx.scale(zoom,zoom)
     ctx.translate(-p.x,-p.z)
-    ctx.fillStyle='#256074'
+    ctx.fillStyle='#175066'
     ctx.fillRect(-24,-24,48,48)
-    ctx.fillStyle='#398492'
+    ctx.fillStyle='#248487'
+    ctx.fillRect(-22,-22,44,44)
+    ctx.fillStyle='#31708b'
+    ctx.fillRect(-5,-24,10,48)
+    ctx.fillRect(-24,-3.5,48,7)
+    dot(0,0,5.5,'#58889c')
+    dot(0,0,4,'#307496')
+    ctx.fillStyle='#69b9bf80'
     for (let i=-24;i<=24;i+=6) {
       ctx.fillRect(i,-24,.16,48)
       ctx.fillRect(-24,i,48,.16)
     }
-    ctx.fillStyle='#8db5ba'
+    ctx.fillStyle='#c0d9cf'
     for (const [cx,cz,w,d] of cover) ctx.fillRect(cx-w/2,cz-d/2,w,d)
     ctx.fillStyle=yellow
     for (const w of sim.walls) if (w.active) ctx.fillRect(w.x-w.width/2,w.z-w.depth/2,w.width,w.depth)
@@ -97,9 +126,13 @@ export function createHud(canvas,sim,cover) {
     for (const e of sim.enemies) if (e.hp) {
       const dx=e.x-p.x,dz=e.z-p.z
       const k=Math.min(1,25/Math.hypot(dx,dz))
-      dot(p.x+dx*k,p.z+dz*k,e.kind===2?2.2:1.52,'#ff534d')
+      dot(p.x+dx*k,p.z+dz*k,e.kind===2?2.55:1.85,'#8c1646')
+      dot(p.x+dx*k,p.z+dz*k,e.kind===2?2.1:1.4,'#ff6854')
     }
     ctx.restore()
+    const nx=x+r*Math.sin(yaw),ny=y-r*Math.cos(yaw)
+    dot(nx,ny,9,navy)
+    label('N',nx,ny+1,10,white,'center')
     ctx.fillStyle=white
     ctx.beginPath()
     ctx.moveTo(x,y-10);ctx.lineTo(x+7,y+7);ctx.lineTo(x,y+4);ctx.lineTo(x-7,y+7)
@@ -122,13 +155,21 @@ export function createHud(canvas,sim,cover) {
     }
     const spread=(p.weapon===1?19:8)+p.recoil*9-(input.aim?4:0)
     dot(0,0,3,'#071327a0')
-    dot(0,0,1.75,white)
+    const cue=p.blocked?'#ff6843':p.target===3?yellow:p.target===2?'#ff7756':white
+    dot(0,0,1.75,cue)
+    if(p.blocked || input.aim && p.target) {
+      ctx.save()
+      ctx.shadowColor='#000'
+      ctx.shadowBlur=4
+      label(p.blocked?'BLOCKED':Math.round(p.targetDistance)+' m',0,33,12,cue,'center')
+      ctx.restore()
+    }
     if (hit>0) ctx.rotate(Math.PI/4)
     for(let i=0;i<4;i++) {
       ctx.rotate(Math.PI*.5)
       ctx.fillStyle='#081929a6'
       ctx.fillRect(spread-1,-2,11,4)
-      ctx.fillStyle=hit>0 ? (kill?'#ff4434':yellow) : white
+      ctx.fillStyle=hit>0 ? (kill?'#ff4434':yellow) : cue
       ctx.fillRect(spread,-1,9,2)
     }
     hit-=dt
@@ -146,47 +187,82 @@ export function createHud(canvas,sim,cover) {
     ctx.fillStyle=vignette
     ctx.fillRect(0,0,W,H)
     reticle(input,dt)
-    panel(gap,26,181,42)
-    panel(gap,26,6,42,yellow)
-    label('WAVE  0'+p.wave,gap+19,48,23,white,'left',true)
-    label('/ 05',gap+135,50,16,yellow)
-    panel(gap,72,180,27,'#0b2038b5')
-    label(p.remaining+' HOSTILES',gap+12,86,13)
-    label(p.score.toLocaleString('en-US'),gap+171,86,14,yellow,'right')
-    radar(W-gap-68,93,small?54:68,input.yaw)
+    fade(gap,26,190,42,'#08172bf5','#0f2544c2')
+    panel(gap,26,42,42,yellow)
+    glyph(hazard,gap+23,48,navy,.79)
+    label('WAVE',gap+55,48,18,white,'left',true)
+    label('0'+p.wave,gap+148,48,28,white,'right',true)
+    label('/ 05',gap+181,50,14,yellow,'right')
+    for(let i=0;i<5;i++) panel(gap+i*39,70,34,4,i<p.wave?yellow:'#0f24399e')
+    fade(gap-2,78,191,24,'#071729d9','#08172985')
+    label(p.remaining+' HOSTILES',gap+11,91,12)
+    label(p.score.toLocaleString('en-US')+'  PT',gap+176,91,12,yellow,'right')
+    radar(W-gap-65,96,small?50:63,input.yaw)
+    if(p.chainTime>0) {
+      panel(gap,108,147,24)
+      label('PRECISION   ×'+p.chain,gap+12,121,13,yellow)
+      panel(gap,132,147*Math.min(1,p.chainTime/4),3,yellow)
+    }
 
-    const lifeWidth=small?165:239
+    const lifeWidth=small?136:211
     const bottom=H-32
     for(let i=0;i<2;i++){
-      const y=bottom-24-i*24, val=i?p.shield:p.hp
-      panel(gap,y,lifeWidth+54,21)
+      const y=bottom-24-i*25, val=i?p.shield:p.hp
+      panel(gap,y,lifeWidth+76,22,'#071a30ca')
       const fraction=val/(i?50:100)
-      if(fraction) panel(gap+3,y+3,lifeWidth*fraction,15,i?ice:(val>25?mint:'#ff573a'))
-      label(val,gap+lifeWidth+44,y+11,17,white,'right',true)
+      const col=i?ice:(val>25?mint:'#ff573a')
+      if(fraction) fade(gap+26,y+4,lifeWidth*fraction,14,i?'#248aff':'#14b99d',col)
+      for(let t=1;t<5;t++) panel(gap+26+t*lifeWidth/5,y+4,1.8,14,'#05163260')
+      glyph(i?shield:heart,gap+14,y+11,col,.82)
+      label(val,gap+lifeWidth+67,y+12,17,white,'right',true)
     }
-    panel(gap+6,bottom-84,lifeWidth+48,30)
-    label((input.coarse?'':'Q   ')+(p.cooldown?'PULSE  '+Math.ceil(p.cooldown)+'s':'PULSE  READY'),gap+18,bottom-68,14,p.cooldown?white:ice)
-    label(p.scrap+' SCRAP',gap+lifeWidth+44,bottom-68,14,yellow,'right')
-    panel(gap+8,bottom-111,134,23)
-    label((input.coarse?'':'X   ')+(p.dashCooldown?'DASH  '+p.dashCooldown.toFixed(1)+'s':'DASH  READY'),gap+18,bottom-99,13,p.dashCooldown?white:ice)
-    if(!small && !input.coarse){
-      panel(W/2-197,H-61,394,31,'#07172ec7')
-      label('B   WALL  5     /     T   SENTRY  10     /     E   MELEE     /     V   SIDE',W/2,H-45,12,white,'center')
+    const extent=lifeWidth+76
+    const ready=(action,cooldown,key,x,w)=>{
+      panel(x,bottom-81,w,25,navy)
+      const text=(input.coarse?'':key+'  ')+action+(cooldown?' '+cooldown.toFixed(1):'')
+      label(text,x+w*.5+2,bottom-68,small?10:12,cooldown?white:ice,'center',true)
+      panel(x,bottom-58,w*(1-cooldown/(key==='X'?2.5:12)),2,ice)
+    }
+    ready('DASH',p.dashCooldown,'X',gap,extent*.32)
+    ready('PULSE',p.cooldown,'Q',gap+extent*.32+4,extent*.36-4)
+    panel(gap+extent*.68+4,bottom-81,extent*.32-4,25,navy)
+    glyph(shard,gap+extent*.68+21,bottom-69,yellow,.9)
+    label(p.scrap,gap+extent-10,bottom-68,15,yellow,'right',true)
+    if(W>=1020 && !input.coarse){
+      let left=W*.5-168
+      for(const [key,action,cost,width] of builds) {
+        panel(left,bottom-29,width,26,'#081b32c7')
+        panel(left+5,bottom-25,18,18,'#f1fbffed')
+        label(key,left+16,bottom-15,12,navy,'center')
+        label(action,left+29,bottom-15,12)
+        if(cost) label(cost,left+width-6,bottom-15,11,yellow,'right')
+        left+=width+4
+      }
+    }
+    const q=sim.previews[input.preview], fix=sim.repair
+    if(q || fix.active) {
+      const enabled=q?q.valid:fix.valid
+      const action=q?['RELEASE TO BUILD','NEED SCRAP','AREA BLOCKED','LIMIT REACHED'][q.code]
+        :(input.coarse?'FIX':'G   REPAIR')+'   +'+fix.amount+' HP'
+      const text=action+'    /    '+(q||fix).cost+' SCRAP'
+      panel(W*.5-119,H*.5+72,238,28,navy)
+      label(text,W*.5,H*.5+87,13,enabled?mint:'#ff835e','center')
     }
     ctx.save()
     ctx.translate(W-gap-(input.coarse&&!small?100:0),bottom)
     for(let i=0;i<3;i++){
       const cur=i===p.weapon
       const x=(i-3)*71,y=cur?-59:-54
-      panel(x,y,65,54,cur?white:navy)
+      if(cur) panel(x-3,y-3,71,60,white)
+      fade(x,y,65,54,cur?paints[i]:'#29445de3',cur?'#16465c':navy)
       panel(x,y+49,65,5,paints[i])
       ctx.save()
       ctx.translate(x+8,y+17)
       ctx.rotate(-.18)
-      ctx.fillStyle=cur?navy:white
+      ctx.fillStyle=white
       ctx.fill(icons[i])
       ctx.restore()
-      label(i+1,x+9,y+40,11,cur?navy:white)
+      label(i+1,x+9,y+40,11,white)
     }
     panel(-204,-131,199,24)
     label((p.level===3?'MAX':input.coarse?'BOOST 8':'U   BOOST  8'),-194,-118,12,p.scrap>=8?yellow:white)
@@ -204,7 +280,7 @@ export function createHud(canvas,sim,cover) {
         ctx.globalAlpha=Math.min(1,n.life*5)
         ctx.shadowColor='#120827'
         ctx.shadowBlur=4
-        label(n.value,W*(.5+.5*point.x),H*(.5-.5*point.y)-(.55-n.life)*96,
+        label(n.value,W*(.5+.5*point.x)+18,H*(.5-.5*point.y)-23-(.55-n.life)*96,
           n.crit?29:20,n.crit?yellow:white,'center',true)
         ctx.restore()
       }
@@ -219,8 +295,8 @@ export function createHud(canvas,sim,cover) {
       ttl-=dt
     }
     if(input.debug){
-      panel(gap,110,270,26)
-      label(stats,gap+10,124,13,mint)
+      panel(gap,142,270,26)
+      label(stats,gap+10,156,13,mint)
     }
     ctx.restore()
   }

@@ -5,9 +5,11 @@ export function controls(canvas, pause, playing) {
   const coarse = matchMedia('(pointer:coarse)').matches
   const stick = document.querySelector('#stick'), knob = stick.firstElementChild
   let x = 0, y = 0, lookId, moveId, mouseX, mouseY, captured = false
-  const state = { yaw:0, pitch:-.045, side:1, weapon:0, aim:false, debug:false, coarse }
+  let placement = -1, place = -1
+  const state = { preview:-1, yaw:0, pitch:-.045, side:1, weapon:0, aim:false, debug:false, coarse }
 
   function reset() {
+    placement = place = state.preview = -1
     held.clear()
     tapped.clear()
     fingers.clear()
@@ -17,12 +19,21 @@ export function controls(canvas, pause, playing) {
     state.aim = false
   }
   function press(code) {
+    if (code === 'KeyB' || code === 'KeyT') placement = code === 'KeyB' ? 0 : 1
+    if (code === 'Aim' || code === 'KeyZ') placement = place = -1
     if (code === 'next') state.weapon = (state.weapon+1)%3
     if (code === 'KeyV') state.side *= -1
     if (/^Digit[123]$/.test(code)) state.weapon = Number(code[5])-1
     if (code === 'F3') state.debug = !state.debug
     held.add(code)
     tapped.add(code)
+  }
+  function releaseKey(code,cancel=false) {
+    if (placement>=0 && code === (placement===0?'KeyB':'KeyT')) {
+      if (!cancel) place=placement
+      placement=-1
+    }
+    held.delete(code)
   }
   function look(dx,dy,speed) {
     const k = speed * (state.aim ? .54 : 1)
@@ -44,11 +55,11 @@ export function controls(canvas, pause, playing) {
   addEventListener('keydown', e => {
     if (!playing() || e.metaKey || e.altKey || e.ctrlKey) return
     if (e.code === 'KeyP' || e.code === 'Escape') { pause(); return }
-    if (!/^(Key[WASDFRCQZBTVEXU]|Arrow\w+|Space|Shift(Left|Right)|Digit[123]|F3)$/.test(e.code)) return
+    if (!/^(Key[WASDFRCQZBTVEXUG]|Arrow\w+|Space|Shift(Left|Right)|Digit[123]|F3)$/.test(e.code)) return
     e.preventDefault()
     if (!e.repeat) press(e.code)
   })
-  addEventListener('keyup', e => held.delete(e.code))
+  addEventListener('keyup', e => releaseKey(e.code))
   canvas.addEventListener('contextmenu', e => e.preventDefault())
   canvas.addEventListener('mousedown', e => {
     if (!playing() || coarse) return
@@ -99,7 +110,7 @@ export function controls(canvas, pause, playing) {
   function up(e) {
     if (e.pointerId === moveId) { moveId = undefined; knob.style.transform = ''; x = y = 0 }
     if (e.pointerId === lookId) lookId = undefined
-    held.delete(fingers.get(e.pointerId))
+    releaseKey(fingers.get(e.pointerId),e.type==='pointercancel')
     fingers.delete(e.pointerId)
   }
   addEventListener('pointermove',move)
@@ -116,8 +127,11 @@ export function controls(canvas, pause, playing) {
     state.fire = down('Fire') || down('KeyF')
     state.aim = down('Aim') || down('KeyZ')
     state.reload = down('KeyR')
-    state.build = down('KeyB')
-    state.turret = down('KeyT')
+    state.preview = placement
+    state.build = place===0
+    state.turret = place===1
+    state.repair = down('KeyG')
+    place = -1
     state.pulse = down('KeyQ')
     state.dash = down("KeyX")
     state.melee = down("KeyE")

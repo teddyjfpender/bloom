@@ -18,6 +18,7 @@ const PULSE: u32 = 256
 const UPGRADE: u32 = 512
 const MELEE: u32 = 1024
 const DASH: u32 = 2048
+const REPAIR: u32 = 4096
 const DASH_FRAMES: u32 = 12
 const DASH_COOLDOWN: u32 = 150
 
@@ -38,6 +39,7 @@ const UPGRADED: u32 = 14
 const SLASH: u32 = 15
 const DODGE: u32 = 16
 const PIERCE: u32 = 17
+const REPAIRED: u32 = 18
 const HEADSHOT: u32 = 1
 const OBSTRUCTED: u32 = 2
 
@@ -109,7 +111,19 @@ pub struct Event {
     tag: u32, pos: Point, kind: u32, value: u32
     origin: Point = Point { x: 0.0, y: 0.0, z: 0.0 }
     normal: Point = Point { x: 0.0, y: 0.0, z: 0.0 }
-    flags: u32 = 0, chain: u32 = 0
+    flags: u32 = 0, chain: u32 = 0, cost: u32 = 0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Placement {
+    box: Box, cost: u32, index: u32 = NONE, code: u32 = 0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Repair {
+    index: u32 = NONE, amount: u32 = 0, cost: u32 = 0, code: u32 = 4
 }
 
 @repr(C)
@@ -132,6 +146,8 @@ pub struct State {
     obstructed: u32
     chain: u32
     chain_time: u32
+    previews: [Placement; 2]
+    repair: Repair
 
     // Upper bounds on occupied slots avoid scanning the whole capacity.
     slots: u32
@@ -723,6 +739,12 @@ fn shot(mut s: State, aim: Sight) {
     if weapon == 2 && hit.surface > 0 { pierce(mut s, aim) }
 }
 
+fn aim_direction(k: Input) -> Point {
+    if dot(k.direction,k.direction) < 0.000001 {
+        point(-k.sn, 0.0, -k.cs)
+    } else { unit(k.direction) }
+}
+
 fn weapons(mut s: State, pressed: u32) {
     let k = s.input
     if k.weapon < 3 && k.weapon != s.player.weapon {
@@ -732,9 +754,7 @@ fn weapons(mut s: State, pressed: u32) {
         s.delay = std.num.max(6, s.delay)
     }
     let w = s.player.weapon
-    let d = if dot(k.direction,k.direction) < 0.000001 {
-        point(-k.sn, 0.0, -k.cs)
-    } else { unit(k.direction) }
+    let d = aim_direction(k)
     let aim = sight(s, d)
     s.focus = if aim.hit.critical { 3 } else { aim.hit.surface }
     s.focus_distance = aim.hit.t
@@ -790,16 +810,18 @@ fn permitted(s: State, b: Box) -> bool {
         let a = box_at(s, i)
         if abs(a.x-b.x) < (a.w+b.w)*0.5+0.1 && abs(a.z-b.z) < (a.d+b.d)*0.5+0.1 { return false }
     }
-    for e in s.enemies {
+    for i in 0..s.slots {
+        let e = s.enemies[i]
         if e.hp > 0 && inside(b, e.x, e.z, RADIUS[e.kind]) { return false }
     }
     true
 }
 
-fn construct(mut s: State, kind: u32) {
+// Preview and commit use one placement query. Recheck on the triggering
+// tick so a moving player or an incoming attacker cannot stale the quote.
+fn placement(s: State, kind: u32) -> Placement {
     let cost = if kind == 0 { 5u32 } else { 10 }
     let p = s.player.pos
-    if s.player.scrap < cost { note(mut s, BLOCKED, p, kind, 1); return }
     let x = p.x - s.input.sn*2.8
     let z = p.z - s.input.cs*2.8
     let across = abs(s.input.cs) > abs(s.input.sn)
@@ -809,17 +831,84 @@ fn construct(mut s: State, kind: u32) {
         b.d = if across { 0.45 } else { 4.0 }
         b.h = 1.25
     }
-    if permitted(s, b) {
-        for i in 0..12u32 {
-            if s.walls[i].hp > 0 { continue }
-            s.structures = std.num.max(s.structures, i+1)
-            s.walls[i] = Wall { box: b, kind, hp: 100, fx: -s.input.sn, fz: -s.input.cs }
-            s.player.scrap -= cost
-            note(mut s, BUILT, point(x, b.h*0.5, z), kind, cost)
-            return
-        }
+    if s.player.scrap < cost { return Placement { box: b, cost, code: 1 } }
+    if !permitted(s, b) { return Placement { box: b, cost, code: 2 } }
+    for i in 0..12u32 {
+        if s.walls[i].hp == 0 { return Placement { box: b, cost, index: i } }
     }
-    note(mut s, BLOCKED, p, kind, 2)
+    Placement { box: b, cost, code: 3 }
+}
+
+fn construct(mut s: State, kind: u32) {
+    let q = placement(s, kind)
+    if q.code != 0 {
+        // The established blocked events reserve value 3 for max weapon tier.
+        note(mut s, BLOCKED, s.player.pos, kind, std.num.min(q.code, 2))
+        return
+    }
+    s.structures = std.num.max(s.structures, q.index+1)
+    s.walls[q.index] = Wall { box: q.box, kind, hp: 100, fx: -s.input.sn, fz: -s.input.cs }
+    s.player.scrap -= q.cost
+    let pos = point(q.box.x, q.box.h*0.5, q.box.z)
+    emit(mut s, Event { tag: BUILT, pos, kind, value: q.cost, cost: q.cost })
+}
+
+// Give exact reticle hits priority over the close-range assist cone. Walls
+// sit just below a level shoulder camera, so looking over their top counts
+// while the player has line of sight and is within 4.5 m of the near face.
+fn repair_quote(s: State) -> Repair {
+    if s.structures == 0 { return Repair {} }
+    let p = s.player.pos
+    let eye = point(p.x, p.y+1.37 - 0.56*s.player.crouch, p.z)
+    let d = aim_direction(s.input)
+    let v = reciprocal(d)
+    let best = INF
+    let quote = Repair {}
+    for i in 0..s.structures {
+        let w = s.walls[i]
+        if w.hp == 0 || w.hp >= 100 { continue }
+        let b = w.box
+        let x = max(0.0, abs(p.x-b.x) - b.w*0.5)
+        let z = max(0.0, abs(p.z-b.z) - b.d*0.5)
+        let y = max(0.0, eye.y - b.h)
+        if sq(x,z) + y*y > 4.5*4.5 { continue }
+        let hit = slab(s.input.camera, v, b, 0.0)
+        let ray = point(b.x-p.x, min(eye.y,b.h-0.05)-eye.y, b.z-p.z)
+        let rank = hit
+        if hit < INF {
+            ray = minus(along(s.input.camera, d, hit), eye)
+            if dot(ray,d) <= 0.0 { continue }
+        } else {
+            let cosine = dot(d,unit(ray))
+            if cosine < 0.90 { continue }
+            rank = 32.0 + 10.0*(1.0-cosine) + 0.05*sq(x,z)
+        }
+        if rank >= best || barrier(s, eye, ray, s.size+i) < 0.999 { continue }
+        let amount = 100 - w.hp
+        let cost = (amount * (if w.kind == 0 { 3 } else { 6 }) + 99) / 100
+        best = rank
+        quote = Repair { index: i, amount, cost, code: if cost > s.player.scrap { 1 } else { 0 } }
+    }
+    quote
+}
+
+fn repair(mut s: State) {
+    let q = repair_quote(s)
+    if q.code != 0 {
+        let kind = if q.index == NONE { 0u32 } else { s.walls[q.index].kind }
+        emit(mut s, Event { tag: BLOCKED, pos: s.player.pos, kind, value: q.code, cost: q.cost })
+        return
+    }
+    let w = s.walls[q.index]
+    s.player.scrap -= q.cost
+    s.walls[q.index].hp += q.amount
+    let pos = point(w.box.x, w.box.h*0.5, w.box.z)
+    emit(mut s, Event { tag: REPAIRED, pos, kind: w.kind, value: q.amount, cost: q.cost })
+}
+
+fn previews(mut s: State) {
+    for i in 0..2u32 { s.previews[i] = placement(s, i) }
+    s.repair = repair_quote(s)
 }
 
 // A turret scans at most ten times per second. It shares the same occlusion
@@ -1143,8 +1232,11 @@ pub fn tick(mut s: State) {
         s.player.reserve = [120, 36, 32]
         s.player.capacity = CAPACITY
         s.seed = 3141592
+        s.input.cs = 1.0
+        s.input.direction.z = -1.0
         obstacles(mut s)
         begin_wave(mut s)
+        previews(mut s)
         return
     }
     if s.player.status != 0 { return }
@@ -1160,9 +1252,11 @@ pub fn tick(mut s: State) {
     if pressed & PULSE != 0 { pulse(mut s) }
     if pressed & TURRET != 0 { construct(mut s, 1) }
     else if pressed & BUILD != 0 { construct(mut s, 0) }
+    else if pressed & REPAIR != 0 { repair(mut s) }
     collect(mut s)
     weapons(mut s, pressed)
     turrets(mut s)
     horde(mut s)
     advance(mut s)
+    previews(mut s)
 }
