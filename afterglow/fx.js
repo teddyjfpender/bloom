@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { obstruction } from './render.js'
+import { trails, shockwave } from './trails.js'
 import { sparkBatch } from './studio/particles.js'
 
 // Short, non-musical cues. Reuse the noise buffer for every weapon and
@@ -50,6 +52,15 @@ export function audioBus() {
       lastHit=t
       burst(e.type==='crit'?1900:1020,520,.077,.23,false,.025)
     } else if (e.type==='hurt') burst(240,42,.36,.86,true)
+    else if (e.type==='bump'||e.type==='dent') burst(760,85,.21,.53,true)
+    else if (e.type==='kick') { burst(147,55,.18,.58); burst(540,2800,.31,.55,true) }
+    else if (e.type==='ram') { burst(180,52,.2,.57); burst(1700,410,.22,.68,true) }
+    else if (e.type==='dive') burst(350,4200,.27,.38,true)
+    else if (e.type==='slam') {
+      burst(122,29,.46,1.1)
+      burst(4200,125,.31,1,true)
+      burst(940,88,.46,.54,true,.056)
+    }
     else if (e.type==='spore') burst(280,1350,.23,.20,true)
     else if (e.type==='burst') burst(1450,75,.17,.38,true)
     else if (e.type==='jump'||e.type==='mantle') burst(460,1600,.22,.16,true)
@@ -141,6 +152,8 @@ export function effects(scene, kit, hero, sim, cover, code) {
   )
   scene.add(dust)
   const sparks=sparkBatch(scene,code), spray=sparks.spray
+  const streaks=trails(scene,hero)
+  const wave=shockwave(scene,cover,sim.walls,obstruction)
   const rays = pool(scene,new T.CylinderGeometry(.003,.007,1,5),new T.MeshBasicMaterial({
     transparent:true,opacity:.92,fog:false,depthWrite:false,blending:T.AdditiveBlending
   }),36)
@@ -242,25 +255,34 @@ export function effects(scene, kit, hero, sim, cover, code) {
     new T.MeshBasicMaterial({ map:new T.CanvasTexture(gradient),transparent:true,depthWrite:false }),80)
   const lines = Array.from({length:36},()=>({a:new V(),b:new V(),life:0}))
   let tracer = 0, shockAge = 1
-  function event(e) {
+  function event(e,secondary=false) {
     if (e.type==='shot' || e.type==='pierce') {
       const ray = lines[tracer++%lines.length]
       if (e.kind===3 || e.type==='pierce') tip.set(e.fromX,e.fromY,e.fromZ)
-      else {
+      else if(!secondary) {
         hero.muzzle.getWorldPosition(tip)
         flame.position.copy(tip)
         flame.color.setHex(paints[e.kind])
         flame.intensity=6
         flare.material.color.setHex(paints[e.kind])
         flare.material.rotation=tracer*2.4
-        if (e.kind !== 1 || tracer%3===0) spray(tip,5,paints[e.kind],2.5)
+        spray(tip,e.kind===1?13:5,paints[e.kind],2.5)
       }
+      else tip.copy(flame.position)
       ray.a.copy(tip)
       ray.b.set(e.x,e.y,e.z)
       ray.color=paints[e.kind]
       ray.life=.064
       if (e.value) spray(e,e.kind===2?24:e.headshot?15:6,e.headshot?0xffb524:ray.color,e.kind===2?7:3)
     } else if (e.type==='kill') spray(e,30,0xff5363,6)
+    else if (e.type==='kick') spray(e,26,0x78faff,5.5)
+    else if (e.type==='bump') spray(e,12,0xffedac,2.5)
+    else if (e.type==='dent') spray(e,15,0xff8732,4.3)
+    else if (e.type==='ram') spray(e,21,0x92fcff,6.2)
+    else if (e.type==='slam') {
+      wave.fire(e)
+      spray(e,74,0xff9c28,11)
+    }
     else if (e.type==='spore') spray(e,8,0xffb336,3)
     else if (e.type==='burst') spray(e,24,0xff394e,6)
     else if (e.type==='land' && e.value>5) spray(e,7,0xd5ccb8,1.8)
@@ -278,7 +300,7 @@ export function effects(scene, kit, hero, sim, cover, code) {
     temp.scale.set(r,r*.87,1)
     put(contacts)
   }
-  function update(dt,time,preview=-1) {
+  function update(dt,time,preview=-1,steady=false) {
     for (let i=0;i<ghosts.length;i++) {
       const mesh=ghosts[i]
       mesh.visible=i===preview
@@ -339,6 +361,8 @@ export function effects(scene, kit, hero, sim, cover, code) {
     }
     uploadInstances(spores)
     sparks.update(dt)
+    streaks.update(dt,p,steady)
+    wave.update(dt)
     for (const r of lines) if (r.life>0) {
       dir.subVectors(r.b,r.a)
       const fraction=Math.min(1,r.life/.055)
@@ -357,6 +381,8 @@ export function effects(scene, kit, hero, sim, cover, code) {
   }
   function reset() {
     sparks.reset()
+    streaks.reset()
+    wave.reset()
     for (const r of lines) r.life=0
     flame.intensity=0
     shockAge=1

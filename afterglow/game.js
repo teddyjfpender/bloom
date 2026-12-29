@@ -40,7 +40,7 @@ async function run() {
   const canvas=el('world')
   const view=createView(canvas,kit)
   const { scene, camera }=view
-  const arena=createArena(scene,kit,view.uniforms)
+  const arena=createArena(scene,kit,view.uniforms,code,sim.enemies)
   const hero=createHero(motion)
   const chart=bakeStation(scene,hero.guns,code)
   view.freeze()
@@ -75,6 +75,13 @@ async function run() {
   const hud=createHud(el('hud'),sim,arena.floor.material.map.image,map,cards)
   const input=controls(canvas,pause,playing)
   const keys=input.state
+  const jump=document.querySelector('[data-key="Space"]')
+  const melee=document.querySelector('[data-key="KeyE"]')
+  function action(button,enabled,base,alternate) {
+    if (enabled===button.classList.contains('ready')) return
+    button.classList.toggle('ready',enabled)
+    button.textContent=enabled?alternate:base
+  }
   const climb=document.querySelector('[data-key="KeyH"]')
   const repair=document.querySelector('[data-key="KeyG"]')
   const p=sim.player
@@ -159,11 +166,17 @@ async function run() {
       a.z=e.z
     }
     sim.step(keys)
+    // A scattergun volley emits nine physical rays in one simulation
+    // step, with one recoil impulse, report and muzzle flare.
+    let volley=false
     for(const event of sim.events) {
-      boom.event(event,p,keys.yaw,keys.side)
-      fx.event(event)
+      const pellet=event.type==='shot' && event.kind===1
+      const secondary=pellet && volley
+      if(pellet) volley=true
+      if(!secondary) boom.event(event,p,keys.yaw,keys.side)
+      fx.event(event,secondary)
       hud.event(event)
-      sound.cue(event)
+      if(!secondary) sound.cue(event)
     }
   }
 
@@ -217,10 +230,12 @@ async function run() {
     cast(dt,alpha,intro)
     arena.update(time,pose,view.uniforms.storm.value)
     grading.wind.value=time
-    fx.update(dt,time,keys.preview)
+    fx.update(dt,time,keys.preview,el("steady").checked)
     if (keys.coarse) {
       repair.hidden=!sim.repair.active
       climb.hidden=!p.canMantle
+      action(jump,p.canKick,'Jump','Kick')
+      action(melee,p.canDive,'Melee','Dive')
     }
     view.render(time,elapsed,playing(),p.wave,boom.shutter,sim)
     if (!intro) {

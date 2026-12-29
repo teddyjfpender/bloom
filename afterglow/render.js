@@ -101,12 +101,12 @@ export function createView(canvas, assets) {
 
 // Slab intersection in segment coordinates. Expand by the camera's near-plane
 // radius so looking around a corner never reveals the interior of a crate.
-export function obstruction(p, delta, x, z, width, depth, height) {
+export function obstruction(p, delta, x, z, width, depth, height, padding=.14) {
   let near = 0, far = 1
   for (let i=0; i<3; i++) {
     const s = i===0 ? p.x-x : i===1 ? p.y-height*.5 : p.z-z
     const d = i===0 ? delta.x : i===1 ? delta.y : delta.z
-    const r = (i===0 ? width : i===1 ? height : depth)*.5 + .14
+    const r = (i===0 ? width : i===1 ? height : depth)*.5 + padding
     if (Math.abs(d)<1e-6) {
       if (Math.abs(s)>r) return 1
     } else {

@@ -100,3 +100,4 @@ dd{color:var(--acid);margin:0;text-align:right}
 @media(aspect-ratio < 1/1){
   #touch [data-key=KeyH]{right:calc(4vw + var(--g));bottom:calc(23vh + 2*var(--g))}
 }
+#touch button.ready{background:#ffd746;color:#06223c;border-color:#fff5a9}

@@ -296,13 +296,20 @@ export function createHud(canvas,sim,ground,map,cards) {
         panel(left,bottom-29,width,26,'#081b32c7')
         panel(left+5,bottom-25,18,18,'#f1fbffed')
         label(key,left+16,bottom-15,12,navy,'center')
-        label(action,left+29,bottom-15,12)
+        label(key==='E'&&p.canDive?'Dive':action,left+29,bottom-15,12)
         if(cost) label(cost,left+width-6,bottom-15,11,yellow,'right')
         left+=width+4
       }
     }
     const q=sim.previews[input.preview], fix=sim.repair
-    if(p.canMantle && !q && !fix.active){
+    if((p.canKick || p.canDive) && !q && !fix.active){
+      const kick=(input.coarse?'':'SPACE  ')+'KICK'
+      const dive=(input.coarse?'':'E  ')+'DIVE'
+      const text=p.canKick?(p.canDive?kick+'     /     '+dive:kick):dive
+      const half=p.canKick&&p.canDive&&!input.coarse?94:62
+      panel(W*.5-half,H*.5+56,2*half,26,navy)
+      label(text,W*.5,H*.5+70,13,yellow,'center',true)
+    } else if(p.canMantle && !q && !fix.active){
       const key=input.coarse?'': 'H   '
       panel(W*.5-65,H*.5+56,130,26,navy)
       label(key+(p.mantleHeight>1.55?'CLIMB':'VAULT'),W*.5,H*.5+70,13,ice,'center')
