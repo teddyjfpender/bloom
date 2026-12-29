@@ -24,8 +24,8 @@ test('snapshot ABI uses 32-bit words, fits the reserved page and requires no imp
     }
   }
   assert.deepEqual([words.Input, words.Player, words.Enemy, words.Drop,
-    words.Wall, words.Event, words.Box, words.Placement, words.Repair],
-    [12,35,14,4,10,15,5,8,4])
+    words.Wall, words.Event, words.Box, words.Placement, words.Repair, words.Spore, words.Climb],
+    [12,35,14,4,10,15,5,8,4,8,13])
   assert.ok(words.State > 9000 && words.State * 4 <= 65536)
 })
 
@@ -534,4 +534,239 @@ test('repair rechecks distance, visibility, direction and affordability on the a
     assert.equal(s.player.scrap,balance)
     assert.equal(s.walls[0].hp,hp)
   }
+})
+
+const stack = [0, 9.5, 3, 3, 2.7]
+const near = (v, target, tolerance = 1e-5) =>
+  assert.ok(Math.abs(v-target) <= tolerance, `${v} expected near ${target}`)
+
+test('jump preserves running momentum, follows gravity and buffers a late press only once', async () => {
+  const s = await battle([]), p = s.player
+  ticks(s, 15, {forward:1, sprint:true})
+  const speed = -p.vz, z = p.z
+  s.step({jump:true})
+  assert.ok(event(s,'jump') && p.air && p.vy > 8)
+  ticks(s, 24)
+  near(p.y, 1.77, .01)
+  assert.ok(-p.vz > speed*.8 && p.z < z-3 && p.floor === 0)
+  s.step({jump:true}) // Too early to buffer or double jump.
+  assert.ok(!event(s,'jump') && p.vy < 0)
+  ticks(s, 19)
+  s.step({jump:true})
+  ticks(s, 4, {jump:true})
+  assert.ok(event(s,'land') && !p.air)
+  near(p.landedSpeed, 8.7)
+  s.step({jump:true})
+  assert.ok(event(s,'jump') && p.air && p.landedSpeed === 0)
+  ticks(s, 55, {jump:true})
+  assert.ok(!p.air && p.y === 0)
+})
+
+test('mantle holds the same lip through a camera turn and never clips either walkable height', async () => {
+  for (const [h, duration, vault] of [[1.35,25,true], [2.7,35,false]]) {
+    const s = await battle([[0,9.5,3,3,h]]), p = s.player
+    assert.ok(p.canMantle)
+    near(p.mantleHeight,h)
+    for (let i = 1; i <= duration; i++) {
+      const y = p.y, z = p.z
+      s.step({mantle:i===1, fire:true, yaw:i===1 ? 0 : Math.PI/2})
+      if (i===1) {
+        assert.equal(event(s,'mantle').kind, +vault)
+        assert.equal(event(s,'mantle').value, duration)
+      }
+      near(p.mantle,i/duration)
+      near(p.gripX,0)
+      near(p.gripY,h)
+      near(p.gripZ,11)
+      near(p.mantleHeight,h-p.y)
+      assert.equal(p.vault,vault)
+      assert.ok(Math.abs(p.y-y)<.24 && Math.abs(p.z-z)<.16)
+      if (p.z < 11.33) assert.ok(p.y >= h)
+      assert.ok(!p.canMantle && p.ammo===30)
+    }
+    assert.ok(!p.air && p.vy===0 && p.y===p.floor && p.z<11)
+    s.step({fire:true})
+    assert.ok(event(s,'shot') && p.mantle===0 && !p.vault)
+  }
+})
+
+test('forward jump grabs a high stack automatically, while a tap or a roof cannot', async () => {
+  const s = await battle([stack])
+  ticks(s, 45, {forward:1, jump:true})
+  ticks(s, 5)
+  near(s.player.y,2.7)
+  assert.ok(!s.player.air)
+  for (const h of [2.7, 5.5]) {
+    const wall = await battle([[0,9.5,3,3,h]]), p = wall.player
+    for (let i=0; i<65; i++) {
+      wall.step({forward:1, jump:i===0 || h===5.5, mantle:h===5.5})
+      if (h===5.5) assert.ok(!p.canMantle)
+      assert.equal(p.mantle,0)
+      assert.ok(p.z >= 11.33)
+    }
+    assert.equal(p.y,0)
+  }
+})
+
+test('walk off, jump within five grace ticks, or cancel a climb into a dash', async () => {
+  for (const delay of [4, 6]) {
+    const s = await battle([stack]), p = s.player
+    ticks(s, 35, {mantle:true})
+    let off = 0
+    while (!p.air && off++ < 40) s.step({forward:1})
+    assert.ok(p.air && p.floor===0 && p.vy<0)
+    ticks(s,delay-1,{forward:1})
+    s.step({jump:true})
+    assert.equal(!!event(s,'jump'), delay===4)
+    if (delay===4) assert.ok(p.vy>8)
+    else {
+      for (let i=0; i<35 && p.air; i++) s.step()
+      assert.ok(event(s,'land') && p.y===0 && p.landedSpeed>10)
+    }
+  }
+  const s = await battle([stack]), p = s.player
+  ticks(s,10,{mantle:true})
+  const y = p.y
+  s.step({dash:true, forward:-1})
+  assert.ok(event(s,'dash') && p.mantle===0 && p.y<y)
+  ticks(s,25)
+  assert.ok(!p.air && p.y===0 && p.z>16)
+})
+
+test('vault over a deployed wall, reject obstructed exits and respect arena bounds', async () => {
+  const s = await battle([])
+  s.step({build:true,forward:1})
+  ticks(s,20,{forward:1})
+  assert.ok(s.player.canMantle)
+  ticks(s,25,{mantle:true})
+  assert.ok(s.player.vault && s.player.air && s.player.z<s.walls[0].z-.55)
+  ticks(s,24)
+  assert.ok(!s.player.air && s.player.y===0 && s.walls[0].active)
+  const blocked = await battle([[0,10.7,3,.45,1.25],[0,9.5,3,1.2,2.7]])
+  blocked.step({mantle:true})
+  assert.ok(!blocked.player.canMantle && !blocked.player.mantle)
+  const edge = await battle([[0,-23.75,3,.45,1.25]])
+  ticks(edge,265,{forward:1,sprint:true})
+  edge.step({mantle:true})
+  assert.ok(edge.player.z < -23 && !edge.player.canMantle && !edge.player.mantle)
+})
+
+test('elevated firing origin clears the lip, while a steep downward shot hits the top face', async () => {
+  const s = await battle([stack]), p = s.player, e = s.enemies[0]
+  ticks(s,35,{mantle:true})
+  s.step({fire:true, direction:{x:e.x-p.x,y:1.57-p.y-1.4,z:e.z-p.z}})
+  assert.ok(event(s,'crit') && p.target===3)
+  near(event(s,'shot').fromY,4.07)
+  ticks(s,5)
+  s.step({fire:true, direction:{x:0,y:-1,z:0}})
+  const shot = event(s,'shot')
+  assert.ok(shot && p.target===1 && shot.ny===1 && e.hp===24)
+  near(shot.y,2.7)
+})
+
+test('losing a barricade during the pull interrupts the vault without launching the player', async () => {
+  const s = await battle([]), p = s.player
+  // Begin the vault during the wind-up of the two attacks that finish the wall.
+  s.step({build:true,forward:1})
+  ticks(s,19,{forward:1})
+  ticks(s,339)
+  assert.ok(s.walls[0].hp>0 && p.canMantle)
+  s.step({mantle:true})
+  for (let i=0; i<15 && s.walls[0].active; i++) s.step()
+  assert.ok(event(s,'break') && p.mantle>0 && p.y>0)
+  const y = p.y
+  s.step()
+  assert.ok(p.air && p.y<y && !p.mantle)
+  ticks(s,20)
+  assert.ok(!p.air && p.y===0)
+})
+
+test('perching draws telegraphed ballistic fire, and replaying restores every projectile', async () => {
+  const s = await battle([stack])
+  const slots = s.spores.slice()
+  const replay = () => {
+    s.reset()
+    const frames = []
+    let peak=0, launch=-1, burst=-1
+    for (let i=0; i<170; i++) {
+      s.step({mantle:i===0})
+      if (event(s,'spore') && launch<0) {
+        launch = i
+        assert.ok(s.enemies.some(e=>e.ranged && e.attack>.65 && e.attack<.75))
+      }
+      if (event(s,'hurt')) {
+        burst = i
+        assert.equal(event(s,'burst').value,9)
+        assert.equal(s.player.shield,41)
+      }
+      const flying = s.spores.filter(a=>a.active).map(a=>({...a}))
+      for (const a of flying) peak=Math.max(peak,a.y)
+      frames.push([flying,s.events.map(e=>({...e}))])
+    }
+    assert.ok(peak>7 && launch>=50 && burst-launch>50)
+    assert.ok(s.spores.every((a,i)=>a===slots[i]))
+    return frames
+  }
+  const first = replay()
+  assert.deepEqual(replay(),first)
+  s.reset()
+  assert.ok(s.spores.every(a=>!a.active))
+  ticks(s,170)
+  assert.ok(s.spores.every(a=>!a.active))
+})
+
+test('lob arcs collide with intervening geometry and miss a player who dodges after launch', async () => {
+  for (const dodge of [false,true]) {
+    const s = await battle(dodge ? [stack] : [stack,[0,5,20,1,10]])
+    let released = -1, miss = false
+    for (let i=0; i<170; i++) {
+      const evade = dodge && released>=0 && i===released+3
+      s.step({mantle:i===0,dash:evade,strafe:evade?1:0})
+      if (event(s,'spore') && released<0) released=i
+      const burst = event(s,'burst')
+      if (!burst) continue
+      assert.equal(burst.value,0)
+      if (dodge) {
+        assert.ok(s.player.x>5 && s.player.y===0)
+        near(burst.y,2.7)
+      } else {
+        near(burst.z,4.5)
+        assert.ok(burst.y>6)
+      }
+      miss=true
+    }
+    assert.ok(released>0 && miss && s.player.shield===50)
+  }
+})
+
+test('seeded traversal of the live arena respects every solid and the arena bounds', async () => {
+  const s = await battle(), p = s.player
+  let seed=771323, climbs=0, jumps=0
+  const rand = () => ((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296
+  function clear(x,z,w,d,h) {
+    // Leave .1 mm for the difference between Wasm and JavaScript precision.
+    if (p.y+.0001 >= h) return
+    assert.ok(Math.abs(p.x-x) >= w/2+.3299 || Math.abs(p.z-z) >= d/2+.3299)
+  }
+  let k
+  for (let i=0; i<15000; i++) {
+    if (p.status) s.reset()
+    if (i%58===0) k={forward:rand()>.15?1:-1, yaw:rand()*2*Math.PI, sprint:rand()<.70}
+    k.jump=i%91<32
+    k.mantle=p.canMantle && rand()<.65
+    k.crouch=rand()<.012
+    k.dash=rand()<.010
+    k.pulse=i%741===10
+    k.build=i%307===0
+    k.turret=i%1081===97
+    const y = p.y
+    s.step(k)
+    if (event(s,'jump')) jumps++
+    if (event(s,'mantle')) climbs++
+    assert.ok(Math.abs(p.y-y)<.25 && p.y>=p.floor && p.floor>=0)
+    assert.ok(Math.abs(p.x)<=24 && Math.abs(p.z)<=24)
+    for (const b of cover) clear(...b)
+    for (const b of s.walls) if (b.active) clear(b.x,b.z,b.width,b.depth,b.height)
+  }
+  assert.ok(climbs>10 && jumps>100)
 })

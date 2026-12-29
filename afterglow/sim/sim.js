@@ -5,8 +5,10 @@ const WALL = DROP + 32 * 4, COUNT = WALL + 12 * 10
 const EVENT_WORDS = 15, COVER = COUNT + 1 + 128 * EVENT_WORDS
 const PROGRESS = COVER + 1 + 64 * 5
 const PREVIEWS = PROGRESS + 11, REPAIR = PREVIEWS + 2 * 8
+const TRAVERSAL = REPAIR + 4, SPORE = TRAVERSAL + 6, LIP = SPORE + 32 * 8
 const tags = ['', 'shot', 'hit', 'crit', 'kill', 'hurt', 'pickup', 'build',
-  'break', 'blocked', 'wave', 'reload', 'spawn', 'pulse', 'upgrade', 'slash', 'dash', 'pierce', 'repair']
+  'break', 'blocked', 'wave', 'reload', 'spawn', 'pulse', 'upgrade', 'slash', 'dash', 'pierce', 'repair',
+  'jump', 'land', 'mantle', 'spore', 'burst']
 const slots = n => Array.from({ length: n }, () => ({}))
 const idle = {}
 
@@ -28,7 +30,7 @@ export async function createSim(cover = [], bytes) {
   const u = new Uint32Array(memory.buffer, offset)
   const player = {}, enemies = slots(32), drops = slots(32), walls = slots(12)
   const pool = slots(128), events = []
-  const previews = slots(2), repair = {}
+  const previews = slots(2), repair = {}, spores = slots(32)
 
   function read() {
     const p = player, i = PLAYER
@@ -73,12 +75,32 @@ export async function createSim(cover = [], bytes) {
     p.blocked = !!u[PROGRESS+8]
     p.chain = u[PROGRESS+9]
     p.chainTime = u[PROGRESS+10] / 60
+    // Mantle progresses from the first frame through 1, then rests at 0.
+    // Grip coordinates stay on the original world-space lip through a turn.
+    p.floor = f[TRAVERSAL]
+    p.mantle = f[TRAVERSAL+1]
+    p.vault = !!u[TRAVERSAL+2]
+    p.canMantle = !!u[TRAVERSAL+3]
+    p.mantleHeight = f[TRAVERSAL+4]
+    p.landedSpeed = f[TRAVERSAL+5]
+    p.gripX = f[LIP]
+    p.gripY = f[LIP+1]
+    p.gripZ = f[LIP+2]
+    for (let j = 0; j < spores.length; j++) {
+      const spore = spores[j], a = SPORE + j*8
+      spore.active = u[a+7] > 0
+      spore.x = f[a]
+      spore.y = f[a+1]
+      spore.z = f[a+2]
+      spore.kind = u[a+6]
+    }
     for (let j = 0; j < enemies.length; j++) {
       const e = enemies[j], d = drops[j], a = ENEMY + j*14, b = DROP + j*4
       e.x = f[a]
       e.z = f[a+1]
       e.speed = f[a+4]
       e.attack = f[a+5]
+      e.ranged = e.attack > 0 && u[a+11] === 65533
       e.hit = f[a+6]
       e.death = f[a+7]
       e.kind = u[a+8]
@@ -180,10 +202,10 @@ export async function createSim(cover = [], bytes) {
       (k.aim ? 8 : 0) | (k.fire ? 16 : 0) | (k.reload ? 32 : 0) |
       (k.build ? 64 : 0) | (k.turret ? 128 : 0) | (k.pulse ? 256 : 0) |
       (k.upgrade ? 512 : 0) | (k.melee ? 1024 : 0) | (k.dash ? 2048 : 0) |
-      (k.repair ? 4096 : 0)
+      (k.repair ? 4096 : 0) | (k.mantle ? 8192 : 0)
     tick(offset)
     read()
   }
   reset()
-  return { player, enemies, walls, drops, events, previews, repair, reset, step }
+  return { player, enemies, walls, drops, events, previews, repair, spores, reset, step }
 }

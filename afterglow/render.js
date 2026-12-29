@@ -110,16 +110,25 @@ export function obstruction(p, delta, x, z, width, depth, height) {
 export function shoulderCamera(camera, cover) {
   const pivot = new T.Vector3(), arm = new T.Vector3(), direction = new T.Vector3()
   let pull = 1, aim = 0, side = 1, height = 1.249
+  let landing=0, lift=0
   function follow(p, input, walls, dt) {
     aim = damp(aim, input.aim ? 1 : 0, 19, dt)
     side = damp(side, input.side, 15, dt)
     height = damp(height, 1.69 - p.crouch*.50 - p.slide*.28, 18, dt)
-    pivot.set(p.x,p.y + height,p.z)
+    // Cushion hard landings and the pull over a ledge without detaching
+    // the combat ray from the centered reticle or crossing nearby cover.
+    if(dt>0){
+      landing=Math.max(landing*Math.exp(-dt*12),Math.min(.155,(p.landedSpeed||0)*.011))
+      const rise=clamp((p.vy||0)*.019,-.1,.18)
+      lift=damp(lift,rise,16,dt)
+    }
+    pivot.set(p.x,p.y+height-lift-landing,p.z)
     const pitch = input.pitch + .014*p.recoil
     camera.rotation.set(pitch, input.yaw, 0, 'YXZ')
     direction.set(0,0,-1).applyQuaternion(camera.quaternion)
     const portrait = Math.max(0, 1-camera.aspect)
-    arm.set(side*(.72-.21*aim), .21-.16*aim, 2.48-1.17*aim+.32*p.sprint+portrait).applyQuaternion(camera.quaternion)
+    const mantle=Math.sin(Math.PI*(p.mantle||0))
+    arm.set(side*(.72-.21*aim), .21-.16*aim, 2.32-1.01*aim+.32*p.sprint+portrait+.4*mantle).applyQuaternion(camera.quaternion)
     let limit = arm.y < 0 ? Math.min(1, (.14-pivot.y)/arm.y) : 1
     for (const b of cover) limit = Math.min(limit, obstruction(pivot, arm, ...b))
     for (const w of walls) if (w.active) {

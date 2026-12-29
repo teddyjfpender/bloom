@@ -6,6 +6,7 @@ const DT: f32 = 1.0 / 60.0
 const INF: f32 = 10000.0
 const NONE: u32 = 65535
 const CLOSED: u32 = 65534
+const RANGED: u32 = 65533
 const JUMP: u32 = 1
 const SPRINT: u32 = 2
 const CROUCH: u32 = 4
@@ -19,6 +20,9 @@ const UPGRADE: u32 = 512
 const MELEE: u32 = 1024
 const DASH: u32 = 2048
 const REPAIR: u32 = 4096
+const MANTLE: u32 = 8192
+const FOOT_RADIUS: f32 = 0.33
+const GRIP_OFFSET: f32 = FOOT_RADIUS + 0.03
 const DASH_FRAMES: u32 = 12
 const DASH_COOLDOWN: u32 = 150
 
@@ -34,12 +38,17 @@ const BLOCKED: u32 = 9
 const WAVE: u32 = 10
 const LOADING: u32 = 11
 const SPAWN: u32 = 12
-const BURST: u32 = 13
+const PULSED: u32 = 13
 const UPGRADED: u32 = 14
 const SLASH: u32 = 15
 const DODGE: u32 = 16
 const PIERCE: u32 = 17
 const REPAIRED: u32 = 18
+const JUMPED: u32 = 19
+const LANDED: u32 = 20
+const CLIMBED: u32 = 21
+const SPORE: u32 = 22
+const SPORE_IMPACT: u32 = 23
 const HEADSHOT: u32 = 1
 const OBSTRUCTED: u32 = 2
 
@@ -127,6 +136,19 @@ pub struct Repair {
 }
 
 @repr(C)
+@derive(Copy)
+pub struct Spore {
+    pos: Point, vel: Point, kind: u32, ttl: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Climb {
+    start: Point, grip: Point, end: Point
+    index: u32, frame: u32 = 0, duration: u32 = 0, vault: u32 = 0
+}
+
+@repr(C)
 pub struct State {
     input: Input
     player: Player
@@ -148,6 +170,20 @@ pub struct State {
     chain_time: u32
     previews: [Placement; 2]
     repair: Repair
+    floor: f32
+    mantle: f32
+    vault: u32
+    can_mantle: u32
+    mantle_height: f32
+    landed_speed: f32
+    spores: [Spore; 32]
+    lip: Point
+
+    climb: Climb
+    jump_buffer: u32
+    coyote: u32
+    perched: u32
+    airborne_spores: u32
 
     // Upper bounds on occupied slots avoid scanning the whole capacity.
     slots: u32
@@ -218,6 +254,114 @@ fn open(s: State, x: f32, z: f32, y: f32, r: f32) -> bool {
     true
 }
 
+// Walking and climbing share a foot radius. Losing support starts a fall
+// even if the platform was dismantled or broken during the previous tick.
+fn support(s: State) -> f32 {
+    let p = s.player.pos
+    if p.y <= 0.0 { return 0.0 }
+    let top = 0.0f32
+    for i in 0..(s.size + s.structures) {
+        if !solid(s, i) { continue }
+        let b = box_at(s, i)
+        if b.h <= p.y && inside(b,p.x,p.z,FOOT_RADIUS) { top = max(top, b.h) }
+    }
+    top
+}
+
+fn clear_path(s: State, a: Point, b: Point, skip: u32) -> bool {
+    if abs(b.x) > 24.0 || abs(b.z) > 24.0 { return false }
+    let v = reciprocal(point(b.x-a.x, 0.0, b.z-a.z))
+    let origin = point(a.x,a.y+0.001,a.z)
+    for i in 0..(s.size + s.structures) {
+        if i == skip || !solid(s,i) { continue }
+        if slab(origin,v,box_at(s,i),FOOT_RADIUS) <= 1.0 { return false }
+    }
+    true
+}
+
+// Query the first visible face, in the same direction as the crosshair.
+// The grip point keeps the whole player outside the box during the pull.
+// A narrow barricade is vaulted in one motion. A broad stack is walkable.
+fn ledge(s: State) -> Climb {
+    let p = s.player.pos
+    let none = Climb { start: p, grip: p, end: p, index: NONE }
+    if s.slide > 0 || s.dash > 0 || s.melee > 0 || s.mantle > 0.0 { return none }
+    if s.input.forward < -0.3 || s.input.buttons & CROUCH != 0 { return none }
+    let dir = point(-s.input.sn,0.0,-s.input.cs)
+    let stop = first_stop(s,point(p.x,p.y+0.01,p.z),dir,NONE)
+    if stop.t < FOOT_RADIUS-0.001 || stop.t > 1.4 { return none }
+    let b = box_at(s,stop.index)
+    // Flat planters, crate stacks and deployables only. Roofs are scenery.
+    if b.h > 2.8 { return none }
+    let face = along(p,dir,stop.t)
+    let across = abs(face.x-b.x)-b.w*0.5 > abs(face.z-b.z)-b.d*0.5
+    let axis = if across { point(dir.x,0.0,0.0) } else { point(0.0,0.0,dir.z) }
+    if dot(axis,axis) < 0.25 { return none }
+    let normal = unit(axis)
+    let thickness = if across { b.w } else { b.d }
+    let grip = along(face,normal,-GRIP_OFFSET)
+    grip.y = b.h
+    let vault = b.h <= 1.55
+    let distance = if vault && thickness <= 1.05 { thickness+FOOT_RADIUS+0.06 } else { min(0.64,thickness*0.5) }
+    let end = along(grip,normal,GRIP_OFFSET+distance)
+    if !clear_path(s,p,grip,stop.index) || !clear_path(s,grip,end,stop.index) { return none }
+    Climb { start: p, grip, end, index: stop.index,
+        duration: if vault { 25 } else { 35 }, vault: if vault { 1 } else { 0 } }
+}
+
+fn lip(c: Climb) -> Point {
+    along(c.grip,unit(minus(c.end,c.grip)),GRIP_OFFSET)
+}
+
+fn ease(t: f32) -> f32 {
+    let f = clamp(t,0.0,1.0)
+    f*f*(3.0-2.0*f)
+}
+
+fn walk_axes(mut s: State) {
+    let k = s.input
+    s.player.forward = -k.sn*s.player.vel.x - k.cs*s.player.vel.z
+    s.player.strafe = k.cs*s.player.vel.x - k.sn*s.player.vel.z
+}
+
+fn climb_step(mut s: State) -> bool {
+    let c = s.climb
+    if !solid(s,c.index) { return false }
+    c.frame += 1
+    let t = c.frame.to_f32() / c.duration.to_f32()
+    // Approach, pull clear, then transfer weight over the lip. Interpolate
+    // in world space so turning the camera cannot drag us through a wall.
+    let q = along(c.start,minus(c.grip,c.start),ease(t/0.39))
+    q = along(q,minus(c.end,c.grip),ease((t-0.53)/0.47))
+    q.y = c.start.y+(c.end.y-c.start.y+0.10)*ease(t/0.53)-0.10*ease((t-0.62)/0.38)
+    if c.frame == c.duration { q = c.end }
+    if !open(s,q.x,q.z,q.y,FOOT_RADIUS) { return false }
+    let delta = minus(q,s.player.pos)
+    s.player.vel = point(delta.x/DT,delta.y/DT,delta.z/DT)
+    s.player.pos = q
+    s.player.air = 1
+    s.player.crouch = max(0.0,s.player.crouch-0.16)
+    s.player.sprint = max(0.0,s.player.sprint-0.12)
+    s.player.slide = 0.0
+    s.floor = support(s)
+    s.mantle = t
+    s.vault = c.vault
+    if c.frame == c.duration {
+        s.player.vel = point(0.0,0.0,0.0)
+        if s.floor == q.y { s.player.air = 0 }
+        if s.player.air > 0 || s.input.forward > 0.1 {
+            let axis = unit(minus(c.end,c.grip))
+            let carry = if s.input.buttons & SPRINT != 0 { 7.0f32 } else { 4.5f32 }
+            s.player.vel.x = axis.x*carry
+            s.player.vel.z = axis.z*carry
+        }
+        c.duration = 0
+    }
+    s.climb = c
+    walk_axes(mut s)
+    true
+}
+
 fn move_player(mut s: State, pressed: u32) {
     let k = s.input
     let f = k.forward
@@ -229,7 +373,34 @@ fn move_player(mut s: State, pressed: u32) {
     s.slide_lock = dec(s.slide_lock)
     s.dash_cooldown = dec(s.dash_cooldown)
     if s.dash == DASH_FRAMES { s.dash = 0 }
-    if pressed & DASH != 0 && s.dash_cooldown == 0 {
+    s.landed_speed = 0.0
+    s.mantle = 0.0
+    s.vault = 0
+    let dodge = pressed & DASH != 0 && s.dash_cooldown == 0
+    let cancel = dodge || f < -0.3 || k.buttons & CROUCH != 0
+    if s.climb.duration > 0 {
+        if !cancel && climb_step(mut s) { return }
+        s.climb.duration = 0
+        s.player.vel = point(0.0,0.0,0.0)
+    } else if !cancel {
+        // Holding jump on the approach catches a taller ledge near the
+        // apex. A normal jump clears low cover without grabbing it.
+        let grab = s.player.air > 0 && k.buttons & JUMP != 0 && f > 0.3 && s.player.vel.y < 4.5
+        if pressed & MANTLE != 0 || grab {
+            let c = ledge(s)
+            if c.index != NONE && (pressed & MANTLE != 0 || c.vault == 0) {
+                s.climb = c
+                s.jump_buffer = 0
+                s.coyote = 0
+                if climb_step(mut s) {
+                    note(mut s, CLIMBED, lip(c), c.vault, c.duration)
+                    return
+                }
+                s.climb.duration = 0
+            }
+        }
+    }
+    if dodge {
         s.slide = 0
         s.dash_cooldown = DASH_COOLDOWN
         s.invulnerable = std.num.max(s.invulnerable, DASH_FRAMES)
@@ -244,7 +415,14 @@ fn move_player(mut s: State, pressed: u32) {
         s.slide = 35
         s.slide_lock = 66
     }
-    if pressed & JUMP != 0 && s.player.air == 0 {
+    // Five grace frames after stepping off an edge, and accept a jump
+    // pressed up to six frames before landing. Holding never auto-repeats.
+    s.coyote = if s.player.air == 0 { 6 } else { dec(s.coyote) }
+    s.jump_buffer = if pressed & JUMP != 0 { 7 } else { dec(s.jump_buffer) }
+    if s.jump_buffer > 0 && s.coyote > 0 {
+        s.coyote = 0
+        s.jump_buffer = 0
+        note(mut s, JUMPED, s.player.pos, 0, 0)
         s.player.vel.y = 8.8
         s.player.air = 1
         s.slide = 0
@@ -269,40 +447,34 @@ fn move_player(mut s: State, pressed: u32) {
         }
         s.slide -= 1
     } else {
-        let blend = if s.player.air == 1 { 0.075 } else { 0.31 }
+        let blend = if s.player.air == 0 { 0.31 } else if sq(f,r) < 0.0025 { 0.008 } else { 0.075 }
         s.player.vel.x += (dx * speed - s.player.vel.x) * blend
         s.player.vel.z += (dz * speed - s.player.vel.z) * blend
     }
 
     let x = clamp(s.player.pos.x + s.player.vel.x * DT, -24.0, 24.0)
     let z = clamp(s.player.pos.z + s.player.vel.z * DT, -24.0, 24.0)
-    if open(s, x, s.player.pos.z, s.player.pos.y, 0.33) { s.player.pos.x = x } else { s.player.vel.x = 0.0 }
-    if open(s, s.player.pos.x, z, s.player.pos.y, 0.33) { s.player.pos.z = z } else { s.player.vel.z = 0.0 }
+    if open(s, x, s.player.pos.z, s.player.pos.y, FOOT_RADIUS) { s.player.pos.x = x } else { s.player.vel.x = 0.0 }
+    if open(s, s.player.pos.x, z, s.player.pos.y, FOOT_RADIUS) { s.player.pos.z = z } else { s.player.vel.z = 0.0 }
 
     if s.dash == DASH_FRAMES {
         s.player.vel.x *= 0.27
         s.player.vel.z *= 0.27
     }
 
-    // Vertical motion uses the top of the actual box, including deployables.
-    let floor = 0.0
-    if s.player.pos.y > 0.0 {
-        for i in 0..(s.size + s.structures) {
-            if !solid(s, i) { continue }
-            let b = box_at(s, i)
-            if b.h <= s.player.pos.y && inside(b, s.player.pos.x, s.player.pos.z, 0.33) { floor = max(floor, b.h) }
-        }
-    }
+    s.floor = support(s)
     s.player.vel.y -= 21.0 * DT
     s.player.pos.y += s.player.vel.y * DT
-    s.player.air = 1
-    if s.player.pos.y <= floor {
-        s.player.pos.y = floor
+    if s.player.pos.y <= s.floor {
+        s.player.pos.y = s.floor
+        if s.player.air > 0 {
+            s.landed_speed = -s.player.vel.y
+            note(mut s, LANDED, s.player.pos, 0, s.landed_speed.to_u32())
+        }
         s.player.vel.y = 0.0
         s.player.air = 0
-    }
-    s.player.forward = -k.sn*s.player.vel.x - k.cs*s.player.vel.z
-    s.player.strafe = k.cs*s.player.vel.x - k.sn*s.player.vel.z
+    } else { s.player.air = 1 }
+    walk_axes(mut s)
 }
 
 // Intersect the ray with a box expanded horizontally by r. Also used as a
@@ -503,7 +675,7 @@ fn pulse(mut s: State) {
     let p = s.player.pos
     if s.player.cooldown > 0 { return }
     s.player.cooldown = 720
-    note(mut s, BURST, point(p.x, p.y+0.9, p.z), 0, 7)
+    note(mut s, PULSED, point(p.x, p.y+0.9, p.z), 0, 7)
     for i in 0..s.slots {
         let e = s.enemies[i]
         if e.hp > 0 && sq(e.x-p.x,e.z-p.z) <= 49.0 {
@@ -761,6 +933,7 @@ fn weapons(mut s: State, pressed: u32) {
     s.obstructed = if aim.blocked { 1 } else { 0 }
     if pressed & UPGRADE != 0 { upgrade(mut s) }
     s.delay = dec(s.delay)
+    if s.mantle > 0.0 { return }
     if s.melee == 24 { s.melee = 0 }
     if k.buttons & MELEE != 0 || s.melee > 0 {
         s.melee += 1
@@ -909,6 +1082,11 @@ fn repair(mut s: State) {
 fn previews(mut s: State) {
     for i in 0..2u32 { s.previews[i] = placement(s, i) }
     s.repair = repair_quote(s)
+    let c = ledge(s)
+    s.can_mantle = if c.index == NONE { 0 } else { 1 }
+    if s.mantle > 0.0 { c = s.climb }
+    s.mantle_height = c.end.y-s.player.pos.y
+    s.lip = if c.index == NONE { c.start } else { lip(c) }
 }
 
 // A turret scans at most ten times per second. It shares the same occlusion
@@ -1056,7 +1234,58 @@ fn wall_distance_sq(e: Enemy, b: Box) -> f32 {
     sq(max(0.0, abs(b.x-e.x)-b.w*0.5), max(0.0, abs(b.z-e.z)-b.d*0.5))
 }
 
+// Perched players can dodge a telegraphed lob. Lock the aim at release,
+// then integrate the parabola with a swept contact on each tick. No homing.
+// The ground chase and the ordinary jump never start these attacks.
+const SPORE_GRAVITY: f32 = 28.0
+
+fn toss(mut s: State, e: Enemy) {
+    let p = s.player.pos
+    let pos = point(e.x,HEAD[e.kind]+0.27,e.z)
+    let distance = mag(p.x-pos.x,p.z-pos.z)
+    if distance > 14.0 { return }
+    let t = 0.88 + 0.026*distance
+    let vel = point((p.x-pos.x)/t,(s.floor+0.96-pos.y)/t+0.5*SPORE_GRAVITY*t,(p.z-pos.z)/t)
+    for i in 0..32u32 {
+        if s.spores[i].ttl > 0 { continue }
+        s.spores[i] = Spore { pos, vel, kind: e.kind, ttl: 96 }
+        s.airborne_spores += 1
+        note(mut s, SPORE, pos, e.kind, 0)
+        return
+    }
+}
+
+fn fly_spores(mut s: State) {
+    if s.airborne_spores == 0 { return }
+    let p = s.player.pos
+    let height = 0.95-0.29*s.player.crouch
+    let center = point(p.x,p.y+height,p.z)
+    for i in 0..32u32 {
+        let a = s.spores[i]
+        if a.ttl == 0 { continue }
+        let ray = point(a.vel.x*DT,(a.vel.y-0.5*SPORE_GRAVITY*DT)*DT,a.vel.z*DT)
+        let stop = Impact { t: barrier(s,a.pos,ray,NONE) }
+        volume(mut stop,a.pos,ray,center,0.49,height+0.09,false)
+        let from = a.pos
+        a.pos = along(from,ray,min(stop.t,1.0))
+        a.vel.y -= SPORE_GRAVITY*DT
+        a.ttl -= 1
+        if stop.t <= 1.0 || a.ttl == 0 {
+            let amount = 0u32
+            if stop.surface == 2 && s.invulnerable == 0 && s.player.status == 0 {
+                amount = [9u32,7,15][a.kind]
+                hurt(mut s,from,a.kind,amount)
+            }
+            note(mut s, SPORE_IMPACT, a.pos, a.kind, amount)
+            a.ttl = 0
+            s.airborne_spores -= 1
+        }
+        s.spores[i] = a
+    }
+}
+
 fn bite(mut s: State, e: Enemy) {
+    if e.target == RANGED { toss(mut s,e); return }
     let k = e.kind
     let amount = STRENGTH[k]
     if e.target != NONE {
@@ -1072,13 +1301,17 @@ fn bite(mut s: State, e: Enemy) {
     if s.player.status != 0 || s.invulnerable > 0 { return }
     let dx = s.player.pos.x-e.x
     let dz = s.player.pos.z-e.z
-    let reach = REACH[k] + 0.28 + (if s.player.pos.y > 0.5 && s.player.air == 0 { 1.4 } else { 0.0 })
-    if mag(dx,dz) > reach || (s.player.air > 0 && s.player.pos.y > HEAD[k]) { return }
-    // A grounded target standing on a low crate is in reach of a swipe.
-    let hand = if s.player.air == 0 { max(HEAD[k], s.player.pos.y+0.05) } else { HEAD[k] }
+    let reach = REACH[k] + 0.28
+    if mag(dx,dz) > reach || s.player.pos.y > HEAD[k]+0.2 { return }
+    // A low crate edge can be swiped. A higher stack requires a lob.
+    let hand = max(HEAD[k], s.player.pos.y+0.05)
     let jaw = point(e.x, hand, e.z)
     let ray = point(dx, s.player.pos.y+1.0-jaw.y, dz)
     if barrier(s, jaw, ray, NONE) < 1.0 { return }
+    hurt(mut s,jaw,k,amount)
+}
+
+fn hurt(mut s: State, source: Point, k: u32, amount: u32) {
     let soak = std.num.min(s.player.shield, amount)
     s.player.shield -= soak
     s.player.hp -= std.num.min(s.player.hp, amount-soak)
@@ -1086,7 +1319,7 @@ fn bite(mut s: State, e: Enemy) {
     if s.player.hp == 0 { s.player.status = 1 }
 
     s.invulnerable = 18
-    note(mut s, HURT, jaw, k, amount)
+    note(mut s, HURT, source, k, amount)
 }
 
 fn target_wall(s: State, e: Enemy) -> u32 {
@@ -1146,11 +1379,14 @@ fn chase(mut s: State, i: u32, mut e: Enemy) {
 
     if e.rest > 0 { return }
     let target = target_wall(s, e)
-    let reach = REACH[k] + (if p.y > 0.5 && s.player.air == 0 { 1.4 } else { 0.0 })
-    if target == NONE && distance > reach { return }
+    if target == NONE && (distance > REACH[k] || p.y > HEAD[k]+0.2) {
+        if s.perched < 30 || distance > 11.0 { return }
+        target = RANGED
+    }
     if target == NONE && !accessible(s, point(e.x,0.5,e.z), p, 0.0) && p.y < 0.5 { return }
-    let tx = if target == NONE { p.x } else { s.walls[target].box.x }
-    let tz = if target == NONE { p.z } else { s.walls[target].box.z }
+    let at_player = target == NONE || target == RANGED
+    let tx = if at_player { p.x } else { s.walls[target].box.x }
+    let tz = if at_player { p.z } else { s.walls[target].box.z }
     let scale = 1.0 / max(0.001, mag(tx-e.x,tz-e.z))
     e.fx = (tx-e.x)*scale
     e.fz = (tz-e.z)*scale
@@ -1175,7 +1411,7 @@ fn horde(mut s: State) {
             if e.swing >= ATTACK_TIME[e.kind] {
                 e.swing = 0
                 e.attack = 0.0
-                e.rest = 19
+                e.rest = if e.target == RANGED { 96 } else { 19 }
             }
         } else {
             e.rest = dec(e.rest)
@@ -1256,6 +1492,8 @@ pub fn tick(mut s: State) {
     collect(mut s)
     weapons(mut s, pressed)
     turrets(mut s)
+    s.perched = if s.floor > 0.5 { std.num.min(s.perched+1,30) } else { 0 }
+    fly_spores(mut s)
     horde(mut s)
     advance(mut s)
     previews(mut s)

@@ -49,6 +49,10 @@ export function audioBus() {
       lastHit=t
       burst(e.type==='crit'?1900:1020,520,.077,.23,false,.025)
     } else if (e.type==='hurt') burst(240,42,.36,.86,true)
+    else if (e.type==='spore') burst(280,1350,.23,.20,true)
+    else if (e.type==='burst') burst(1450,75,.17,.38,true)
+    else if (e.type==='jump'||e.type==='mantle') burst(460,1600,.22,.16,true)
+    else if (e.type==='land'&&e.value>=5) burst(460,72,.13,.36,true)
     else if (e.type==='pulse') { burst(70,250,.55,.78); burst(4700,90,.7,.82,true) }
     else if (e.type==='kill') burst(440,54,.27,.57,true)
     else if (e.type==='upgrade') burst(150,1800,.42,.3)
@@ -200,6 +204,24 @@ export function effects(scene, kit, hero, sim, cover) {
     m.receiveShadow = true
     return m
   })
+  // One batch for the entire volley. A hot core and a pulsing outer rim
+  // make the threat legible even when looking straight into the sky.
+  const spores=pool(scene,new T.IcosahedronGeometry(1,1),new T.ShaderMaterial({
+    vertexShader:`
+      varying float edge;
+      void main(){
+        vec4 v=modelViewMatrix*instanceMatrix*vec4(position,1.);
+        edge=1.-abs(dot(normalize(normalMatrix*normal),normalize(v.xyz)));
+        gl_Position=projectionMatrix*v;
+      }`,
+    fragmentShader:`
+      varying float edge;
+      void main(){
+        vec3 c=mix(vec3(1.,.91,.24),vec3(1.,.035,.012),smoothstep(.015,.29,edge));
+        gl_FragColor=vec4(mix(c,vec3(.32,.005,.13),smoothstep(.25,.73,edge)),1.);
+        #include <colorspace_fragment>
+      }`
+  }),sim.spores.length)
   const gradient = document.createElement('canvas')
   gradient.width = gradient.height = 64
   const g = gradient.getContext('2d')
@@ -249,6 +271,9 @@ export function effects(scene, kit, hero, sim, cover) {
       ray.life=.064
       if (e.value) spray(e,e.kind===2?24:e.headshot?15:6,e.headshot?0xffb524:ray.color,e.kind===2?7:3)
     } else if (e.type==='kill') spray(e,30,0xff5363,6)
+    else if (e.type==='spore') spray(e,8,0xffb336,3)
+    else if (e.type==='burst') spray(e,24,0xff394e,6)
+    else if (e.type==='land' && e.value>5) spray(e,7,0xd5ccb8,1.8)
     else if (e.type==='dash') spray(e,27,0x89f7ff,5)
     else if (e.type==='slash') spray(e,9,0xffce62,4)
     else if (e.type==='build'||e.type==='repair'||e.type==='break'||e.type==='pickup') spray(e,22,0x6fffea,4)
@@ -315,6 +340,14 @@ export function effects(scene, kit, hero, sim, cover) {
     }
     for (const m of items) upload(m)
     temp.rotation.set(0,0,0)
+    spores.count=0
+    for(const s of sim.spores) if(s.active) {
+      temp.position.set(s.x,s.y,s.z)
+      temp.scale.setScalar(.142+.023*Math.sin(time*21+s.x))
+      put(spores)
+      if(dt>0) spray(s,1,0xff574a,1.1)
+    }
+    upload(spores)
     for (const part of parts) if (part.life>0) {
       temp.position.copy(part.pos)
       const length=part.vel.length()
@@ -350,5 +383,9 @@ export function effects(scene, kit, hero, sim, cover) {
     flame.intensity=0
     shockAge=1
   }
+  // Allocate instance colors before compiling. Otherwise the first shot
+  // changes the shader variant even if the material was already visited.
+  sparks.setColorAt(0,dye)
+  rays.setColorAt(0,dye)
   return { event, update, reset }
 }

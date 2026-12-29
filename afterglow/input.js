@@ -55,7 +55,7 @@ export function controls(canvas, pause, playing) {
   addEventListener('keydown', e => {
     if (!playing() || e.metaKey || e.altKey || e.ctrlKey) return
     if (e.code === 'KeyP' || e.code === 'Escape') { pause(); return }
-    if (!/^(Key[WASDFRCQZBTVEXUG]|Arrow\w+|Space|Shift(Left|Right)|Digit[123]|F3)$/.test(e.code)) return
+    if (!/^(Key[WASDFRCQZBTVEXUGH]|Arrow\w+|Space|Shift(Left|Right)|Digit[123]|F3)$/.test(e.code)) return
     e.preventDefault()
     if (!e.repeat) press(e.code)
   })
@@ -123,6 +123,7 @@ export function controls(canvas, pause, playing) {
     state.strafe = x + down('KeyD')-down('KeyA')
     state.sprint = down('ShiftLeft') || down('ShiftRight') || Math.hypot(x,y)>.93
     state.jump = down('Space')
+    state.mantle = down('KeyH')
     state.crouch = down('KeyC')
     state.fire = down('Fire') || down('KeyF')
     state.aim = down('Aim') || down('KeyZ')
