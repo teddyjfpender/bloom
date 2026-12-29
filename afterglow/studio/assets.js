@@ -1,7 +1,7 @@
 import * as T from 'three'
-import { names } from './generate.js'
+import { names, compileStudio } from './generate.js'
 
-function bake(input) {
+function bake(code,input) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
     worker.onerror = e => { worker.terminate(); reject(Error(e.message)) }
@@ -10,12 +10,12 @@ function bake(input) {
       if (data.error) reject(Error(data.error))
       else resolve(data)
     }
-    worker.postMessage(input, input ? [input.triangles.buffer,...input.weapons.map(w=>w.buffer)] : [])
+    worker.postMessage({code,input}, input ? [input.triangles.buffer,...input.weapons.map(w=>w.buffer)] : [])
   })
 }
 
-export function buildAssets() {
-  return bake(null).then(unpack)
+export async function buildAssets(code) {
+  return unpack(await bake(code ?? await compileStudio(),null))
 }
 
 export function unpack(packet) {
@@ -106,8 +106,8 @@ export function weaponFaces(guns) {
   })
 }
 
-export async function bakeStation(scene,guns) {
-  const data = await bake({triangles:collectTriangles(scene),weapons:weaponFaces(guns)})
+export async function bakeStation(scene,guns,code) {
+  const data = await bake(code ?? await compileStudio(),{triangles:collectTriangles(scene),weapons:weaponFaces(guns)})
   const transfer = new T.DataTexture(data.transfer,256,256)
   transfer.magFilter = transfer.minFilter = T.LinearFilter
   transfer.needsUpdate = true

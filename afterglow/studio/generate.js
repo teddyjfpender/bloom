@@ -3,10 +3,23 @@ export const names = ['flower', 'vent', 'pack', 'turret', 'barrier', 'ammo', 'he
 const words = 196608, indexCapacity = 294912
 const bytes = (2 + words + indexCapacity) * 4
 
-export async function generate(code) {
-  const { instance } = await WebAssembly.instantiate(code)
-  const e = instance.exports
+// Compile once per page. Workers receive a structured clone of the compiled
+// module, never a shared heap. Node tests also accept uncompiled bytes.
+export async function compileStudio() {
+  const response = await fetch(new URL('./studio.wasm',import.meta.url))
+  if (!response.ok) throw Error('Could not load studio.wasm')
+  return WebAssembly.compile(await response.arrayBuffer())
+}
+
+export async function instantiate(code) {
+  const result=await WebAssembly.instantiate(code)
+  const e=(result.instance || result).exports
   e.__wasm_call_ctors?.()
+  return e
+}
+
+export async function generate(code) {
+  const e = await instantiate(code)
   const base = e.blood_alloc(bytes, 16)
   if (!base) throw Error('Could not allocate Bloodshot mesh buffer')
   const start = base + 8, indexStart = start + words * 4
@@ -37,9 +50,7 @@ export async function generate(code) {
 // Scratch layout matches light.blood. Process 6,553 triangles at a time so
 // a large station never requires resizing the ABI packet in a wasm call.
 export async function gather(code, triangles, weapons=[]) {
-  const { instance } = await WebAssembly.instantiate(code)
-  const e = instance.exports
-  e.__wasm_call_ctors?.()
+  const e = await instantiate(code)
   const base = e.blood_alloc(bytes, 16)
   if (!base) throw Error('Could not allocate lighting chart')
   const stream = new Float32Array(e.memory.buffer, base+8+131072*4,65530)
@@ -71,9 +82,7 @@ export async function traceProbes(code, triangles) {
   if (triangles.length > capacity || triangles.length % 10 || !triangles.every(Number.isFinite)) {
     throw Error('Invalid probe geometry')
   }
-  const { instance } = await WebAssembly.instantiate(code)
-  const e = instance.exports
-  e.__wasm_call_ctors?.()
+  const e = await instantiate(code)
   const mirrorBytes = 128 * 64 * 15 * 4
   const size = capacity * 4 + 2 * volume + mirrorBytes
   const base = e.blood_alloc(size, 16)

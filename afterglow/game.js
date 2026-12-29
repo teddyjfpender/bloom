@@ -2,6 +2,7 @@ import { createView, shoulderCamera, colorPipeline } from './render.js'
 import { createArena, cover } from './arena.js'
 import { createHero, createEnemy } from './actors.js'
 import { buildAssets,bakeStation } from './studio/assets.js'
+import { compileStudio } from './studio/generate.js'
 import { createSim } from './sim/sim.js'
 import { controls } from './input.js'
 import { createHud } from './hud.js'
@@ -32,13 +33,14 @@ function record(score) {
 }
 
 async function run() {
-  const [kit,sim] = await Promise.all([buildAssets(),createSim(cover)])
+  const studio=compileStudio()
+  const [kit,sim,code] = await Promise.all([studio.then(buildAssets),createSim(cover),studio])
   const canvas=el('world')
   const view=createView(canvas,kit)
   const { scene, camera }=view
   const arena=createArena(scene,kit)
   const hero=createHero()
-  const chart=bakeStation(scene,hero.guns)
+  const chart=bakeStation(scene,hero.guns,code)
   view.freeze()
   hero.pack.add(kit.pack)
   scene.add(hero.root)

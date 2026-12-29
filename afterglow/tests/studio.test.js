@@ -9,7 +9,7 @@ const code = readFileSync(new URL('../studio/studio.wasm', import.meta.url))
 test('Bloodshot produces deterministic, self-contained indexed assets and four noise channels', async () => {
   assert.deepEqual(WebAssembly.Module.imports(new WebAssembly.Module(code)), [])
   const data = await generate(code)
-  assert.deepEqual(data, await generate(code))
+  assert.deepEqual(data, await generate(await WebAssembly.compile(code)))
   const kit = unpack(data)
   for (const name of names) {
     const { geometry: g } = kit[name]
