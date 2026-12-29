@@ -56,15 +56,59 @@ class Batch {
     geo.setIndex(this.index)
     const mesh = new T.Mesh(geo, material)
     mesh.castShadow = mesh.receiveShadow = shadows
-    // Flat detailing contributes no useful silhouette at shadow-map scale.
-    // Keep a contiguous prefix of the real mesh for the light pass.
-    const silhouette = this.shadowCount
-    if (silhouette) {
-      mesh.onBeforeShadow = () => geo.setDrawRange(0,silhouette)
-      mesh.onAfterShadow = () => geo.setDrawRange(0,Infinity)
-    }
     parent.add(mesh)
     return mesh
+  }
+}
+
+// Sort each belt of non-shadowing scenery once by bearing. A second copy of just
+// the indices lets a draw wrap through north. Cull the longest hidden arc,
+// retaining every triangle whose bounds touch the frustum, even at the seam.
+function cullRing(mesh,padding=1.6) {
+  if (!mesh) return
+  const geometry=mesh.geometry, {index,attributes:{position}}=geometry
+  const count=32
+  const sectors=Array.from({length:count},()=>({bounds:new T.Box3(),indices:[]}))
+  const p=vec()
+  for (let i=0;i<index.count;i+=3) {
+    p.fromBufferAttribute(position,index.getX(i))
+    const sector=sectors[Math.floor(count*(.5+Math.atan2(p.x,p.z)/TAU))%count]
+    for (let j=i;j<i+3;j++) {
+      const k=index.getX(j)
+      sector.indices.push(k)
+      sector.bounds.expandByPoint(p.fromBufferAttribute(position,k))
+    }
+  }
+  const length=index.count
+  const IndexArray=index.array.constructor
+  const ordered=new IndexArray(length*2)
+  const bounds=[], offset=[0]
+  let start=0
+  for (const sector of sectors) {
+    ordered.set(sector.indices,start)
+    start+=sector.indices.length
+    offset.push(start)
+    bounds.push(sector.bounds.expandByScalar(padding)) // wind sway at the canopy
+  }
+  ordered.copyWithin(length,0,length)
+  geometry.setIndex(new T.BufferAttribute(ordered,1))
+  const clip=new T.Matrix4(), frustum=new T.Frustum()
+  geometry.setDrawRange(0,length)
+  mesh.onBeforeRender=(_renderer,_scene,camera)=>{
+    clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(clip)
+    let first=-1, last=-1, skip=0, begin=0
+    for (let i=0;i<count;i++) {
+      if (!frustum.intersectsBox(bounds[i])) continue
+      if (first===-1) first=i
+      const gap=offset[i]-offset[last+1]
+      if (gap>skip) { begin=offset[i]; skip=gap }
+      last=i
+    }
+    if (first<0) return geometry.setDrawRange(0,0)
+    const seam=length-offset[last+1]+offset[first]
+    if (seam>skip) { begin=offset[first]; skip=seam }
+    geometry.setDrawRange(begin,length-skip)
   }
 }
 
@@ -82,9 +126,73 @@ function paint(ctx) {
   return tex
 }
 
+// Map one field onto both the soil and the geometry. Windblown seed collects
+// at the retaining wall and in the lee of each planter. Keep the runway open.
+function meadow(weather) {
+  const cells=256, pixels=weather?.image?.data
+  const mask=canvas(cells), soil=mask.createImageData(cells,cells)
+  const field=new Float32Array(cells*cells)
+  const clamp=x=>Math.min(1,Math.max(0,x))
+  for (let i=0;i<field.length;i++) {
+    const u=i%cells,v=i>>8,x=(u+.5)*50/cells-25,z=(v+.5)*50/cells-25
+    const a=Math.abs(x), b=Math.abs(z)
+    if (a<4.85 && b<20) continue
+    let distance=25-Math.max(a,b)
+    for (const [cx,cz,w,d] of cover) {
+      distance=Math.min(distance,Math.max(Math.abs(cx-x)-w*.5,Math.abs(cz-z)-d*.5))
+    }
+    if (distance<-.02) continue
+    // Two octaves of the Bloodshot field, plus sub-cell aggregate for gravel.
+    const p=4*((u*2&255)+256*(v*2&255)), q=4*((u*7&255)+256*(v*7&255))
+    const patch=pixels ? pixels[p]/255-.5 : Math.sin(x*1.2+z*.7)*.17
+    const detail=pixels ? pixels[q+1]/255-.5 : Math.sin(z*2.5+x)*.13
+    const grain=pixels ? pixels[q+3]/255-.5 : 0
+    const band=Math.sin(z*.88+x*.45+3*patch)*.09+.085*Math.sin(x*1.27-z*.4)
+    const edge=clamp((Math.max(a,b)-19)*.26)
+    const shelter=clamp(1-distance*.59)
+    const margin=clamp((Math.max(a,b-16)-4.85)*.69)
+    const density=clamp(.10+1.77*patch+.51*detail+edge*.44+band+.86*shelter)*margin
+    field[i]=density
+    const fleck=grain*17+detail*56
+    soil.data[i*4]=98+fleck+35*patch-density*19
+    soil.data[i*4+1]=137+fleck+78*patch-density*13
+    soil.data[i*4+2]=72+fleck+16*patch
+    soil.data[i*4+3]=clamp((density+grain*.18)*3.4)*254*margin
+  }
+  mask.putImageData(soil,0,0)
+  return {
+    soil:mask.canvas,
+    sample(x,z) {
+      return field[Math.floor((x+25)*cells/50)+cells*Math.floor((z+25)*cells/50)]
+    },
+  }
+}
+
+// The broad weathering is fixed. Composite Bloodshot's field here so the
+// pavement shader can spend its runtime texture reads on wet reflections.
+function patina(ctx,weather) {
+  const values=weather?.image?.data
+  if (!values) return
+  const n=1024, layer=canvas(n), pixels=layer.createImageData(n,n)
+  for (let i=0;i<n*n;i++) {
+    const x=i%n, y=i>>10
+    const f=4*(((x*7>>2)&255)+256*((y*7>>2)&255))
+    const m=4*(((x>>1)&255)+256*((y>>1)&255))
+    const light=156-.14*values[m]-.067*values[f+1]+.094*(values[f+3]-128)
+    const value=light-Math.max(0,Math.min(18,values[f+2]-182))
+    pixels.data[4*i]=pixels.data[4*i+1]=pixels.data[4*i+2]=value
+    pixels.data[4*i+3]=255
+  }
+  layer.putImageData(pixels,0,0)
+  ctx.save()
+  ctx.globalCompositeOperation='soft-light'
+  ctx.drawImage(layer.canvas,-25,-25,50,50)
+  ctx.restore()
+}
+
 // The entire courtyard, including baked contact shadows, is one texture. Painting
 // in metres keeps engineering marks and shadows registered with collision.
-function courtyard(rand, weather) {
+function courtyard(rand, growth) {
   const ctx = canvas(2048)
   const density = ctx.canvas.width / 50
   ctx.translate(1024,1024)
@@ -109,32 +217,23 @@ function courtyard(rand, weather) {
       fill(x+a,z+b,.06,.06,'#897e78')
     }
   }
-  // Threshold the same periodic field used for grit and weather. This low
-  // resolution mask is composited once and doesn't add a grass draw pass.
-  const channels = weather?.image.data
-  if (channels) {
-    const n=512, moss=canvas(n), stamp=moss.createImageData(n,n)
-    for (let i=0;i<n*n;i++) {
-      const x=i%n, y=Math.floor(i/n)
-      const a=Math.abs(x-n/2)*50/n, b=Math.abs(y-n/2)*50/n
-      if (a < 4.8) continue
-      const p=4*((x&255)+256*(y&255))
-      const q=4*(((x*3)&255)+256*((y*3)&255))
-      const edge=T.MathUtils.clamp((Math.max(a,b)-16)*.033,0,.21)
-      const patch=channels[p]/255 + channels[q+1]/690 + edge + .08
-      const margin=T.MathUtils.clamp((a-4.8)*.3,0,1)
-      const mix=T.MathUtils.clamp((patch-.68)*8,0,1)
-      stamp.data[i*4]=89+channels[q+2]*.19+mix*16
-      stamp.data[i*4+1]=119+channels[p+1]*.22+mix*21
-      stamp.data[i*4+2]=56+channels[p]*.19
-      stamp.data[i*4+3]=T.MathUtils.clamp((patch-.59)*8,0,1)*margin*250
-    }
-    moss.putImageData(stamp,0,0)
-    ctx.drawImage(moss.canvas,-25,-25,50,50)
-  }
+  ctx.drawImage(growth.soil,-25,-25,50,50)
   // Runway inlays, service tracks, landing zone and radial locking plates.
   for (const side of [-1,1]) {
     const x = side*4.3
+    // Catch basins, hinged grates and slotted cable covers on the service side.
+    for (const z of [-15.8,-8,8,15.8]) {
+      const centre=x+side*.98
+      fill(centre-.46,z-.85,.92,1.7,'#6d6562')
+      fill(centre-.42,z-.81,.84,1.62,'#dbbc8f')
+      fill(centre-.39,z-.78,.78,1.56,'#475060')
+      for (let i=0;i<11;i++) {
+        fill(centre-.32,z-.69+.128*i,.64,.091,'#252739')
+        fill(centre-.32,z-.69+.128*i,.64,.024,'#c8c6b5')
+      }
+      for (const end of [-1,1]) fill(centre-.21,z+.76*end-.034,.42,.068,'#ffb23a')
+      fill(centre-.026,z-.76,.052,1.52,'#958774')
+    }
     fill(x-.32,-25,.64,50,'#39323a')
     fill(x-.285,-25,.57,50,'#ffbd59')
     fill(x-.246,-25,.492,50,'#373137')
@@ -197,40 +296,105 @@ function courtyard(rand, weather) {
   return paint(ctx)
 }
 
+// In the labs, painted silhouettes sit behind the reflected strip of sea.
+// The sun and horizon are view dependent. Keep the panes opaque, like the
+// dome, so the station never needs a second draw of the landscape.
 function glazing(rand) {
   const ctx=canvas(1024,256)
   const gradient=ctx.createLinearGradient(0,0,0,256)
-  gradient.addColorStop(0,'#15648b')
-  gradient.addColorStop(.16,'#2685a0')
-  gradient.addColorStop(.57,'#9ff7df')
-  gradient.addColorStop(.62,'#62bbbc')
-  gradient.addColorStop(1,'#1b5268')
+  gradient.addColorStop(0,'#0f3246')
+  gradient.addColorStop(.33,'#117580')
+  gradient.addColorStop(.71,'#68b5a8')
+  gradient.addColorStop(1,'#15304b')
   ctx.fillStyle=gradient
   ctx.fillRect(0,0,1024,256)
-  for (let i=0;i<44;i++) {
-    ctx.fillStyle='#ffecca30'
-    ctx.beginPath()
-    ctx.ellipse(rand()*1024,rand()*66+60,rand()*72+16,rand()*12+4,0,0,TAU)
-    ctx.fill()
+  for (let i=0;i<16;i++) {
+    const x=rand()*1024,y=61+rand()*76
+    const light=ctx.createRadialGradient(x,y,6,x,y,66)
+    light.addColorStop(0,'#acfff969')
+    light.addColorStop(1,'#008ed300')
+    ctx.fillStyle=light
+    ctx.fillRect(x-66,y-66,132,132)
   }
-  for (let i=0;i<3;i++) {
-    ctx.fillStyle=['#327f8f99','#256e82aa','#103654bd'][i]
-    ctx.beginPath()
-    ctx.moveTo(0,256)
-    for (let x=0;x<1070;x+=36) {
-      ctx.lineTo(x,132+31*i+Math.cos(x*.012+i*4)*35+rand()*31)
+  function equipment(x,y,w,h,c) {
+    ctx.fillStyle=c
+    ctx.fillRect(x,y,w,h)
+  }
+  // Hydroponic racks and backlit specimens behind the glass.
+  for (let row=0;row<2;row++) {
+    const colour=row?'#0e3142':'#226673'
+    for (let i=0;i<36;i++) {
+      const x=rand()*1024,h=52+rand()*112-row*28
+      equipment(x,214-h,4,h,colour)
+      for (let j=0;j<11;j++) {
+        const dir=j%2?1:-1
+        ctx.beginPath()
+        ctx.ellipse(x+dir*(6+rand()*12),218-h+j*h*.084,9+rand()*23,4+rand()*6,dir*(.91-.066*j),0,TAU)
+        ctx.fillStyle=colour
+        ctx.fill()
+      }
     }
-    ctx.lineTo(1024,256)
-    ctx.fill()
+    for (let i=0;i<8;i++) {
+      const x=8+128*i,y=156+24*row
+      equipment(x,0,4,216,colour)
+      equipment(x-52,y+11,119,5,colour)
+      equipment(x-52,y+61,122,12,colour)
+      if (!row) continue
+      equipment(x+16,y+32,94,21,'#17455b')
+      equipment(x+21,y+34,74,3,'#60c7c5')
+      equipment(x+84,y+43,13,3,'#ffe59b')
+      equipment(x+102,y+43,3,3,'#f89a81')
+    }
   }
-  ctx.transform(1,0,-.39,1,0,0)
-  for (let x=40;x<1024;x+=220+rand()*170) {
-    ctx.fillStyle='#ccfffa33'
-    ctx.fillRect(x,0,35,256)
-    ctx.fillRect(x+50,0,11,256)
-    ctx.fillRect(x+80,0,84,256)
+  for (let i=0;i<6;i++) {
+    const x=86+169*i
+    equipment(x-41,8,3,35,'#0d3649')
+    equipment(x+41,8,3,35,'#0d3649')
+    equipment(x-59,38,120,7,'#0b2e41')
+    equipment(x-55,45,108,4,'#fff9cd')
+    equipment(x-44,50,88,8,'#e8ffa542')
   }
-  return new T.MeshBasicMaterial({map:paint(ctx)})
+  const sky=ctx.createLinearGradient(0,0,0,256)
+  sky.addColorStop(0,'#00427230')
+  sky.addColorStop(.6,'#72f0fe69')
+  sky.addColorStop(.78,'#5bb5d93c')
+  sky.addColorStop(1,'#0c304895')
+  ctx.fillStyle=sky
+  ctx.fillRect(0,0,1024,256)
+  ctx.transform(1,0,-.37,1,0,0)
+  for (let x=34;x<1100;x+=108+rand()*104) {
+    equipment(x,0,18,256,'#ddffff26')
+    equipment(x+28,0,6,256,'#ddffff1e')
+    equipment(x+41,0,47+rand()*77,256,'#c3ffff1a')
+  }
+  return ctx.canvas
+}
+
+function glassMaterial(lab,dome) {
+  const ctx=canvas(1024,768)
+  ctx.drawImage(lab,0,0)
+  ctx.drawImage(dome,0,256,1024,512)
+  const m=new T.MeshBasicMaterial({map:paint(ctx),vertexColors:true})
+  m.onBeforeCompile=shader=>{
+    const varying='varying vec3 glassRay, glassNormal;\n'
+    shader.vertexShader=varying+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      glassNormal = normal;
+      glassRay = cameraPosition - position;
+    `)
+    shader.fragmentShader=varying+shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      vec3 eye=normalize(glassRay), n=normalize(glassNormal);
+      vec3 ray=reflect(-eye,n);
+      float rim=1.-max(0.,dot(eye,n));
+      float sky=smoothstep(-.12,.47,ray.y);
+      float sparkle=max(0.,dot(ray,vec3(-.406,.382,-.83)));
+      vec3 hue=mix(vec3(.15,.55,.56),vec3(.05,.32,.61),sky);
+      diffuseColor.rgb+=hue*(.11+.46*rim*rim+.19*sky);
+      diffuseColor.rgb+=vec3(1.,.63,.29)*pow(sparkle,38.);
+    `)
+  }
+  return m
 }
 
 // Field signage and mechanical insets share one draw. Inset the samples to
@@ -494,7 +658,7 @@ function hothouse(rand) {
     ctx.ellipse(rand()*856,rand()*85+20,rand()*65+12,rand()*12+5,0,0,TAU)
     ctx.fill()
   }
-  return paint(ctx)
+  return ctx.canvas
 }
 
 // Painted once into an atlas with gutters. The fronds have a curved surface,
@@ -535,6 +699,42 @@ function nursery() {
     ctx.arc(x,y,w*.36,0,TAU)
     ctx.fill()
   }
+  // Paint crowns from overlapping clusters. Work down the tree so each bough
+  // has its own band of sunlit tips over a deep, cool pocket of shade.
+  function crown(id) {
+    const palette=[
+      ['#17544e','#216b4b','#31864f','#609e42','#8fc347','#c6db63'],
+      ['#113d51','#155c5a','#18745a','#258e63','#5db567','#abd975'],
+      ['#602744','#91344c','#c83649','#ff6647','#ff985d','#ffcc85'],
+      ['#8d3956','#bf3868','#e95273','#ff7581','#ff9894','#ffd4a5'],
+    ][id-8]
+    function dab(x,y,w,h,rad,c) {
+      ctx.fillStyle=palette[c]
+      ctx.beginPath()
+      ctx.ellipse(x,y,w,h,rad,0,TAU)
+      ctx.fill()
+    }
+    for (let i=0;i<24;i++) {
+      const a=2.4*i,d=71*Math.sqrt(r())
+      dab(128+Math.cos(a)*d,137+Math.sin(a)*d,38,32,a,0)
+    }
+    const clusters=[]
+    for (let i=0;i<27;i++) {
+      const a=2.4*i,d=(i<11?63+r()*14:66*r())
+      clusters.push([124+Math.cos(a)*d*1.09,133+Math.sin(a)*d,24+19*r()])
+    }
+    clusters.sort((a,b)=>a[1]-b[1])
+    for (const [x,y,size] of clusters) {
+      const light=y<108?3:y<153?2:1
+      dab(x,y,size,size*.69,.08,light-1)
+      for (let j=0;j<43;j++) {
+        const a=2.4*j,d=Math.sqrt(r())
+        const u=Math.cos(a)*d,v=Math.sin(a)*d
+        const value=Math.max(0,Math.min(5,light+Math.floor(.8-.98*v+.64*r()-u*.83)))
+        dab(x+u*size,y+v*size*.81,5+r()*8,3+r()*4,u*.63+.21,v>0 && j%4 && value?value-1:value)
+      }
+    }
+  }
   for (let id=0;id<16;id++) {
     ctx.save()
     ctx.translate(256*(id%4),256*Math.floor(id/4))
@@ -542,23 +742,40 @@ function nursery() {
     ctx.rect(4,4,248,248)
     ctx.clip()
     if (id<4) {
-      for (let j=0;j<57;j++) {
-        const x=12+r()*232,y=243+r()*14,k=j/57
-        const dx=(x-128)*.45+73*r()-36
-        const h=(.45+.55*r())*(158-41*k-Math.abs(x-128)*.11)
-        leaf(x,y,dx,-h,7+r()*17,k<.5?'#76b644':'#338955',k<.66?'#c5e765':'#81bf45')
+      // Low blue-green undergrowth, taller grasses and the occasional helix
+      // of buds use the same tapered silhouette so each card melts into turf.
+      const drift=id===2?-1:1
+      for (let j=0;j<102;j++) {
+        const x=16+224*r(), y=254
+        const edge=Math.sin((x-15)*PI/226)
+        const wave=.63+.15*Math.cos(x*.056+id)+.22*edge
+        const h=(56+120*r())*wave*Math.sqrt(edge)*(1-j*.004)
+        const lean=(9+21*Math.sin(x*.033)+19*r())*drift
+        const w=(3.4+r()*5)*edge
+        const g=ctx.createLinearGradient(0,255,0,255-h)
+        g.addColorStop(0,'#2c684e')
+        g.addColorStop(.49,j<58?'#579548':'#468350')
+        g.addColorStop(1,j<48?'#c5dd70':j%3?'#92b74f':'#64ac71')
+        ctx.beginPath()
+        ctx.moveTo(x-w*.6,y)
+        ctx.quadraticCurveTo(x+lean*.14,y-h*.72,x+lean,y-h)
+        ctx.quadraticCurveTo(x+lean*.09+w,y-h*.63,x+w*.6,y)
+        ctx.fillStyle=g
+        ctx.fill()
       }
-      if (id%2) for (let j=0;j<5;j++) {
-        const x=48+r()*160,y=45+r()*119
-        leaf(123,252,x-123,y-252,6,'#57954a')
-        bud(x,y,10+8*r(),id===1?'#ffd648':'#fffedb')
+      if (id%2) for (let j=0;j<7;j++) {
+        const x=67+r()*116,y=42+r()*99
+        const base=x-19+r()*49
+        leaf(base,252,x-base,y-252,4,'#94b049')
+        leaf(x,147,j%2?29:-23,-27,13,'#5e9e48','#a6bf51')
+        bud(x,y,11+10*r(),id===1?'#ffad41':j%2?'#fff4da':'#ff7954')
       }
     } else if (id===7 || id===12) {
       for (let j=0;j<33;j++) for (const s of [-1,1]) {
         const y=13+j*6.56, spread=(.34+.66*Math.sin(y*.012))*107
-        const length=spread*(r()<.13?.58:.9+r()*.1)
-        leaf(128,y,s*length,42-y*.14,15+r()*7,
-          id===7?'#80bc66':'#53b58e',j%5?'#afdc87':'#d4ec8f')
+        const length=spread*(r()<.22?.43:.79+r()*.21)
+        leaf(128,y,s*length,51-y*.15,10+r()*7,
+          id===7?'#408349':'#188364',j%5?'#8dc760':'#c6de6e')
       }
       leaf(128,4,0,247,11,'#a3c56d','#ffe69e')
     } else if (id===6) {
@@ -570,14 +787,7 @@ function nursery() {
         }
       }
     } else if (id>=8 && id<12) {
-      for (let j=0;j<131;j++) {
-        const a=r()*TAU,b=Math.sqrt(r())
-        const x=127+Math.cos(a)*93*b,y=139+Math.sin(a)*84*b
-        const upper=y<114 || r()<.17
-        leaf(x,y,Math.cos(a)*(22+r()*16),Math.sin(a)*31-12,25+r()*13,
-          upper?'#418b46':'#146457',upper?'#acda59':'#4eaa69')
-        if (id===11 && j%6===0) bud(x,y,12,'#ff7b46')
-      }
+      crown(id)
     } else {
       for (let j=0;j<19;j++) {
         const a=(j-9)*.145
@@ -607,11 +817,9 @@ export function createArena(scene, assets={}) {
   const luminous = new T.MeshBasicMaterial({vertexColors:true})
   const plants = { map:nursery(),side:T.DoubleSide,alphaTest:.37 }
   const foliage = new T.MeshLambertMaterial({...plants,vertexColors:true})
-  // Wind displaces tips only. Using the same vertex deformation when casting
-  // shadows keeps highlights and silhouettes in step with the swaying leaves.
+  // Wind displaces tips only. The static light map captures the resting pose.
   const breeze = {value:0}
-  const leafDepth = new T.MeshDepthMaterial({...plants,depthPacking:T.RGBADepthPacking})
-  foliage.onBeforeCompile = leafDepth.onBeforeCompile = shader => {
+  foliage.onBeforeCompile = shader => {
     shader.uniforms.breeze = breeze
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(.36,.33,.17);')
@@ -625,6 +833,9 @@ export function createArena(scene, assets={}) {
       `)
   }
   const unit = new T.BoxGeometry()
+  // Thin flush details have no exposed back or side faces. Keep the depth
+  // on rails, posts and anything which changes a silhouette.
+  const facePlate=new T.PlaneGeometry()
   const boulder = new T.IcosahedronGeometry(1,0)
   // Keep broad, faceted planes on the cliffs, but soften the terminator
   // enough to read the rounded mass from across the bay.
@@ -643,10 +854,13 @@ export function createArena(scene, assets={}) {
   let leaves = new Batch()
   function finishLeaves(shadows=false) {
     const mesh = leaves.finish(scene,foliage,shadows)
-    if (mesh && shadows) mesh.customDepthMaterial = leafDepth
     leaves = new Batch()
+    return mesh
   }
   const rotation = (x,y,z) => new T.Quaternion().setFromEuler(new T.Euler(x,y,z))
+  function plate(x,y,z,w,h,c,rot=identity) {
+    batch.add(facePlate,c,vec(x,y,z),vec(w,h,1),rot)
+  }
   function box(x,y,z,w,h,d,c,bevel=0,rot=identity) {
     if (!bevel) return batch.add(unit,c,vec(x,y,z),vec(w,h,d),rot)
     const key = [w,h,d,bevel].join('/')
@@ -656,9 +870,9 @@ export function createArena(scene, assets={}) {
   function rock(x,y,z,w,h,d,c) {
     batch.add(boulder,c,vec(x,y,z),vec(w,h,d),rotation(rand()*.35,rand()*TAU,rand()*.25))
   }
-  function rod(a,b,r,c,n=7,taper=1,group=batch) {
-    const key = n + '/' + taper
-    if (!tubes.has(key)) tubes.set(key,new T.CylinderGeometry(taper,1,1,n,1,n<=5))
+  function rod(a,b,r,c,n=7,taper=1,group=batch,open=n<=7) {
+    const key = n + '/' + taper + '/' + open
+    if (!tubes.has(key)) tubes.set(key,new T.CylinderGeometry(taper,1,1,n,1,open))
     const v = b.clone().sub(a)
     const q = new T.Quaternion().setFromUnitVectors(up,v.clone().normalize())
     group.add(tubes.get(key),c,a.clone().lerp(b,.5),vec(r,v.length(),r),q)
@@ -668,30 +882,28 @@ export function createArena(scene, assets={}) {
     batch = new Batch()
     return mesh
   }
-  const floorMap = courtyard(rand,assets.weather)
+  seed=9204
+  const growth=meadow(assets.weather)
+  const floorMap = courtyard(rand,growth)
   const floor = new T.Mesh(new T.PlaneGeometry(50,50),
     new T.MeshStandardMaterial({map:floorMap,roughness:.84}))
   const turf = floorMap.image.getContext('2d')
-  const imprint = canvas(64)
-  const umbra = imprint.createRadialGradient(32,32,0,32,32,32)
-  umbra.addColorStop(0,'#162b18a4')
-  umbra.addColorStop(.41,'#2b4b1483')
-  umbra.addColorStop(1,'#365b1000')
+  // The low leaves are painted into the same courtyard texture. They continue
+  // past the ribbons, which keeps the grass rooted even at a grazing angle.
+  const imprint = canvas(96)
+  const umbra = imprint.createRadialGradient(48,48,1,48,48,48)
+  umbra.addColorStop(0,'#376d3dee')
+  umbra.addColorStop(.49,'#558346ac')
+  umbra.addColorStop(1,'#6d7d3a00')
   imprint.fillStyle=umbra
-  imprint.fillRect(0,0,64,64)
-  // Layer Bloodshot's periodic cellular wear and grain over the broad painted
-  // marks. Mipmaps take out subpixel grit at grazing angles and at distance.
-  if (assets.weather) floor.material.onBeforeCompile = shader => {
-    shader.uniforms.weather = {value:assets.weather}
-    shader.fragmentShader = 'uniform sampler2D weather;\n' + shader.fragmentShader
-      .replace('#include <map_fragment>', `
-        #include <map_fragment>
-        vec4 fleck = texture2D(weather, vMapUv * 7.);
-        vec4 patina = texture2D(weather, vMapUv * 2.);
-        float wear = (.54 - patina.r) + (.5 - fleck.g) * .54;
-        diffuseColor.rgb *= 1. + wear * .32 + (fleck.a - .5) * .17;
-        diffuseColor.rgb *= 1. - smoothstep(.71, .81, fleck.b) * .13;
-      `)
+  imprint.fillRect(0,0,96,96)
+  for (let i=0;i<216;i++) {
+    const theta=i*2.4,r=Math.sqrt(i)*3
+    const x=48+Math.cos(theta)*r,y=48+Math.sin(theta)*r
+    imprint.fillStyle=['#336436ac','#738d39bf','#8db74e93','#236e4a7d'][i%4]
+    imprint.beginPath()
+    imprint.ellipse(x,y,2+rand()*4,1+rand(),theta*.8,0,TAU)
+    imprint.fill()
   }
   floor.name = 'courtyard'
   floor.rotation.x = -PI/2
@@ -713,36 +925,45 @@ export function createArena(scene, assets={}) {
   function rooted(x,y,z,w,h,a,id,lean=0) {
     const dx=Math.cos(a), dz=Math.sin(a)
     const i=leaves.position.length/3
-    const hanging=id===6
-    for (let j=0;j<4;j++) {
-      const s=j%2===0?-1:1, t=j>>1, l=(hanging?1-t:t)
-      leaves.position.push(x+s*dx*w*.5-lean*dz*l,y+h*t,z+s*dz*w*.5+lean*dx*l)
-      leaves.normal.push(s*dx*.43,.9,s*dz*.43)
-      leaves.flex.push(l*h*.104)
-      const k=id<4?.69+t*.57:hanging?.54-l*.1:.28+.42*t
-      leaves.color.push(k,k*.94,k*1.18)
-      leaves.uv.push(((id%4)+.02+.96*(j%2))/4,1-((id>>2)+.02+.96*(1-t))/4)
+    const hanging=id===6, canopy=id>=8 && id<12
+    const segments=canopy && w>3 && Math.hypot(x,z)<63 ? 2 : 1
+    for (let j=0;j<=segments;j++) {
+      const s=2*j/segments-1
+      for (let t=0;t<=1;t++) {
+        const l=hanging?1-t:t
+        const bend=lean*l+(segments===2 && !s?w*.18:0)
+        leaves.position.push(x+s*dx*w*.5-bend*dz,y+h*t,z+s*dz*w*.5+bend*dx)
+        leaves.normal.push(s*dx*.43,.9,s*dz*.43)
+        leaves.flex.push(l*h*.104)
+        const k = hanging ? .54-l*.1 : canopy ? .33+.49*t : .28+.42*t
+        leaves.color.push(k,k*.94,k*1.18)
+        leaves.uv.push(((id%4)+.5+.48*s)/4,1-((id>>2)+.02+.96*(1-t))/4)
+      }
+      if (j<segments) {
+        const v=i+j*2
+        leaves.index.push(v,v+2,v+1,v+1,v+2,v+3)
+      }
     }
-    leaves.index.push(i,i+1,i+2,i+2,i+1,i+3)
   }
   // One continuous bowed ribbon for each rachis. Leaflets split and sway
   // along its length without having to build a separate joint per leaflet.
   function palm(x,y,z,h) {
     const a=rand()*TAU
+    const steps=Math.hypot(x,z)>35?3:5
     let p=vec(x,y,z)
-    for (let i=1;i<=8;i++) {
-      const t=i/8, lean=(t-.34*t*t)*h*.39
+    for (let i=1;i<=7;i++) {
+      const t=i/7, lean=(t-.34*t*t)*h*.39
       const next=vec(x+Math.sin(a)*lean,y+h*t,z+Math.cos(a)*lean)
-      rod(p,next,h*(.038-.018*t),i%2?0x9c543b:0xc1814f,6,.82)
+      rod(p,next,h*(.057-.03*t),i%2?0x87433a:0xaf774e,5,.82)
       p=next
     }
     rock(p.x,p.y,p.z,.46,.54,.46,0x4c7544)
     for (let i=0;i<12;i++) {
-      const angle=i*2.4+a, r=h*(.31+rand()*.13), dx=Math.cos(angle), dz=Math.sin(angle)
+      const angle=i*2.4+a, r=h*(.35+rand()*.14), dx=Math.cos(angle), dz=Math.sin(angle)
       const start=leaves.position.length/3,id=i%3===0?12:7
-      const rise=(i/12-.57)*h*.57
-      for (let j=0;j<=5;j++) {
-        const t=j/5, w=r*(.18+.028*Math.sin(i))
+      const rise=(i/12-.54)*h*.62
+      for (let j=0;j<=steps;j++) {
+        const t=j/steps, w=r*(.27+.037*Math.sin(i))
         for (const s of [-1,1]) {
           leaves.position.push(p.x+r*t*dx-dz*w*s,p.y+rise*t+1.31*r*t*(1-t),p.z+r*t*dz+dx*w*s)
           const normal=vec(-(rise/r+1.31*(1-2*t))*dx-s*dz*.4,1,-(rise/r+1.31*(1-2*t))*dz+s*dx*.4).normalize()
@@ -753,20 +974,41 @@ export function createArena(scene, assets={}) {
           leaves.flex.push(t*t*h*.037)
         }
         const v=start+2*j
-        if (j<5) leaves.index.push(v,v+1,v+2,v+1,v+3,v+2)
+        if (j<steps) leaves.index.push(v,v+1,v+2,v+1,v+3,v+2)
       }
     }
   }
   function shrub(x,y,z,r,id=4) {
     for (let j=0;j<3;j++) rooted(x,y,z,r*2.1,r*1.37,j*1.049+x,id,r*.32)
   }
-  function grass(x,z,scale) {
-    const h=(.112+.24*rand())*scale
-    const id=rand()>.82?1:rand()>.88?3:0
-    const angle=x*2.4+z
-    turf.drawImage(imprint.canvas,x-h*1.04,z-h*.92,h*2.08,h*1.84)
-    rooted(x,-.016,z,h*2.15,h,angle,id,h*.17)
-    rooted(x,-.016,z,h*1.56,h*.84,angle+PI*.5,2,h*.09)
+  // Scatter ribbons along a jittered grid, keeping the height and coverage
+  // continuous across cell boundaries. A bend in the centre prevents a whole
+  // swath disappearing when the camera lines up with a single blade.
+  function drift(x,z,density) {
+    const angle=rand()*PI, dx=Math.cos(angle), dz=Math.sin(angle)
+    const height=(.22+density*.41)*(.83+.43*rand())
+    const width=(.76+rand()*.49)*(.79+density*.47)
+    const flowers=Math.sin(x*1.24-z*.99)+Math.sin(z*.86+x*.47)
+    const type=flowers>.78 && rand()<.52 ? (x*z>0?1:3) : (rand()>.5?0:2)
+    const tint=.74+.16*rand()+.11*flowers
+    const arc=width*(.13+.19*rand())
+    const start=leaves.position.length/3
+    turf.drawImage(imprint.canvas,x-width*.77,z-width*.74,width*1.54,width*1.48)
+    for (let j=0;j<3;j++) {
+      const u=(j-1)*.5, b=(j===1?.51:-.49)*arc
+      for (let v=0;v<=1;v++) {
+        leaves.position.push(x+dx*u*width+dz*b+v*.067,v*height-.016,z+dz*u*width-dx*b)
+        leaves.normal.push(dx*u*.24,.98,dz*u*.24)
+        leaves.flex.push(v*height*.19)
+        const k=(.72+v*.59)*tint
+        leaves.color.push(k*.84,k,k*1.29)
+        leaves.uv.push((type+.5+u*.96)*.25,.755+v*.24)
+      }
+      if (j<2) {
+        const i=start+j*2
+        leaves.index.push(i,i+2,i+1,i+1,i+2,i+3)
+      }
+    }
   }
   function flower(x,y,z,size) {
     if (assets.flower) {
@@ -787,13 +1029,17 @@ export function createArena(scene, assets={}) {
       target.position.push(p.x,p.y,p.z)
       target.normal.push(normal.x,normal.y,normal.z)
       target.color.push(1,1,1)
-      if (id<0) target.uv.push(u,v)
+      if (id<0) target.uv.push(u,(2.03+.94*v)/3)
       else target.uv.push(((id%2)+.009+.982*u)/2,1-((id>>1)+.01+.98*(1-v))/4)
     }
     target.index.push(index,index+1,index+2,index+2,index+1,index+3)
   }
   // Modular, sealed field laboratories. Work in wall-local space so window
   // mullions, sign panels and inset loading bay detail wrap all four sides.
+  // Pair neighbouring crates by quadrant to limit draw calls while still
+  // culling the far side during a turn. The two labs cull independently.
+  const freight=Array.from({length:4},()=>new Batch())
+  const quadrant=[0,1,2,3,0,1,3,2]
   for (const [i,[x,z,w,d,h]] of cover.entries()) {
     if (i<2) {
       const paint = i===0 ? orange : teal
@@ -804,7 +1050,6 @@ export function createArena(scene, assets={}) {
       box(x,h+.06,z,w-.2,.19,d-.2,chalk,.07)
       box(x,h-.59,z,w+.15,.07,d+.15,petrol)
       box(x,h-.2,z,w+.14,.07,d+.14,yellow)
-      batch.shadowCount = batch.index.length
       for (let face=0;face<4;face++) {
         const angle=face*PI/2
         const width=(face%2?d:w)-.6, depth=(face%2?w:d)-.6
@@ -814,8 +1059,8 @@ export function createArena(scene, assets={}) {
         for (const side of [-1,1]) {
           box(side*(width*.5-.53),2.73,.07,.57,4.55,.3,paint,.095)
           box(side*(width*.5-.53),1.1,.24,.58,.21,.06,yellow)
-          box(side*(width*.5-.53),2.16,.24,.22,1.1,.06,graphite)
-          box(side*(width*.5-.53),2.31,.28,.092,.68,.04,ice)
+          plate(side*(width*.5-.53),2.16,.25,.22,1.1,graphite)
+          plate(side*(width*.5-.53),2.31,.28,.092,.68,ice)
           rod(vec(side*(width*.5-.05),1,.16),vec(side*(width*.5-.05),4.68,.16),.12,steel,6)
           for (const y of [1.22,3.77,4.51]) box(side*(width*.5-.05),y,.15,.28,.14,.32,yellow)
         }
@@ -825,12 +1070,12 @@ export function createArena(scene, assets={}) {
           for (let j=0;j<count;j++) {
             const a=(j-2.5)*span
             box(a-span*.5,3.25,.19,.12,2.42,.16,petrol)
-            box(a,4.14,.17,span,.073,.1,petrol)
-            box(a,2.51,.17,span,.065,.1,petrol)
+            plate(a,4.14,.17,span,.073,petrol)
+            plate(a,2.51,.17,span,.065,petrol)
             box(a,1.43,.16,span-.08,.81,.2,chalk)
             if (j%3===0) panel(6,a,1.43,.272,span-.29,.52)
             else if (j===1) panel(7,a,1.43,.272,span-.32,.49)
-            else for (const side of [-1,1]) box(a+side*.49,1.48,.268,.065,.31,.02,steel)
+            else for (const side of [-1,1]) plate(a+side*.49,1.48,.271,.065,.31,steel)
           }
           box((width-1.9)*.5,3.25,.19,.12,2.42,.16,petrol)
           box(0,2.05,.21,width-1.6,.16,.18,petrol)
@@ -846,15 +1091,15 @@ export function createArena(scene, assets={}) {
           box(0,1.25,.35,.21,.12,.06,orange)
           for (const s of [-1,1]) {
             for (let k=0;k<4;k++) {
-              box(s*(.62+.33*k),1.07,.29,.15,.29,.046,yellow,0,rotation(0,0,-.49*s))
+              plate(s*(.62+.33*k),1.07,.29,.15,.29,yellow,rotation(0,0,-.49*s))
             }
-            box(s*.94,2.55,.405,1.37,.047,.02,ice)
+            plate(s*.94,2.55,.408,1.37,.047,ice)
           }
           for (const side of [-1,1]) {
             box(side*.97,1.61,.23,1.88,3.22,.1,steel)
             box(side*.97,2.35,.31,1.58,.7,.1,petrol,.05)
-            box(side*.97,2.37,.37,1.42,.48,.06,0x70c9ca)
-            box(side*.97,.48,.31,1.86,.21,.09,yellow)
+            plate(side*.97,2.37,.38,1.42,.48,0x70c9ca)
+            plate(side*.97,.48,.307,1.86,.21,yellow)
             box(side*.24,1.35,.32,.16,.47,.1,graphite)
             vent(side*2.67,2.79,.08,1)
             panel(6,side*2.67,1.57,.15,.93,.68)
@@ -882,6 +1127,7 @@ export function createArena(scene, assets={}) {
         rooted(sx,5.11,sz,1.86,1.23,PI/2,j%2?11:9,side*.28)
       }
     } else {
+      batch=freight[quadrant[i-2]]
       const cargo = i>=6, accent=i%2?teal:orange
       box(x,h/2,z,w-.1,h,d-.1,cargo?petrol:chalk,.14)
       box(x,.16,z,w+.028,.3,d+.028,graphite,.067)
@@ -890,13 +1136,12 @@ export function createArena(scene, assets={}) {
         box(x+a*(w/2-.21),h/2,z+b*(d/2-.21),.42,h,.42,steel,.07)
         box(x+a*(w/2-.21),h-.25,z+b*(d/2-.21),.43,.12,.43,yellow)
       }
-      batch.shadowCount = batch.index.length
       for (let side=0;side<4;side++) {
         const width=side%2?d:w, depth=side%2?w:d
         const angle=side*PI/2
         batch.frame.makeRotationY(angle).setPosition(
           x+Math.sin(angle)*depth/2,0,z+Math.cos(angle)*depth/2)
-        box(0,h*.5,-.04,width-.94,h-.78,.05,cargo?steel:petrol)
+        plate(0,h*.5,-.016,width-.94,h-.78,cargo?steel:petrol)
         if (cargo) {
           for (let j=-2;j<=2;j++) box(j*(width-.95)*.2,h*.5,.02,.12,h-.78,.12,petrol)
           box(0,h*.5,.07,width-.85,.18,.09,yellow)
@@ -904,9 +1149,9 @@ export function createArena(scene, assets={}) {
         } else {
           panel(2+i%2,0,.68,.024,1.07,.49)
           for (const dir of [-1,1]) {
-            box(dir*(width*.5-.79),.69,.02,.31,.058,.04,ice)
+            plate(dir*(width*.5-.79),.69,.017,.31,.058,ice)
             box(dir*(width*.5-.28),.64,.05,.18,.26,.1,graphite)
-            box(dir*(width*.5-.28),.64,.11,.13,.072,.06,yellow)
+            plate(dir*(width*.5-.28),.64,.111,.13,.072,yellow)
           }
         }
       }
@@ -914,20 +1159,14 @@ export function createArena(scene, assets={}) {
       if (!cargo) {
         box(x,h,z,w-.56,.06,d-.58,0x554533)
         for (let j=0;j<9;j++) shrub(x+(rand()-.5)*(w-.68),h,z+(rand()-.5)*(d-.54),.21+rand()*.31)
-        for (let j=-1;j<2;j++) flower(x+j*.81,h,z+rand()-.5,j===0?.97:.67)
+        flower(x,h,z+rand()-.5,.94)
+        for (const side of [-1,1]) shrub(x+side*.77,h,z+rand()-.5,.54,side===1?14:15)
       }
     }
-    for (let k=0;k<32;k++) {
-      const horizontal=k%2
-      const a=(k%4<2?-1:1)*(.22+rand()*.38), b=rand()-.5
-      grass(x+(horizontal?b*w:Math.sign(a)*w*.5+a),z+(horizontal?Math.sign(a)*d*.5+a:b*d),.71+rand()*.46)
-    }
-    finish(solid)
-    if (i===1 || i===5 || i===9) finishLeaves(true)
+    if (i<2 || i>=6) finish(solid)
+    if (i===5) finishLeaves(true)
   }
 
-  markings.finish(scene,graphics(),false)
-  glazingBatch.finish(scene,windows,false)
 
   // The islands are two continuous shelves with folded sandstone strata and
   // rounded, eroded lips. The profile turns under its grass cap, breaking up
@@ -950,14 +1189,14 @@ export function createArena(scene, assets={}) {
     // [offset from the rim, height fraction, radial normal slope, albedo]
     const profile=far ? [
       [-9,0,.17,0x484774], [0,.53,.35,0x5b5985], [1,.77,.07,0x626890],
-      [2,.88,.6,0x84749a], [4,1,1.2,0x5a8677], [14,.81,5,0x47755c],
+      [2,.88,.6,0x84749a], [4,1,1.2,0x5a8677],
     ] : [
       [-3,0,.14,0x62424a], [-1,.26,.5,0x934a50], [.18,.31,.16,0xd19783],
       [.16,.61,-.13,0xc37261], [1.17,.67,.51,0xd69469],
       [.92,.8,-.64,0x804244], [-.12,.93,.18,0xa96754],
       [.11,.955,.73,0x3a693c], [1,1,5,0x73ab4e], [12,.87,5,0x297856],
     ]
-    const n=far?49:61
+    const n=far?35:57
     const i0=batch.position.length/3
     for (let i=0;i<=n;i++) {
       const angle=(sector+i/n-.5)*PI/2
@@ -982,6 +1221,77 @@ export function createArena(scene, assets={}) {
       }
     }
   }
+  // Anchor each large trunk to the terrace below. A sloping skirt covers
+  // notches between ridge samples. Breaking the strata on each spur gives
+  // the rocks a different silhouette even where their heights line up.
+  function outcrop(angle,radius,rim,width) {
+    const dx=Math.sin(angle),dz=-Math.cos(angle)
+    const centre=vec(dx*radius,rim,dz*radius)
+    const start=batch.position.length/3
+    const ledges=[[0,1.76,0x655474],[.59,1.08,0xa3645d],[.65,1.17,0xd89b77],
+      [.92,.91,0xac5d55],[.965,.97,0x398263],[1,.78,0x81b95e]]
+    for (let j=0;j<=7;j++) {
+      const a=angle+TAU*j/7,u=Math.cos(a),v=Math.sin(a)
+      const wave=.68*Math.cos(a*2+angle)+.23*Math.sin(a*3)
+      for (let i=0;i<ledges.length;i++) {
+        const [t,r,c]=ledges[i]
+        const extent=width*(r+.12*wave)
+        const drop=(rim+4)*(1-t)
+        const normal=vec(u,i===3?-.11:i===5?.71:.27,v).normalize()
+        const tint=new T.Color(c).multiplyScalar(.69+wave*.32+t*.12)
+        batch.position.push(centre.x+extent*u-drop*.16*dz,rim-drop+wave*.81,centre.z+extent*v+drop*.16*dx)
+        batch.normal.push(normal.x,normal.y,normal.z)
+        batch.color.push(tint.r,tint.g,tint.b)
+        const k=start+j*ledges.length+i
+        const next=k+ledges.length
+        if (j<7 && i+1<ledges.length) batch.index.push(k,k+1,next,next,k+1,next+1)
+        if (i===5 && j>1 && j<7) batch.index.push(start+5,k,k-ledges.length)
+      }
+    }
+    for (const s of [-1,0,1]) {
+      const offset=width*s*.61, r=radius-width*(s?.79:1.14)
+      const px=dx*r+dz*offset, pz=dz*r-dx*offset
+      rooted(px,rim-1.51,pz,width*1.48,2.86,-angle-s*.49,9-Math.abs(s),-.16)
+      const trail=s ? 3.4-s*.6 : 5.3
+      rooted(px,rim-trail,pz,width*.93,trail+.24,-angle-s*.49,6,.32)
+    }
+  }
+  // The bay's flowering flame trees form larger, irregular silhouettes
+  // between the palms. The crown is built around the actual branch tips.
+  function flameTree(angle,height,id) {
+    const {dx,dz,radius,height:rim}=coast(angle,false)
+    const x=dx*radius,z=dz*radius
+    outcrop(angle,radius,rim,Math.max(height*.37,2.81))
+    const p=vec(x,rim-1,z)
+    const q=p.clone().add(vec(dz*height*.083,height*.33,-dx*height*.083))
+    const fork=q.clone().add(vec(-dx*height*.15,height*.31,-dz*height*.15))
+    rod(p,q,height*.085,0x6b3940,5,.68)
+    rod(q,fork,height*.06,0x81403d,5,.62)
+    const twist=rand()*TAU
+    for (let j=0;j<7;j++) {
+      const a=twist+j*2.4,spread=height*(.46-j*.056)
+      const tip=vec(Math.cos(a)*spread,height*(.32+.05*j),Math.sin(a)*spread)
+      const elbow=q.clone().addScaledVector(tip,.72)
+      elbow.y-=height*.061
+      tip.add(q)
+      if (j<4) {
+        rod(q,elbow,height*.036,0x85443f,4,.67)
+        rod(elbow,tip,height*.025,0x9c5542,4,.42)
+      } else rod(fork,tip,height*.03,0x8e4a47,4,.46)
+      const w=height*(.55+.31*rand())
+      const kind=id>9 && j%4===0 ? 10 : id
+      rooted(tip.x,tip.y-w*.23,tip.z,w,w*.62,-angle+j*.21-.73,kind,.36)
+      rooted(tip.x,tip.y-w*.19,tip.z,w,w*.64,-angle+j*.21+.79,kind,-.34)
+      if (j<4) rooted(tip.x,tip.y-w*.48,tip.z,w*.43,w*.49,-angle,6,.19)
+    }
+  }
+  // Angle from the runway, height above the lip, canopy variety.
+  const orchard=[
+    [[-39,9.4,11],[-33,4.8,8],[11,5.2,9],[31,7.1,8],[43,11.2,10]],
+    [[-24,8.4,9],[22,11.9,11],[31,6,10]],
+    [[-26,7.1,8],[-16,11.8,10],[13,9,9],[38,8,11]],
+    [[-24,9,10],[-16,5,8],[9,6.8,8],[32,8.9,9]],
+  ]
   for (let sector=0;sector<4;sector++) {
     shelf(sector,true)
     shelf(sector,false)
@@ -989,7 +1299,7 @@ export function createArena(scene, assets={}) {
       const angle=(sector+(j+.6)/45-.5)*PI/2
       const {dx,dz,radius,height}=coast(angle,true)
       const size=5.8+1.34*Math.sin(j*2.17)
-      rooted(dx*(radius+3),height-2,dz*(radius+3),size,size*.63,-angle,8+j%3,.42)
+      rooted(dx*(radius+3),height-2,dz*(radius+3),size,size*.63,-angle,8+j%2,.42)
     }
     for (let j=0;j<35;j++) {
       const angle=(sector+(j+rand()*.8)/35-.5)*PI/2
@@ -997,20 +1307,22 @@ export function createArena(scene, assets={}) {
       if (height<-.6) continue
       const x=dx*(radius+.4), z=dz*(radius+.4)
       const size=3.3+rand()*3.6
-      const width=size*.5
-      batch.add(boulder,0x397146,vec(x+dx*.75,height-1.35,z+dz*.75),vec(width,.31*size,width),rotation(.06,angle,.14))
-      rooted(x,height-1.54,z,size,size*.72,-angle,8+j%4,.46)
-      rooted(x+dz,height-1.41,z-dx,size*.76,size*.76,-angle+1.1,8+j%3,.57)
+      rooted(x,height-2.21,z,size*1.54,size*.85,-angle,8+j%2,.47)
+      rooted(x+dz,height-1.61,z-dx,size*.98,size*.76,-angle+.85,9-j%2,.57)
       if (j%3) {
         const h=size*(.34+rand()*.56)
         rooted(x-dx*.86,height-h,z-dz*.86,size*.56,h+.32,-angle,6,.46)
       }
-      if (j%6===1) palm(x,height-.6,z,4.35+rand()*4.6)
+      if (j%6===1) {
+        outcrop(angle,radius+.4,height,2.73)
+        palm(x,height-1,z,4.94+rand()*4.6)
+      }
     }
-    finish(stone,false)
-    finishLeaves()
+    for (const [a,h,id] of orchard[sector]) flameTree(sector*PI/2+a*PI/180,h,id)
   }
-  // Plants close to the play space still cast dynamic shadows.
+  cullRing(finish(stone,false))
+  cullRing(finishLeaves())
+  // The palms near the playing area also cast shadows onto the deck.
   // Leave a three-metre apron beyond the player boundary for the chase camera.
   for (const [x,z,h] of [[-29.4,-13,9],[-29,11,6],[29.5,10,11],[29.6,-11,8],
     [-21,-29,11],[-5,-29.3,7.3],[18,-29.3,9],[20,29.2,8],[-15,29.5,10]]) {
@@ -1019,51 +1331,32 @@ export function createArena(scene, assets={}) {
     for (let j=0;j<6;j++) {
       const a=rand()*TAU
       const px=x+Math.cos(a)*1.25,pz=z+Math.sin(a)*1.25
-      rock(px,-.26,pz,.94,.76,.9,0x597f45)
+      if (j%2) rock(px,-.26,pz,.94,.76,.9,0x597f45)
       shrub(px,.14,pz,1.04,j%3?4:14)
     }
   }
   finish(stone)
   finishLeaves(true)
-  // Short grass clumps around the island edges keep the playing surface readable.
-  for (let sector=0;sector<4;sector++) {
-    for (let i=0;i<182;i++) {
-      const t=rand()*49-24.5
-      const depth=24.93-rand()*(Math.abs(t)<8?2.9:4.4)
-      const x = sector%2?t:depth*(sector===0?1:-1)
-      const z = sector%2?depth*(sector===1?1:-1):t
-      grass(x,z,1+rand()*.44)
-      if (i<153) {
-        const gx=(sector%2?1:-1)*(5.4+rand()*10.3)
-        const gz=(sector<2?1:-1)*rand()*18.5
-        grass(gx,gz,.93)
-        if (i%5===0) grass(gx+.12,gz-.08,1.21)
-      }
+  seed=9771
+  for (const side of [-1,1]) {
+    for (let i=0;i<44;i++) for (let j=0;j<88;j++) {
+      const x=side*(i+.14+.72*rand())*.56, z=(j+.08+.84*rand()-44)*.56
+      const density=growth.sample(x,z)
+      if (density>.28 && rand()<.047+1.24*density) drift(x,z,density)
     }
-    // Stagger low ribbons of short grass along the encroaching turf. Their
-    // silhouettes overlap, while the dirt and expansion seams still show.
-    for (let j=0;j<31;j++) for (let k=0;k<15;k++) {
-      const x=(sector%2?1:-1)*(6.27+k*.89+Math.sin(j*.79)*.69+rand()*.73)
-      const z=(sector<2?1:-1)*(.31+j*.65+rand()*.58)
-      const density=.55+.29*Math.sin(x*.89+z*.64)+.24*Math.cos(z*1.28+x*.31)
-      if (density<.4 || cover.some(([cx,cz,w,d])=>Math.abs(cx-x)<w*.5 && Math.abs(cz-z)<d*.5)) continue
-      const h=.17+.17*density*rand(), angle=rand()*1.7-.85
-      turf.drawImage(imprint.canvas,x-.85,z-.26,1.7,.52)
-      rooted(x,-.018,z,.82,h,angle,0,.034)
-      rooted(x,-.016,z,.62,h*.93,angle+1.45,2,.027)
-    }
-    if (sector%2) finishLeaves()
   }
+  cullRing(finishLeaves(),.28)
+  patina(turf,assets.weather)
 
   // A faceted solar conservatory. Opaque coloured facets mimic reflected sky
   // without rendering the obscured interior or sorting transparent surfaces.
   const dome = new T.IcosahedronGeometry(10,2).translate(-14,1,-38)
-  const plate = dome.attributes.position
+  const facets = dome.attributes.position
   const glass = [0x99e3eb,0xa9daca,0x76b9d9,0xe1fff3,0xc1ecf2]
-  const panes = new Batch(), uv=[]
-  for (let i=0;i<plate.count;i+=3) {
-    const a=vec().fromBufferAttribute(plate,i), b=vec().fromBufferAttribute(plate,i+1),
-      c=vec().fromBufferAttribute(plate,i+2)
+  const panes = glazingBatch
+  for (let i=0;i<facets.count;i+=3) {
+    const a=vec().fromBufferAttribute(facets,i), b=vec().fromBufferAttribute(facets,i+1),
+      c=vec().fromBufferAttribute(facets,i+2)
     if (Math.max(a.y,b.y,c.y)<1.1) continue
     const n=b.clone().sub(a).cross(c.clone().sub(a)).normalize()
     const tint=new T.Color(glass[Math.floor(rand()*glass.length)])
@@ -1073,16 +1366,15 @@ export function createArena(scene, assets={}) {
       panes.normal.push(n.x,n.y,n.z)
       const glint=tint.clone().multiplyScalar(.99+.6*n.y)
       panes.color.push(glint.r,glint.g,glint.b)
-      uv.push((p.x+24)/20+n.x*.026,(p.y-1)/10+n.y*.031)
+      panes.uv.push(.5+(p.x+14)*.046+n.x*.021,Math.max(.002,(p.y-1)/15.6+n.y*.019))
     }
     for (const [p,q] of [[a,b],[b,c],[c,a]]) if (p.x<q.x || (p.x===q.x && p.y<q.y)) {
       rod(p,q,.104,chalk,4)
     }
   }
-  const glazingMat=new T.MeshBasicMaterial({map:hothouse(rand),vertexColors:true})
-  panes.finish(scene,glazingMat,false).geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  panes.finish(scene,glassMaterial(windows,hothouse(rand)),false)
   for (const [y,r,c] of [[-6,9,steel],[.61,10.09,orange],[1.31,10.17,petrol],[1.76,10,chalk]]) {
-    rod(vec(-14,y,-38),vec(-14,y+(y<0?7:.71),-38),r,c,32)
+    rod(vec(-14,y,-38),vec(-14,y+(y<0?7:.71),-38),r,c,24,1,batch,true)
   }
   // Ventilation cap, a navigation beacon, and louvers around the foundation.
   for (const [y,h,r,c] of [[10.31,.33,3.35,graphite],[10.64,.59,2.78,steel],[11.23,.23,3.13,chalk],
@@ -1094,7 +1386,7 @@ export function createArena(scene, assets={}) {
     batch.frame.makeRotationY(a).setPosition(-14,0,-38)
     box(0,1.53,10.06,2.94,.24,.31,steel)
     box(0,2.12,9.83,2.86,.56,.38,petrol)
-    box(0,2.12,10.03,2.18,.12,.08,ice)
+    plate(0,2.12,10.04,2.18,.12,ice)
     box(0,10.94,2.72,.11,.6,.13,petrol)
   }
   batch.frame.identity()
@@ -1105,20 +1397,42 @@ export function createArena(scene, assets={}) {
     [5,7.5,2.89,orange], [7.5,9.6,2.87,chalk], [9.6,10.4,3.28,steel],
     [10.4,13.5,1.3,graphite], [13.5,16.12,.33,steel],
   ]) {
-    rod(mast.clone().setY(low),mast.clone().setY(high),radius,c,16,.94)
+    rod(mast.clone().setY(low),mast.clone().setY(high),radius,c,16,.94,batch,true)
   }
+  // Access deck, locking hatch and cooling fins below the tracking room.
+  const base=mast.clone().setY(.69)
+  rod(base.clone().setY(-2),base,4.56,graphite,12,.95)
+  rod(base,base.clone().setY(.84),4.48,yellow,12)
+  for (let j=0;j<6;j++) {
+    const a=j*PI/3
+    batch.frame.makeRotationY(a).setPosition(12,0,-32)
+    box(0,1.57,3.52,1.81,1.45,.18,graphite)
+    panel(6,0,1.59,3.63,1.52,1)
+    box(0,2.36,3.53,1.96,.18,.33,steel)
+    plate(0,2.32,3.72,1.41,.08,ice)
+    box(0,3.54,3.06,1.55,1.18,.22,steel)
+    panel(j%2?6:3,0,3.58,3.194,1.28,.68)
+    box(0,4.29,3.08,1.87,.16,.47,graphite)
+    batch.frame.makeRotationY(a+.52).setPosition(12,0,-32)
+    box(0,1.61,3.66,.47,1.74,.63,steel,0,rotation(-.38,0,0))
+    box(0,1.06,3.94,.54,.37,.8,yellow)
+    for (const side of [-1,1]) {
+      rod(vec(side*.16,.86,3.95),vec(side*.16,4.82,3.03),.107,petrol,5)
+    }
+  }
+  markings.finish(scene,graphics(),false)
   // Maintenance ladder, water lines and warning bands on the seaward face.
   for (const [y,r,c] of [[.6,3.55,petrol],[2.49,3.39,steel],[5,3.065,petrol],[7.47,3.03,steel],[9.49,3.14,petrol]]) {
-    rod(mast.clone().setY(y),mast.clone().setY(y+.16),r,c,16)
+    rod(mast.clone().setY(y),mast.clone().setY(y+.16),r,c,16,1,batch,true)
   }
   for (let j=0;j<12;j++) {
     const a=j*TAU/12
     batch.frame.makeRotationY(a).setPosition(12,0,-32)
     box(0,8.33,2.81,1.17,.78,.136,graphite)
-    box(0,8.4,2.89,.93,.41,.086,j%3?0x408699:0x9deedc)
+    plate(0,8.4,2.91,.93,.41,j%3?0x408699:0x9deedc)
     box(0,8.94,2.88,1.29,.14,.37,steel)
     box(0,2.04,3.25,.66,.38,.31,petrol)
-    box(0,1.93,3.44,.43,.06,.09,ice)
+    plate(0,1.93,3.45,.43,.06,ice)
     if (j%3===1) {
       rod(vec(0,.38,3.49),vec(0,10,3.17),.113,steel,6)
       for (const h of [1,3,5,7,9]) box(0,h,3.51-.033*h,.42,.17,.37,yellow)
