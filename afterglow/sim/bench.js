@@ -26,6 +26,7 @@ let count = 0
 function replay(measure) {
   sim.reset()
   let steps = 0, events = 0, peak = 0, upgrades = 0, dashes = 0, slashes = 0
+  let bumps = 0, kicks = 0, rams = 0, dives = 0, slams = 0
   for (const k of inputs) {
     const start = performance.now()
     sim.step(k)
@@ -40,17 +41,26 @@ function replay(measure) {
       if (e.type === 'upgrade') upgrades++
       if (e.type === 'dash') dashes++
       if (e.type === 'slash') slashes++
+      if (e.type === 'bump') bumps++
+      if (e.type === 'kick') kicks++
+      if (e.type === 'ram') rams++
+      if (e.type === 'dive') dives++
+      if (e.type === 'slam') slams++
     }
     if (sim.player.status !== 0) break
   }
   const { status, score, wave, kills } = sim.player
-  return { steps, events, peak, status, score, wave, kills, upgrades, dashes, slashes }
+  return { steps, events, peak, status, score, wave, kills, upgrades, dashes, slashes,
+    bumps, kicks, rams, dives, slams }
 }
 
 const result = replay(false)
 assert.equal(result.status, 2)
 assert.equal(result.kills, 82)
-if (abilities) assert.ok(result.upgrades && result.dashes && result.slashes)
+if (abilities) {
+  assert.ok(result.upgrades && result.dashes && result.slashes)
+  assert.ok(result.bumps && result.kicks && result.rams && result.dives && result.slams)
+}
 assert.deepEqual(replay(false), result)
 for (let i = 0; i < trials; i++) assert.deepEqual(replay(true), result)
 const timings = elapsed.subarray(0,count).sort()

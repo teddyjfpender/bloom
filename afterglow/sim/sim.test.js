@@ -9,24 +9,82 @@ const battle = (boxes = cover) => createSim(boxes, bytes)
 const ticks = (s, n, input) => { for (let i = 0; i < n; i++) s.step(input) }
 const event = (s, type) => s.events.find(e => e.type === type)
 
-test('snapshot ABI uses 32-bit words, fits the reserved page and requires no imports', () => {
-  const module = new WebAssembly.Module(bytes)
-  assert.deepEqual(WebAssembly.Module.imports(module), [])
+function layout() {
   const src = readFileSync(new URL('./sim.blood', import.meta.url), 'utf8')
     .replace(/ = Point {[^}]*}/g, '')
-  const words = { f32: 1, u32: 1 }
+  const words = { f32: 1, u32: 1, u64: 2 }
+  const offset = {}
   // Check the layout that sim.js indexes. Unsupported field types fail closed.
   for (const [,name,body] of src.matchAll(/@repr\(C\)[^{]*?pub struct (\w+) \{([\s\S]*?)\n?\}(?=\n)/g)) {
     words[name] = 0
-    for (const [,type,n = 1] of body.matchAll(/\w+: \[?(\w+)(?:; (\d+))?/g)) {
+    for (const [,field,type,n = 1] of body.matchAll(/(\w+): \[?(\w+)(?:; (\d+))?/g)) {
       assert.ok(words[type], type)
+      if (type==='u64' && words[name]%2) words[name]++
+      if (name==='State') offset[field]=words[name]
       words[name] += n * words[type]
     }
   }
+  return {words,offset}
+}
+
+test('snapshot ABI fits the reserved page and requires no imports', () => {
+  const module = new WebAssembly.Module(bytes)
+  assert.deepEqual(WebAssembly.Module.imports(module), [])
+  const {words,offset}=layout()
   assert.deepEqual([words.Input, words.Player, words.Enemy, words.Drop,
     words.Wall, words.Event, words.Box, words.Placement, words.Repair, words.Spore, words.Climb],
     [12,35,16,4,10,15,5,8,4,8,13])
-  assert.ok(words.State > 9000 && words.State * 4 <= 65536)
+  assert.equal(offset.lanes,Math.ceil((offset.dist+2401)/2)*2)
+  assert.deepEqual([offset.slots,offset.built_slots,offset.spore_slots],
+    [offset.lip+11,offset.lip+12,offset.lip+13])
+  assert.ok(words.State*4<=65536)
+})
+
+test('49-bit navigation rows agree cell-for-cell with scalar shortest paths',async()=>{
+  const {offset}=layout()
+  const {instance}=await WebAssembly.instantiate(bytes)
+  const {memory,tick}=instance.exports
+  const page=memory.grow(1)*65536
+  const f=new Float32Array(memory.buffer,page)
+  const u=new Uint32Array(memory.buffer,page)
+  const closed=65534, unseen=65535
+  // A narrow partition forces a detour. A full-width one disconnects
+  // the north. The planter puts the spawn inside pathfinding clearance
+  // while leaving enough space for the ranger's narrower footprint.
+  for(const width of [12,52]){
+    u.fill(0)
+    const boxes=[[0,3,width,.1,3],[0,10.5,5,1.8,1.35],[-4,-8,3,10,1.35]]
+    u[offset.size]=boxes.length
+    f.set(boxes.flat(),offset.cover)
+    tick(page)
+    const grid=Array.from({length:49*49},(_,i)=>{
+      const x=i%49-24,z=Math.floor(i/49)-24
+      return boxes.some(([cx,cz,w,d])=>Math.abs(cx-x)<w/2+.72 && Math.abs(cz-z)<d/2+.72)?closed:unseen
+    })
+    for(const x of [0,1.5,-1.5,4,-4]){
+      f[offset.player]=x
+      tick(page)
+      const dist=grid.slice()
+      let goal=-1,nearest=Infinity
+      for(let i=0;i<dist.length;i++){
+        if(dist[i]===closed) continue
+        const d=(i%49-24-x)**2+(Math.floor(i/49)-36)**2
+        if(d<nearest){nearest=d;goal=i}
+      }
+      const queue=[goal]
+      dist[goal]=0
+      for(const i of queue){
+        const visit=j=>{
+          if(dist[j]===unseen){dist[j]=dist[i]+1;queue.push(j)}
+        }
+        if(i%49) visit(i-1)
+        if(i%49<48) visit(i+1)
+        visit(i-49)
+        visit(i+49)
+      }
+      assert.deepEqual([...u.subarray(offset.dist,offset.dist+2401)],dist)
+    }
+  }
 })
 
 test('bad cover cannot write into game state', async () => {
@@ -147,6 +205,29 @@ test('temporary cover contacts identify the same slot, face normal and health lo
   }
   assert.equal(event(s,'break').wall,0)
   assert.equal(loss,100)
+})
+
+test('a slot written and dismantled in one tick is still refreshed by the bridge', async()=>{
+  const s=await battle([]), wall=s.walls[0]
+  ticks(s,7,{melee:true,yaw:Math.PI/5})
+  s.step({melee:true,yaw:Math.PI/5,build:true})
+  assert.equal(event(s,'build').wall,0)
+  assert.equal(event(s,'break').wall,0)
+  assert.ok(!wall.active && wall.width===4)
+  s.reset()
+  assert.ok(!wall.active && wall.width===0)
+})
+
+test('bit 63 can block the last sector at world edges without wrapping to bit zero',async()=>{
+  const filler=Array.from({length:63},()=>[20,-13,1,1,1])
+  const s=await battle([...filler,[0,21,5,.05,4]])
+  ticks(s,170,{forward:-1})
+  near(s.player.z,20.6448)
+  assert.equal(s.player.vz,0)
+  const east=await battle([...filler,[23.5,12,.05,4,4]])
+  ticks(east,300,{strafe:1})
+  near(east.player.x,23.1448)
+  assert.equal(east.player.vx,0)
 })
 
 test('turret tracks visible targets and respects opaque cover', async () => {
@@ -410,6 +491,37 @@ test('a dash cannot strike an infected through a thin wall',async()=>{
   assert.ok(s.enemies.every(e=>!e.active || e.hp===84))
 })
 
+test('throwing an infected into cover rewards a hard hit once and leaves friendly builds intact',async()=>{
+  for(const scenario of ['near','build','far']){
+    const boxes=scenario==='build'?[]:[[scenario==='near'?1.56:2.2,1.5,.2,4,2.7]]
+    const s=await battle(boxes), e=s.enemies[0]
+    let impacts=0, damage=0, rebound=0
+    for(let i=0;i<80;i++){
+      // Turn during the dash to put a barricade across the knockback.
+      const build=scenario==='build' && i===57
+      s.step({forward:1,sprint:true,dash:i===53,build,yaw:build?-.79:0})
+      for(const hit of s.events){
+        if(hit.type==='hit') damage+=hit.value
+        if(hit.type!=='dent') continue
+        impacts++
+        assert.equal(hit.wall,scenario==='build'?0:-1)
+        assert.deepEqual([hit.nx,hit.nz,hit.value],[-1,0,0])
+        const wall=s.walls[0]
+        near(hit.x,wall.active?wall.x-wall.width/2:1.46)
+        near(e.x,hit.x-.3502)
+        rebound=e.x
+      }
+    }
+    if(scenario==='far'){
+      assert.deepEqual([impacts,damage,e.hp],[0,60,24])
+    } else {
+      assert.ok(impacts===1 && damage>60 && e.x<rebound)
+      if(scenario==='near') assert.ok(!e.hp && s.player.kills===1)
+      else assert.ok(e.hp>0 && e.hp===84-damage && s.walls[0].hp===100)
+    }
+  }
+})
+
 test('wall kick chains into a single diving strike and consumes the held melee until released',async()=>{
   const s=await battle([]),p=s.player
   s.step({build:true})
@@ -578,14 +690,18 @@ test('plasma never continues through an opaque wall', async () => {
   }
 })
 
-test('animated head bones align with the Blood precision volumes for all three rigs', async () => {
+async function animatedRigs() {
   const { createEnemy } = await import('../actors.js')
   const { createMotion } = await import('../studio/motion.js')
   const motion = await createMotion(readFileSync(new URL('../studio/studio.wasm',import.meta.url)))
   const { Vector3 } = await import('three')
+  return { rigs:[0,1,2].map(k => createEnemy(k,motion)), head:new Vector3() }
+}
+
+test('animated head bones align with the Blood precision volumes for all three rigs', async () => {
+  const {rigs,head} = await animatedRigs()
   const s = await battle()
-  const p = s.player, head = new Vector3()
-  const rigs = [0,1,2].map(k => createEnemy(k,motion))
+  const p = s.player
   const hits = [0,0,0], misses = [0,0,0]
   // Sample the nearest attacker across a whole run, including animation and
   // recoil. The independent target here comes from the live skeleton.
@@ -611,6 +727,49 @@ test('animated head bones align with the Blood precision volumes for all three r
   for (let k=0; k<3; k++) {
     assert.ok(hits[k] > 100, 'insufficient samples for rig ' + k)
     assert.ok(hits[k] / (hits[k]+misses[k]) > .98, 'head pose mismatch on rig ' + k)
+  }
+})
+
+test('precision rays follow the animated skull during recoil, wind-up and release from every side',async()=>{
+  const {rigs,head}=await animatedRigs()
+  const {offset}=layout()
+  const {instance}=await WebAssembly.instantiate(bytes)
+  const {memory,tick}=instance.exports
+  const page=memory.grow(1)*65536
+  const f=new Float32Array(memory.buffer,page), u=new Uint32Array(memory.buffer,page)
+  // Hold a single creature 12 m from the muzzle. Inject each pose before
+  // the ray query so the chase cannot turn it to face the shooter.
+  tick(page)
+  u[offset.slots]=1
+  u[offset.pending]=0
+  const i=offset.enemies
+  u.fill(0,i,offset.drops)
+  for(const [k,rig] of rigs.entries()){
+    const bone=rig.root.getObjectByName('head')
+    let n=0, hits=0
+    function sample({speed=0,attack=0,ranged=false,stagger=0,hit=0}){
+      rig.root.rotation.y=0
+      rig.update({speed,attack,ranged,stagger,hit},1/60)
+      for(let angle=0;angle<12;angle++){
+        const yaw=angle*Math.PI/6
+        rig.root.rotation.y=yaw
+        bone.getWorldPosition(head)
+        f.set([0,0,-Math.sin(yaw),-Math.cos(yaw),speed,attack,hit,0],i)
+        u.set([k,100,0,ranged?65533:65535,0],i+8)
+        f.set([0,0,stagger],i+13)
+        f.set([0,1.37,12,head.x,head.y-1.37,head.z-12],4)
+        tick(page)
+        n++
+        if(u[offset.focus]===3) hits++
+      }
+    }
+    const frames=[52,38,66][k]
+    for(let j=0;j<60;j++) sample({speed:[1.9,4.6,1.55][k]})
+    for(const ranged of [false,true]){
+      for(let j=0;j<frames;j++) sample({attack:j/frames,ranged})
+    }
+    for(let j=1;j<17;j++) sample({stagger:1-.06*j,hit:Math.max(0,1-.14*j)})
+    assert.ok(hits/n>.995,rig.root.name+' hit '+hits+' of '+n+' poses')
   }
 })
 
@@ -928,18 +1087,24 @@ test('lob arcs collide with intervening geometry and miss a player who dodges af
 
 test('seeded traversal of the live arena respects every solid and the arena bounds', async () => {
   const s = await battle(), p = s.player
-  let seed=771323, climbs=0, jumps=0
+  let seed=771323, climbs=0, jumps=0, slams=0, kicks=0
   const rand = () => ((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296
+  const radius = [.35,.32,.62]
   function clear(x,z,w,d,h) {
     // Leave .1 mm for the difference between Wasm and JavaScript precision.
-    if (p.y+.0001 >= h) return
-    assert.ok(Math.abs(p.x-x) >= w/2+.3299 || Math.abs(p.z-z) >= d/2+.3299)
+    if (p.y+.0001 < h) assert.ok(Math.abs(p.x-x) >= w/2+.3299 || Math.abs(p.z-z) >= d/2+.3299)
+    for(const e of s.enemies){
+      if(!e.hp) continue
+      const r=radius[e.kind]-.0001
+      assert.ok(Math.abs(e.x-x)>=w/2+r || Math.abs(e.z-z)>=d/2+r)
+    }
   }
   let k
   for (let i=0; i<15000; i++) {
     if (p.status) s.reset()
     if (i%58===0) k={forward:rand()>.15?1:-1, yaw:rand()*2*Math.PI, sprint:rand()<.70}
-    k.jump=i%91<32
+    k.jump=i%91<32 || p.canKick
+    k.melee=p.canDive && i%61===0
     k.mantle=p.canMantle && rand()<.65
     k.crouch=rand()<.012
     k.dash=rand()<.010
@@ -950,10 +1115,12 @@ test('seeded traversal of the live arena respects every solid and the arena boun
     s.step(k)
     if (event(s,'jump')) jumps++
     if (event(s,'mantle')) climbs++
+    if (event(s,'kick')) kicks++
+    if (event(s,'slam')) slams++
     assert.ok(Math.abs(p.y-y)<.25 && p.y>=p.floor && p.floor>=0)
     assert.ok(Math.abs(p.x)<=24 && Math.abs(p.z)<=24)
     for (const b of cover) clear(...b)
     for (const b of s.walls) if (b.active) clear(b.x,b.z,b.width,b.depth,b.height)
   }
-  assert.ok(climbs>10 && jumps>100)
+  assert.ok(climbs>10 && jumps>100 && slams>10 && kicks>0)
 })

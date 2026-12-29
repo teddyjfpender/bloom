@@ -197,6 +197,12 @@ pub struct State {
     slam: u32
     can_dive: u32
 
+    // Readable extents for the JS bridge. A defense can be placed and
+    // dismantled in one tick, so remember the highest written slot.
+    slots: u32
+    built_slots: u32
+    spore_slots: u32
+
     dive_start: f32
     consumed_melee: u32
     rammed: u32
@@ -210,10 +216,8 @@ pub struct State {
     coyote: u32
     perched: u32
     airborne_spores: u32
-
-    // Upper bounds on occupied slots avoid scanning the whole capacity.
-    slots: u32
     structures: u32
+
     seed: u32
     last: u32
     slide: u32
@@ -227,7 +231,10 @@ pub struct State {
     goal: u32
     blocked: [u32; 2401]
     dist: [u32; 2401]
-    queue: [u32; 2401]
+    lanes: [u64; 49]
+    local: [u64; 64]
+    nearby: [u64; 64]
+    all_cover: u64
 }
 
 fn abs(x: f32) -> f32 { std.f32.abs(x) }
@@ -278,10 +285,23 @@ fn solid(s: State, i: u32) -> bool { i < s.size || s.walls[i - s.size].hp > 0 }
 fn inside(b: Box, x: f32, z: f32, r: f32) -> bool {
     abs(x-b.x) < b.w*0.5 + r && abs(z-b.z) < b.d*0.5 + r
 }
+// 8 by 8 sectors over the playable 48 m. Each bit is a static blocker.
+fn sector(x: f32,z: f32) -> u32 {
+    let a = std.num.min(((x+24.0)/6.0).to_u32(),7)
+    let b = std.num.min(((z+24.0)/6.0).to_u32(),7)
+    a+8*b
+}
+
 fn open(s: State, x: f32, z: f32, y: f32, r: f32) -> bool {
-    for i in 0..(s.size + s.structures) {
-        if !solid(s, i) { continue }
-        let b = box_at(s, i)
+    let mask = s.local[sector(x,z)]
+    while mask != 0 {
+        let b = s.cover[mask.trailing_zeros()]
+        if y < b.h && inside(b, x, z, r) { return false }
+        mask = mask.clear_lowest()
+    }
+    for i in 0..s.structures {
+        if s.walls[i].hp == 0 { continue }
+        let b = s.walls[i].box
         if y < b.h && inside(b, x, z, r) { return false }
     }
     true
@@ -404,8 +424,9 @@ struct Face {
 // Sweep the complete footprint to the first entering face. Checking the X
 // and Z endpoints independently can snag the wrong side of a corner and
 // leaves the ranger up to a full step (35 cm) short of a wall at dash speed.
-fn sweep(s: State, a: Point, dx: f32, dz: f32) -> Face {
+fn sweep(s: State, a: Point, dx: f32, dz: f32, radius: f32) -> Face {
     let best = Face {}
+    if s.structures == 0 && s.local[sector(a.x,a.z)] == 0 { return best }
     let ax = abs(dx)
     let az = abs(dz)
     let nx = if dx > 0.0 { -1.0f32 } else { 1.0f32 }
@@ -415,8 +436,8 @@ fn sweep(s: State, a: Point, dx: f32, dz: f32) -> Face {
         let b = box_at(s,i)
         let x = a.x-b.x
         let z = a.z-b.z
-        let w = b.w*0.5+FOOT_RADIUS
-        let d = b.d*0.5+FOOT_RADIUS
+        let w = b.w*0.5+radius
+        let d = b.d*0.5+radius
         if a.y >= b.h || abs(x) > w+ax+0.00001 || abs(z) > d+az+0.00001 { continue }
         let gx = nx*x-w
         let gz = nz*z-d
@@ -438,11 +459,17 @@ fn sweep(s: State, a: Point, dx: f32, dz: f32) -> Face {
     best
 }
 
-fn face_point(s: State, index: u32, height: f32) -> Point {
+fn face_point(s: State, index: u32, p: Point, height: f32) -> Point {
     let b = box_at(s,index)
-    let p = s.player.pos
     point(clamp(p.x,b.x-b.w*0.5,b.x+b.w*0.5),min(p.y+height,b.h*0.95),
           clamp(p.z,b.z-b.d*0.5,b.z+b.d*0.5))
+}
+
+// A 0.2 mm skin avoids rounding inside a face. Never push back
+// past the original position in a narrow gap.
+fn touch(a: Point, dx: f32, dz: f32, f: Face) -> Point {
+    let skin = min(0.0002,abs(f.x*dx+f.z*dz)*f.t)
+    point(a.x+(dx*f.t+f.x*skin),a.y,a.z+(dz*f.t+f.z*skin))
 }
 
 fn move_horizontal(mut s: State) {
@@ -461,18 +488,14 @@ fn move_horizontal(mut s: State) {
     // component each, so a second sweep always resolves a tight corner.
     for j in 0..2 {
         if dx == 0.0 && dz == 0.0 { break }
-        let f = sweep(s,s.player.pos,dx,dz)
+        let f = sweep(s,s.player.pos,dx,dz,FOOT_RADIUS)
         if f.index == NONE {
             s.player.pos.x += dx
             s.player.pos.z += dz
             break
         }
         let speed = -f.x*s.player.vel.x - f.z*s.player.vel.z
-        // A 0.2 mm skin avoids rounding inside a face. Never push back
-        // past the original position in a narrow gap.
-        let skin = min(0.0002,abs(f.x*dx+f.z*dz)*f.t)
-        s.player.pos.x += dx*f.t+f.x*skin
-        s.player.pos.z += dz*f.t+f.z*skin
+        s.player.pos = touch(s.player.pos,dx,dz,f)
         if f.x != 0.0 {
             dx = 0.0
             dz *= 1.0-f.t
@@ -490,7 +513,7 @@ fn move_horizontal(mut s: State) {
             s.brace = BRACE_FRAMES
             s.wall_grace = BRACE_FRAMES
             s.kick = 0
-            let at = face_point(s,f.index,0.88-0.46*s.player.crouch)
+            let at = face_point(s,f.index,s.player.pos,0.88-0.46*s.player.crouch)
             let normal = point(f.x,0.0,f.z)
             emit(mut s,Event { tag: BUMP, pos: at, normal, kind: 0,
                 value: speed.to_u32(), flags: contact_flags(s,f.index) })
@@ -526,7 +549,7 @@ fn kick_off(mut s: State, dx: f32, dz: f32) {
     let t = point(n.z,0.0,-n.x)
     let side = clamp(0.62*dot(s.player.vel,t)+6.0*(dx*t.x+dz*t.z),-9.5,9.5)
     let up = min(8.65,std.f32.sqrt(max(0.0,42.0*(5.35-s.player.pos.y))))
-    let at = face_point(s,s.contact,0.46)
+    let at = face_point(s,s.contact,s.player.pos,0.46)
     emit(mut s,Event { tag: KICK, pos: at, normal: n, kind: 0,
         value: KICK_FRAMES, flags: contact_flags(s,s.contact) })
     s.player.vel = point(n.x*9.5+t.x*side,up,n.z*9.5+t.z*side)
@@ -1082,8 +1105,6 @@ fn volume(mut best: Impact, o: Point, d: Point, center: Point, r: f32, h: f32, h
     best = Impact { t, critical: head, normal, surface: 2 }
 }
 
-fn lobe(x: f32) -> f32 { max(0.0, 4.0*x*(1.0-x)) }
-
 fn intersect(e: Enemy, o: Point, d: Point, limit: f32) -> Impact {
     // Reject the entire silhouette before evaluating the smaller volumes.
     let hit = Impact { t: limit }
@@ -1094,17 +1115,29 @@ fn intersect(e: Enemy, o: Point, d: Point, limit: f32) -> Impact {
     let closest = along(v,d,-clamp(dot(v,d),0.0,limit))
     if dot(closest,closest) > 1.44*size*size { return hit }
 
-    // Root scale, head height and forward reach follow the three rigs.
-    // The head draws back on wind-up and leads the strike at phase .70.
-    let wind = lobe(e.attack / 0.68)
-    let slash = lobe((e.attack - 0.51) / 0.38)
-    let reach = BROW[k] + size*(0.15*slash - 0.11*wind - 0.065*e.hit)
-    let y = HEAD[k] + size*(0.029*wind - 0.052*slash)
-    let skull = point(e.x + reach*e.fx, y, e.z + reach*e.fz)
+    // Sample the same wind-up, release and recoil as the three infected
+    // rigs. Local right is (-fz, fx). A lob arches farther back than a
+    // swipe. All timing comes from the fixed tick, independent of pose LOD.
+    let wind = 0.0f32
+    let slash = 0.0f32
+    if e.attack > 0.0 {
+        let strike = STRIKE[k].to_f32()/ATTACK_TIME[k].to_f32()
+        wind = ease(e.attack/0.36)*(1.0-ease((e.attack-0.4)/(strike-0.4)))
+        slash = ease((e.attack-strike+0.23)/0.23)*(1.0-ease((e.attack-strike)/(1.0-strike)))
+    }
+    let stagger = e.stagger*(2.0-e.stagger)
+    let back = if e.target == RANGED { 0.24 } else { 0.13 }
+    let reach = BROW[k]+size*(0.11*slash-back*wind-0.16*stagger-0.11*e.hit)
+    let y = HEAD[k]+size*(0.041*wind-0.042*slash-0.068*stagger+0.036*e.hit)
+    let roll = 0.128*size*e.hit
+    let skull = point(e.x+reach*e.fx-roll*e.fz,y,e.z+reach*e.fz+roll*e.fx)
     volume(mut hit, o,d, skull, SKULL[k], 0.26*size, true)
+    // Lower the shoulders with the bowed neck. A fixed upright chest
+    // masks the runner's skull on shots from the side or rear.
     let lean = reach*0.40
-    let chest = point(e.x+lean*e.fx, 1.15*size, e.z+lean*e.fz)
-    volume(mut hit, o,d, chest, RADIUS[k], 0.36*size, false)
+    let h = size*((if k == 1 { 1.08 } else { 1.15 })-0.052*slash-0.082*stagger)
+    let chest = point(e.x+lean*e.fx,h,e.z+lean*e.fz)
+    volume(mut hit, o,d, chest, RADIUS[k], (if k == 0 { 0.36 } else { 0.32 })*size, false)
     volume(mut hit, o,d, point(e.x,0.79*size,e.z), 0.235*size, 0.31*size, false)
     // Two separate legs leave a visible gap below the pelvis.
     let stance = (if k == 2 { 0.219f32 } else { 0.153f32 }) * size
@@ -1310,6 +1343,7 @@ fn construct(mut s: State, kind: u32) {
         return
     }
     s.structures = std.num.max(s.structures, q.index+1)
+    s.built_slots = std.num.max(s.built_slots,s.structures)
     s.walls[q.index] = Wall { box: q.box, kind, hp: 100, fx: -s.input.sn, fz: -s.input.cs }
     s.player.scrap -= q.cost
     let pos = point(q.box.x, q.box.h*0.5, q.box.z)
@@ -1429,21 +1463,29 @@ fn cell(x: f32, z: f32) -> u32 {
 fn world(i: u32) -> Point { point((i%49).to_f32()-24.0, 0.0, (i/49).to_f32()-24.0) }
 
 fn obstacles(mut s: State) {
+    for j in 0..s.size {
+        let bit = 1u64 << j.to_u64()
+        s.all_cover |= bit
+        let b = s.cover[j]
+        for k in 0..64u32 {
+            let x = (k%8).to_f32()*6.0-21.0
+            let z = (k/8).to_f32()*6.0-21.0
+            // Half-sector plus the largest footprint (62 cm) and 27 cm
+            // of knockback, or 33 cm and a 35 cm dash. Steering looks
+            // up to two cells away plus a half-cell of quantization.
+            if inside(b,x,z,3.90) { s.local[k] |= bit }
+            if inside(b,x,z,6.23) { s.nearby[k] |= bit }
+        }
+    }
     for i in 0..2401u32 {
         let q = world(i)
         s.blocked[i] = NONE
         for j in 0..s.size {
             if inside(s.cover[j], q.x, q.z, 0.72) { s.blocked[i] = CLOSED; break }
         }
+        if s.blocked[i] == NONE { s.lanes[i/49] |= 1u64 << (i%49).to_u64() }
     }
     s.goal = NONE
-}
-
-fn visit(mut s: State, i: u32, distance: u32, n: u32) -> u32 {
-    if s.dist[i] != NONE { return n }
-    s.dist[i] = distance
-    s.queue[n] = i
-    n+1
 }
 
 // A reverse flood from the player's cell is shared by every creature.
@@ -1457,34 +1499,74 @@ fn navigate(mut s: State) {
     s.dist = s.blocked
     if s.dist[here] == CLOSED {
         let best = INF
-        for i in 0..2401u32 {
-            if s.dist[i] == CLOSED { continue }
-            let q = world(i)
-            let d = sq(p.x-q.x, p.z-q.z)
-            if d < best { best = d; goal = i }
+        // For a player on a stack or close to a wall, only the nearest
+        // walkable column on each side can win in each row. Scan in index
+        // order so ties resolve exactly as in an exhaustive search.
+        let split = (1u64 << ((p.x+24.0).to_u64()+1))-1
+        for z in 0..49u32 {
+            let dz = p.z-(z.to_f32()-24.0)
+            if dz*dz >= best { continue }
+            let left = s.lanes[z] & split
+            let right = s.lanes[z] & ~split
+            if left != 0 {
+                let x = 63-left.leading_zeros().to_u32()
+                let d = sq(p.x-(x.to_f32()-24.0),dz)
+                if d < best { best = d; goal = x+49*z }
+            }
+            if right != 0 {
+                let x = right.trailing_zeros().to_u32()
+                let d = sq(p.x-(x.to_f32()-24.0),dz)
+                if d < best { best = d; goal = x+49*z }
+            }
         }
     }
-    let n = visit(mut s, goal, 0, 0)
-    for j in 0..2401u32 {
-        if j >= n { break }
-        let i = s.queue[j]
-        let d = s.dist[i]+1
-        if i%49 > 0 { n = visit(mut s, i-1, d, n) }
-        if i%49 < 48 { n = visit(mut s, i+1, d, n) }
-        if i >= 49 { n = visit(mut s, i-49, d, n) }
-        if i < 2352 { n = visit(mut s, i+49, d, n) }
+    if s.dist[goal] == CLOSED { return }
+    // One bit per cell. Zero guard rows remove vertical edge checks.
+    // Only the narrow band touched by the wave and its neighbors is live.
+    let frontier: [u64; 51] = [0u64; 51]
+    let free = s.lanes
+    let seed = 1u64 << (goal%49).to_u64()
+    let lo = goal/49
+    let hi = lo+1
+    frontier[lo+1] = seed
+    free[goal/49] ^= seed
+    s.dist[goal] = 0
+    for depth in 1..2401u32 {
+        let above = 0u64
+        let start = dec(lo)
+        let stop = std.num.min(hi+1,49)
+        lo = 49
+        hi = 0
+        for z in start..stop {
+            let here = frontier[z+1]
+            let below = frontier[z+2]
+            let row = ((here<<1) | (here>>1) | above | below) & free[z]
+            above = here
+            frontier[z+1] = row
+            if row == 0 { continue }
+            free[z] ^= row
+            lo = std.num.min(lo,z)
+            hi = z+1
+            while row != 0 {
+                s.dist[49*z+row.trailing_zeros().to_u32()] = depth
+                row = row.clear_lowest()
+            }
+        }
+        if hi == 0 { break }
     }
 }
 
-fn accessible(s: State, from: Point, to: Point, r: f32) -> bool {
+fn accessible(s: State, from: Point, to: Point, r: f32, candidates: u64) -> bool {
+    let mask = candidates
     // Separating axes for a horizontal segment against an expanded box.
     // Zero-length and axis-parallel paths require no division.
     let dx = (to.x-from.x)*0.5
     let dz = (to.z-from.z)*0.5
     let x = from.x+dx
     let z = from.z+dz
-    for j in 0..s.size {
-        let b = s.cover[j]
+    while mask != 0 {
+        let b = s.cover[mask.trailing_zeros()]
+        mask = mask.clear_lowest()
         let w = b.w*0.5+r
         let h = b.d*0.5+r
         if abs(x-b.x) > w+abs(dx) || abs(z-b.z) > h+abs(dz) || from.y > b.h { continue }
@@ -1497,7 +1579,8 @@ fn steer(mut s: State, e: Enemy) -> Point {
     let p = s.player.pos
     let from = point(e.x, 0.5, e.z)
     let r = RADIUS[e.kind]
-    if accessible(s, from, p, r) { return p }
+    if accessible(s, from, p, r, s.all_cover) { return p }
+    let mask = s.nearby[sector(e.x,e.z)]
     // No field work on clear sight lines or during a wave break.
     navigate(mut s)
     let center = cell(e.x,e.z)
@@ -1508,13 +1591,17 @@ fn steer(mut s: State, e: Enemy) -> Point {
     // Look two metres down the field. Test clearance to avoid cutting corners.
     for a in 0..5u32 {
         if a+x < 2 || a+x > 50 { continue }
+        let px = (a+x).to_f32()-26.0
         for b in 0..5u32 {
             if b+z < 2 || b+z > 50 { continue }
             let i = (a+x-2) + 49*(b+z-2)
-            if s.dist[i] >= CLOSED { continue }
-            let q = world(i)
-            let rank = s.dist[i].to_f32() + 0.15*sq(e.x-q.x,e.z-q.z)
-            if rank < best && accessible(s, from, q, r) {
+            // Field distance is a lower bound on rank. This rejects
+            // closed and unreachable cells as well as losing routes.
+            let distance = s.dist[i].to_f32()
+            if distance >= best { continue }
+            let q = point(px,0.0,(b+z).to_f32()-26.0)
+            let rank = distance + 0.15*sq(e.x-q.x,e.z-q.z)
+            if rank < best && (mask == 0 || accessible(s, from, q, r,mask)) {
                 best = rank
                 target = q
             }
@@ -1542,6 +1629,7 @@ fn toss(mut s: State, e: Enemy) {
     for i in 0..32u32 {
         if s.spores[i].ttl > 0 { continue }
         s.spores[i] = Spore { pos, vel, kind: e.kind, ttl: 96 }
+        s.spore_slots = std.num.max(s.spore_slots,i+1)
         s.airborne_spores += 1
         note(mut s, SPORE, pos, e.kind, 0)
         return
@@ -1553,7 +1641,7 @@ fn fly_spores(mut s: State) {
     let p = s.player.pos
     let height = 0.95-0.29*s.player.crouch
     let center = point(p.x,p.y+height,p.z)
-    for i in 0..32u32 {
+    for i in 0..s.spore_slots {
         let a = s.spores[i]
         if a.ttl == 0 { continue }
         let ray = point(a.vel.x*DT,(a.vel.y-0.5*SPORE_GRAVITY*DT)*DT,a.vel.z*DT)
@@ -1685,7 +1773,7 @@ fn chase(mut s: State, i: u32, mut e: Enemy) {
         if s.perched < 30 || distance > 11.0 { return }
         target = RANGED
     }
-    if target == NONE && !accessible(s, point(e.x,0.5,e.z), p, 0.0) && p.y < 0.5 { return }
+    if target == NONE && p.y < 0.5 && !accessible(s, point(e.x,0.5,e.z), p, 0.0,s.all_cover) { return }
     let at_player = target == NONE || target == RANGED
     let tx = if at_player { p.x } else { s.walls[target].box.x }
     let tz = if at_player { p.z } else { s.walls[target].box.z }
@@ -1696,14 +1784,40 @@ fn chase(mut s: State, i: u32, mut e: Enemy) {
     e.swing = 1
 }
 
-// Let the impact carry the body while the stagger pose plays. A blocked
-// axis loses its impulse so a creature cannot drift through a barricade.
-fn recoil(s: State, mut e: Enemy) {
-    let r = RADIUS[e.kind]
+// Carry the body in the original impulse direction. Only a hard normal
+// impact hurts. A glancing hit slides, a dead body still bounces, and a
+// friendly barricade takes no damage from a creature thrown into it.
+fn recoil(mut s: State, mut e: Enemy, i: u32) {
     let x = clamp(e.x+e.push_x*DT,-24.0,24.0)
     let z = clamp(e.z+e.push_z*DT,-24.0,24.0)
-    if open(s,x,e.z,0.0,r) { e.x = x } else { e.push_x = 0.0 }
-    if open(s,e.x,z,0.0,r) { e.z = z } else { e.push_z = 0.0 }
+    let from = point(e.x,0.0,e.z)
+    let f = sweep(s,from,x-e.x,z-e.z,RADIUS[e.kind])
+    if f.index == NONE {
+        e.x = x
+        e.z = z
+    } else {
+        let contact = touch(from,x-e.x,z-e.z,f)
+        e.x = contact.x
+        e.z = contact.z
+        let speed = -f.x*e.push_x-f.z*e.push_z
+        e.push_x += f.x*speed
+        e.push_z += f.z*speed
+        if speed >= 6.0 {
+            e.push_x = e.push_x*0.35+f.x*speed*0.22
+            e.push_z = e.push_z*0.35+f.z*speed*0.22
+            let h = HEAD[e.kind]*0.68
+            let pos = face_point(s,f.index,contact,h)
+            let kind = if f.index < s.size { 0 } else { s.walls[f.index-s.size].kind }
+            emit(mut s, Event { tag: DENT, pos, kind, value: 0,
+                origin: point(from.x,h,from.z), normal: point(f.x,0.0,f.z),
+                flags: contact_flags(s,f.index) })
+            if e.hp > 0 {
+                s.enemies[i] = e
+                damage(mut s,i,(3.0*speed).to_u32(),false,point(e.x,h,e.z))
+                e = s.enemies[i]
+            }
+        }
+    }
     e.push_x *= 0.87
     e.push_z *= 0.87
     e.speed = 0.0
@@ -1715,7 +1829,7 @@ fn horde(mut s: State) {
         let e = s.enemies[i]
         e.hit = max(0.0, e.hit-0.14)
         let staggered = e.stagger > 0.0
-        if staggered { recoil(s,mut e) }
+        if staggered { recoil(mut s,mut e,i) }
         if e.hp == 0 {
             if e.death > 0.0 {
                 e.death += 1.0 / 38.0

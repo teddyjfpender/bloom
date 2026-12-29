@@ -33,7 +33,8 @@ export async function createSim(cover = [], bytes) {
   const pool = slots(128), events = []
   const previews = slots(2), repair = {}, spores = slots(32)
 
-  function read() {
+  let oldEnemies=0
+  function read(reset=false) {
     const p = player, i = PLAYER
     p.x = f[i]
     p.y = f[i+1]
@@ -95,7 +96,15 @@ export async function createSim(cover = [], bytes) {
     p.dive = Math.min(1,Math.max(0,u[PARKOUR+5]-1)/10)
     p.slam = u[PARKOUR+6]/16
     p.canDive = !!u[PARKOUR+7]
-    for (let j = 0; j < spores.length; j++) {
+    // Refresh the previous extent once on contraction so dead creatures
+    // disappear. Drops, defenses and spores expose high-water marks.
+    const enemyCount=u[PARKOUR+8], wallCount=u[PARKOUR+9]
+    const endEnemy=reset?enemies.length:Math.max(enemyCount,oldEnemies)
+    const endWall=reset?walls.length:wallCount
+    const endDrop=reset?drops.length:Math.min(p.kills,drops.length)
+    const endSpore=reset?spores.length:u[PARKOUR+10]
+    oldEnemies=enemyCount
+    for (let j = 0; j < endSpore; j++) {
       const spore = spores[j], a = SPORE + j*8
       spore.active = u[a+7] > 0
       spore.x = f[a]
@@ -103,8 +112,8 @@ export async function createSim(cover = [], bytes) {
       spore.z = f[a+2]
       spore.kind = u[a+6]
     }
-    for (let j = 0; j < enemies.length; j++) {
-      const e = enemies[j], d = drops[j], a = ENEMY + j*ENEMY_WORDS, b = DROP + j*4
+    for (let j = 0; j < endEnemy; j++) {
+      const e = enemies[j], a = ENEMY + j*ENEMY_WORDS
       e.x = f[a]
       e.z = f[a+1]
       e.speed = f[a+4]
@@ -117,12 +126,15 @@ export async function createSim(cover = [], bytes) {
       e.hp = u[a+9]
       e.active = e.hp > 0 || e.death > 0
       e.yaw = e.active ? Math.atan2(-f[a+2], -f[a+3]) : 0
+    }
+    for (let j = 0; j < endDrop; j++) {
+      const d = drops[j], b = DROP + j*4
       d.x = f[b]
       d.z = f[b+1]
       d.kind = u[b+2]
       d.active = u[b+3] > 0
     }
-    for (let j = 0; j < walls.length; j++) {
+    for (let j = 0; j < endWall; j++) {
       const w = walls[j], a = WALL + j*10
       w.x = f[a]
       w.z = f[a+1]
@@ -193,7 +205,7 @@ export async function createSim(cover = [], bytes) {
     u[COVER] = cover.length
     cover.forEach((b, j) => f.set(b, COVER + 1 + j * 5))
     tick(offset)
-    read()
+    read(true)
   }
 
   function step(k = idle) {
