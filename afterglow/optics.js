@@ -60,6 +60,7 @@ const composite = sources + `
   uniform bool valid;
   uniform sampler2D pattern;
   uniform float evening;
+  uniform float storm;
   vec3 readColor(vec2 uv){return texture2D(picture,uv).rgb;}
   float lum(vec3 v){return dot(v,vec3(.24,.64,.12));}
 
@@ -96,6 +97,7 @@ const composite = sources + `
     if(abs(point.y)>.015 || abs(point.x)>6. || z>23. || r.y>=0.) return color;
     vec4 film=texture2D(pattern,point.xz*vec2(.071,.046)+.34);
     float mask=smoothstep(.478,.606,film.r)*(1.-smoothstep(4.6,6.,abs(point.x)));
+    mask=mix(mask,.44+.54*smoothstep(.35,.54,film.g),storm);
     if(mask<.02) return color;
     vec3 stepRay=vec3(r.x,-r.y,r.z)*cameraAxes;
     vec3 v=vec3(((uv0-jitter)*2.-1.)*lens,-1.)*z;
@@ -161,6 +163,7 @@ const composite = sources + `
         +texture2D(glow,uv0+vec2(-spread.x,spread.y))+texture2D(glow,uv0+vec2(spread.x,-spread.y)))/6.;
       float aligned=pow(max(0.,dot(normalize(r),toSun)),6.);
       vec3 amber=mix(vec3(1.,.55,.21),vec3(1.,.29,.12),evening);
+      amber=mix(amber,vec3(.18,.28,.81),storm);
       rgb+=amber*(.009+.14*aligned)*scatter.a + .115*scatter.rgb;
     }
     float l=lum(rgb);

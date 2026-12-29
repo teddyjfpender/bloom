@@ -74,10 +74,17 @@ async function run() {
   let boom=shoulderCamera(camera,cover)
   let time=0, last=0, debt=0, frames=0, sample=0, stats=''
   let redraw=true
+  el('weather').onchange=()=>{
+    view.uniforms.storm.value=el('weather').value==='squall'?1:0
+    redraw=true
+  }
   el('quality').onchange=()=>{
     view.setQuality(el('quality').value)
     redraw=true
   }
+  // Menu controls are interactive while the station is baking.
+  if (el('weather').value!=='clear') el('weather').onchange()
+  if (el('quality').value!=='auto') el('quality').onchange()
   addEventListener('resize',()=>{redraw=true})
   function setMode(name) {
     document.body.dataset.view=name

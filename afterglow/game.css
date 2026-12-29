@@ -78,6 +78,14 @@ dd{color:var(--acid);margin:0;text-align:right}
   .actions button{min-height:34px;height:10vh;padding:0 8px}
   #restart{margin-top:12px;min-height:32px}
 }
+@media(max-width:600px){
+  .station{font-size:0;letter-spacing:0;gap:0}
+  .tools select{padding:0 4px;font-size:11px}
+}
+@media(max-width:360px){
+  .station{display:none}
+  .tools{width:100%;justify-content:space-between}
+}
 #touch [data-key=KeyE]{right:calc(4vw + 3*var(--g));bottom:calc(23vh + var(--g))}
 #touch [data-key=KeyX]{right:calc(4vw + 3*var(--g))}
 #touch [data-key=KeyU]{left:calc(4vw + 3*var(--g));top:20vh}

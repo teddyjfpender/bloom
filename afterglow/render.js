@@ -3,7 +3,7 @@ import * as T from 'three'
 const { clamp, damp } = T.MathUtils
 
 import { optics } from './optics.js'
-import { skyDome, lighting, staticSun } from './daylight.js'
+import { skyDome, lighting, staticSun, squall } from './daylight.js'
 export { colorPipeline } from './daylight.js'
 
 export function createView(canvas, assets) {
@@ -29,7 +29,8 @@ export function createView(canvas, assets) {
   sun.shadow.normalBias = .038
   sun.shadow.radius = 1.24
   sun.shadow.autoUpdate = false
-  scene.add(sky, sun)
+  const rain = squall(assets,uniforms)
+  scene.add(sky, sun, rain)
 
   let quality = 'auto', scale = 1, lastShadow = -1, sample = 0, frames = 0
   function resize() {
@@ -57,12 +58,19 @@ export function createView(canvas, assets) {
   }
   const dayFog = scene.fog.color.clone(), nightFog = new T.Color(0xc59ac6)
   const daySun = sun.color.clone(), nightSun = new T.Color(0xff8559)
+  const rainFog = new T.Color(0x425c9a), rainKey = new T.Color(0x708ddc)
   let dusk=0
   function render(time, frameTime, playing, wave=1) {
     dusk = wave===1 ? 0 : damp(dusk,(wave-1)*.25,1.1,Math.min(.1,frameTime))
     uniforms.evening.value = dusk
     sun.color.lerpColors(daySun,nightSun,dusk)
     scene.fog.color.lerpColors(dayFog,nightFog,dusk)
+    const storm=uniforms.storm.value
+    scene.fog.density=.0107+.006*storm
+    scene.fog.color.lerp(rainFog,storm)
+    sun.color.lerp(rainKey,storm)
+    rain.visible=storm>0
+    rain.geometry.setDrawRange(0,uniforms.economy.value?2100:5600)
     sky.position.copy(camera.position)
     sky.material.uniforms.clock.value = time
     if (playing && quality === 'auto' && frameTime > 0) {

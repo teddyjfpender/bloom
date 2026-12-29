@@ -4,6 +4,7 @@ const skySample = `
   uniform sampler2D atmosphere;
   uniform vec3 toSun;
   uniform float evening;
+  uniform float storm;
   vec2 skyCoords(vec3 d){
     return vec2(.5-atan(d.x,d.z)*.15915494,acos(clamp(d.y,-1.,1.))*.31830989);
   }
@@ -49,6 +50,11 @@ export function skyDome(assets, uniforms) {
         sky+=vec3(.78,.24,.07)*pow(facing,6.)*.32;
         sky += vec3(1.,.66,.30)*(.31*pow(facing,78.)+.71*pow(facing,520.));
         sky += vec3(1.,.99,.82)*smoothstep(.99918,.99938,facing);
+        // The marine front leaves a thin copper strip over the water.
+        vec3 shelf=mix(vec3(.009,.024,.081),vec3(.068,.165,.33),exp(-h*3.));
+        shelf=mix(shelf,mix(vec3(.026,.046,.123),vec3(.21,.29,.46),lit),.78*cover);
+        shelf+=vec3(.91,.22,.115)*exp(-h*14.)+vec3(.11,.054,.052)*pow(facing,9.);
+        sky=mix(sky,shelf,storm);
         gl_FragColor=vec4(sky,1.);
         #include <colorspace_fragment>
       }`
@@ -115,7 +121,7 @@ export function staticSun(renderer,scene,uniforms) {
 
 export function lighting(assets) {
   return {
-    atmosphere:{value:assets.sky}, toSun:{value:assets.sun}, evening:{value:0},
+    atmosphere:{value:assets.sky}, toSun:{value:assets.sun}, evening:{value:0}, storm:{value:0},
     stationDepth:{value:null}, stationMatrix:{value:new T.Matrix4()},
     transport:{value:null}, irradiance:{value:null}, bent:{value:null},
     mirrors:{value:null}, economy:{value:false}, wind:{value:0}
@@ -178,7 +184,14 @@ const pavement = `
   float depthMark=smoothstep(.012,.033,min(seams.x,seams.y));
   float wet=smoothstep(.505,.61,runoff.r+.14*(chips.g-.5))*(1.-smoothstep(4.7,6.3,abs(locus.x)));
   vec2 tilt=.053*(chips.rg-.5)+.019*(vec2(chips.a,runoff.g)-.5);
+  wet=mix(wet,.48+.48*smoothstep(.35,.54,runoff.g),storm);
   tilt*=mix(1.,.4,wet);
+  if(storm>.001 && !economy) {
+    vec2 phase=vec2(.51,.73)*wind;
+    vec2 a=texture2D(cloudCover,locus.xz*.74+phase*.18).rg;
+    vec2 b=texture2D(cloudCover,locus.zx*.49-phase*.12).rg;
+    tilt+=storm*(a+b-1.)*.044;
+  }
   tilt+=(1.-depthMark)*sign(fract(locus.xz*.25+.5)-.5)*.036;
   normal=normalize(normal+mat3(viewMatrix)*vec3(tilt.x,0.,tilt.y));
   roughnessFactor=mix(.67,.245,wet);
@@ -223,6 +236,26 @@ const illumination = `
   vec3 ambient=indirect*visibility+bounce;
   vec3 sun=directionalLights[0].color*(sunlit*.31831);
   vec3 direct=sun*max(0.,nl);
+  vec3 lampSpec=vec3(0.);
+  if(storm>.001){
+    ambient*=mix(vec3(1.),vec3(.29,.40,.69),storm);
+    // The nearer lab washes its apron. A rotating blue-white searchlight
+    // sweeps the central landing pad. Both are unshadowed accent lights.
+    vec3 lamp=locus.x<0.?vec3(-10.6,4.9,-1.):vec3(12.1,4.9,3.);
+    vec3 L=lamp-locus;
+    float d2=dot(L,L);
+    L*=inversesqrt(d2+.0001);
+    vec3 flux=vec3(1.,.30,.079)*storm*clamp(1.-d2/141.,0.,1.)*64./(7.+d2);
+    direct+=flux*max(0.,dot(N,L));
+    lampSpec=flux*pow(max(0.,dot(reflection,L)),13.);
+    vec2 swing=vec2(sin(wind*.76),cos(wind*.76));
+    vec3 lampAxis=vec3(swing.x*8.,7.2,swing.y*8.);
+    vec3 beam=lampAxis-locus;
+    float front=smoothstep(.65,.99,beam.y*inversesqrt(dot(beam,beam)+.001));
+    vec3 color=vec3(.32,.86,1.62)*storm*front;
+    direct+=color*max(0.,dot(N,normalize(beam)));
+    lampSpec+=color*pow(max(0.,dot(reflection,normalize(beam))),13.);
+  }
   #if NUM_POINT_LIGHTS > 0
     vec3 delta=pointLights[0].position+vViewPosition;
     float d2=dot(delta,delta);
@@ -263,6 +296,7 @@ const gloss = `
     vec3 lacquer=mix(base,vec3(.68),fresnel);
     float access=openSky*mix(.18,1.,smoothstep(-.03,.68,reflection.y));
     vec3 surroundings=env*access*(1.-station.a)+station.rgb*2.;
+    surroundings*=mix(vec3(1.),vec3(.17,.29,.52),storm);
     reflectedLight.indirectSpecular=surroundings*lacquer*(1.-.90*rough)*(1.-.46*evening);
   }else{
     float shine=max(0.,dot(reflection,toSun));
@@ -270,10 +304,12 @@ const gloss = `
     reflectedLight.directSpecular=shine*sun*(.47-.39*rough);
     reflectedLight.indirectSpecular=base*ambient;
   }
+  reflectedLight.directSpecular+=lampSpec*(1.-rough);
 `
 
 const crown = `
-  vec3 cool=vec3(.072,.164,.31);
+  vec3 cool=vec3(.072,.164,.31)+storm*vec3(.035,.24,.44);
+  reflectedLight.indirectDiffuse+=storm*pigment*vec3(.065,.079,.145);
   vec3 edge=mix(cool,vec3(1.,.58,.19),sunlit*max(0.,nl*.63+.37));
   reflectedLight.indirectSpecular += f*f*edge*(.11+.47*skyHeight);
 `
@@ -316,4 +352,54 @@ export function colorPipeline(assets,uniforms) {
     }
   }
   return {bind,wind:uniforms.wind}
+}
+
+// One world-space rain volume follows the eye. Use the periodic Bloodshot
+// field for offsets and fall rate, and wrap outside the visible radius.
+// A single pair of vertices per streak avoids geometry uploads per frame.
+export function squall(assets,uniforms) {
+  const n=2800
+  const geo=new T.BufferGeometry()
+  const data=new Float32Array(6*n)
+  const field=assets.weather.image.data
+  for(let i=0;i<n;i++) {
+    const k=(i*131%65536)*4
+    for(let v=0;v<2;v++) {
+      const a=6*i+3*v
+      data[a]=field[k+3]/255
+      data[a+1]=field[(k+12344)%field.length+3]/255
+      data[a+2]=field[(k+7468)%field.length+3]/255
+    }
+  }
+  geo.setAttribute('position',new T.BufferAttribute(data,3))
+  const mesh=new T.LineSegments(geo,new T.ShaderMaterial({
+    uniforms,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    vertexShader:`
+      uniform float wind;
+      varying float opacity;
+      void main(){
+        float tip=float(gl_VertexID%2);
+        vec3 d=position*vec3(28.,14.,28.);
+        float speed=8.+position.x*6.;
+        vec3 fall=vec3(1.95,-speed,.85);
+        d+=fall*wind;
+        vec2 xz=mod(d.xz-cameraPosition.xz+14.,28.)-14.;
+        float y=mod(d.y,14.);
+        // Wrap the head, then extend the tail so it never crosses the box.
+        vec3 p=vec3(cameraPosition.x+xz.x,y,cameraPosition.z+xz.y)-fall*.016*tip;
+        vec4 v=viewMatrix*vec4(p,1.);
+        opacity=(1.-smoothstep(7.,13.8,length(xz)))*smoothstep(.9,3.6,-v.z)
+          *smoothstep(.09,.49,y)*(1.-smoothstep(12.,13.6,y))*(.045+.132*tip);
+        gl_Position=projectionMatrix*v;
+      }`,
+    fragmentShader:`
+      varying float opacity;
+      void main(){
+        gl_FragColor=vec4(.45,.75,1.,opacity);
+        #include <colorspace_fragment>
+      }`
+  }))
+  mesh.frustumCulled=false
+  mesh.visible=false
+  return mesh
 }
