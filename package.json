@@ -7,6 +7,8 @@
     "build": "node site.js",
     "test": "node --test afterglow/tests/*.test.js afterglow/sim/*.test.js",
     "bench": "node afterglow/sim/bench.js --abilities",
+    "bench:studio": "node afterglow/studio/bench.js",
+    "bench:rigs": "node tools/rigs.mjs",
     "test:browser": "node tools/browser.cjs",
     "build:sim": "sh afterglow/sim/build.sh",
     "build:studio": "sh afterglow/studio/build.sh"

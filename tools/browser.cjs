@@ -7,6 +7,8 @@ const { mkdirSync, writeFileSync } = require('node:fs')
 const { once } = require('node:events')
 const { join } = require('node:path')
 const env = process.env
+const takes = require('./takes.cjs')
+if(env.TAKE) assert.ok(Object.hasOwn(takes,env.TAKE),'Unknown take')
 const width = +(env.WIDTH || 1280), height = +(env.HEIGHT || 720)
 const count = +(env.FRAMES || 120), quality = env.QUALITY || 'high'
 const touch = env.TOUCH === '1'
@@ -28,7 +30,10 @@ async function startRun(page) {
       sky.dispatchEvent(new Event('change'))
     }
     if(silent) document.querySelector('#audio').click()
+    // Anchor the first frame before the Playwright round trip. A small
+    // positive bias keeps 60 Hz tick boundaries stable across takes.
     document.querySelector('#start').click()
+    if(window.resetTime) window.resetTime(performance.now()+.25)
     return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
   },{mode:quality,weather:env.WEATHER,silent:!!(env.SEQUENCE_DIR||env.FRAME_OUT)})
 }
@@ -39,7 +44,8 @@ async function main() {
   console.log('Testing',url.href)
   const browser = await chromium.launch({
     executablePath:env.CHROMIUM || undefined,
-    args:env.SOFTWARE==='1' ? ['--enable-unsafe-swiftshader','--use-angle=swiftshader'] : []
+    args:env.SOFTWARE==='1' ? ['--enable-unsafe-swiftshader','--use-angle=swiftshader',
+      '--disable-accelerated-2d-canvas'] : []
   })
   try {
     const page = await browser.newPage({viewport:{width,height},hasTouch:touch,isMobile:touch})
@@ -88,13 +94,14 @@ async function main() {
     // Wasm, shaders, HUD and asset requests all run unmodified.
     await page.addInitScript(()=>{
       let callbacks=new Map(), id=0, time=0, calls=0, triangles=0, lines=0
-      window.resetTime=()=>{time=0}
+      window.resetTime=(value=0)=>{time=value}
       window.requestAnimationFrame=cb=>{ callbacks.set(++id,cb);return id }
       window.cancelAnimationFrame=key=>callbacks.delete(key)
       const proto=WebGL2RenderingContext.prototype
       for (const name of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']) {
         const draw=proto[name]
         proto[name]=function(...args) {
+          if(window.fastForward) return
           calls++
           const indexed=name.startsWith('drawElements')
           if(args[0]===this.LINES) lines+=args[indexed?1:2]/2
@@ -107,7 +114,7 @@ async function main() {
       window.sampleFrame=(keys,hz,capture=true)=>{
         for(const key of keys) {
           const name=key.replace(/^[+-]/,'')
-          const code = name==='Shift' ? 'ShiftLeft' : name.startsWith('Arrow') ? name :
+          const code = name==='Shift' ? 'ShiftLeft' : name==='Space' ? 'Space' : name.startsWith('Arrow') ? name :
             /^[0-9]$/.test(name) ? 'Digit'+name : 'Key'+name.toUpperCase()
           if(key[0]!=='-') window.dispatchEvent(new KeyboardEvent('keydown',{code}))
           if(key[0]!=='+') window.dispatchEvent(new KeyboardEvent('keyup',{code}))
@@ -121,18 +128,20 @@ async function main() {
         const run=callbacks
         callbacks=new Map()
         calls=triangles=lines=0
-        time=(time || performance.now())+1000/hz
+        if(!time) time=performance.now()
+        time+=1000/hz
         const start=performance.now()
         run.forEach(cb=>cb(time))
+        if(window.fastForward) return
         const submit=performance.now()-start
         // Force completion. Includes readback cost and excludes presentation.
         gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel)
         const ms=performance.now()-start
         if (capture) {
-          const output=document.createElement('canvas')
-          output.width=game.width
-          output.height=game.height
-          const ctx=output.getContext('2d')
+          const output=window.outputFrame??=document.createElement('canvas')
+          if(output.width!==game.width) output.width=game.width
+          if(output.height!==game.height) output.height=game.height
+          const ctx=output.getContext('2d',{alpha:false,willReadFrequently:true})
           ctx.drawImage(game,0,0)
           ctx.drawImage(document.querySelector('#hud'),0,0,output.width,output.height)
           return output.toDataURL('image/webp',.91).split(',')[1]
@@ -191,7 +200,7 @@ async function main() {
       return res
     }
     if (env.SEQUENCE_DIR) {
-      // Record a reproducible 20 fps game-clock sequence. The encoder
+      // Record at a fixed game clock (30 Hz named takes, 20 Hz original). The encoder
       // consumes these frames offline. Never use capture mode to time FPS.
       mkdirSync(env.SEQUENCE_DIR,{recursive:true})
       const vault=[
@@ -201,7 +210,8 @@ async function main() {
         [78,['+d','x']], [82,['-d','+ArrowLeft']], [86,['-ArrowLeft','+f']],
         [97,['-f','+w','+Shift']], [104,['+c']], [109,['-w','-Shift','-c']]
       ]
-      const actions = new Map(env.VAULT==='1'?vault:[
+      const hz=env.TAKE?30:20
+      const actions = new Map(env.TAKE?takes[env.TAKE]:env.VAULT==='1'?vault:[
         [0,['+f']], [5,['+z']], [15,['-z','-f','+d']], [23,['-d','+t']],
         [32,['-t','+a']], [41,['-a','3']], [46,['+f']], [53,['+w','+Shift']],
         [59,['-f','+c']], [66,['-c','-Shift','-w','q']], [71,['+a','x']],
@@ -210,14 +220,31 @@ async function main() {
         [108,['-d','+f']]
       ])
       const length=Number(env.SEQUENCE_FRAMES || 112)
-      assert.ok(Number.isInteger(length) && length>=1 && length<=112)
-      for(let i=0;i<length;i++){
+      const from=Number(env.SEQUENCE_FROM || 0)
+      assert.ok(Number.isInteger(length) && length>=1 && length<=300)
+      assert.ok(Number.isInteger(from) && from>=0 && from<length)
+      // Replay any earlier inputs through the same game code. Skip raster
+      // work only on discarded frames, then refresh both history targets.
+      const skip=Math.max(0,from-3)
+      if(skip) {
+        const keys=Array.from({length:skip},(_,i)=>actions.get(i)||[])
+        await page.evaluate(({keys,hz})=>{
+          window.fastForward=true
+          try { for(const input of keys) window.sampleFrame(input,hz,false) }
+          finally { window.fastForward=false }
+        },{keys,hz})
+      }
+      for(let i=skip;i<length;i++){
         let timer
         const timeout=new Promise((_,reject)=>{
           timer=setTimeout(()=>reject(Error('Browser stalled at capture frame '+i)),60000)
         })
-        const data=await Promise.race([page.evaluate(keys=>window.sampleFrame(keys,20),actions.get(i)||[]),timeout])
+        const data=await Promise.race([page.evaluate(([keys,hz,capture])=>{
+          if(document.body.dataset.view!=='play') throw Error('Gameplay interrupted')
+          return window.sampleFrame(keys,hz,capture)
+        },[actions.get(i)||[],hz,i>=from]),timeout])
           .finally(()=>clearTimeout(timer))
+        if(i<from) continue
         writeFileSync(join(env.SEQUENCE_DIR,String(i).padStart(3,'0')+'.webp'), Buffer.from(data,'base64'))
         assert.deepEqual(errors,[])
       }
@@ -267,6 +294,7 @@ async function main() {
     console.log(JSON.stringify({driver,quality,width,height,count,first:results[0],p50_p95_p99:stats},null,2))
     assert.ok(results.every(r=>r.error===0&&r.calls>10&&r.triangles>5000))
     assert.deepEqual(errors,[])
+    if(env.BENCH_ONLY==='1') return
     // Hold to preview both holograms, cancel the wall with aim and
     // place the sentry by releasing the key. Exercise the repair action.
     await page.keyboard.down('b')
