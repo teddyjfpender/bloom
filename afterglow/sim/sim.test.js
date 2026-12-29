@@ -61,14 +61,17 @@ test('49-bit navigation rows agree cell-for-cell with scalar shortest paths',asy
       const x=i%49-24,z=Math.floor(i/49)-24
       return boxes.some(([cx,cz,w,d])=>Math.abs(cx-x)<w/2+.72 && Math.abs(cz-z)<d/2+.72)?closed:unseen
     })
-    for(const x of [0,1.5,-1.5,4,-4]){
+    // The first two positions share a walkable destination. The flood
+    // subsequently splits around obstacles and rejoins at several depths.
+    for(const [x,z] of [[0,12],[0,13],[1.5,12],[-1.5,12],[4,12],[-4,12]]){
       f[offset.player]=x
+      f[offset.player+2]=z
       tick(page)
       const dist=grid.slice()
       let goal=-1,nearest=Infinity
       for(let i=0;i<dist.length;i++){
         if(dist[i]===closed) continue
-        const d=(i%49-24-x)**2+(Math.floor(i/49)-36)**2
+        const d=(i%49-24-x)**2+(Math.floor(i/49)-24-z)**2
         if(d<nearest){nearest=d;goal=i}
       }
       const queue=[goal]
@@ -228,6 +231,67 @@ test('bit 63 can block the last sector at world edges without wrapping to bit ze
   ticks(east,300,{strafe:1})
   near(east.player.x,23.1448)
   assert.equal(east.player.vx,0)
+})
+
+// Drive a second state with all static slots enabled as a reference. Test
+// a 64th blocker, parallel rays, off-deck cameras and both sides of the
+// sector boundaries without changing the shot, placement or steering code.
+test('directional and nearby masks match exhaustive cover queries across the whole arena',async()=>{
+  const {offset}=layout()
+  const {instance}=await WebAssembly.instantiate(bytes)
+  const {memory,tick}=instance.exports
+  const page=memory.grow(2)*65536
+  const states=[page,page+65536].map(base=>{
+    const u=new Uint32Array(memory.buffer,base,16384)
+    const f=new Float32Array(memory.buffer,base,16384)
+    u[offset.size]=64
+    for(let i=0;i<64;i++) f.set([6*(i%8)-21,6*(i>>3)-21,.4+(i%3),.75,2],offset.cover+5*i)
+    tick(base)
+    u[offset.invulnerable]=2000
+    return {base,u,f}
+  })
+  const [filtered,full]=states
+  full.u.fill(0xffffffff,offset.quadrants,offset.quadrants+256*2)
+  full.u.fill(0xffffffff,offset.nearby,offset.nearby+64*2)
+  let hits=0
+  for(let i=0;i<64;i++) for(let j=0;j<8;j++) {
+    const angle=Math.PI*j/4
+    const dx=Math.round(Math.sin(angle)),dz=Math.round(Math.cos(angle))
+    const x=6*(i%8)-21-dx*2.99,z=6*(i>>3)-21-dz*2.99
+    for(const {f,base} of states) {
+      f.set([x,0,z],offset.player)
+      f.set([-Math.sin(angle),-Math.cos(angle),x+.5*dz,1.4,z-.5*dx,dx,0,dz],2)
+      tick(base)
+    }
+    if(filtered.u[offset.focus]===1) hits++
+    assert.deepEqual(filtered.u.subarray(0,offset.nearby),full.u.subarray(0,offset.nearby))
+  }
+  assert.ok(hits>100)
+})
+
+test('separation preserves the same pushes through gaps and the final enemy slot',async()=>{
+  const {offset,words}=layout()
+  const {instance}=await WebAssembly.instantiate(bytes)
+  const {memory,tick}=instance.exports
+  const page=memory.grow(1)*65536
+  const u=new Uint32Array(memory.buffer,page),f=new Float32Array(memory.buffer,page)
+  function crowd(ids) {
+    u.fill(0)
+    tick(page)
+    u[offset.pending]=0
+    u.fill(0,offset.enemies,offset.drops)
+    u[offset.slots]=ids.at(-1)+1
+    const starts=ids.map(id=>offset.enemies+words.Enemy*id)
+    starts.forEach((a,i)=>{
+      f[a]=(i-1)*.21
+      u[a+8]=i
+      u[a+9]=100
+    })
+    for(let i=0;i<24;i++) tick(page)
+    assert.ok(f[starts[0]]<-.21 && f[starts[2]]>.21)
+    return starts.map(a=>u.slice(a,a+words.Enemy))
+  }
+  assert.deepEqual(crowd([0,16,31]),crowd([0,1,2]))
 })
 
 test('turret tracks visible targets and respects opaque cover', async () => {

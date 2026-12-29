@@ -235,6 +235,7 @@ pub struct State {
     local: [u64; 64]
     nearby: [u64; 64]
     all_cover: u64
+    quadrants: [u64; 256]
 }
 
 fn abs(x: f32) -> f32 { std.f32.abs(x) }
@@ -342,7 +343,8 @@ fn ledge(s: State) -> Climb {
     if s.dive > 0 || s.slam > 8 { return none }
     if s.input.forward < -0.3 || s.input.buttons & CROUCH != 0 { return none }
     let dir = point(-s.input.sn,0.0,-s.input.cs)
-    let stop = first_stop(s,point(p.x,p.y+0.01,p.z),dir,NONE)
+    // The maximum grab distance is shorter than the two-cell steer mask.
+    let stop = masked_stop(s,point(p.x,p.y+0.01,p.z),dir,NONE,s.nearby[sector(p.x,p.z)])
     if stop.t < FOOT_RADIUS-0.001 || stop.t > 1.4 { return none }
     let b = box_at(s,stop.index)
     // Flat planters, crate stacks and deployables only. Roofs are scenery.
@@ -775,13 +777,37 @@ fn slab(o: Point, v: Point, b: Box, r: f32) -> f32 {
 @derive(Copy)
 struct Stop { t: f32, index: u32 = NONE }
 
+// Four directional masks per sector, padded by the same clearance
+// as the local mask. A parallel axis can safely choose either half.
+fn quadrant(s: State, origin: u32, dx: f32, dz: f32) -> u64 {
+    let x = if dx < 0.0 { 128u32 } else { 0u32 }
+    let z = if dz < 0.0 { 64u32 } else { 0u32 }
+    s.quadrants[origin+x+z]
+}
+
 fn first_stop(s: State, o: Point, d: Point, skip: u32) -> Stop {
+    // A shoulder camera or airborne projectile can start off the deck.
+    let mask = if abs(o.x)>24.0 || abs(o.z)>24.0 { s.all_cover }
+        else { quadrant(s,sector(o.x,o.z),d.x,d.z) }
+    masked_stop(s,o,d,skip,mask)
+}
+
+fn masked_stop(s: State, o: Point, d: Point, skip: u32, candidates: u64) -> Stop {
     let v = reciprocal(d)
     let stop = Stop { t: if v.y < 0.0 { max(0.0, -o.y*v.y) } else { INF } }
-    for i in 0..(s.size + s.structures) {
-        if i == skip || !solid(s, i) { continue }
-        let t = slab(o, v, box_at(s, i), 0.0)
+    // Preserve the original tie order, static slots before defenses.
+    let mask = candidates
+    while mask != 0 {
+        let i = mask.trailing_zeros().to_u32()
+        mask = mask.clear_lowest()
+        if i == skip { continue }
+        let t = slab(o, v, s.cover[i], 0.0)
         if t < stop.t { stop = Stop { t, index: i } }
+    }
+    for i in 0..s.structures {
+        if i+s.size == skip || s.walls[i].hp == 0 { continue }
+        let t = slab(o, v, s.walls[i].box, 0.0)
+        if t < stop.t { stop = Stop { t, index: i+s.size } }
     }
     stop
 }
@@ -1106,14 +1132,9 @@ fn volume(mut best: Impact, o: Point, d: Point, center: Point, r: f32, h: f32, h
 }
 
 fn intersect(e: Enemy, o: Point, d: Point, limit: f32) -> Impact {
-    // Reject the entire silhouette before evaluating the smaller volumes.
     let hit = Impact { t: limit }
     let k = e.kind
     let size = SCALE[k]
-    let center = point(e.x, size, e.z)
-    let v = minus(center,o)
-    let closest = along(v,d,-clamp(dot(v,d),0.0,limit))
-    if dot(closest,closest) > 1.44*size*size { return hit }
 
     // Sample the same wind-up, release and recoil as the three infected
     // rigs. Local right is (-fz, fx). A lob arches farther back than a
@@ -1154,6 +1175,12 @@ fn trace(s: State, origin: Point, dir: Point, range: f32, excluded: u32, skip: u
     for i in 0..s.slots {
         let e = s.enemies[i]
         if e.hp == 0 || excluded & (1u32 << i) != 0 { continue }
+        // Reject the entire silhouette here, before passing a combat pose
+        // into the detailed body-volume test or building an impact record.
+        let size = SCALE[e.kind]
+        let v = minus(point(e.x,size,e.z),origin)
+        let closest = along(v,dir,-clamp(dot(v,dir),0.0,hit.t))
+        if dot(closest,closest) > 1.44*size*size { continue }
         let candidate = intersect(e, origin, dir, hit.t)
         if candidate.t < hit.t { hit = Impact { enemy: i, ..candidate } }
     }
@@ -1298,13 +1325,23 @@ fn weapons(mut s: State, pressed: u32) {
     }
 }
 
+fn overlaps(a: Box, b: Box) -> bool {
+    abs(a.x-b.x) < (a.w+b.w)*0.5+0.1 && abs(a.z-b.z) < (a.d+b.d)*0.5+0.1
+}
+
 fn permitted(s: State, b: Box) -> bool {
     if abs(b.x) + b.w*0.5 > 24.0 || abs(b.z) + b.d*0.5 > 24.0 { return false }
     if inside(b, s.player.pos.x, s.player.pos.z, 0.4) { return false }
-    for i in 0..(s.size+s.structures) {
-        if !solid(s, i) { continue }
-        let a = box_at(s, i)
-        if abs(a.x-b.x) < (a.w+b.w)*0.5+0.1 && abs(a.z-b.z) < (a.d+b.d)*0.5+0.1 { return false }
+    // Two metres of half-width plus the placement gap fit inside
+    // the 3.23 m halo of the static sector mask.
+    let mask = s.nearby[sector(b.x,b.z)]
+    while mask != 0 {
+        if overlaps(s.cover[mask.trailing_zeros()],b) { return false }
+        mask = mask.clear_lowest()
+    }
+    for i in 0..s.structures {
+        if s.walls[i].hp == 0 { continue }
+        if overlaps(s.walls[i].box,b) { return false }
     }
     for i in 0..s.slots {
         let e = s.enemies[i]
@@ -1475,6 +1512,18 @@ fn obstacles(mut s: State) {
             // up to two cells away plus a half-cell of quantization.
             if inside(b,x,z,3.90) { s.local[k] |= bit }
             if inside(b,x,z,6.23) { s.nearby[k] |= bit }
+            // Each sector origin emits rays into four quadrants. A
+            // block behind either axis cannot intersect a forward path.
+            let w = b.w*0.5+3.90
+            let d = b.d*0.5+3.90
+            if b.x-x > -w {
+                if b.z-z > -d { s.quadrants[k] |= bit }
+                if b.z-z < d { s.quadrants[k+64] |= bit }
+            }
+            if b.x-x < w {
+                if b.z-z > -d { s.quadrants[k+128] |= bit }
+                if b.z-z < d { s.quadrants[k+192] |= bit }
+            }
         }
     }
     for i in 0..2401u32 {
@@ -1493,11 +1542,11 @@ fn obstacles(mut s: State) {
 fn navigate(mut s: State) {
     let p = s.player.pos
     let here = cell(p.x,p.z)
-    if here == s.goal { return }
+    let previous = s.goal
+    if here == previous { return }
     s.goal = here
     let goal = here
-    s.dist = s.blocked
-    if s.dist[here] == CLOSED {
+    if s.blocked[here] == CLOSED {
         let best = INF
         // For a player on a stack or close to a wall, only the nearest
         // walkable column on each side can win in each row. Scan in index
@@ -1520,6 +1569,9 @@ fn navigate(mut s: State) {
             }
         }
     }
+    // Crossing adjacent blocked columns can snap to the same free cell.
+    if previous != NONE && s.dist[goal] == 0 { return }
+    s.dist = s.blocked
     if s.dist[goal] == CLOSED { return }
     // One bit per cell. Zero guard rows remove vertical edge checks.
     // Only the narrow band touched by the wave and its neighbors is live.
@@ -1547,9 +1599,15 @@ fn navigate(mut s: State) {
             free[z] ^= row
             lo = std.num.min(lo,z)
             hi = z+1
+            // On an open grid each row has at most two advancing points.
+            // Write both sides together, then any interior detours.
+            // At a singleton the two writes agree.
             while row != 0 {
-                s.dist[49*z+row.trailing_zeros().to_u32()] = depth
-                row = row.clear_lowest()
+                let first = row.trailing_zeros().to_u32()
+                let last = 63-row.leading_zeros().to_u32()
+                s.dist[49*z+first] = depth
+                s.dist[49*z+last] = depth
+                row = row.clear_lowest() & ~(1u64<<last.to_u64())
             }
         }
         if hi == 0 { break }
@@ -1579,8 +1637,9 @@ fn steer(mut s: State, e: Enemy) -> Point {
     let p = s.player.pos
     let from = point(e.x, 0.5, e.z)
     let r = RADIUS[e.kind]
-    if accessible(s, from, p, r, s.all_cover) { return p }
-    let mask = s.nearby[sector(e.x,e.z)]
+    let zone = sector(e.x,e.z)
+    if accessible(s, from, p, r, quadrant(s,zone,p.x-e.x,p.z-e.z)) { return p }
+    let mask = s.nearby[zone]
     // No field work on clear sight lines or during a wave break.
     navigate(mut s)
     let center = cell(e.x,e.z)
@@ -1728,7 +1787,7 @@ fn target_wall(s: State, e: Enemy) -> u32 {
     NONE
 }
 
-fn chase(mut s: State, i: u32, mut e: Enemy) {
+fn chase(mut s: State, i: u32, mut e: Enemy, live: u32) {
     let k = e.kind
     let p = s.player.pos
     let goal = steer(mut s, e)
@@ -1748,9 +1807,11 @@ fn chase(mut s: State, i: u32, mut e: Enemy) {
     let push = max(0.0, 0.36+r-distance)*16.0 / distance
     dx += push*(e.x-p.x)
     dz += push*(e.z-p.z)
-    for j in 0..s.slots {
+    let others = live & ~(1u32<<i)
+    while others != 0 {
+        let j = others.trailing_zeros()
+        others &= others-1
         let other = s.enemies[j]
-        if i == j || other.hp == 0 { continue }
         let x = e.x-other.x
         let z = e.z-other.z
         let gap = r + RADIUS[other.kind] + 0.18
@@ -1825,12 +1886,19 @@ fn recoil(mut s: State, mut e: Enemy, i: u32) {
 }
 
 fn horde(mut s: State) {
+    // Build the separation set once. Walking the low bit first keeps
+    // the exact accumulation order. Recoil can kill a body mid-loop.
+    let live = 0u32
+    for i in 0..s.slots {
+        if s.enemies[i].hp > 0 { live |= 1u32<<i }
+    }
     for i in 0..s.slots {
         let e = s.enemies[i]
         e.hit = max(0.0, e.hit-0.14)
         let staggered = e.stagger > 0.0
         if staggered { recoil(mut s,mut e,i) }
         if e.hp == 0 {
+            live &= ~(1u32<<i)
             if e.death > 0.0 {
                 e.death += 1.0 / 38.0
                 if e.death >= 1.0 { e.death = 0.0 }
@@ -1849,7 +1917,7 @@ fn horde(mut s: State) {
             }
         } else {
             e.rest = dec(e.rest)
-            chase(mut s, i, mut e)
+            chase(mut s, i, mut e, live)
         }
         s.enemies[i] = e
     }
