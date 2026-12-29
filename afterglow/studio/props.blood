@@ -129,6 +129,43 @@ priv fn sentry(mut out: Packet) {
         disc(mut out, at(x,1.02,-0.59).pitch(-HALF_PI),0.126,0.172,GOLD,10)
         disc(mut out, at(x,1.02,-0.8).pitch(-HALF_PI),0.06,0.015,MINT,8)
     }
+    // Four hydraulic outriggers and exposed piston collars. Keep the
+    // feet inside the collision footprint as the tracked assembly turns.
+    for i in 0..4 {
+        let leg = at(0.0,0.0,0.0).yaw(i.to_f32()*HALF_PI+0.7854)
+        plate(mut out,leg.compose(at(0.0,0.096,0.36)),v3(0.195,0.155,0.276),0.037,STEEL)
+        plate(mut out,leg.compose(at(0.0,0.177,0.32)).pitch(0.47),v3(0.16,0.067,0.284),0.0,GOLD)
+        disc(mut out,leg.compose(at(0.0,0.172,0.407)),0.039,0.033,INK,6)
+    }
+    disc(mut out,at(0.0,0.28,0.0),0.237,0.066,STEEL,12)
+    disc(mut out,at(0.0,0.58,0.0),0.236,0.103,INK,12)
+    disc(mut out,at(0.0,0.769,0.0),0.299,0.081,STEEL,16)
+    // Cooling vanes wrap the motor. A rear battery gauge remains legible
+    // to the defending player even when the barrels face the other way.
+    for j in 0..7 {
+        let collar = at(0.0,0.457,0.0).yaw(j.to_f32()*std.f32.TAU/7.0)
+        plate(mut out,collar.compose(at(0.0,0.0,0.215)),v3(0.057,0.201,0.041),0.0,INK)
+    }
+    plate(mut out,at(0.0,1.105,0.339),v3(0.482,0.244,0.088),0.033,INK)
+    for i in 0..5 {
+        plate(mut out,at(i.to_f32()*0.076-0.152,1.131,0.386),v3(0.051,0.075,0.013),0.0,MINT)
+    }
+    plate(mut out,at(0.0,1.048,0.386),v3(0.356,0.021,0.011),0.0,GOLD)
+    plate(mut out,at(0.0,1.383,0.0),v3(0.407,0.088,0.45),0.029,RED)
+    for i in 0..4 {
+        plate(mut out,at(0.0,1.43,i.to_f32()*0.078-0.118),v3(0.284,0.014,0.043),0.0,INK)
+    }
+    disc(mut out,at(-0.266,1.331,0.214),0.044,0.12,INK,8)
+    disc(mut out,at(-0.266,1.429,0.214),0.013,0.29,STEEL,6)
+    disc(mut out,at(-0.266,1.704,0.214),0.022,0.044,0x1ff4422,6)
+    for i in 0..2 {
+        let sign = i.to_f32()*2.0-1.0
+        let hub = at(sign*0.37,1.06,-0.014).yaw(sign*HALF_PI).pitch(HALF_PI)
+        disc(mut out,hub,0.195,0.067,INK,12)
+        disc(mut out,hub.compose(at(0.0,0.065,0.0)),0.144,0.043,RED,10)
+        disc(mut out,hub.compose(at(0.0,0.104,0.0)),0.074,0.018,CREAM,6)
+        plate(mut out,at(sign*0.298,1.076,0.328),v3(0.054,0.292,0.056),0.0,GOLD)
+    }
 }
 
 priv fn barrier(mut out: Packet) {
@@ -141,6 +178,16 @@ priv fn barrier(mut out: Packet) {
         let s = i.to_f32()*2.0-1.0
         plate(mut out,at(0.451*s,0.5,0.0),v3(0.095,1.0,0.96),0.025,CREAM)
         plate(mut out,at(0.451*s,0.5,0.0),v3(0.1,0.32,1.0),0.02,RED)
+        // Compression braces and warning lamps on both sides of the wall.
+        for k in 0..2 {
+            let side = k.to_f32()*2.0-1.0
+            let hinge = at(0.206*side,0.383,s*0.409).rotated_about(v3(0.0,0.0,1.0),-0.55*side)
+            plate(mut out,hinge,v3(0.064,0.63,0.055),0.0,INK)
+            plate(mut out,hinge.compose(at(0.0,0.0,0.017*s)),v3(0.029,0.46,0.029),0.0,0x799aa9)
+            plate(mut out,at(0.453*side,0.511,0.501*s),v3(0.048,0.049,0.021),0.0,MINT)
+        }
+        plate(mut out,at(0.0,0.256,0.424*s),v3(0.143,0.255,0.093),0.024,INK)
+        plate(mut out,at(0.0,0.291,0.471*s),v3(0.09,0.058,0.014),0.0,GOLD)
         for j in 0..5 {
             plate(mut out,at(j.to_f32()*0.158-0.316,0.81,s*0.399).rotated_about(v3(0.0,0.0,1.0),0.53),
                 v3(0.054,0.205,0.012),0.0,INK)
@@ -154,6 +201,13 @@ priv fn supply(mut out: Packet, kind: u32) {
     let color = tint[kind.to_u64()]
     plate(mut out,Transform3D {},v3(0.66,0.47,0.4),0.055,INK)
     plate(mut out,Transform3D {},v3(0.60,0.51,0.43),0.045,color)
+    for i in 0..2 {
+        let x = (i.to_f32()*2.0-1.0)*0.224
+        plate(mut out,at(x,0.0,0.0),v3(0.051,0.518,0.439),0.0,INK)
+        plate(mut out,at(x,0.069,0.0),v3(0.063,0.075,0.448),0.0,CREAM)
+        plate(mut out,at(x*0.58,0.29,0.0),v3(0.039,0.084,0.061),0.0,STEEL)
+    }
+    plate(mut out,at(0.0,0.323,0.0),v3(0.298,0.051,0.067),0.0,INK)
     if kind == 1 {
         plate(mut out,Transform3D {},v3(0.110,0.35,0.446),0.0,0x1fff6ce)
         plate(mut out,Transform3D {},v3(0.348,0.11,0.447),0.0,0x1fff6ce)
