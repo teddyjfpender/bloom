@@ -5,6 +5,7 @@ import { Quaternion, Vector3 } from 'three'
 import { createSim } from '../sim/sim.js'
 import { createHero, createEnemy } from '../actors.js'
 import { createMotion } from '../studio/motion.js'
+import { themes } from '../themes.js'
 const motion=await createMotion(readFileSync(new URL('../studio/studio.wasm',import.meta.url)))
 
 function verifyPose(root) {
@@ -114,6 +115,10 @@ test('directional shadows share the animation palette and exclude subpixel costu
   for(const r of [createHero(motion),createEnemy(0,motion),createEnemy(1,motion),createEnemy(2,motion)]){
     const caster=r.root.getObjectByName('silhouette')
     assert.equal(caster.skeleton,r.root.skeleton)
+    // The normal-free hull must never select the color material's flat
+    // shading shader variant during the all-layer warm-up.
+    assert.ok(caster.material.isMeshDepthMaterial)
+    assert.notEqual(caster.material,r.root.material)
     assert.equal(caster.layers.isEnabled(0),false)
     assert.equal(caster.layers.isEnabled(1),true)
     assert.equal(r.root.castShadow,false)
@@ -337,4 +342,122 @@ test('shoulder exchange keeps the hands apart with one palm on the trigger',()=>
     }
     assert.ok(previous.distanceTo(trigger.localToWorld(new Vector3(0,.012,0)))<.001)
   }
+})
+
+test('a live costume swap preserves pose, level of detail and motion packet while changing its silhouette',()=>{
+  for(const actor of [createHero(motion),...[0,1,2].map(kind=>createEnemy(kind,motion))]) {
+    const {root}=actor
+    const shadow=root.getObjectByName('silhouette')
+    const palette=root.skeleton
+    const head=palette.getBoneByName('head')
+    palette.computeBoneTexture()
+    for(const fast of [false,true]) {
+      const pose={fast,distance:fast?37:3,attack:.32,ranged:true,side:-1,aim:.74,forward:3}
+      actor.update(pose,1/60)
+      verifyPose(root)
+      const start=head.matrixWorld.clone()
+      const seen=new Set([root.geometry]), silhouettes=new Set([shadow.geometry])
+      for(const era of [1,2,3,0]) {
+        actor.equip(era)
+        assert.equal(root.skeleton,palette)
+        assert.equal(shadow.skeleton,palette)
+        assert.equal(palette.moved,false)
+        assert.equal(root.geometry.groups.length,0)
+        assert.equal(seen.has(root.geometry),era===0)
+        assert.equal(silhouettes.has(shadow.geometry),era===0)
+        seen.add(root.geometry)
+        silhouettes.add(shadow.geometry)
+        verifyPose(root)
+        assert.ok(head.matrixWorld.equals(start))
+        const current=root.geometry
+        actor.update(pose,0)
+        assert.equal(root.geometry,current)
+        verifyPose(root)
+        start.copy(head.matrixWorld)
+      }
+    }
+  }
+})
+
+test('a held distant pose still follows root motion with every joint in the right space',()=>{
+  const actor=createEnemy(1,motion,2), {root}=actor
+  actor.update({distance:40,speed:4},1/60)
+  root.updateMatrixWorld()
+  const bones=root.skeleton.bones
+  const initial=bones.map(bone=>bone.matrixWorld.clone())
+  const relative=root.matrixWorld.clone().invert()
+  root.position.set(1.2,0,-.4)
+  root.rotation.y=2.4
+  actor.update({distance:40,speed:4},0)
+  root.updateMatrixWorld()
+  relative.premultiply(root.matrixWorld)
+  for(let i=0;i<bones.length;i++) {
+    const expected=initial[i].premultiply(relative).elements
+    const actual=bones[i].matrixWorld.elements
+    assert.ok(actual.every((v,j)=>Math.abs(v-expected[j])<1e-8),bones[i].name)
+  }
+})
+
+test('all eras share indexed costumes within a strain and keep eye and claw signals on both meshes',()=>{
+  for(const theme of themes) for(let kind=0;kind<3;kind++) {
+    const a=createEnemy(kind,motion,theme.era), b=createEnemy(kind,motion)
+    b.equip(theme.era)
+    assert.equal(a.root.name,theme.mob[kind])
+    assert.notEqual(a.root.skeleton,b.root.skeleton)
+    assert.equal(a.caster.geometry,b.caster.geometry)
+    const high=a.root.geometry.index.count
+    for(const distance of [2,30]) {
+      for(const actor of [a,b]) actor.update({distance,ranged:true,attack:.32},1/60)
+      const g=a.root.geometry
+      assert.equal(g,b.root.geometry)
+      if(distance>20) assert.ok(g.index.count<.4*high)
+      assert.ok(a.root.skeleton.getBoneByName('sac').scale.x>1.4)
+      const {normal,skinIndex,finish}=g.attributes
+      const head=a.root.skeleton.bones.indexOf(a.root.skeleton.getBoneByName('head'))
+      const v=new Vector3()
+      let eyes=0
+      for(let i=0;i<normal.count;i++) {
+        assert.ok(Math.abs(v.fromBufferAttribute(normal,i).length()-1)<.001)
+        if(skinIndex.getX(i)===head && finish.getZ(i)>.6) eyes++
+      }
+      assert.ok(eyes>6)
+      const claw=a.root.skeleton.getBoneByName('claw1')
+      const initial=claw.rotation.x
+      a.update({distance,ranged:true,attack:.705},1/60)
+      assert.ok(claw.rotation.x>initial+.85)
+    }
+  }
+})
+
+test('all 48 equipment cards follow the selected era and retain their gun, tier and muzzle during a swap',()=>{
+  const hero=createHero(motion)
+  const mount=hero.root.skeleton.getBoneByName('gun')
+  const item=mount.children.find(o=>o.isMesh)
+  const seen=new Set()
+  for(const {era} of themes) {
+    hero.equip(era)
+    assert.equal(hero.guns,createHero(motion,era).guns)
+    if(era) assert.equal(item.geometry,hero.guns[11])
+    for(let weapon=0;weapon<3;weapon++) {
+      let count=0
+      for(let level=0;level<4;level++) {
+        for(let i=0;i<24;i++) hero.update({weapon,level,side:1,aim:.69},1/60)
+        const g=hero.guns[level*3+weapon]
+        assert.equal(item.geometry,g)
+        assert.ok(!seen.has(g))
+        seen.add(g)
+        assert.ok(g.index.count>count)
+        count=g.index.count
+        assert.ok(g.index.array.every(i=>i<g.attributes.position.count))
+        for(const attribute of Object.values(g.attributes)) assert.ok(attribute.array.every(Number.isFinite))
+        g.computeBoundingBox()
+        assert.ok(Math.abs(g.boundingBox.min.z-hero.muzzle.position.z)<.03)
+      }
+    }
+  }
+  assert.equal(seen.size,48)
+  hero.update({melee:.52},1/60)
+  const old=item.geometry
+  hero.equip(0)
+  assert.ok(!seen.has(item.geometry) && item.geometry!==old)
 })

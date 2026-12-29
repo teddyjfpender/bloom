@@ -2,10 +2,10 @@
 # Compile Bloodshot's pure mesh and texture code without any native film host.
 set -eu
 cd "$(dirname "$0")/../.."
-pin=f48e988d3d264913a81dfffc5658b53668fb81ab
+pin=c5612c0df46951f28f5bdbe543177db1345400e1
 repo=${BLOODSHOT_ROOT:-"$PWD/.toolchain/bloodshot"}
-if [ ! -d "$repo" ]; then
-  git init -q "$repo"
+if [ ! -d "$repo" ]; then git init -q "$repo"; fi
+if [ -z "${BLOODSHOT_ROOT:-}" ] && ! git -C "$repo" cat-file -e "$pin^{commit}" 2>/dev/null; then
   git -C "$repo" fetch --depth=1 https://github.com/anomalyco/bloodshot.git "$pin"
 fi
 git -C "$repo" cat-file -e "$pin^{commit}"
@@ -19,6 +19,7 @@ cp afterglow/studio/mount.blood "$out"
 cp afterglow/studio/particles.blood "$out"
 cp afterglow/studio/motion.blood "$out"
 cp afterglow/studio/environment.blood "$out"
+cp afterglow/studio/eras.blood "$out"
 cp afterglow/studio/package.blood "$out"
 
 # Slice only at declaration boundaries in the immutable revision above.
@@ -29,7 +30,7 @@ take() {
   echo
 }
 {
-  take geometry/mesh/transform3d '1,48p;64,184p' | sed '5i@repr(C)'
+  take geometry/mesh/transform3d '1,48p;64,184p' | awk 'NR==5 { print "@repr(C)" } { print }'
   take scene/camera/viewfinder '6p'
   take scene/camera/support '7,104p'
   take scene/camera/crane3d '19,50p'

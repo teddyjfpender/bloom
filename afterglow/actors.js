@@ -1,7 +1,8 @@
 // Afterglow's cast. Build each costume once, in joint-local coordinates. Each
 // costume stays in one indexed draw as the number of layers grows.
 import * as THREE from 'three'
-import { JointPalette } from './shutter.js'
+import { JointPalette, rigidMotion } from './shutter.js'
+import { themes } from './themes.js'
 import { ConvexHull } from 'three/addons/math/ConvexHull.js'
 
 const { PI, cos, sin, abs, min, max } = Math
@@ -41,7 +42,7 @@ depth.onBeforeCompile = singleJoint
 // stable at shoulder distance and let the scene's daylight supply the rim.
 // Per-vertex finishes let the crew share a draw across cloth, painted
 // alloy, visor glass, and lamps. Preserve MeshStandard lighting and shadows.
-function paint(emissive) {
+export function paint(emissive) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, emissive })
   m.onBeforeCompile = shader => {
     singleJoint(shader)
@@ -81,7 +82,17 @@ function contour(n,shape) {
 
 // A ring is [y, width radius, depth radius, offsetX, offsetZ, color]. Rounded
 // rectangles and cloth folds use the same swept surface as the anatomy.
-function sculpt(coarse = false, distant = false) {
+// Pigments are substituted before the Blood suit pass calculates contact
+// shading. Bright enemy telegraphs stay independent of the player's colors.
+const swatches=[ink,coal,petrol,slate,cream,silver,gold,citrus,red,wine,cyan]
+const dyes=[null,
+  [0x251e34,0x524555,0x5b3d40,0x857a71,0xe6c69a,0x9daab9,0xe6ab42,0xb58c45,0xa11c3f,0x561735,0xffbe50],
+  [0x272b26,0x434534,0x545c43,0x7d855e,0xd0bc8e,0x8e927b,0xa07336,0x999360,0x657049,0x414f37,0xf5bd74],
+  [0x191631,0x342844,0x493963,0x645981,0xcab695,0x907eac,0xe3bb78,0xd59151,0x623899,0x3a1f65,0x39fcdb]
+].map(row=>row && new Map(swatches.map((key,i)=>[key,row[i]])))
+
+function sculpt(coarse = false, distant = false, era = 0) {
+  const tintFor = key => dyes[era]?.get(key) ?? key
   const pos = [], rgb = [], joins = [], finish = [], faces = [], bones = []
   const parts = [], clothRows = []
   const color = new THREE.Color(), transform = new THREE.Quaternion(), rotator = new THREE.Euler(), p = new V()
@@ -91,9 +102,9 @@ function sculpt(coarse = false, distant = false) {
   }
 
   function shell(tint, rings, mat = textile, n = 12, at = origin, rot = origin, shape = 1) {
-    if (distant) n = max(3,Math.round(n*.434))
+    if (distant) n = shape<.5 ? 4 : max(3,Math.round(n*.434))
     else if (coarse) n = shape<.81 ? max(4,4*Math.round(n*.146)) : max(4, Math.round(n * .53))
-    color.setHex(tint)
+    color.setHex(tintFor(tint))
     if (rot !== origin) transform.setFromEuler(rotator.set(...rot))
     const start = pos.length / 3, path = contour(n,shape)
     parts.push(start,max(0,bones.length-1))
@@ -105,7 +116,7 @@ function sculpt(coarse = false, distant = false) {
     let prev=start
     for (let r = 0; r <= last; r++) {
       const [y, w, d = w, x = 0, z = 0, paint] = rings[r]
-      if (paint!==undefined) color.setHex(paint)
+      if (paint!==undefined) color.setHex(tintFor(paint))
       const point = r===0 && bottom || r===last && top
       const row=pos.length/3
       for (let i = 0; i < (point ? 1 : n); i++) {
@@ -174,7 +185,7 @@ function sculpt(coarse = false, distant = false) {
       area += x*v-y*u
     }
     transform.setFromEuler(rotator.set(...rot))
-    color.setHex(tint)
+    color.setHex(tintFor(tint))
     const last = coarse || thickness<.014 ? 1 : 3
     for (let r=0;r<=last;r++) {
       const k = last===3 && (r===0 || r===3) ? 1-bevel : 1
@@ -351,7 +362,9 @@ function rig(model) {
   // inverses. A conventional bind would subtract the rest offsets twice.
   const inverses = bones.map(() => new THREE.Matrix4())
   root.bind(new JointPalette(bones, inverses), new THREE.Matrix4())
-  const caster = new THREE.SkinnedMesh(model.caster ??= casterGeometry(model), regular)
+  // The shadow hull has no normals. Keep it off the shared color material
+  // even during compileAsync, which also traverses hidden camera layers.
+  const caster = new THREE.SkinnedMesh(model.caster ??= casterGeometry(model), depth)
   caster.name = 'silhouette'
   caster.layers.set(1)
   caster.castShadow = true
@@ -369,10 +382,70 @@ function rig(model) {
   return { root, j, limbs, caster }
 }
 
+// The shoulders fill a large part of the screen while aiming. Layer
+// each badge in the plane of its guard, on both the lobby and play sides.
+function armGuard({shell,drum,panel,box},era,fast,s) {
+  if(era===2) {
+    shell(red,[[-.15,.107,.094],[-.111,.128,.116],[-.052,.139,.122],
+      [.036,.122,.109],[.082,.081,.063],[.113,.03,.046]],textile,16,origin,[0,0,-s*.138])
+    shell(0x57483b,[[-.143,.119,.11],[-.118,.133,.119]],textile,14)
+    const tilt=[0,PI*.5*s,-.17*s]
+    const patch=[[-.078,.054],[.078,.054],[.072,-.028],[0,-.078],[-.072,-.028]]
+    panel(coal,patch,[s*.137,-.019,0],.018,textile,tilt)
+    for(const r of sides) {
+      for(let i=0;i<2;i++) {
+        const v=.069-.019*i
+        panel(cream,[[0,.012],[r*v,-.016],[r*v,-.003],[0,.026]],
+          [s*.151,-.009-.034*i,0],.008,textile,tilt)
+      }
+      if(!fast) box(0x786243,s*.079,-.079,.099*r,.087,.054,.025,textile,[0,r*s*.64,0])
+    }
+    return
+  }
+  const forge=era===3, r=forge ? .174 : .146
+  const plate=forge ? red : silver
+  const pivot=[s*.03,0,0], shape=forge ? .61 : .76
+  shell(plate,[[-.17,r*.88,.14],[-.135,r,.173,0,0,gold],[-.112,r,.175,0,0,plate],
+    [.026,r,.164],[.113,r*.83,.131],[.142,r*.52,.094],[.153,r*.34,.056]],
+    forge ? enamel : steel,20,pivot,origin,shape)
+  shell(gold,[[.051,r*.983,.161],[.067,r*.964,.156]],steel,20,pivot,origin,shape)
+  if(forge) {
+    shell(coal,[[.068,r*.943,.151],[.126,r*.858,.123],[.158,r*.514,.079],
+      [.173,r*.196,.038,0,0,gold]],steel,16,pivot,origin,.58)
+    for(let i=-1;i<=1;i++) box(cyan,s*.168,.11,i*.057,.018,.031,.028,led,[0,0,s*.284])
+  }
+  for(const face of sides) {
+    const angle=Math.atan2(s*.8,face*.6)
+    const rot=[0,angle,0]
+    const anchor=(depth,y=-.021)=>[s*(.03+.8*depth),y,.6*face*depth]
+    const d=forge ? .204 : .165
+    if(forge) {
+      const gem=[[-.085,.006],[0,.087],[.085,.006],[0,-.088]]
+      panel(gold,gem,anchor(d),.032,steel,rot)
+      panel(ink,gem.map(([x,y])=>[x*.796,y*.796]),anchor(d+.019),.011,steel,rot)
+      panel(cyan,[[-.022,.006],[0,.054],[.022,.006],[0,-.05]],
+        anchor(d+.027),.009,led,rot)
+      for(const k of sides)
+        panel(gold,[[k*.021,-.019],[k*.066,.014],[k*.048,.012],[k*.024,-.003]],
+          anchor(d+.027),.009,steel,rot)
+    } else {
+      const shield=[[-.074,.055],[.074,.055],[.065,-.023],[0,-.085],[-.065,-.023]]
+      panel(gold,shield,anchor(d),.042,steel,rot)
+      panel(red,shield.map(([x,y])=>[x*.86,y*.86]),anchor(d+.023),.01,enamel,rot)
+      const mark=anchor(d+.031)
+      panel(cream,[[-.008,.026],[.008,.026],[.008,-.047],[-.008,-.047]],mark,.009,steel,rot)
+      for(const k of sides)
+        panel(cream,[[0,-.009],[k*.046,.028],[k*.031,.027],[0,.006]],mark,.009,steel,rot)
+    }
+    if(!fast) for(let i=0;i<3;i++)
+      drum(gold,s*.056,-.059+.048*i,face*.168,.012,.018,steel,X,7)
+  }
+}
+
 // Ember, a wildfire rescue pilot. The helmet has a flared neck guard,
 // inset visor, side intercoms and a high-visibility ridge along the crown.
-function pilot(motion,fast = false) {
-  const { joint, shell, oval, drum, box, panel, streamer, bake } = sculpt(fast)
+function pilot(motion,fast = false,era = 0) {
+  const { joint, shell, oval, drum, box, panel, streamer, bake } = sculpt(fast,false,era)
   joint('pelvis', null, 0, .95, 0)
   shell(petrol,[[-.14,.128,.094],[-.101,.169,.119],[-.067,.183,.128,0,.009],
     [-.028,.184,.126,0,.008],[.021,.179,.124],[.073,.164,.116]],textile,20)
@@ -484,12 +557,18 @@ function pilot(motion,fast = false) {
   box(petrol,0,.28,.226,.286,.348,.024,enamel)
   joint('pack','spine',0,.28,.243)
   // Fit the indicator windows on the Bloodshot pack. Moving an inactive
-  // lamp just behind the bezel keeps both strips in the main draw.
+  // lamp just behind the bezel keeps both strips in the main draw. The
+  // shield and field pack are deeper, so offset their inlays in the mesh.
+  const inset=era===2 ? .087 : era ? .047 : 0
+  if(era) for(const s of sides) {
+    box(era===2 ? 0x664431 : gold,0,s*.161,.1+inset,.136,.039,.021,steel)
+    box(ink,0,s*.161,.107+inset,.115,.026,.012,rubber)
+  }
   for (let i = 0; i < 3; i++) {
     joint('pulse'+i,'pack',(i-1)*.033,.161,.116)
-    box(cyan,0,0,0,.019,.012,.004,led)
+    box(cyan,0,0,inset,.019,.012,.004,led)
     joint('vital'+i,'pack',(i-1)*.033,-.161,.116)
-    box(gold,0,0,0,.019,.012,.004,led)
+    box(era===2 ? cream : gold,0,0,inset,.019,.012,.004,led)
   }
 
   joint('neck','spine',0,.507,-.012)
@@ -508,84 +587,166 @@ function pilot(motion,fast = false) {
   // A pressure hood and mirrored wraparound face shield beneath a
   // two-piece rescue shell. Vents and seals sit on the bevel of the jaw.
   joint('head','neck',0,.184,-.033)
-  shell(ink,[[-.142,.079,.092,0,-.031],[-.111,.111,.12,0,-.017],[-.052,.133,.136],
-    [.044,.134,.146],[.107,.097,.105]],rubber,20,origin,origin,.79)
-  shell(0x083040,[[-.086,.067,.046,0,-.101],[-.053,.122,.078,0,-.079],
-    [-.012,.14,.099,0,-.079],[.041,.132,.099,0,-.076],[.059,.12,.086,0,-.064]],
-    glass,24,origin,origin,.76)
-  shell(ink,[[-.143,.071,.074,0,-.076],[-.107,.101,.094,0,-.083],
-    [-.062,.105,.069,0,-.099],[-.033,.031,.036,0,-.129]],rubber,16,origin,origin,.66)
-  panel(slate,[[-.065,.012],[-.024,.044],[.024,.044],[.065,.012],[.039,-.043],[-.039,-.043]],
-    [0,-.097,-.175],.031,steel,[.25,PI,0])
-  for(let i=-2;i<=2;i++) box(ink,i*.017,-.098,-.191+.001*i*i,.01,.049,.009,rubber,[.25,0,-.11*i])
-  for(const s of sides) {
-    panel(cyan,[[-.049,-.006],[.03,-.009],[.053,.008],[-.035,.006]],
-      [s*.066,-.018,-.174],.007,hot,[0,PI-s*.295,-s*.121])
-    panel(cream,[[-.036,-.023],[.053,-.037],[.068,.003],[.018,.038],[-.055,.028]],
-      [s*.106,-.084,-.102],.029,enamel,[.22,PI-s*.96,s*.4])
-    drum(ink,s*.108,-.097,-.116,.039,.041,rubber,[0,0,PI/2],14)
-    drum(citrus,s*.13,-.097,-.116,.031,.012,steel,Z)
-    drum(slate,s*.138,-.097,-.116,.025,.009,steel,Z)
-    for(let i=-1;i<=1;i++) box(ink,s*.143,-.097+.009*i,-.116,.005,.005,.035,rubber,[-.36,0,0])
-  }
-
-  // Swept ceramic crown with a deep neck guard. The upper shell
-  // shifts aft, leaving room for the brow and the aerodynamic crest.
-  shell(ink,[[-.119,.073,.067,0,.072],[-.085,.121,.083,0,.081],[-.032,.132,.11,0,.061],
-    [.014,.145,.119,0,.041],[.07,.11,.094,0,.021]],rubber,24,origin,origin,.74)
-  shell(cream,[[-.097,.067,.046,0,.099],[-.075,.118,.072,0,.094],
-    [-.041,.139,.102,0,.077],[.012,.148,.107,0,.073],[.046,.136,.104,0,.048]],
-    enamel,24,origin,origin,.77)
-  shell(wine,[[-.002,.146,.146,0,.023],[.025,.165,.193,0,-.009],
-    [.047,.157,.187,0,-.012]],rubber,24,origin,[.071,0,0],.76)
-  shell(red,[[.006,.144,.154,0,.024],[.024,.156,.176,0,.006],
-    [.057,.159,.172,0,.003],[.092,.148,.148,0,.014],[.131,.122,.115,0,.032],
-    [.149,.084,.082,0,.033],[.159,.047,.048,0,.025]],enamel,32,origin,origin,.77)
-  shell(citrus,[[.022,.167,.196,0,-.013],[.037,.169,.198,0,-.012],
-    [.046,.156,.172,0,-.014]],enamel,24,origin,[.082,0,0],.72)
-  // The ivory stripe rises off the shell at the back of the crown.
-  shell(cream,[[-.193,.021,.009,0,.047],[-.174,.05,.021,0,.081],
-    [-.129,.059,.029,0,.128],[-.075,.054,.028,0,.149],[-.009,.045,.02,0,.156],
-    [.065,.037,.024,0,.148],[.129,.035,.022,0,.118],[.18,.044,.013,0,.07],
-    [.195,.039,.009,0,.057]],enamel,14,origin,[-PI/2,0,0],.65)
-  panel(petrol,[[-.104,.009],[-.078,.042],[.078,.042],[.104,.009],[.083,-.028],
-    [.048,-.046],[-.048,-.046],[-.083,-.028]],[0,-.035,.175],.021,rubber,[.098,0,0])
-  // The 07 remains broad enough to read in the shoulder view.
-  for(const s of sides) {
-    box(cream,-.049+s*.014,-.035,.192,.009,.039,.01)
-    box(cream,-.049,-.035+s*.018,.193,.035,.009,.009)
-    box(cyan,.051,-.035+.011*s,.191,.042,.01,.008,led)
-  }
-  box(cream,-.006,-.017,.194,.031,.011,.008)
-  box(cream,-.005,-.035,.192,.01,.041,.01,enamel,[0,0,-.35])
-  for(const s of sides) {
-    const hinge = [0,PI*.5*s,0]
-    drum(ink,s*.132,-.023,.017,.067,.047,rubber,Z,16)
-    panel(cream,[[-.059,.029],[-.018,.067],[.044,.052],[.06,.009],[.044,-.063],[-.027,-.063]],
-      [s*.154,-.026,.018],.032,enamel,hinge)
-    drum(petrol,s*.171,-.022,.016,.047,.015,enamel,Z,16)
-    drum(cyan,s*.182,-.022,.016,.029,.011,led,Z,16)
-    drum(ink,s*.189,-.022,.016,.018,.01,rubber,Z,12)
-    if(!fast) {
-      const slope=[-.46,s*.494,-s*.277]
-      panel(wine,[[-.031,-.012],[-.023,.021],[.031,.012],[.027,-.013]],
-        [.064*s,.071,.153],.008,rubber,slope)
-      for(const r of sides)
-        box(gold,s*(.065+r*.011),.073-.003*r,.158-.006*r,.011,.016,.007,enamel,slope)
-      drum(slate,.113*s,-.041,.145,.012,.017,steel,[PI/2,s*.662,0],8)
+  if(era) {
+    // Alternative headgear shares exactly the same neck and visor pivot.
+    shell(ink,[[-.142,.103,.117],[-.073,.141,.154],[.062,.149,.16],[.13,.079,.083]],rubber,18)
+    if(era===1) {
+      // A slotted bevor and a swept horsehair crest pinned to the crown.
+      shell(silver,[[-.136,.118,.143],[-.085,.151,.17],[-.04,.167,.184],
+        [.033,.17,.18],[.089,.158,.168],[.136,.128,.141],[.179,.052,.097],[.19,.015,.031]],steel,24)
+      shell(ink,[[-.022,.172,.189],[.012,.176,.198]],glass,24)
+      shell(gold,[[.013,.178,.2],[.031,.177,.194],[.04,.161,.174]],steel,24)
+      shell(gold,[[-.119,.139,.159],[-.099,.147,.169]],steel,20)
+      box(gold,0,.006,-.19,.029,.196,.024,steel,[-.04,0,0])
+      shell(gold,[[.118,.041,.09],[.182,.036,.11],[.205,.029,.078]],steel,12)
+      shell(wine,[[.192,.027,.069],[.233,.042,.131,0,.021,red],[.295,.029,.131,0,.096],
+        [.333,.013,.081,0,.145]],silk,12)
+      for(let i=-3;i<=3;i++) box(ink,.029*i,-.064,-.176+.003*i*i,.011,.05,.012,rubber,[-.21,-.12*i,0])
+      for(const s of sides) {
+        drum(gold,.17*s,.007,.009,.046,.03,steel,Z)
+        drum(wine,.188*s,.007,.009,.026,.012,enamel,Z,8)
+        if(!fast) {
+          drum(gold,.196*s,.007,.009,.012,.009,steel,Z,6)
+          for(let i=0;i<3;i++){
+            const a=s*(.33+.34*i)
+            drum(gold,.164*sin(a),-.054,.184*cos(a),.009,.016,steel,[PI/2,0,-a],6)
+          }
+          shell(citrus,[[.192,.003,.006],[.248,.011,.11,0,.055],
+            [.294,.006,.012,0,.192]],silk,7,[s*.031,0,0])
+        }
+      }
+      panel(gold,[[-.033,.008],[0,.053],[.033,.008],[0,-.026]],[0,.058,.178],.011,steel,[-.19,0,0])
+    } else if(era===2) {
+      shell(red,[[-.03,.188,.20],[.008,.167,.179],[.081,.159,.171],
+        [.119,.143,.151],[.145,.119,.125],[.162,.079,.097],[.17,.035,.044]],textile,24)
+      shell(coal,[[-.034,.191,.206],[-.021,.189,.205]],textile,20)
+      shell(cream,[[.019,.169,.183],[.046,.167,.178]],textile,20)
+      // Sewn loop, elastic goggle strap and a pair of stencilled bars at
+      // the nape. Keep the two eye lenses visible below the brim.
+      shell(ink,[[-.086,.149,.164],[-.046,.156,.179]],textile,20)
+      box(coal,0,.035,.183,.084,.056,.019,textile)
+      for(const s of sides) {
+        drum(coal,s*.147,-.078,0,.054,.04,textile,Z)
+        drum(slate,s*.168,-.078,0,.041,.016,textile,Z,10)
+        box(cream,s*.017,.033,.195,.016,.038,.009,textile)
+        const lens=[0,-s*.28,0]
+        box(ink,s*.066,-.062,-.152,.133,.073,.047,rubber,lens)
+        box(0xad8f57,s*.07,-.061,-.177,.112,.057,.014,steel,lens)
+        box(0x4b3833,s*.073,-.061,-.185,.097,.044,.012,glass,lens)
+        if(!fast) {
+          box(0xe3ac76,s*.078,-.05,-.19,.067,.009,.007,glass,lens)
+          box(0x574334,s*.161,.033,.058,.014,.065,.042,textile,[0,-s*.34,0])
+          drum(citrus,s*.172,.035,.061,.008,.011,steel,Z,7)
+          shell(0x59603f,[[-.153,.009,.01,0,.054],[-.105,.014,.017,0,.117],
+            [-.05,.018,.017,0,.158],[.017,.018,.018,0,.171],[.086,.013,.016,0,.156],
+            [.156,.008,.01,0,.06]],textile,7,[s*.077,0,0])
+        }
+      }
+      for(const s of sides) box(cream,s*.023,.078,-.175,.061,.018,.012,textile,[.17,0,-s*.581])
+    } else {
+      shell(red,[[-.147,.137,.141],[-.062,.155,.183],[.076,.169,.18],
+        [.143,.136,.162],[.187,.058,.108]],enamel,16,origin,origin,.61)
+      shell(ink,[[-.058,.159,.189],[.041,.174,.19]],steel,16,origin,origin,.69)
+      shell(gold,[[.036,.176,.192],[.052,.174,.19]],steel,16,origin,origin,.69)
+      shell(gold,[[.111,.012,.174],[.173,.03,.142],[.202,.016,.091]],steel,8)
+      panel(coal,[[-.055,.021],[0,.072],[.055,.021],[0,-.043]],[0,.107,.168],.018,steel,[-.4,0,0])
+      panel(cyan,[[-.021,0],[0,.038],[.021,0],[0,-.027]],[0,.108,.182],.012,hot,[-.4,0,0])
+      for(const s of sides) {
+        box(cyan,s*.072,-.009,-.187,.113,.018,.013,hot,[0,-.36*s,.18*s])
+        shell(gold,[[-.065,.038,.087],[.087,.044,.074],[.229,.014,.021,0,.039],
+          [.259,.004,.006,0,.05]],steel,8,[s*.165,0,.023],[0,0,-s*.24])
+        drum(ink,s*.207,.017,.034,.052,.016,steel,Z,10)
+        drum(cyan,s*.216,.017,.034,.031,.012,led,Z,8)
+        panel(slate,[[-.039,.026],[.042,.022],[.031,-.046],[-.024,-.072]],
+          [s*.117,-.074,-.135],.038,steel,[-.256,PI-.78*s,.11*s])
+        for(let i=0;i<3;i++) box(cyan,s*.065,.03*i-.08,.178,.063,.011,.018,led)
+      }
+      box(gold,0,.039,-.181,.027,.209,.024,steel,[-.12,0,0])
+      for(let i=0;i<3;i++)
+        box(ink,0,-.074-.023*i,-.183+.01*i,.12-i*.012,.011,.021,steel,[-.32,0,0])
     }
-    // Low, curved fins sweep back over the temples.
-    shell(wine,[[.022,.011,.04,s*.142,.062],[.053,.032,.057,s*.126,.071],
-      [.081,.037,.047,s*.11,.09],[.107,.034,.027,s*.082,.116]],
-      rubber,12)
-    shell(citrus,[[.034,.019,.049,s*.142,.063],[.07,.032,.047,s*.134,.083],
-      [.106,.028,.036,s*.112,.102],[.129,.006,.021,s*.079,.137]],enamel,12)
-    shell(cream,[[.052,.008,.029,s*.153,.058],[.086,.019,.034,s*.132,.109],
-      [.108,.019,.018,s*.098,.136],[.121,.008,.009,s*.079,.139]],enamel,9)
+  } else {
+    shell(ink,[[-.142,.079,.092,0,-.031],[-.111,.111,.12,0,-.017],[-.052,.133,.136],
+      [.044,.134,.146],[.107,.097,.105]],rubber,20,origin,origin,.79)
+    shell(0x083040,[[-.086,.067,.046,0,-.101],[-.053,.122,.078,0,-.079],
+      [-.012,.14,.099,0,-.079],[.041,.132,.099,0,-.076],[.059,.12,.086,0,-.064]],
+      glass,24,origin,origin,.76)
+    shell(ink,[[-.143,.071,.074,0,-.076],[-.107,.101,.094,0,-.083],
+      [-.062,.105,.069,0,-.099],[-.033,.031,.036,0,-.129]],rubber,16,origin,origin,.66)
+    panel(slate,[[-.065,.012],[-.024,.044],[.024,.044],[.065,.012],[.039,-.043],[-.039,-.043]],
+      [0,-.097,-.175],.031,steel,[.25,PI,0])
+    for(let i=-2;i<=2;i++) box(ink,i*.017,-.098,-.191+.001*i*i,.01,.049,.009,rubber,[.25,0,-.11*i])
+    for(const s of sides) {
+      panel(cyan,[[-.049,-.006],[.03,-.009],[.053,.008],[-.035,.006]],
+        [s*.066,-.018,-.174],.007,hot,[0,PI-s*.295,-s*.121])
+      panel(cream,[[-.036,-.023],[.053,-.037],[.068,.003],[.018,.038],[-.055,.028]],
+        [s*.106,-.084,-.102],.029,enamel,[.22,PI-s*.96,s*.4])
+      drum(ink,s*.108,-.097,-.116,.039,.041,rubber,[0,0,PI/2],14)
+      drum(citrus,s*.13,-.097,-.116,.031,.012,steel,Z)
+      drum(slate,s*.138,-.097,-.116,.025,.009,steel,Z)
+      for(let i=-1;i<=1;i++) box(ink,s*.143,-.097+.009*i,-.116,.005,.005,.035,rubber,[-.36,0,0])
+    }
+
+    // Swept ceramic crown with a deep neck guard. The upper shell
+    // shifts aft, leaving room for the brow and the aerodynamic crest.
+    shell(ink,[[-.119,.073,.067,0,.072],[-.085,.121,.083,0,.081],[-.032,.132,.11,0,.061],
+      [.014,.145,.119,0,.041],[.07,.11,.094,0,.021]],rubber,24,origin,origin,.74)
+    shell(cream,[[-.097,.067,.046,0,.099],[-.075,.118,.072,0,.094],
+      [-.041,.139,.102,0,.077],[.012,.148,.107,0,.073],[.046,.136,.104,0,.048]],
+      enamel,24,origin,origin,.77)
+    shell(wine,[[-.002,.146,.146,0,.023],[.025,.165,.193,0,-.009],
+      [.047,.157,.187,0,-.012]],rubber,24,origin,[.071,0,0],.76)
+    shell(red,[[.006,.144,.154,0,.024],[.024,.156,.176,0,.006],
+      [.057,.159,.172,0,.003],[.092,.148,.148,0,.014],[.131,.122,.115,0,.032],
+      [.149,.084,.082,0,.033],[.159,.047,.048,0,.025]],enamel,32,origin,origin,.77)
+    shell(citrus,[[.022,.167,.196,0,-.013],[.037,.169,.198,0,-.012],
+      [.046,.156,.172,0,-.014]],enamel,24,origin,[.082,0,0],.72)
+    // The ivory stripe rises off the shell at the back of the crown.
+    shell(cream,[[-.193,.021,.009,0,.047],[-.174,.05,.021,0,.081],
+      [-.129,.059,.029,0,.128],[-.075,.054,.028,0,.149],[-.009,.045,.02,0,.156],
+      [.065,.037,.024,0,.148],[.129,.035,.022,0,.118],[.18,.044,.013,0,.07],
+      [.195,.039,.009,0,.057]],enamel,14,origin,[-PI/2,0,0],.65)
+    panel(petrol,[[-.104,.009],[-.078,.042],[.078,.042],[.104,.009],[.083,-.028],
+      [.048,-.046],[-.048,-.046],[-.083,-.028]],[0,-.035,.175],.021,rubber,[.098,0,0])
+    // The 07 remains broad enough to read in the shoulder view.
+    for(const s of sides) {
+      box(cream,-.049+s*.014,-.035,.192,.009,.039,.01)
+      box(cream,-.049,-.035+s*.018,.193,.035,.009,.009)
+      box(cyan,.051,-.035+.011*s,.191,.042,.01,.008,led)
+    }
+    box(cream,-.006,-.017,.194,.031,.011,.008)
+    box(cream,-.005,-.035,.192,.01,.041,.01,enamel,[0,0,-.35])
+    for(const s of sides) {
+      const hinge = [0,PI*.5*s,0]
+      drum(ink,s*.132,-.023,.017,.067,.047,rubber,Z,16)
+      panel(cream,[[-.059,.029],[-.018,.067],[.044,.052],[.06,.009],[.044,-.063],[-.027,-.063]],
+        [s*.154,-.026,.018],.032,enamel,hinge)
+      drum(petrol,s*.171,-.022,.016,.047,.015,enamel,Z,16)
+      drum(cyan,s*.182,-.022,.016,.029,.011,led,Z,16)
+      drum(ink,s*.189,-.022,.016,.018,.01,rubber,Z,12)
+      if(!fast) {
+        const slope=[-.46,s*.494,-s*.277]
+        panel(wine,[[-.031,-.012],[-.023,.021],[.031,.012],[.027,-.013]],
+          [.064*s,.071,.153],.008,rubber,slope)
+        for(const r of sides)
+          box(gold,s*(.065+r*.011),.073-.003*r,.158-.006*r,.011,.016,.007,enamel,slope)
+        drum(slate,.113*s,-.041,.145,.012,.017,steel,[PI/2,s*.662,0],8)
+      }
+      // Low, curved fins sweep back over the temples.
+      shell(wine,[[.022,.011,.04,s*.142,.062],[.053,.032,.057,s*.126,.071],
+        [.081,.037,.047,s*.11,.09],[.107,.034,.027,s*.082,.116]],
+        rubber,12)
+      shell(citrus,[[.034,.019,.049,s*.142,.063],[.07,.032,.047,s*.134,.083],
+        [.106,.028,.036,s*.112,.102],[.129,.006,.021,s*.079,.137]],enamel,12)
+      shell(cream,[[.052,.008,.029,s*.153,.058],[.086,.019,.034,s*.132,.109],
+        [.108,.019,.018,s*.098,.136],[.121,.008,.009,s*.079,.139]],enamel,9)
+    }
   }
   joint('aerial','head',-.146,-.023,.025)
-  drum(coal,0,.101,0,.01,.202,rubber,origin)
-  drum(cyan,0,.205,0,.009,.028,led,origin)
+  if(!era) {
+    drum(coal,0,.101,0,.01,.202,rubber,origin)
+    drum(cyan,0,.205,0,.009,.028,led,origin)
+  }
   for (const s of sides) {
     joint('upper'+s,'spine',s*.256,.414,0)
     // Compression liner, bunched work shirt and an offset floating
@@ -598,33 +759,36 @@ function pilot(motion,fast = false) {
     shell(ink,[[-.194,.089,.089],[-.181,.099,.098],[-.143,.108,.105],
       [-.134,.104,.103]],rubber,16,origin,[.028,0,.093*s])
     shell(gold,[[-.172,.104,.102],[-.155,.107,.105]],enamel,16,origin,[.028,0,.093*s])
-    const lean = [-.017,0,-.163*s]
-    shell(coal,[[-.131,.11,.096],[-.094,.126,.117],[-.013,.123,.116],
-      [.053,.092,.086]],rubber,16,origin,lean,.81)
-    shell(citrus,[[-.101,.119,.107],[-.088,.133,.116],[-.056,.137,.116]],
-      enamel,16,origin,lean,.78)
-    shell(s===1 ? cream : red,
-      [[-.078,.131,.115],[-.064,.141,.126],[-.014,.145,.132],[.019,.141,.123],
-      [.049,.122,.104],[.072,.098,.084],[.09,.053,.052],[.096,.025,.027]],
-      enamel,24,origin,lean,.81)
-    // A gliding rescue bird is visible over either shoulder. Its wing
-    // bars are broad panels, so they stay readable when aiming on mobile.
-    const patch = [-.29,.78*s,-.17*s]
-    const guard = [[-.083,.019],[-.041,.069],[.032,.064],[.082,.025],
-      [.06,-.044],[.008,-.081],[-.056,-.047]]
-    panel(s===1 ? cream : wine,guard,[s*.104,.005,.095],.029,enamel,patch,.19)
-    const color = s===1 ? red : cream
-    panel(color,[[-.067,.036],[-.009,.024],[.012,-.019],[.004,-.047],[-.049,.002]],
-      [s*.117,.009,.109],.009,enamel,patch)
-    panel(color,[[.067,.036],[.009,.024],[-.012,-.019],[-.004,-.047],[.049,.002]],
-      [s*.117,.009,.11],.009,enamel,patch)
-    panel(gold,[[-.019,.01],[0,.032],[.019,.01],[0,-.011]],
-      [s*.122,.025,.106],.009,enamel,patch)
-    const side = [0,PI*.5*s,-.163*s]
-    panel(s===1 ? petrol : cream,[[-.042,.031],[.058,.013],[.014,-.031],[-.036,-.026]],
-      [s*.137,-.045,-.005],.018,enamel,side)
-    for(const r of sides)
-      box(s===1 ? silver : red,s*.147,-.043,r*.014,.013,.034,.012,enamel,[-.42,0,-.163*s])
+    if(era) armGuard({shell,drum,panel,box},era,fast,s)
+    else {
+      const lean = [-.017,0,-.163*s]
+      shell(coal,[[-.131,.11,.096],[-.094,.126,.117],[-.013,.123,.116],
+        [.053,.092,.086]],rubber,16,origin,lean,.81)
+      shell(citrus,[[-.101,.119,.107],[-.088,.133,.116],[-.056,.137,.116]],
+        enamel,16,origin,lean,.78)
+      shell(s===1 ? cream : red,
+        [[-.078,.131,.115],[-.064,.141,.126],[-.014,.145,.132],[.019,.141,.123],
+        [.049,.122,.104],[.072,.098,.084],[.09,.053,.052],[.096,.025,.027]],
+        enamel,24,origin,lean,.81)
+      // A gliding rescue bird is visible over either shoulder. Its wing
+      // bars are broad panels, so they stay readable when aiming on mobile.
+      const patch = [-.29,.78*s,-.17*s]
+      const guard = [[-.083,.019],[-.041,.069],[.032,.064],[.082,.025],
+        [.06,-.044],[.008,-.081],[-.056,-.047]]
+      panel(s===1 ? cream : wine,guard,[s*.104,.005,.095],.029,enamel,patch,.19)
+      const color = s===1 ? red : cream
+      panel(color,[[-.067,.036],[-.009,.024],[.012,-.019],[.004,-.047],[-.049,.002]],
+        [s*.117,.009,.109],.009,enamel,patch)
+      panel(color,[[.067,.036],[.009,.024],[-.012,-.019],[-.004,-.047],[.049,.002]],
+        [s*.117,.009,.11],.009,enamel,patch)
+      panel(gold,[[-.019,.01],[0,.032],[.019,.01],[0,-.011]],
+        [s*.122,.025,.106],.009,enamel,patch)
+      const side = [0,PI*.5*s,-.163*s]
+      panel(s===1 ? petrol : cream,[[-.042,.031],[.058,.013],[.014,-.031],[-.036,-.026]],
+        [s*.137,-.045,-.005],.018,enamel,side)
+      for(const r of sides)
+        box(s===1 ? silver : red,s*.147,-.043,r*.014,.013,.034,.012,enamel,[-.42,0,-.163*s])
+    }
 
     joint('lower'+s,'upper'+s,0,-.316,0)
     oval(ink,0,0,0,.071,.091,.067)
@@ -715,8 +879,128 @@ function pilot(motion,fast = false) {
 // All three assemblies have their origin at the trigger hand. The barrel
 // tip is part of the same specification used by tracers and muzzle flashes.
 const tips = [.706, .81, .736]
-function weapon(id, level, motion) {
-  const { box, drum, bake } = sculpt()
+// The repeating bows and wood-stocked arms share hand and muzzle
+// coordinates. Their silhouettes also supply the twelve equipment cards.
+function fieldWeapon(id,level,motion,era) {
+  const {box,drum,shell,bake}=sculpt(false,false,era)
+  const bow=era===1, end=tips[id]
+  const wood=(bow ? [0x9f6033,0x783a31,0x5e3641] : [0x905132,0x713f2a,0x704630])[id]
+  const band=[coal,brass,silver,gold][level]
+  const trim=bow ? gold : 0xb59a6f
+  box(wood,0,.055,-.104,.098,.098,.442,textile)
+  box(wood,0,.037,.168,.087,.113,.219,textile,[.16,0,0])
+  box(band,0,.022,.274,.093,.122,.032,steel,[.16,0,0])
+  box(0x4b2f24,0,-.015,.006,.052,.145,.066,textile,[.27,0,0])
+  box(ink,0,.104,-.086,.103,.066,.224,steel)
+  for(let j=0;j<=level;j++) box(band,0,.069,-.212-j*.044,.111,.104,.022,steel)
+  for(const s of sides) {
+    drum(trim,.053*s,.074,-.045,.015,.012,steel,Z,8)
+    box(trim,.049*s,.034,.152,.009,.022,.139,steel,[.159,0,0])
+    if(level>=1) box(band,.057*s,.084,-.124,.019,.061,.121,steel)
+    if(level>=2) for(let j=0;j<3;j++) {
+      box(trim,.067*s,.092,-.087-.032*j,.008,.043,.016,steel,[-.37,0,0])
+    }
+  }
+  if(bow) {
+    const reach=[.342,.441,.264][id]
+    const axle=end-.123, tip=axle-(id===2 ? .057 : .168)
+    const light=[0xffad48,0xf9543f,0xffeb78][id]
+    // Two sweeping limbs of laminated wood. Wind the string from each
+    // tip to the same nock, including both rows of the heavy arbalest.
+    const arms=id===1 ? [.056,.133] : [.092]
+    for(const y of arms) for(const s of sides) {
+      const pitch=Math.atan2(axle-tip,reach)
+      const span=Math.hypot(axle-tip,reach)
+      box(wood,.5*reach*s,y,-.5*(axle+tip),span,.049,.053,textile,[0,-s*pitch,0])
+      box(trim,.54*reach*s,y+.023,-(.46*axle+.54*tip),span*.59,.012,.049,steel,[0,-s*pitch,0])
+      box(band,s*reach,y,-tip,.066,.068,.071,steel)
+      drum(trim,s*reach,y,-tip,.025,.081,steel,origin,8)
+      const draw=tip-.073
+      box(cream,.5*reach*s,y,-.5*(tip+.073),Math.hypot(draw,reach),.006,.007,
+        silk,[0,s*Math.atan2(draw,reach),0])
+    }
+    // A guided bolt, replaceable tip and fletching along the central rail.
+    box(wood,0,.066,-axle*.58,.094,.078,axle*.91,textile)
+    drum(band,0,.093,-axle*.55,.041,axle*.91,steel,X,10)
+    drum(trim,0,.139,-axle*.57,.014,axle*.91,steel,X,8)
+    shell(level===3 ? light : trim,[[0,.012],[.045,.048],[.123,.002,.002]],level===3 ? hot : steel,
+      6,[0,.092,-axle],[-PI/2,0,0])
+    drum(light,0,.092,-axle,.055,.031,led,X,8)
+    if(id===0) {
+      // Repeater with a top-mounted bolt case.
+      box(wood,0,.184,-.165,.1,.084,.26,textile)
+      for(const z of [-.265,-.071]) box(trim,0,.189,z,.113,.09,.025,steel)
+      for(const s of sides) drum(cream,.061*s,.185,-.157,.013,.137,textile,X,7)
+    } else if(id===1) {
+      for(const s of sides) {
+        drum(coal,s*.069,.047,-.139,.097,.067,steel,Z,12)
+        drum(trim,s*.107,.047,-.139,.068,.018,steel,Z,8)
+        box(red,s*.12,.047,-.139,.012,.093,.031,silk,[.711,0,0])
+      }
+    } else {
+      for(const s of sides) {
+        box(gold,s*.039,.185,-.17,.026,.091,.18,steel,[.248,0,0])
+        box(light,s*.054,.185,-.171,.009,.039,.141,led,[.248,0,0])
+      }
+      drum(trim,0,.211,-.079,.044,.106,steel,X,10)
+      drum(light,0,.211,-.021,.033,.016,led,X,10)
+    }
+    if(level>=2) for(const s of sides)
+      box(trim,s*.112,.153,-axle+.091,.043,.144,.038,steel,[.441,0,s*.609])
+    if(level===3) for(const s of sides)
+      drum(light,s*.119,.212,-axle+.112,.027,.047,hot,X,6)
+  } else {
+    // Dark bores, a separate fore-end and iron sights. Use a tube and
+    // pump for the trench gun and a long scope for the marksman.
+    const radius=id===1 ? .034 : .025
+    for(const x of id===1 ? [-.035,.035] : [0]) {
+      drum(ink,x,.09,-end*.5,radius,end,steel)
+      drum(band,x,.09,-end+.038,radius+.008,.069,steel)
+      drum(0x160f0e,x,.09,-end+.002,radius*.77,.012,rubber,X,9)
+    }
+    if(id===2) {
+      drum(ink,0,.186,-.132,.041,.323,steel)
+      for(const z of [-.252,-.073]) box(band,0,.171,z,.093,.112,.035,steel)
+      drum(0x4d3321,0,.186,.027,.034,.008,glass,X,9)
+      drum(ink,.062,.108,-.056,.013,.12,steel,Z,8)
+      drum(band,.123,.108,-.056,.029,.04,steel,Z,8)
+      box(wood,0,.051,-.359,.092,.086,.386,textile)
+    } else {
+      box(ink,0,.131,-end+.071,.019,.058,.031,steel)
+      for(const s of sides) box(ink,s*.027,.149,-.032,.019,.052,.061,steel)
+      box(trim,0,.156,-end+.071,.011,.022,.013)
+    }
+    if(id===1) {
+      drum(ink,0,.027,-.419,.029,.584,steel)
+      box(wood,0,.029,-.382,.128,.098,.246,textile)
+      for(let i=0;i<5;i++) box(0x4a332a,0,.032,-.309-.037*i,.136,.093,.013,textile)
+      for(let i=0;i<3;i++) {
+        const z=-.103-i*.029
+        drum(0x9b3631,-.068,.065,z,.013,.093,textile,origin,6)
+        drum(brass,-.068,.107,z,.014,.016,steel,origin,6)
+      }
+      for(const z of [-.274,-.481]) box(trim,0,.03,z,.134,.101,.024,steel)
+    } else {
+      const angle=id===2 ? 0 : -.19
+      const length=id===2 ? .103 : .189
+      box(ink,0,-length*.28,-.136,.075,length,.127,steel,[angle,0,0])
+      box(band,0,-length*.75,-.136+.6*angle*length,.085,.026,.133,steel,[angle,0,0])
+      if(id===0) {
+        box(wood,0,.058,-.351,.098,.097,.326,textile)
+        box(ink,0,.058,-.471,.105,.112,.029,steel)
+        for(let i=0;i<4;i++) box(0x402c26,0,.076,-.284-.034*i,.106,.025,.018,textile)
+      }
+    }
+    if(level>=2) drum(band,0,.09,-end+.129,.057,.091,steel,X,10)
+    if(level===3) for(const s of sides)
+      box(cream,s*.055,.054,-.305,.016,.069,.126,textile)
+  }
+  return bake(motion).geo
+}
+
+function weapon(id, level, motion, era=0) {
+  if(era===1 || era===2) return fieldWeapon(id,level,motion,era)
+  const { box, drum, panel, bake } = sculpt(false,false,era)
   const trim = [cream, 0x2bb9bf, 0x8357dd, gold][level]
   const light = [cyan, 0x69ffbe, 0xef85ff, 0xffdd6a][level]
   const tint = level ? trim : [citrus, red, cyan][id]
@@ -772,6 +1056,19 @@ function weapon(id, level, motion) {
           .029,.128-i*.02,.042,i===1 ? led : enamel,[-.706,0,-.45*s])
     }
   }
+  if(era===3) {
+    // Vesper's projecting fins frame a luminous bore and a faceted
+    // energy feed. Keep both parts inside the original reach.
+    const radius=[.071,.124,.155][id]
+    for(const s of sides) {
+      const rot=[0,PI*.5*s,0]
+      const wing=[[-.115,-.019],[-.057,.058],[.113,.114],[.074,.009],[.013,-.044]]
+      panel(gold,wing.map(([x,y])=>[x*s,y]),[radius*s,.128,-end+.161],.026,steel,rot)
+      panel(cyan,wing.map(([x,y])=>[x*s*.663,y*.611]),[(radius+.016)*s,.133,-end+.161],.009,led,rot)
+    }
+    drum(gold,0,.091,-end+.23,radius+.009,.041,steel,X,8)
+    drum(cyan,0,.091,-end+.251,radius+.007,.017,led,X,8)
+  }
   if (id === 0) {
     box(coal,0,-.053,-.134,.076,.214,.102,steel,[-.20,0,0])
     box(gold,0,-.126,-.148,.082,.027,.109,enamel,[-.20,0,0])
@@ -819,20 +1116,35 @@ function weapon(id, level, motion) {
 
 // A compact halligan axe. Extend the hot cutting edge along the swing
 // direction and mirror it when the user changes firing shoulders.
-function rescueAxe(motion) {
-  const { box, shell, drum, bake } = sculpt()
-  drum(ink,0,0,-.346,.034,1.06,steel)
-  drum(red,0,0,-.51,.04,.46)
+function rescueAxe(motion,era=0) {
+  const { box, shell, drum, bake } = sculpt(false,false,era)
+  const wood=era===1 || era===2
+  drum(wood ? 0x754524 : ink,0,0,-.346,.034,1.06,wood ? textile : steel)
+  drum(wood ? 0x9b592e : red,0,0,-.51,.04,.46)
   for (const z of [-.77,-.705,-.281,-.151,.124]) drum(gold,0,0,z,.048,.043)
-  drum(cyan,0,0,-.645,.043,.057,led)
+  drum(wood ? coal : cyan,0,0,-.645,.043,.057,wood ? textile : led)
   drum(coal,0,0,.166,.053,.079)
   const edge = [-PI/2,0,0]
-  shell(red,[[-.263,.008,.008,-.205],[-.164,.108,.044,-.079],
+  if(era===1 || era===3) {
+    // A bearded battle axe for Highkeep and a double crescent for Vesper.
+    for(const s of era===1 ? [-1] : sides) {
+      shell(era===1 ? silver : red,[[-.253,.011,.009,.249*s],[-.111,.104,.046,.172*s],
+        [.019,.145,.046,.134*s],[.158,.066,.031,.203*s],[.247,.008,.011,.237*s]],
+        steel,10,[0,0,-.823],edge,.64)
+      shell(era===1 ? cream : cyan,[[-.254,.008,.008,.249*s],[-.125,.033,.029,.285*s],
+        [.003,.044,.036,.296*s],[.123,.033,.031,.285*s],[.249,.008,.009,.237*s]],
+        era===1 ? steel : hot,8,[0,0,-.823],edge)
+    }
+    drum(gold,0,0,-.85,.088,.192,steel,X,8)
+    if(era===1) box(silver,.077,0,-.818,.175,.121,.143,steel)
+    return bake(motion).geo
+  }
+  shell(era===2 ? coal : red,[[-.263,.008,.008,-.205],[-.164,.108,.044,-.079],
     [-.062,.214,.052,-.035],[.019,.224,.054,-.016],[.115,.14,.04,-.101],
     [.225,.01,.009,-.219]],enamel,12,[0,0,-.823],edge,.53)
-  shell(cyan,[[-.282,.002,.004,-.206],[-.148,.042,.022,-.229],
+  shell(era===2 ? silver : cyan,[[-.282,.002,.004,-.206],[-.148,.042,.022,-.229],
     [0,.056,.028,-.254],[.135,.041,.022,-.244],[.246,.003,.004,-.219]],
-    hot,12,[0,0,-.823],edge,.41)
+    era===2 ? steel : hot,12,[0,0,-.823],edge,.41)
   box(coal,0,0,-.823,.151,.149,.184)
   for (const s of sides) {
     drum(gold,0,s*.077,-.823,.06,.017,enamel,origin,8)
@@ -843,7 +1155,7 @@ function rescueAxe(motion) {
 
 // Reveal a tapered sweep over the same 120° arc and 2.5 m range as the
 // Blood slash. One translucent draw runs only during the active cut.
-function bladeTrail() {
+function bladeTrail(era) {
   const segments = 36, p = [], c = [], indices = []
   const stops = [[1.15,0],[1.83,.14],[2.29,.41],[2.38,1],[2.5,0]]
   for (let i = 0; i <= segments; i++) {
@@ -853,7 +1165,7 @@ function bladeTrail() {
       const intensity = taper * brightness
       const x = r*sin(a)
       p.push(x,.39*x,-r*cos(a))
-      c.push(.48*intensity,intensity,intensity)
+      c.push(intensity,intensity,intensity)
     }
     if (i) for (let j = 0; j < stops.length-1; j++) {
       const b = i*stops.length+j, a = b-stops.length
@@ -870,6 +1182,11 @@ function bladeTrail() {
   })
   const mesh = new THREE.Mesh(geo,material)
   mesh.name = 'Axe sweep'
+  function equip(next) {
+    if(next) material.color.set(themes[next].accent)
+    else material.color.setRGB(.48,1,1)
+  }
+  equip(era)
   function update(phase, direction, y, plunge) {
     mesh.visible = phase>.17 && phase<.77
     if (!mesh.visible) return
@@ -888,7 +1205,7 @@ function bladeTrail() {
     }
     material.opacity = 1-smoothstep(phase,.42,.77)
   }
-  return { mesh, update }
+  return { mesh, equip, update }
 }
 
 // Orient Bloodshot's planar two-bone solution in the parent-space hinge
@@ -898,8 +1215,17 @@ const down = new V(0,-1,0), ledge = new V()
 const line = new V(), bend = new V(), leg = new V(), goal = new V()
 const basis = new THREE.Matrix4(), right = new V(), normal = new V()
 const inv = new THREE.Quaternion(), q = new THREE.Quaternion(), orient = new THREE.Quaternion()
-const parentPose = new THREE.Quaternion()
+const parentPose = new THREE.Quaternion(), upperPose = new THREE.Quaternion()
 const euler = new THREE.Euler(), swingPose = new THREE.Euler(0,0,0,'YXZ')
+
+// IK and cloth supply complete local transforms. Compose their matrices
+// directly to avoid a redundant quaternion-to-Euler conversion per joint.
+// Keep each matrix current for world-space queries before rendering.
+function poseJoint(bone,rotation) {
+  bone.matrixAutoUpdate=false
+  bone.matrix.compose(bone.position,rotation,bone.scale)
+  bone.matrixWorldNeedsUpdate=true
+}
 
 function reach(drive,upper,lower,end,target,poleX,poleY,poleZ,rotation) {
   line.subVectors(target,upper.position)
@@ -915,37 +1241,55 @@ function reach(drive,upper,lower,end,target,poleX,poleY,poleZ,rotation) {
   }
   bend.setLength(h[5])
   leg.copy(line).multiplyScalar(h[4]).add(bend)
-  upper.quaternion.setFromUnitVectors(down,leg.normalize())
+  upperPose.setFromUnitVectors(down,leg.normalize())
+  poseJoint(upper,upperPose)
   leg.copy(line).multiplyScalar(h[6]-h[4]).sub(bend)
   q.setFromUnitVectors(down,leg.normalize())
-  // Compose in scratch space. Writing a Bone quaternion also synchronizes
-  // its Euler angles, so commit only the final parent-relative rotations.
-  lower.quaternion.multiplyQuaternions(parentPose.copy(upper.quaternion).invert(),q)
-  end.quaternion.multiplyQuaternions(q.invert(),rotation)
+  poseJoint(lower,parentPose.copy(upperPose).invert().multiply(q))
+  poseJoint(end,q.invert().multiply(rotation))
+  return upperPose
 }
 
-let ranger, lightRanger, axe
-const guns = []
+const wardrobes = []
+function wardrobe(motion,era) {
+  if(wardrobes[era]) return wardrobes[era]
+  const ranger=pilot(motion,false,era)
+  const lightRanger=pilot(motion,true,era).geo
+  const guns=[]
+  for (let level=0;level<=3;level++)
+    for (let id=0;id<tips.length;id++) guns.push(weapon(id,level,motion,era))
+  return wardrobes[era]={ranger,lightRanger,guns,axe:rescueAxe(motion,era)}
+}
 
 /** Drive with the Blood player snapshot plus aim [0,1], pitch in radians,
  * and side (-1 left, 1 right). The caller owns root position and yaw.
  * Attach the Bloodshot backpack to pack and read muzzle in world space. */
-export function createHero(motion) {
+export function createHero(motion,era=0) {
   const drive=motion.allocate(0)
-  const { root, j, limbs } = rig(ranger ??= pilot(motion))
-  // Auto quality can change during an attack. Cache both resolutions
-  // before play so the change is just a pointer swap on that frame.
-  lightRanger ??= pilot(motion,true).geo
-  if (!guns.length) {
-    for (let level = 0; level <= 3; level++)
-      for (let id = 0; id < tips.length; id++) guns.push(weapon(id,level,motion))
-    axe = rescueAxe(motion)
+  let {ranger, lightRanger, guns, axe}=wardrobe(motion,era)
+  const { root, j, limbs, caster } = rig(ranger)
+  function equip(next) {
+    if(next===era) return
+    const outfit=wardrobe(motion,next)
+    const fast=root.geometry===lightRanger
+    const slot=guns.indexOf(mesh.geometry)
+    era=next
+    ranger=outfit.ranger
+    lightRanger=outfit.lightRanger
+    guns=outfit.guns
+    axe=outfit.axe
+    root.geometry=fast ? lightRanger : ranger.geo
+    mesh.geometry=slot<0 ? axe : guns[slot]
+    caster.geometry=ranger.caster ??= casterGeometry(ranger)
+    trail.equip(next)
+    root.skeleton.cut()
   }
-  const trail = bladeTrail()
+  const trail = bladeTrail(era)
   root.add(trail.mesh)
   const gun = j.gun, pelvis = j.pelvis, spine = j.spine
   const muzzle = new THREE.Object3D()
-  const mesh = new THREE.Mesh(guns[0], regular)
+  const mesh = new THREE.Mesh(guns[0], paint(0x000000))
+  rigidMotion(mesh)
   mesh.castShadow = mesh.receiveShadow = true
   gun.add(mesh,muzzle)
   root.name = 'Ember'
@@ -1030,7 +1374,7 @@ export function createHero(motion) {
         orient.slerp(q,kick)
       }
       orient.premultiply(inv)
-      reach(drive,thigh,shin,foot,goal,.19*s+slide*s*(trailing ? 1.16 : .169)+s*.61*transfer,
+      const lift=reach(drive,thigh,shin,foot,goal,.19*s+slide*s*(trailing ? 1.16 : .169)+s*.61*transfer,
         slide*.8+transfer*.57,-1,orient)
       // A trailing leg carries the coat out. A lifted knee leaves the
       // panel behind, with the same gust that drives the scarf above it.
@@ -1038,7 +1382,7 @@ export function createHero(motion) {
       const gust = drive.cloth[s<0 ? 19 : 40]
       q.setFromEuler(euler.set(-.136-.19*stride-.296*gust-.189*fall,
         -.117*turnLag+.063*bank,s*(.063+.043*stride)))
-      flap.quaternion.slerpQuaternions(q,thigh.quaternion,following)
+      poseJoint(flap,q.slerp(lift,following))
     }
 
     const lean = -.198 - .191*sprinting - .146*crouch + .483*slide + .26*pitch
@@ -1076,7 +1420,7 @@ export function createHero(motion) {
         basis.makeBasis(right,line,normal)
         q.setFromRotationMatrix(basis)
         parentPose.setFromAxisAngle(down,-.43*sin(t*5.7-4.4*hem[i]+s)-.26*turnLag)
-        knot.quaternion.multiplyQuaternions(q,parentPose)
+        poseJoint(knot,q.multiply(parentPose))
       }
     }
 
@@ -1168,18 +1512,22 @@ export function createHero(motion) {
   }
   update({},0)
   function reset() { drive.reset(); root.skeleton.cut() }
-  return { root, muzzle, pack: j.pack, guns, update, reset }
+  return { root, muzzle, pack: j.pack, get guns(){return guns}, equip, update, reset }
 }
 
-// Briar, Skitter, and Graft. The three infections share a rig but differ
-// in posture, silhouette, armor, rhythm, and the color of their spores.
-function infected(kind, coarse, motion) {
-  const { joint, shell, oval, panel, bake } = sculpt(coarse,coarse)
+// Skin, shell, crest and mantle. Keep eye and core colors tied to attack
+// type so threats remain readable after changing the world during a run.
+const strains = [
+  [[0x55aa84,0x285965,0xb0dd5e,0xf7404f],[0x9672cb,0x63368a,0xe571de,0xcf266f],[0x985968,0x593856,0xf48229,0xd84431]],
+  [[0x719e8c,0x303842,0xc9b595,0xb73442],[0x9a87b5,0x41354a,0xf8cfd4,0x7d2449],[0x957362,0x4c343a,0xe3bf79,0x9b4534]],
+  [[0x7e8e68,0x3b463a,0xc3ad7a,0x9f412f],[0x6b827b,0x2c3c45,0xabbdba,0xa64549],[0x937951,0x4a4235,0xd6af65,0x9a4528]],
+  [[0x6b7e9b,0x211e38,0xf6d5ae,0xab325b],[0xa882b9,0x362c56,0xf2d0e6,0xb52364],[0x87587c,0x382233,0xe7b977,0xc74355]]
+]
+
+function infected(kind, coarse, motion, era) {
+  const { joint, shell, oval, panel, box, drum, bake } = sculpt(coarse,coarse,era)
   const heavy = kind===2, quick = kind===1, worker = kind===0
-  const skin = [0x55aa84,0x9672cb,0x985968][kind]
-  const bark = [0x285965,0x63368a,0x593856][kind]
-  const leaf = [0xb0dd5e,0xe571de,0xf48229][kind]
-  const bloom = [0xf7404f,0xcf266f,0xd84431][kind]
+  const [skin,bark,leaf,bloom] = strains[era][kind]
   const ember = [0xff7629,0xff297b,0xff980a][kind]
   const eyes = [0xffec74,0xffb2eb,0xffeb58][kind]
   const pit = 0x281937
@@ -1187,7 +1535,18 @@ function infected(kind, coarse, motion) {
   joint('pelvis',null,0,.871,0)
   shell(bark,[[-.121,.092,.072],[-.043,heavy ? .22 : .162,.139],
     [.061,heavy ? .208 : .15,.126],[.108,.117,.11]],textile,9)
-  if(worker) {
+  if(era===1) {
+    // A torn heraldic tabard. Its broken tips ride on the pelvis and
+    // leave room for the extended leg during a lunge.
+    panel(bloom,[[-.09,.083],[.09,.083],[.105,-.095],[-.049,-.231],[-.104,-.147]],
+      [0,-.036,-.142],.019,silk,[-.23,0,0])
+    if(!coarse) for(const s of sides)
+      box(leaf,s*.025,-.071,-.168,.015,.119,.009,steel,[-.23,0,-s*.41])
+  } else if(era===2) {
+    shell(0x524636,[[-.053,.184,.156],[.036,.185,.153]],textile,10)
+    if(!coarse) for(const s of sides)
+      box(leaf,s*.113,-.027,-.143,.112,.111,.066,textile,[0,-.47*s,0])
+  } else if(worker) {
     // Torn work coat. The uneven hem and tuft at one shoulder make
     // the slowest strain visibly list even while it stands still.
     for (const s of sides)
@@ -1206,6 +1565,55 @@ function infected(kind, coarse, motion) {
     [.378,.006,.018,0,-.224]],hot,6)
   for(const s of sides) {
     const x=w*s
+    if(era===1) {
+      // Ragged mantle and articulated iron gorget. Give the ogre broader
+      // armor and the wisp a narrower, swept silhouette.
+      shell(bloom,[[-.168,.01,.021,x*.94,.391],[.079,.115,.066,x*.73,.28],
+        [.435,.141,.079,x*.8,.211],[.552,.133,.061,x*.75,.113]],silk,7)
+      shell(leaf,[[.282,.004,.013,x*.38,-.211],[.439,.092,.047,x*.74,-.148],
+        [.506,.094,.056,x*.77,-.094],[.549,.055,.031,x*.57,-.053]],steel,8)
+      if(!coarse) for(let i=0;i<3;i++) {
+        const y=.122+i*.061
+        shell(bark,[[y,.003,.009,x*.151,-.157],[y+.059,.076,.037,x*.59,-.154],
+          [y+.136,.061,.057,x*.86,-.11,leaf]],steel,7)
+      }
+      continue
+    }
+    if(era===2) {
+      // Webbing on both shoulders and an asymmetric radio with an aerial.
+      box(leaf,x*.69,.334,-.171,.052,.37,.036,textile,[-.06,-.49*s,-.34*s])
+      box(bark,x*.73,.215,-.179,.106,.101,.078,textile,[0,-s*.41,0])
+      if(!coarse) box(leaf,x*.74,.241,-.215,.114,.033,.025,textile,[0,-s*.41,0])
+      if(!quick && s===-1) {
+        box(bark,-.117,.301,.216,.239,.371,.17,textile)
+        if(!coarse) {
+          drum(ink,-.183,.619,.212,.009,.381,steel,[0,0,.112],6)
+          box(leaf,-.119,.317,.312,.202,.073,.022,textile)
+        }
+      }
+      continue
+    }
+    if(era===3) {
+      // A stack of backward swept vanes with a central light seam.
+      // The largest vane on a husk rises above the left shoulder only.
+      const rise=quick ? .36 : heavy || s<0 ? .46 : .219
+      const sweep=quick ? .405 : heavy ? .314 : .224
+      const reach=quick ? .359 : .143
+      shell(bloom,[[0,.061,.109],[.15,.118,.129,s*.045,.084],
+        [rise*.73,.072,.084,s*sweep*.67,reach*.74,leaf],
+        [rise,.004,.012,s*sweep,reach]],steel,8,[x,.389,0])
+      shell(leaf,[[.21,.007,.009,x*.39,-.169],[.384,.076,.051,x*.761,-.144],
+        [.5,.081,.064,x*.913,-.111],[.571,.004,.016,x*1.112,-.079]],steel,7)
+      if(!coarse) {
+        box(ember,x*.69,.315,-.181,.023,.212,.029,led,[0,-s*.119,-s*.615])
+        for(let i=0;i<2;i++) {
+          const y=.145+i*.093
+          shell(bark,[[y,.004,.011,x*.278,-.153],[y+.104,.083,.055,x*.684,-.129],
+            [y+.147,.05,.04,x,-.075,skin]],enamel,7)
+        }
+      }
+      continue
+    }
     shell(skin,[[.093,.003,.004,x*.179,-.139],[.162,.037,.041,x*.349,-.151],
       [.232,.069,.04,x*.692,-.15],[.311,.096,.061,x*.841,-.123],
       [.424,.026,.044,x*1.111,-.107,leaf],[.492,.006,.019,x*1.221,-.055]],rubber,7)
@@ -1255,12 +1663,64 @@ function infected(kind, coarse, motion) {
     [.007,.17,.171],[.113,.152,.156],[.179,.071,.107,0,.031]],rubber,12)
   shell(pit,[[-.174,.055,.037,0,-.148],[-.074,.125,.071,0,-.132],
     [.016,.149,.077,0,-.131],[.102,.116,.074,0,-.111]],textile,10,origin,origin,.76)
+  if(era===1) {
+    if(quick) {
+      shell(bloom,[[.042,.212,.208,0,.009],[.121,.186,.221,0,.021],
+        [.212,.087,.158,0,.116],[.273,.004,.011,0,.281]],silk,12)
+    } else {
+      shell(0x514957,[[.038,.19,.226],[.085,.211,.225,0,0,leaf],
+        [.109,.204,.206,0,0,bark],[.191,.145,.162],[.238,.034,.045]],steel,14)
+      box(leaf,0,.015,-.212,.032,.163,.028,steel,[-.137,0,0])
+    }
+  } else if(era===2) {
+    // The patrol wears pitched steel helmets over a twin-filter mask.
+    const rim=heavy ? .271 : quick ? .198 : .239
+    shell(bark,[[.059,rim,rim],[.081,rim*.99,rim,0,0,leaf],
+      [.112,.182,.191,0,0,skin],[.193,.146,.154],[.227,.079,.095]],textile,
+      16,origin,[.048,0,quick ? -.141 : .046])
+    drum(pit,0,-.075,-.207,.064,.099,rubber,X,10)
+    if(!coarse) drum(leaf,0,-.075,-.259,.045,.016,steel,X,8)
+  } else if(era===3) {
+    shell(bark,[[.042,.19,.2],[.136,.161,.17,0,0,skin],[.235,.051,.126,0,.063],
+      [.335,.005,.009,0,.121]],steel,10)
+    panel(ember,[[-.033,.027],[0,.169],[.033,.027],[0,-.039]],[0,.061,-.188],
+      .024,led,[-.379,PI,0])
+  }
   for(const s of sides) {
     const split = worker && s===1
     const eye = [[-.061,.004],[-.032,.031],[.036,.028],[.075,.013],[.032,-.027],[-.02,-.024]]
     panel(eyes,eye.map(([x,y])=>[-s*x,split ? 1.44*y : y]),
       [s*.074,.013,-.201],.011,hot,[0,PI-s*.31,-s*(heavy ? .42 : .32)])
     if (!coarse && split) oval(pit,.075,.014,-.216,.009,.023,.006,rubber,[0,-.39,.18],6)
+    if(era===1) {
+      const extension=heavy ? .221 : .113
+      shell(quick ? bloom : leaf,[[-.146,.006,.01,s*.114,-.213],[-.065,.056,.045,s*.146,-.137],
+        [.086,.079,.071,s*.153,-.091]],quick ? silk : steel,7)
+      if(!quick) shell(leaf,[[.071,.052,.087,s*.155],[.146,.06,.061,s*(.176+extension*.49),-.043],
+        [.149+extension*.82,.033,.057,s*(.149+extension),-.087],
+        [.164+extension,.004,.008,s*(.113+extension),-.077]],steel,7)
+      if(!coarse) for(let i=0;i<3;i++)
+        box(0xdbcdb1,s*(.018+i*.027),-.064,-.205,.017,.046,.031,enamel,[.21,-s*.27,0])
+      continue
+    }
+    if(era===2) {
+      const filter=[.254,-s*.47,0]
+      drum(bloom,s*.109,-.095,-.178,.071,.102,rubber,filter,10)
+      drum(leaf,s*.136,-.083,-.228,.052,.018,steel,filter,10)
+      if(!coarse) {
+        drum(pit,s*.142,-.081,-.237,.039,.009,steel,filter,8)
+        box(leaf,s*.156,.019,-.095,.021,.13,.035,textile,[-.126,-s*.191,s*.217])
+      }
+      continue
+    }
+    if(era===3) {
+      shell(leaf,[[-.187,.005,.012,s*.084,-.227],[-.071,.042,.049,s*.144,-.146],
+        [.049,.067,.063,s*.14,-.117],[.166,.007,.011,s*.211,-.048]],steel,7)
+      if(!coarse) for(let i=0;i<3;i++) {
+        box(ember,s*.052,-.041-.023*i,-.215+.008*i,.058,.008,.016,led,[.126,-s*.263,s*.25])
+      }
+      continue
+    }
     shell(leaf,[[-.043,.003,.014,.019*s,-.201],[.044,.023,.019,.036*s,-.2],
       [.088,.064,.046,.091*s,-.154],[.139,.042,.047,.157*s,-.085],
       [.194,.006,.017,.194*s,-.029]],wax,7)
@@ -1289,28 +1749,39 @@ function infected(kind, coarse, motion) {
         enamel,5,[x,-.049+i*.009,-.208+.006*i])
     }
   }
-  shell(heavy ? bark : bloom,[[0,.068,.091],[.133,.091,.103,.012,.021],
-    [heavy ? .191 : .279,.006,.012,worker ? .094 : 0,quick ? .361 : .162,heavy ? skin : citrus]],
-    rubber,8,[0,.066,.013])
-  if(!coarse) shell(ember,[[.044,.004,.006,0,-.189],[.13,.035,.023,0,-.136],
-    [.209,.003,.011,0,-.061]],led,6)
+  if(!era) {
+    shell(heavy ? bark : bloom,[[0,.068,.091],[.133,.091,.103,.012,.021],
+      [heavy ? .191 : .279,.006,.012,worker ? .094 : 0,quick ? .361 : .162,heavy ? skin : citrus]],
+      rubber,8,[0,.066,.013])
+    if(!coarse) shell(ember,[[.044,.004,.006,0,-.189],[.13,.035,.023,0,-.136],
+      [.209,.003,.011,0,-.061]],led,6)
+  }
   // Two hinged petals frame an exposed pollen sac. Ranged attackers
   // unfurl these against the sky before they lob a projectile.
   for(const s of sides) {
     joint('petal'+s,'head',s*.097,.088,-.019)
-    shell(bloom,[[0,.038,.041],[.084,.061,.059,.047*s,-.026],
-      [.137,.049,.042,.092*s,-.019,leaf],[.204,.003,.004,.179*s,.022]],wax,6)
-    if(!coarse) shell(eyes,[[.015,.008,.013,.018*s,-.043],[.084,.021,.019,.053*s,-.075],
-      [.156,.002,.003,.125*s,-.034]],led,5)
+    if(era) {
+      const size=era===3 ? .293 : .174
+      shell(era===2 ? skin : bloom,[[0,.038,.041],[.094,.069,.091,.059*s,-.051],
+        [size*.81,.054,.072,s*(size*.69),-.029,leaf],[size,.003,.004,size*.83*s,.021]],
+        steel,6)
+      if(!coarse) shell(eyes,[[.015,.008,.013,.018*s,-.112],[.097,.022,.018,.063*s,-.148],
+        [size*.83,.003,.007,size*.61*s,-.09]],led,5)
+    } else {
+      shell(bloom,[[0,.038,.041],[.084,.061,.059,.047*s,-.026],
+        [.137,.049,.042,.092*s,-.019,leaf],[.204,.003,.004,.179*s,.022]],wax,6)
+      if(!coarse) shell(eyes,[[.015,.008,.013,.018*s,-.043],[.084,.021,.019,.053*s,-.075],
+        [.156,.002,.003,.125*s,-.034]],led,5)
+    }
   }
   joint('sac','head',0,.119,-.078)
-  oval(eyes,0,0,0,.076,.09,.076,hot,origin,7)
+  oval(eyes,0,0,era ? -.09 : 0,.076,.09,.076,hot,origin,7)
   joint('jaw','head',0,-.103,-.056)
   shell(skin,[[-.103,.034,.043,0,-.084],[-.066,.104,.074,0,-.083],
     [-.013,.122,.084,0,-.056],[.026,.077,.061,0,-.024]],rubber,9)
   shell(ember,[[-.061,.031,.019,0,-.146],[-.029,.086,.022,0,-.139],
     [.012,.038,.028,0,-.103]],led,7)
-  if(!coarse || heavy) for(const s of sides)
+  if(era!==2 && (!coarse || heavy)) for(const s of sides)
     shell(cream,[[0,heavy ? .043 : .027],[.053,.026,.019,s*.024,-.016],
       [heavy ? .158 : .079,.003,.004,s*.009,-.049]],enamel,6,[s*.089,-.049,-.11])
 
@@ -1324,7 +1795,15 @@ function infected(kind, coarse, motion) {
       [-.166,radius*1.09,radius*1.161],[-.106,radius*1.241,radius*1.251,0,0,bark],
       [-.049,radius*1.571,radius*1.467],[.044,radius*1.326,radius*1.269],
       [.11,radius*.468,radius*.574,0,0,skin]],rubber,9)
-    if(heavy || outer) {
+    if(era && !quick) {
+      const r=radius*1.73
+      shell(era===2 ? skin : bark,[[-.126,r*.79,r*.821],[-.086,r,r,0,0,leaf],
+        [-.048,r,r,0,0,era===1 ? 0x594846 : bark],[.099,r*.78,r*.8],[.135,r*.423,r*.461]],
+        era===2 ? textile : steel,10,[s*.018,0,0],origin,.695)
+      if(!coarse) for(const k of sides)
+        box(era===2 ? bloom : ember,s*.063,.022+k*.023,-r*.952,.092,.017,.032,
+          era===2 ? textile : led,[-.257,-s*.157,0])
+    } else if(!era && (heavy || outer)) {
       shell(bloom,[[0,radius*.697],[.113,radius*.777,radius*.709,.083*s],
         [.196,.007,.012,.177*s,.071,leaf]],wax,7,[s*radius*.96,-.011,.032])
       if(!coarse) for(const r of sides)
@@ -1335,7 +1814,12 @@ function infected(kind, coarse, motion) {
     shell(bark,[[-.362,radius*.801,radius*.79],[-.253,radius*1.296,radius*1.271],
       [-.159,radius*1.393,radius*1.328,.024*s],[-.061,radius*1.16,radius*1.168],
       [.023,radius*.693,radius*.67,0,0,skin]],rubber,9)
-    if(!coarse || quick || heavy)
+    if(era===2 || era===3) {
+      const r=radius*1.274
+      shell(era===3 ? skin : 0x544536,[[-.334,r*.822,r*.83],[-.293,r,r,0,0,leaf],
+        [-.249,r*1.04,r,0,0,era===3 ? bark : 0x574b43],[-.158,r*1.192,r*1.132]],
+        era===3 ? steel : textile,8)
+    } else if(!coarse || quick || heavy)
       shell(leaf,[[-.337,.004,.007,.009*s,-.046],[-.226,radius*.49,radius*.41,.012*s,-radius],
         [-.115,radius*.661,radius*.619,.03*s,-radius],
         [.022,radius*.354,radius*.461,.064*s,-.019],[.121,.004,.016,.096*s,.112]],
@@ -1381,28 +1865,50 @@ function infected(kind, coarse, motion) {
   return bake(motion)
 }
 
-const strains = []
+// Geometry and silhouettes are shared, but each actor keeps its own
+// Blood motion packet and bone palette throughout a costume change.
+const infectionModels = []
+function infectionModel(kind,motion,era) {
+  return infectionModels[3*era+kind] ??= {
+    near: infected(kind,false,motion,era), far: infected(kind,true,motion,era).geo
+  }
+}
 let serial = 0
 
 /** kind follows the Blood enemy table. Feed update the same enemy snapshot
  * plus camera distance in metres. All animation deltas are in seconds. */
-export function createEnemy(kind, motion) {
-  const { near, far } = strains[kind] ??= {
-    near: infected(kind,false,motion), far: infected(kind,true,motion)
-  }
+export function createEnemy(kind, motion, era=0) {
+  let {near, far}=infectionModel(kind,motion,era)
   const { root, j, limbs, caster } = rig(near)
   const heavy = kind === 2, quick = kind === 1
   const scale = [1,.81,1.42][kind]
   root.scale.setScalar(scale)
-  root.name = ['Briar','Skitter','Graft'][kind]
+  root.name = themes[era].mob[kind]
   // Offset both gait and distant updates so a wave does not step in unison.
   const seed = (++serial * .618034) % 1
   const lead = seed < .5 ? -1 : 1
   const rhythm = (heavy ? 2.59 : quick ? 6.45 : 3.31) * (1+seed*.45)
   const limp = kind===0 ? .32*lead : 0
   const drive = motion.allocate(kind+1,seed)
+  // Only these joints are driven by Euler angles and scale. The legs are
+  // composed by reach(). A distant pose may be held over several movement
+  // frames, during which only the world matrices need to follow the root.
+  const local=[j.pelvis,j.spine,j.head,j.jaw,j.petal1,j['petal-1'],j.sac,
+    ...limbs.flatMap(({upper,lower,hand,claw})=>[upper,lower,hand,claw])]
+  for(const bone of local) bone.matrixAutoUpdate=false
   const interval = 1/24
   let debt = 0, due = 0, distant = false
+  function equip(next) {
+    if(next===era) return
+    const model=infectionModel(kind,motion,next)
+    era=next
+    near=model.near
+    far=model.far
+    root.name=themes[era].mob[kind]
+    root.geometry=distant ? far : near.geo
+    caster.geometry=near.caster ??= casterGeometry(near)
+    root.skeleton.cut()
+  }
   function reset(){
     drive.reset()
     root.skeleton.cut()
@@ -1415,7 +1921,7 @@ export function createEnemy(kind, motion) {
     const { hit = 0, attack = 0, death = 0, distance = 0 } = state
     // Keep the current detail through small camera oscillations.
     distant = distance > (distant ? 10.5 : 11.5)*scale
-    root.geometry = distant ? far.geo : near.geo
+    root.geometry = distant ? far : near.geo
     caster.castShadow = distance < 19*scale
     root.material = hit > .58 ? impact : attack > .28 && attack < .71 ? warn : regular
     debt += dt
@@ -1480,8 +1986,9 @@ export function createEnemy(kind, motion) {
       orient.setFromEuler(euler.set(boot.roll+.42*collapse,boot.yaw,0)).premultiply(inv)
       reach(drive,thigh,shin,foot,goal,.196*s+.182*lead*slash,0,-1,orient)
     }
+    for(let i=0;i<local.length;i++) local[i].updateMatrix()
   }
   update({},0)
   reset()
-  return { root, update, reset }
+  return { root, caster, equip, update, reset }
 }

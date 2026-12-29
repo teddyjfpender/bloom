@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { names, compileStudio } from './generate.js'
+import { rigidMotion } from '../shutter.js'
+import { names, eraMeshes, compileStudio } from './generate.js'
 
 function bake(code,input) {
   return new Promise((resolve, reject) => {
@@ -10,7 +11,7 @@ function bake(code,input) {
       if (data.error) reject(Error(data.error))
       else resolve(data)
     }
-    worker.postMessage({code,input}, input ? [input.triangles.buffer,...input.weapons.map(w=>w.buffer)] : [])
+    worker.postMessage({code,input}, input?.triangles ? [input.triangles.buffer,...(input.weapons??[]).map(w=>w.buffer)] : [])
   })
 }
 
@@ -39,9 +40,22 @@ export function unpack(packet) {
   tide.magFilter = tide.minFilter = T.LinearFilter
   tide.needsUpdate = true
   const kit = { weather, grade, sky, tide, sun:new T.Vector3().fromArray(packet.sun) }
+  return Object.assign(kit,unpackMeshes(packet,names))
+}
+
+export async function buildEra(code,era) {
+  const packet=await bake(code,{era})
+  const grade=new T.Data3DTexture(packet.grade,32,32,32)
+  grade.magFilter=grade.minFilter=T.LinearFilter
+  grade.needsUpdate=true
+  return {...unpackMeshes(packet,eraMeshes),grade}
+}
+
+export function unpackMeshes(packet,keys) {
+  const kit = {}
   const paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.53, metalness: 0.09 })
   const color = new T.Color()
-  for (const name of names) {
+  for (const name of keys) {
     const { vertices, indices } = packet[name]
     const length = vertices.length / 8 * 3
     const p = new Float32Array(length), n = new Float32Array(length), c = new Float32Array(length)
@@ -57,7 +71,8 @@ export function unpack(packet) {
     g.setAttribute('normal', new T.BufferAttribute(n, 3))
     g.setAttribute('color', new T.BufferAttribute(c, 3))
     g.setIndex(new T.BufferAttribute(indices, 1))
-    const mesh = new T.Mesh(g, paint)
+    const mesh = new T.Mesh(g, name==='pack'?paint.clone():paint)
+    if(name==='pack') rigidMotion(mesh)
     mesh.name = name
     mesh.castShadow = mesh.receiveShadow = true
     kit[name] = mesh
@@ -72,7 +87,7 @@ export function collectTriangles(scene) {
   const meshes = []
   let count = 0
   scene.traverseVisible(o => {
-    if (!o.isMesh || o.material.alphaTest || !o.castShadow || o.isInstancedMesh || o.isSkinnedMesh) return
+    if (!o.isMesh || o.material.alphaTest || (!o.castShadow && !o.userData.stationCaster) || o.isInstancedMesh || o.isSkinnedMesh) return
     count += o.geometry.index?.count ?? o.geometry.attributes.position.count
     meshes.push(o)
   })
@@ -110,8 +125,40 @@ export function weaponFaces(guns) {
   })
 }
 
+// Limit live Wasm heaps. The upper, less occluded slice also paints the
+// minimap and cards. Transfer the original faces to that worker last.
+function workers() {
+  const cores=navigator.hardwareConcurrency || 1
+  if(navigator.deviceMemory<=4 || cores<4) return 1
+  return cores>=8?3:2
+}
+
+export function joinProbes(pieces) {
+  if(pieces.length===1) return pieces[0]
+  const data=pieces.at(-1)
+  for(const key of ['light','direction','mirror']) {
+    const bytes=new Uint8Array(key==='mirror'?128*64*15*4:40*40*8*4)
+    let offset=0
+    for(const piece of pieces) {
+      bytes.set(piece[key],offset)
+      offset+=piece[key].length
+    }
+    if(offset!==bytes.length) throw Error('Incomplete lighting chart')
+    data[key]=bytes
+  }
+  return data
+}
+
 export async function bakeStation(scene,guns,code) {
-  const data = await bake(code ?? await compileStudio(),{triangles:collectTriangles(scene),weapons:weaponFaces(guns)})
+  code ??= await compileStudio()
+  const triangles=collectTriangles(scene), parts=workers()
+  const jobs=[]
+  for(let part=0;part<parts;part++) {
+    const last=part===parts-1
+    jobs.push(bake(code,{part,parts,triangles:last?triangles:triangles.slice(),
+      weapons:last?weaponFaces(guns):undefined}))
+  }
+  const data=joinProbes(await Promise.all(jobs))
   const transfer = new T.DataTexture(data.transfer,256,256)
   transfer.magFilter = transfer.minFilter = T.LinearFilter
   transfer.needsUpdate = true

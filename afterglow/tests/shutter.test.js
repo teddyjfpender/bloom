@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {Bone, MeshBasicMaterial, AdditiveBlending, CustomBlending, OneFactor, ZeroFactor} from 'three'
-import { JointPalette, preserveMotion, shutterFraction } from '../shutter.js'
+import {Bone, Mesh, BoxGeometry, MeshBasicMaterial, AdditiveBlending, CustomBlending, OneFactor, ZeroFactor} from 'three'
+import { JointPalette, preserveMotion, rigidMotion, shutterFraction } from '../shutter.js'
 
 test('a single bone sampler carries the prior rendered pose across skipped simulation ticks',()=>{
   const bones=Array.from({length:23},()=>new Bone())
@@ -50,4 +50,23 @@ test('transparent sparks and alpha fades preserve opaque motion codes',()=>{
     assert.equal(m.blendDstAlpha,OneFactor)
     if(additive) assert.equal(m.blendDst,OneFactor)
   }
+})
+
+test('a rigid item follows its preceding rendered transform and cuts on an equipment swap',()=>{
+  const mesh=new Mesh(new BoxGeometry(),new MeshBasicMaterial())
+  rigidMotion(mesh)
+  const last=mesh.material.userData.lastObject
+  mesh.matrixWorld.makeTranslation(1,2,3)
+  mesh.onBeforeRender()
+  assert.ok(last.equals(mesh.matrixWorld))
+  mesh.onAfterRender()
+  mesh.matrixWorld.makeTranslation(4,5,6)
+  mesh.onBeforeRender()
+  assert.equal(last.elements[12],1)
+  mesh.onAfterRender()
+  assert.equal(last.elements[12],4)
+  mesh.geometry=new BoxGeometry(3,2,1)
+  mesh.matrixWorld.makeTranslation(-6,0,2)
+  mesh.onBeforeRender()
+  assert.ok(last.equals(mesh.matrixWorld))
 })

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#102435">
 <title>Bloom • Afterglow</title>
 <link rel="icon" href="data:,">
@@ -14,6 +14,7 @@
 <canvas id="hud" aria-hidden="true"></canvas>
 <div id="touch" hidden>
   <button id="hold" aria-label="Pause"><svg viewBox="0 0 20 20"><path d="M5 4h3v12H5zm7 0h3v12h-3z"/></svg></button>
+  <button data-key="KeyV" aria-label="Switch shoulder"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M6 7l-4 5 4 5m12-10 4 5-4 5"/><circle cx="12" cy="8" r="3"/><path d="M7 19a5 6 0 0 1 10 0z"/></svg></button>
   <div id="stick"><i></i></div>
   <button data-key="KeyQ">Pulse</button><button data-key="KeyB">Wall</button><button data-key="KeyT">Sentry</button>
   <button data-key="KeyH" hidden>Climb</button><button data-key="KeyG" hidden>Fix</button><button data-key="KeyU">Boost</button><button data-key="KeyE">Melee</button><button data-key="KeyX">Dash</button>
@@ -23,12 +24,16 @@
 </div>
 <main id="menu">
   <header>
-    <span class="station"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 21L12 2l11 19h-5L12 10 6 21zm8 0 3-6 3 6z"/></svg> STATION 07 <b> / </b> PACIFIC RIM</span>
+    <div class="station"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="crest"/></svg><span id="location"></span><span id="region"></span></div>
     <div class="tools">
+      <button id="connect" title="Bluetooth &amp; USB controllers" aria-label="Connect controller" aria-haspopup="dialog" aria-controls="manual">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M5 7q1-2 4-1h6q3-1 4 1l3 10q0 4-4 1l-3-3H9l-3 3q-4 3-4-1zM6 11h5M8.5 8.5v5M14 12h2m0-2h2"/></svg>
+        <span id="padName">Controller</span><i></i>
+      </button>
       <button id="audio" title="Toggle game audio" aria-label="Game sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="line" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
-      <label title="Weather"><select id="weather" aria-label="Weather"><option value="clear">Clear</option><option value="squall">Squall</option></select></label>
-      <label title="Graphics quality"><select id="quality" aria-label="Graphics quality"><option value="auto">Auto</option><option value="high">High</option><option value="fast">Fast</option></select></label>
-      <button id="full" title="Full screen" aria-label="Toggle full screen"><svg viewBox="0 0 24 24"><path class="line" d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button>
+      <button id="full" title="Full screen" aria-label="Toggle full screen" aria-pressed="false"><svg viewBox="0 0 24 24"><path class="line" d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button>
+      <button id="settings" title="Settings" aria-label="Settings" aria-haspopup="dialog" aria-controls="options"><svg viewBox="0 0 24 24"><path class="line" d="M2 6h5m4 0h11M2 12h11m4 0h5M2 18h6m4 0h10M7 3v6m10 0v6m-9 0v6"/></svg></button>
+      <button id="profile" aria-haspopup="dialog" aria-controls="account"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21c0-11 16-11 16 0z"/></svg><span id="profileName">Sign in</span></button>
     </div>
   </header>
   <section>
@@ -42,39 +47,115 @@
           <path d="M359 0H394L411 46L428 0H462V124H431V61L414 102H407L390 61V124H359Z"/>
         </g>
       </svg>
-      <div class="subtitle"><i></i>AFTERGLOW<i></i></div>
+      <div class="subtitle"><i></i><span id="worldName">Afterglow</span><i></i></div>
     </div>
     <h1 id="headline" hidden></h1>
     <p id="description" role="status">Growing the island…</p>
+    <div id="themes" role="group" aria-label="World theme"></div>
     <div class="actions">
       <button id="start" disabled>Loading</button>
-      <button id="guide">Controls</button>
+      <button id="guide" aria-haspopup="dialog" aria-controls="manual">Controls</button>
     </div>
-    <button id="restart" hidden>Restart run</button>
+    <div class="secondary">
+      <button id="restart" hidden>Restart run</button><button id="lobby" hidden>Leave run</button>
+    </div>
   </section>
-  <footer><span id="record">Solo &nbsp; / &nbsp; Horde survival</span><a href="/classic">Classic Bloom</a></footer>
+  <footer>
+    <span id="record"><span id="recordName">Solo</span> / <span id="recordScore">Horde survival</span></span>
+    <span id="padHint" hidden></span>
+    <a href="/classic">Classic Bloom</a>
+  </footer>
 </main>
-<dialog id="manual">
-  <h2>Field manual</h2>
-  <label class="comfort"><input type="checkbox" id="steady"> Reduce motion and disable rumble</label>
-  <p>Clear five waves. Collect supplies by running over them. Each kill earns two scrap. Use scrap to fortify the courtyard.</p>
-  <dl>
-    <dt>Move · sprint</dt><dd>WASD · Shift</dd><dt>Jump · duck or slide</dt><dd>Space · C</dd>
-    <dt>Wall kick on contact</dt><dd>Space</dd>
-    <dt>Diving strike in air</dt><dd>E</dd>
-    <dt>Vault or climb a ledge</dt><dd>H</dd>
-    <dt>Look · fire · aim</dt><dd>Mouse · LMB · RMB</dd><dt>Swap shoulder</dt><dd>V</dd>
-    <dt>Weapon · reload</dt><dd>1 2 3 / wheel · R</dd><dt>Pulse nearby enemies</dt><dd>Q</dd>
-    <dt>Dash · melee or dismantle</dt><dd>X · E</dd>
-    <dt>Upgrade weapon (+25%)</dt><dd>U (8 scrap)</dd>
-    <dt>Wall · sentry</dt><dd>B (5) · T (10)</dd><dt>Repair a damaged defense</dt><dd>G</dd><dt>Pause · performance</dt><dd>Esc / P · F3</dd>
-  </dl>
-  <p id="alt">Hold jump while moving forward to grab a tall stack. Ram infected with a dash or slide. Dash into a wall, tap jump to kick off, then dive to smash the ground. Cover shields enemies from the shock. Hold wall or sentry to preview, release to build, or aim to cancel. Headshots interrupt attacks. Plasma pierces up to three infected. Keyboard aiming uses arrow keys, F to fire and Z to aim. On touch, drag left to move and right to look. Push the stick to the edge to sprint.</p>
-  <details><summary>Controller</summary>
-    <p>Move and look with the sticks. Press the left stick to sprint and the right stick for melee or a dive. LT aims, RT fires, LB dashes and RB pulses.</p>
-    <p>A jumps, vaults or kicks. B slides, X reloads and Y cycles weapons. Hold left or right on the D-pad for a wall or sentry. Release to build or aim to cancel. Up repairs and down upgrades. View swaps shoulders. Menu starts, pauses or resumes.</p>
-  </details>
-  <button id="back">Back</button>
+<dialog id="options" aria-labelledby="settingsTitle">
+  <div class="dialogTop"><h2 id="settingsTitle">Settings</h2><button data-close aria-label="Close settings">×</button></div>
+  <div class="scroll">
+    <h3>Display</h3>
+    <label>Graphics<select id="quality" aria-describedby="qualityNote"><option value="auto">Auto</option><option value="high">High</option><option value="fast">Fast</option></select></label>
+    <p id="qualityNote"></p>
+    <label>Auto target<select id="target"><option value="0">Match display</option></select></label>
+    <label>Frame limit<select id="cap"><option value="0">Uncapped</option></select></label>
+    <label>Weather<select id="weather"><option value="clear">Clear</option><option value="squall">Squall</option></select></label>
+    <label>Field of view<input id="fov" type="range"><output for="fov"></output></label>
+    <label>Motion blur<input id="blur" type="range"><output for="blur"></output></label>
+    <label>Show performance<input id="debug" type="checkbox"></label>
+    <h3>Sound &amp; comfort</h3>
+    <label>Game sound<input id="sound" type="checkbox"></label>
+    <label>Volume<input id="volume" type="range"><output for="volume"></output></label>
+    <label>Reduce motion<input type="checkbox" id="steady"></label>
+    <p>Reduce motion disables camera shake, action trails, motion blur and rumble.</p>
+    <button id="resetOptions">Restore settings</button>
+  </div>
+</dialog>
+<dialog id="manual" aria-labelledby="manualTitle">
+  <div class="dialogTop"><h2 id="manualTitle">Controls</h2><button id="back" data-close aria-label="Close controls">×</button></div>
+  <div id="tabs" role="group" aria-label="Controls page">
+    <button data-tab="keyboard" aria-controls="keyboard">Keyboard</button><button data-tab="controller" aria-controls="controller">Controller</button><button data-tab="field" aria-controls="field">Field guide</button>
+  </div>
+  <div class="scroll">
+    <div id="keyboard">
+      <label>Look speed<input id="mouse" type="range"><output for="mouse"></output></label>
+      <p>Mouse or drag to look. Left click fires, right click aims and the wheel cycles weapons. Escape always pauses.</p>
+    </div>
+    <div id="controller" hidden>
+      <h3>Bluetooth &amp; USB</h3>
+      <p id="pairHint">Pair your controller in your device’s Bluetooth settings or plug it in. Return to this window and press a face button.</p>
+      <div id="padState" role="status">Waiting for a controller…</div>
+      <label id="deviceRow" hidden>Active controller<select id="device"></select></label>
+      <div id="padTest" hidden><span class="axis" aria-hidden="true"><i></i></span><strong id="pressed">Input monitor</strong><span class="axis" aria-hidden="true"><i></i></span></div>
+      <div class="padActions">
+        <button id="scan">Check connection</button>
+        <button id="testInput" aria-pressed="false" disabled>Test input</button>
+        <button id="buzz" disabled>Test rumble</button>
+      </div>
+      <p id="testNote" role="status" hidden></p>
+      <p id="rumbleNote" role="status"></p>
+      <label>Button labels<select id="prompts"><option value="auto">Auto</option><option value="abxy">A B X Y</option><option value="shapes">× ○ □ △</option><option value="bayx">B A Y X</option></select></label>
+      <label>Rumble<input type="checkbox" id="rumble"></label>
+      <label>Stick speed<input id="stickSpeed" type="range"><output for="stickSpeed"></output></label>
+      <label>Stick dead zone<input id="deadzone" type="range"><output for="deadzone"></output></label>
+      <p id="padHelp"></p>
+    </div>
+    <div id="mapping">
+      <label>Aim speed<input id="ads" type="range"><output for="ads"></output></label>
+      <label>Invert vertical look<input type="checkbox" id="invert"></label>
+      <h3>Button layout</h3>
+      <p id="bindHelp"></p>
+      <div id="bindings"></div>
+      <button id="defaults">Restore layout</button>
+    </div>
+    <div id="field" hidden tabindex="0" role="region" aria-label="Field guide">
+      <h3>Survive five waves</h3>
+      <p>Collect supplies by running over them. Each kill earns two scrap. Aim for the head to stop a lunge. The third weapon pierces up to three targets.</p>
+      <h3>Build a defense</h3>
+      <p>A wall costs five scrap, a sentry ten. Hold to preview, release to place, or aim to cancel. Face a damaged defense to repair it. Melee a structure to salvage it. Upgrade a weapon for eight scrap to gain 25% damage.</p>
+      <h3>Chain your movement</h3>
+      <p>Jump while moving forward to catch a ledge. Slide or dash to ram an enemy. Dash into a wall, jump to kick off, then use melee to dive. Cover blocks the shock wave.</p>
+      <h3>Touch</h3><p>Drag on the left to move and on the right to look. Push the stick to its edge to sprint. The arrows beside Pause switch shoulders. Play in landscape for more room.</p>
+    </div>
+  </div>
+  <div id="bindStatus" role="status" hidden></div>
+</dialog>
+<dialog id="account" aria-labelledby="accountTitle">
+  <div class="dialogTop"><h2 id="accountTitle">Sign in</h2><button data-close aria-label="Close profiles">×</button></div>
+  <div class="scroll">
+    <h3>Local profiles</h3>
+    <p>Save your best score, world and controls on this device. Anyone using this browser can select a profile.</p>
+    <p id="temporary" hidden>Storage is unavailable. Changes will last until you close or reload the page.</p>
+    <div id="players"></div>
+    <div class="callsignTitle"><label for="callsign">New callsign</label><button id="suggest">Suggest a name</button></div>
+    <form id="createProfile">
+      <div class="inline"><input id="callsign" type="text" maxlength="20" placeholder="Your name" required autocomplete="off" aria-describedby="nameError"><button type="submit">Create &amp; sign in</button></div>
+      <p id="nameError" role="alert"></p>
+    </form>
+    <button id="signout">Sign out</button><button id="deleteProfile">Delete profile</button>
+    <button id="guest">Continue as guest</button>
+  </div>
+</dialog>
+<dialog id="confirm" aria-labelledby="confirmTitle">
+  <div class="dialogTop"><h2 id="confirmTitle">Leave run?</h2></div>
+  <div class="scroll"><p id="consequence"></p>
+    <button data-close>Cancel</button> <button id="accept">Leave</button>
+  </div>
 </dialog>
 <script type="module" src="/afterglow/game.js"></script>
 </body>

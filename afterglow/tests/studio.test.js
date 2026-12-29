@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { generate, names, traceProbes } from '../studio/generate.js'
-import { unpack, weaponFaces } from '../studio/assets.js'
+import { unpack, weaponFaces, joinProbes } from '../studio/assets.js'
 
 const code = readFileSync(new URL('../studio/studio.wasm', import.meta.url))
 
@@ -91,6 +91,11 @@ test('station transfer tracks parent transforms, exposure, color and packet boun
 test('BVH rays resolve both sides of a suspended red canopy, including the shaded floor',async()=>{
   const shade = new Float32Array([-6,2,-6,6,2,-6,6,2,6,255, -6,2,-6,-6,2,6,6,2,6,255])
   const canopy = await traceProbes(code, shade)
+  for(const parts of [2,3]) {
+    const pieces=await Promise.all(Array.from({length:parts},(_,i)=>traceProbes(code,shade,i,parts)))
+    assert.deepEqual(joinProbes(pieces),canopy)
+  }
+  await assert.rejects(traceProbes(code,shade,1,1),/partition/)
   const clear = await traceProbes(code, new Float32Array(0))
   const i = (x,y,z) => 4*(x+z*40+y*1600)
   const below=i(20,1,20), above=i(20,2,20)

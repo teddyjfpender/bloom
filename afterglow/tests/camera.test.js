@@ -135,3 +135,17 @@ test('a diving strike keeps the contact patch above the HUD without changing aim
   for(let i=0;i<30;i++) control.follow(player,k,[],1/60)
   assert.ok(Math.abs(camera.position.z-2.45)<.03)
 })
+
+test('narrow portrait keeps the head in shot without offsetting the centre ray',()=>{
+  for(const side of [-1,1]) {
+    const camera=new PerspectiveCamera(57,390/844)
+    const boom=shoulderCamera(camera,[],code)
+    const keys={side,pitch:-.045,yaw:0}
+    for(let i=0;i<120;i++) boom.follow(player,keys,[],1/60)
+    camera.updateMatrixWorld()
+    const head=new Vector3(0,1.59,0).project(camera)
+    assert.ok(Math.abs(head.x)<.61 && head.x*side<-.23)
+    const sight=camera.position.clone().addScaledVector(keys.direction,20).project(camera)
+    assert.ok(Math.abs(sight.x)+Math.abs(sight.y)<1e-6)
+  }
+})

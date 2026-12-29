@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { frameBudget } from '../render.js'
+import { frameBudget, frameClock, frameMeter } from '../render.js'
 
 test('one-off stalls leave the frame targets intact and sustained overload descends quickly',()=>{
   const control=frameBudget()
@@ -34,4 +34,54 @@ test('a recurring miss every third frame triggers a downgrade even with fast int
   let scale
   for(let i=0;i<40;i++) scale=control.sample(i%3===0?.026:.010)
   assert.ok(scale<1)
+})
+
+test('refresh measurement rejects isolated short intervals, and ignores overload while playing',()=>{
+  const clock=frameClock()
+  let now=1000
+  clock.observe(now,true)
+  for(let i=0;i<36;i++) clock.observe(now+=1000/(i%10?144:240),true)
+  for(let i=0;i<72;i++) assert.equal(clock.observe(now+=1000/60,false),144)
+  for(let i=0;i<36;i++) clock.observe(now+=1000/60,true)
+  assert.equal(clock.observe(now+=1,true),60)
+  clock.reset()
+  assert.equal(clock.due(now,30),true)
+  assert.equal(clock.due(now+16.7,30),false)
+  assert.equal(clock.due(now+500,30),true)
+  assert.equal(clock.due(now+501,30),false)
+})
+
+test('fractional display limits pace evenly without triggering automatic resolution drops',()=>{
+  for(const [hz,limit] of [[60,30],[120,90],[144,60],[165,120],[240,144],[120,0]]) {
+    const clock=frameClock(), budget=frameBudget()
+    for(let i=0;i<=40;i++) clock.observe(1000+i*1000/hz,true)
+    budget.rate(limit||hz,hz,limit)
+    let count=0,previous=0
+    for(let i=0;i<hz*4;i++) {
+      const time=2000+i*1000/hz
+      if(!clock.due(time,limit)) continue
+      if(previous) assert.equal(budget.sample((time-previous)/1000),1)
+      previous=time
+      count++
+    }
+    assert.equal(count,(limit||hz)*4)
+  }
+})
+
+test('adaptive quality detects overload at a high refresh target',()=>{
+  const budget=frameBudget()
+  budget.rate(144)
+  for(let i=0;i<70;i++) budget.sample(1/75)
+  assert.ok(budget.sample(0)<1)
+})
+
+
+test('frame meter measures only presented intervals and resets without stale percentiles',()=>{
+  const meter=frameMeter()
+  for(let i=0;i<10;i++) meter.tick(.05)
+  meter.reset()
+  assert.equal(meter.tick(0),undefined)
+  let timing
+  for(let i=0;i<55;i++) timing=meter.tick(i%10===0?.012:.01) || timing
+  assert.equal(timing,'98 FPS   10.2 ms   p95 12.0 ms')
 })

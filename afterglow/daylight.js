@@ -18,7 +18,7 @@ const skySample = `
 export function skyDome(assets, uniforms) {
   const material = new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false,
-    uniforms: { ...uniforms, field:{value:assets.weather},clock:{value:0} },
+    uniforms: { ...uniforms, field:{value:assets.weather},clock:{value:0},planet:{value:false},tint:{value:new T.Color(0xffffff)} },
     vertexShader: `
       varying vec3 ray;
       void main(){
@@ -27,8 +27,40 @@ export function skyDome(assets, uniforms) {
       }`,
     fragmentShader: skySample+`
       varying vec3 ray;
+      uniform vec3 tint;
       uniform sampler2D field;
       uniform float clock;
+      uniform bool planet;
+      // A distant, banded giant above the forge. Project the direction
+      // onto a tangent plane, with the rear half of the ring behind it.
+      vec3 gasGiant(vec3 sky,vec3 d,float cover){
+        const vec3 axis=normalize(vec3(.118,.31,-1.));
+        const vec3 right=normalize(vec3(1.,0.,.118));
+        float depth=dot(d,axis);
+        if(depth<.966) return sky;
+        vec2 q=vec2(dot(d,right),dot(d,cross(right,axis)))/(.106*depth);
+        q=mat2(.957,-.29,.29,.957)*q;
+        float r=length(q);
+        float ring=length(q*vec2(1.,4.1));
+        vec3 color=sky;
+        float bands=smoothstep(1.17,1.23,ring)*(1.-smoothstep(1.86,1.9,ring));
+        bands*=.71+.17*cos(ring*57.)+.12*sin(ring*118.);
+        vec3 dust=mix(vec3(.78,.36,.28),vec3(1.45,.95,.71),smoothstep(1.36,1.72,ring));
+        if(q.y>0.) color=mix(color,dust,bands);
+        if(r<1.03){
+          vec3 n=vec3(q,sqrt(max(0.,1.-r*r)));
+          float light=max(0.,dot(n,vec3(-.77,.54,.33)));
+          vec2 uv=q*vec2(.14,1.31)+vec2(n.z*.09,.16);
+          float vapor=textureLod(field,uv,1.8).g;
+          float stripe=.5+.5*sin((q.y+.12*vapor)*29.);
+          vec3 surface=mix(vec3(.21,.13,.45),vec3(1.44,.70,.47),.52*stripe+.48*vapor);
+          surface=surface*(.25+1.18*light)+vec3(.05,.042,.16);
+          surface+=vec3(.52,.55,1.2)*smoothstep(.82,1.03,r)*(.35+.65*light);
+          color=mix(color,surface,1.-smoothstep(.99,1.017,r));
+        }
+        if(q.y<=0.) color=mix(color,dust,bands);
+        return mix(sky,color,(1.-.84*cover)*.88);
+      }
       void main(){
         vec3 d = normalize(ray);
         float facing = max(0., dot(d,toSun));
@@ -45,6 +77,7 @@ export function skyDome(assets, uniforms) {
         cloud+=vec3(.22,.146,.087)*cirrus.r;
         vec3 sky=mix(air,cloud,cover);
         sky+=vec3(.035,.049,.076)*min(layer.rgb,vec3(2.));
+        if(planet) sky=gasGiant(sky,d,cover);
         sky=mix(sky,vec3(.93,.78,.65),mist*.87);
         sky=mix(sky,sky*vec3(.66,.27,.55)+vec3(.09,.019,.122),evening);
         sky+=vec3(.95,.30,.072)*exp(-h*5.)*evening;
@@ -56,7 +89,7 @@ export function skyDome(assets, uniforms) {
         shelf=mix(shelf,mix(vec3(.026,.046,.123),vec3(.21,.29,.46),lit),.78*cover);
         shelf+=vec3(.91,.22,.115)*exp(-h*14.)+vec3(.11,.054,.052)*pow(facing,9.);
         sky=mix(sky,shelf,storm);
-        gl_FragColor=vec4(sky,1.);
+        gl_FragColor=vec4(sky*tint,1.);
         #include <colorspace_fragment>
       }`
   })
@@ -69,12 +102,12 @@ export function skyDome(assets, uniforms) {
 // Draw the static casters once while the stage is empty. A second, smaller
 // map tracks moving rigs and player structures. This avoids submitting the
 // entire station again whenever one enemy moves.
-export function staticSun(renderer,scene,uniforms) {
+export function staticSun(renderer,scene,uniforms,target) {
   const light = new T.OrthographicCamera(-36,36,36,-36,1,110)
   light.position.copy(uniforms.toSun.value).multiplyScalar(54)
   light.lookAt(0,0,0)
   light.updateMatrixWorld()
-  const shadow = new T.WebGLRenderTarget(2048,2048,{
+  const shadow = target ?? new T.WebGLRenderTarget(2048,2048,{
     format:T.RedFormat,depthTexture:new T.DepthTexture(2048,2048,T.UnsignedIntType)
   })
   const map=shadow.depthTexture
@@ -88,7 +121,7 @@ export function staticSun(renderer,scene,uniforms) {
   const fixed=[]
   scene.traverseVisible(o=>{
     if(!o.isMesh) return
-    if(!o.castShadow || o.isInstancedMesh) hidden.push(o)
+    if((!o.castShadow && !o.userData.stationCaster) || o.isInstancedMesh) hidden.push(o)
     else fixed.push(o)
   })
   const originals=new Map(), masks=new Map()
@@ -117,7 +150,7 @@ export function staticSun(renderer,scene,uniforms) {
     for(const o of hidden) o.visible=true
     depth.dispose()
   }
-  for(const o of fixed) o.castShadow=false
+  for(const o of fixed) { o.castShadow=false; o.userData.stationCaster=true }
   uniforms.stationDepth.value=map
   uniforms.blocker.value=shadow.texture
   uniforms.stationMatrix.value.multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse)
@@ -357,7 +390,7 @@ const grading = `
 // Preserve each material's original shader hooks, including single-bone
 // skinning and cloth, and keep distinct keys for pavement and character code.
 export function colorPipeline(assets,uniforms) {
-  const installed=new WeakSet()
+  const installed=new WeakSet(), cube={value:assets.grade}
   function bind(object) {
     const m=object.material
     if (!m || installed.has(m)) return
@@ -365,13 +398,13 @@ export function colorPipeline(assets,uniforms) {
     preserveMotion(m)
     if(!(m.isMeshStandardMaterial || m.isMeshLambertMaterial)) return
     const floor=object.name==='courtyard', actor=object.isSkinnedMesh || !!object.geometry.attributes.finish
-    const foliage=!!m.alphaTest
+    const foliage=!!m.alphaTest, previous=m.userData.lastObject
     const prev=m.onBeforeCompile, key=m.customProgramCacheKey()
-    m.customProgramCacheKey=()=>key+'/island/'+floor+'/'+actor+'/'+foliage
+    m.customProgramCacheKey=()=>key+'/island/'+floor+'/'+actor+'/'+foliage+'/'+!!previous
     m.onBeforeCompile=(shader,renderer)=>{
       prev.call(m,shader,renderer)
-      if(actor) writeMotion(shader)
-      Object.assign(shader.uniforms,uniforms,{agxCube:{value:assets.grade},cloudCover:{value:assets.weather}})
+      if(actor || previous) writeMotion(shader,previous)
+      Object.assign(shader.uniforms,uniforms,{agxCube:cube,cloudCover:{value:assets.weather}})
       shader.vertexShader='varying vec3 locus;\n'+shader.vertexShader.replace('#include <project_vertex>',`
         #include <project_vertex>
         locus = (vec4(mvPosition.xyz,0.) * viewMatrix).xyz + cameraPosition;
@@ -383,7 +416,7 @@ export function colorPipeline(assets,uniforms) {
         .replace('#include <tonemapping_fragment>',grading)
     }
   }
-  return {bind,wind:uniforms.wind}
+  return {bind,wind:uniforms.wind,cube}
 }
 
 // One world-space rain volume follows the eye. Use the periodic Bloodshot

@@ -95,7 +95,8 @@ priv fn vertex(packet: ProbePacket, i: u64) -> V3 {
 }
 
 @export("probe")
-pub fn probe(mut packet: ProbePacket, count: u32) {
+pub fn probe(mut packet: ProbePacket, count: u32, part: u32, parts: u32) {
+    if parts == 0 || parts > 8 || part >= parts { return }
     let size = if count < 131072 { count.to_u64() } else { 131072u64 }
     let faces: Vec<Surface> = Vec.with_capacity(size)
     let boxes: Vec<ContactAabb> = Vec.with_capacity(size)
@@ -115,7 +116,7 @@ pub fn probe(mut packet: ProbePacket, count: u32) {
     }
     let tree = bvh_build_boxes(boxes)
     let sun = beam(sun_direction())
-    mirrors(mut packet,tree,faces,sun)
+    mirrors(mut packet,tree,faces,sun,part.to_u64(),parts.to_u64())
     let rays: Vec<Beam> = Vec.with_capacity(32)
     for i in 0..32 {
         let h = (i.to_f32()+0.5)/16.0-1.0
@@ -123,7 +124,11 @@ pub fn probe(mut packet: ProbePacket, count: u32) {
         let angle = i.to_f32()*2.39996323+0.712
         rays.push(beam(v3(r*std.f32.cos(angle),h,r*std.f32.sin(angle))))
     }
-    for i in 0..12800 {
+    // Each worker owns disjoint slices. Keep the original global indices
+    // and sample order so a single worker produces the identical bytes.
+    let first = 12800*part.to_u64()/parts.to_u64()
+    let stop = 12800*(part.to_u64()+1)/parts.to_u64()
+    for i in first..stop {
         let p = v3((i%40).to_f32()*1.25-24.375,(i/1600).to_f32()+0.25,((i/40)%40).to_f32()*1.25-24.375)
         let sky = 0.0f32
         let bent = v3(0.0,0.0,0.0)
@@ -167,7 +172,9 @@ pub fn probe(mut packet: ProbePacket, count: u32) {
 // Fifteen equirectangular reflection probes along the combat lanes.
 // Premultiply radiance by the hit mask so that mip levels retain the
 // correct proportion of sky. The live atmosphere fills misses in WebGL.
-priv fn mirrors(mut packet: ProbePacket, tree: ContactBvh, faces: [Surface], sun: Beam) {
+priv fn mirrors(mut packet: ProbePacket, tree: ContactBvh, faces: [Surface], sun: Beam, part: u64, parts: u64) {
+    let first = 15*part/parts
+    let stop = 15*(part+1)/parts
     for y in 0..64 {
         let pitch = (y.to_f32()+0.5)*(std.f32.PI/64.0)
         let h = std.f32.cos(pitch)
@@ -175,7 +182,7 @@ priv fn mirrors(mut packet: ProbePacket, tree: ContactBvh, faces: [Surface], sun
         for x in 0..128 {
             let yaw = (63.5-x.to_f32())*(std.f32.PI/64.0)
             let ray = beam(v3(span*std.f32.sin(yaw),h,span*std.f32.cos(yaw)))
-            for k in 0..15 {
+            for k in first..stop {
                 let index = k*8192+y*128+x
                 let p = v3((k%3).to_f32()*10.0-10.0,1.75,(k/3).to_f32()*10.0-20.0)
                 let floor = if h < 0.0 { -p.y/h } else { 1000.0 }

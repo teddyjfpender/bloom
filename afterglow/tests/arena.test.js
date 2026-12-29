@@ -145,3 +145,49 @@ test('flower springs withstand long frames, landing impulses and a full wave at 
   assert.ok(peak>.49)
   assert.equal(garden.map.image.data.length,64*64*4)
 })
+
+test('neutral contact field skips idle uploads and retires overlapping footfalls',()=>{
+  const garden=createGarden(new WebAssembly.Module(code))
+  const {map}=garden, initial=map.image.data.slice()
+  const crowd=Array.from({length:32},()=>({x:0,z:0,active:true,kind:2}))
+  const version=map.version
+  garden.step(1/60,0,0,null,[])
+  assert.equal(map.version,version)
+  for(let i=0;i<120;i++) garden.step(1/60,i/60,0,{x:0,y:0,z:0},crowd)
+  assert.notDeepEqual(map.image.data,initial)
+  for(let i=0;i<120;i++) garden.step(1/60,2+i/60,0,null,[])
+  assert.deepEqual(map.image.data,initial)
+})
+
+test('incremental deck index uploads match freshly culled views through an orbit and a rebake',()=>{
+  const original=new BoxGeometry(18,8,16,7,3,6)
+  const camera=new PerspectiveCamera(45,1,.01,100)
+  const make=()=>{
+    const mesh=new Mesh(original.clone())
+    cullDeck(mesh,4)
+    return mesh
+  }
+  const mesh=make()
+  const {geometry}=mesh
+  const uploaded=geometry.index.array.slice()
+  let partial=false
+  for(let i=0;i<=36;i++) {
+    const angle=i*Math.PI/18
+    const view=i===21?new OrthographicCamera():camera
+    view.position.set(15*Math.sin(angle),5+2*Math.cos(3*angle),16*Math.cos(angle))
+    view.lookAt(6*Math.cos(angle),0,0)
+    view.updateMatrixWorld()
+    const fresh=make()
+    fresh.onBeforeRender(null,null,view)
+    mesh.onBeforeRender(null,null,view)
+    for(const {start,count} of geometry.index.updateRanges) {
+      partial ||= start>0
+      uploaded.set(geometry.index.array.subarray(start,start+count),start)
+    }
+    geometry.index.clearUpdateRanges()
+    const count=geometry.drawRange.count
+    assert.equal(count,fresh.geometry.drawRange.count)
+    assert.deepEqual(uploaded.subarray(0,count),fresh.geometry.index.array.subarray(0,count))
+  }
+  assert.ok(partial)
+})

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { preferences, remap } from '../preferences.js'
 import { controls } from '../input.js'
 
 function target() {
@@ -25,7 +26,7 @@ function gamepad(index=0) {
 
 // Run the normal controls API with mutable browser snapshots. No renderer,
 // timers, pointer lock or physical controller required.
-function fixture(t) {
+function fixture(t,hooks={}) {
   const pad=gamepad(), list=[pad], nav={getGamepads:()=>list}
   const win=target(), doc=target(), canvas=target()
   const stick={dataset:{},firstElementChild:{style:{}},contains:o=>o===stick,
@@ -42,10 +43,11 @@ function fixture(t) {
     })
   }
   let active=true
-  const input=controls(canvas,()=>{active=false;input.release()},()=>active)
+  const input=controls(canvas,()=>{active=false;input.release()},()=>active,preferences(),hooks)
   input.activate(true)
   const key=(code,held=true)=>win.send(held?'keydown':'keyup',{code,preventDefault(){}})
-  return {input,pad,nav,list,win,key,stick,read:()=>({...input.sample()}),
+  return {input,pad,nav,list,win,key,stick,canvas,doc,touch:nodes['#touch'],read:()=>({...input.sample()}),
+    pause(){active=false;input.release()},
     resume(){active=true;input.activate(false)}}
 }
 
@@ -257,4 +259,199 @@ test('a missing browser API leaves mouse, keyboard and touch gestures usable',t=
   assert.equal(active.side,-1)
   win.send('pointercancel',{pointerId:2})
   assert.equal(read().fire,false)
+})
+
+test('keyboard actions follow rebinds, preserve both shift keys and keep touch independent',t=>{
+  const {input,read,key,win,canvas}=fixture(t)
+  const cfg=preferences()
+  remap(cfg.keys,'KeyW','KeyF')
+  remap(cfg.keys,'KeyB','KeyN')
+  remap(cfg.keys,'KeyP','KeyO')
+  input.configure(cfg)
+  assert.equal(input.state.labels.KeyW,'F')
+  key('KeyF')
+  assert.equal(read().forward,1)
+  assert.equal(read().fire,false)
+  key('KeyF',false)
+  key('KeyW')
+  assert.equal(read().fire,true)
+  canvas.send('mousedown',{button:0})
+  key('KeyW',false)
+  assert.ok(read().fire)
+  win.send('mouseup',{button:0})
+  assert.ok(!read().fire)
+  key('ShiftLeft')
+  key('ShiftRight')
+  key('ShiftLeft',false)
+  assert.ok(read().sprint)
+  key('ShiftRight',false)
+  assert.ok(!read().sprint)
+  key('KeyN')
+  assert.equal(read().preview,0)
+  win.send('pointerdown',{pointerId:2,pointerType:'touch',target:{dataset:{key:'KeyB'}}})
+  key('KeyN',false)
+  assert.equal(read().preview,0)
+  win.send('pointerup',{pointerId:2})
+  assert.equal(read().build,true)
+  assert.equal(read().build,false)
+  key('KeyP')
+  key('KeyF')
+  assert.equal(read().forward,1)
+  key('KeyO')
+  assert.equal(read().forward,0)
+})
+
+test('every default keyboard action reaches the combat state',t=>{
+  const {input,read,key,win}=fixture(t)
+  for(const [code,action] of Object.entries({KeyF:'fire',KeyZ:'aim',KeyH:'mantle',KeyC:'crouch',
+    KeyX:'dash',KeyR:'reload',KeyE:'melee',KeyQ:'pulse',KeyU:'upgrade',KeyG:'repair',Space:'jump'})) {
+    key(code)
+    key(code,false)
+    assert.ok(read()[action],code)
+    assert.ok(!read()[action],code)
+  }
+  for(const [code,axis,value] of [['KeyA','strafe',-1],['KeyD','strafe',1],['KeyW','forward',1],['KeyS','forward',-1]]) {
+    key(code)
+    assert.equal(read()[axis],value)
+    key(code,false)
+    assert.equal(read()[axis],0)
+  }
+  for(const code of ['Digit3','Digit1','Digit2']){
+    key(code)
+    assert.equal(read().weapon,Number(code[5])-1)
+    key(code,false)
+  }
+  key('KeyY')
+  assert.equal(read().weapon,2)
+  win.send('wheel',{deltaY:3})
+  assert.equal(read().weapon,0)
+  key('KeyT')
+  assert.equal(read().preview,1)
+  key('KeyT',false)
+  assert.ok(read().turret)
+  key('KeyV')
+  assert.equal(read().side,-1)
+  key('F3')
+  assert.equal(input.state.debug,true)
+})
+
+test('a tap between Blood ticks survives until exactly one sample, including a remapped pad',t=>{
+  const {input,pad,key}=fixture(t)
+  const cfg=preferences()
+  remap(cfg.pad,4,7)
+  input.configure(cfg)
+  assert.equal(input.state.padLabels.KeyX,'RT')
+  pad.hold(7)
+  key('KeyQ')
+  input.frame(1/144)
+  pad.hold()
+  key('KeyQ',false)
+  input.frame(1/144)
+  const first=input.sample(true)
+  assert.ok(first.dash && first.pulse && !first.fire)
+  const second=input.sample(true)
+  assert.ok(!second.dash && !second.pulse && !second.fire)
+  pad.hold(4)
+  assert.equal(input.sample().fire,true)
+})
+
+test('stick and arrow look speed are independent of display refresh, with inversion and dead zone',t=>{
+  const {input,key,pad}=fixture(t)
+  key('ArrowRight')
+  pad.axes[2]=.76
+  let goal
+  for(const hz of [30,60,120,144,240]) {
+    input.state.yaw=0
+    for(let i=0;i<hz;i++) input.frame(1/hz)
+    goal??=input.state.yaw
+    assert.ok(Math.abs(input.state.yaw-goal)<1e-9)
+  }
+  input.configure(preferences({invert:true,deadzone:28}))
+  pad.axes[3]=.25
+  pad.axes[2]=0
+  assert.equal(input.sample().pitch,-.045)
+  key('ArrowUp')
+  assert.ok(input.sample().pitch<-.045)
+})
+
+test('active device selection, reconnection and hot replacement disarm held controls',t=>{
+  let pauses=0
+  const {input,list,pad,read}=fixture(t,{disconnect(){pauses++;input.release()}})
+  const second=gamepad(1)
+  list.push(second)
+  second.hold(7)
+  input.controller.choose(1)
+  assert.equal(input.controller.pad.id,'Test 1')
+  assert.ok(!read().fire)
+  second.hold()
+  read()
+  second.hold(7)
+  assert.ok(read().fire)
+  pad.hold(7)
+  list[1]=null
+  assert.equal(read().fire,false)
+  assert.equal(pauses,1)
+  assert.equal(input.controller.pad.index,0)
+  assert.equal(read().fire,false)
+})
+
+test('an active disconnect pauses once and a replacement updates the menu without firing or resuming',t=>{
+  let lost=0,restored=0
+  const {input,list,pad,read,pause,resume}=fixture(t,{
+    disconnect(){lost++;pause()},
+    reconnect(){restored++}
+  })
+  pad.hold(7)
+  assert.ok(read().fire)
+  list[0]=null
+  assert.ok(!read().fire)
+  assert.equal(lost,1)
+  assert.equal(input.menu(),false)
+  assert.equal(restored,0)
+  list[0]=pad
+  assert.equal(input.menu(),false)
+  assert.equal(input.menu(),false)
+  assert.equal(restored,1)
+  resume()
+  assert.equal(read().fire,false)
+})
+
+test('prompts follow a changed device and manual selection without changing its button positions',t=>{
+  const {input,pad,read}=fixture(t)
+  assert.equal(read().padLabels.KeyF,'RT')
+  pad.id='Wireless Controller (STANDARD GAMEPAD Vendor: 054c)'
+  assert.equal(read().padLabels.KeyF,'R2')
+  assert.equal(read().padLabels.Space,'×')
+  input.configure(preferences({prompts:'bayx'}))
+  pad.hold(0,7)
+  const active=read()
+  assert.equal(active.padLabels.Space,'B')
+  assert.equal(active.padLabels.KeyF,'ZR')
+  assert.ok(active.fire && active.jump)
+})
+
+test('hybrid screen controls yield to the active pad and return on the next touch',t=>{
+  const {read,pad,touch,win,stick}=fixture(t)
+  const contact={pointerId:1,pointerType:'touch',target:stick,clientX:50,clientY:10}
+  win.send('pointerdown',contact)
+  assert.equal(read().forward,1)
+  assert.equal(touch.hidden,false)
+  win.send('pointerup',contact)
+  pad.hold(7)
+  assert.equal(read().fire,true)
+  assert.equal(touch.hidden,true)
+  pad.hold()
+  win.send('pointerdown',contact)
+  assert.equal(read().coarse,true)
+  assert.equal(touch.hidden,false)
+})
+
+test('a delayed pointer lock after pause is released so the menu remains usable',t=>{
+  const {doc,canvas,pause}=fixture(t)
+  let exits=0
+  doc.exitPointerLock=()=>{exits++}
+  pause()
+  doc.pointerLockElement=canvas
+  doc.send('pointerlockchange')
+  assert.equal(exits,1)
 })

@@ -14,11 +14,22 @@ const width = +(env.WIDTH || 1280), height = +(env.HEIGHT || 720)
 const count = +(env.FRAMES || 120), quality = env.QUALITY || 'high'
 const touch = env.TOUCH === '1'
 const offline = env.OFFLINE==='1'
-const server = offline ? null : spawn(process.execPath,[join(__dirname,'../serve.js')],{
+// Run identical measurement code against an installed comparison checkout.
+const root = env.BLOOM_ROOT || join(__dirname,'..')
+const server = offline ? null : spawn(process.execPath,[join(root,'serve.js')],{
   env:{ ...env, PORT:0 }, stdio:['ignore','pipe','inherit']
 })
 
 async function startRun(page) {
+  if(env.THEME) {
+    await page.evaluate(id=>{
+      const card=Array.from(document.querySelectorAll('#themes button')).find(b=>b.dataset.theme===id)
+      if(!card) throw Error('Unknown world')
+      card.click()
+    },env.THEME)
+    await page.waitForFunction(()=>!document.getElementById('start').disabled,null,{polling:50,timeout:60000})
+    assert.equal(await page.locator('body').getAttribute('data-theme'),env.THEME)
+  }
   return page.evaluate(({mode,weather,silent})=>{
     const gl=document.querySelector('#world').getContext('webgl2')
     const ext=gl.getExtension('WEBGL_debug_renderer_info')
@@ -41,13 +52,14 @@ async function startRun(page) {
 }
 
 async function main() {
-  const url = offline ? pathToFileURL(join(__dirname,'../dist/Bloom-Momentum.html'))
+  const url = offline ? pathToFileURL(join(root,'dist/Bloom-Momentum.html'))
     : new URL(String((await once(server.stdout,'data'))[0]).trim())
   console.log('Testing',url.href)
   const browser = await chromium.launch({
     executablePath:env.CHROMIUM || undefined,
     args:env.SOFTWARE==='1' ? ['--enable-unsafe-swiftshader','--use-angle=swiftshader',
-      '--disable-accelerated-2d-canvas'] : []
+      '--disable-accelerated-2d-canvas'] : env.UNCAPPED==='1'
+        ? ['--disable-frame-rate-limit','--disable-gpu-vsync'] : []
   })
   try {
     const page = await browser.newPage({viewport:{width,height},hasTouch:touch,isMobile:touch})
@@ -60,6 +72,21 @@ async function main() {
     page.on('pageerror',e=>{console.error(e);errors.push(e.message)})
     page.on('console',m=>{if (m.type()==='error') { console.error(m.text()); errors.push(m.text()) }})
     page.on('response',r=>{if (r.status()>=400) errors.push(r.url())})
+    if(env.LOBBY_OUT) {
+      await page.goto(url.href)
+      await page.waitForFunction(()=>document.body.dataset.view==='intro',null,{timeout:60000})
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+      const session=await page.context().newCDPSession(page)
+      const {data}=await session.send('Page.captureScreenshot',{format:'webp',quality:92})
+      writeFileSync(env.LOBBY_OUT,Buffer.from(data,'base64'))
+      assert.deepEqual(errors,[])
+      return
+    }
+    if(env.MENU==='1') {
+      await require('./menu.cjs')(page,url.href)
+      assert.deepEqual(errors,[])
+      return
+    }
     if (env.LIVE==='1') {
       // The browser owns the frame clock. No forced GPU readback, WebGL
       // wrappers, screenshot capture or in-game performance overlay.
@@ -67,14 +94,17 @@ async function main() {
       await page.waitForFunction(()=>document.body.dataset.view==='intro',null,{timeout:60000})
       const driver=await startRun(page)
       await page.keyboard.down('f')
-      const result=await page.evaluate(async count=>{
+      const result=await page.evaluate(async ({count,warm,duration,warmMs})=>{
         const game=document.querySelector('#world')
         let previous,frames=[]
         const sizes=new Set()
         const next=()=>new Promise(resolve=>requestAnimationFrame(resolve))
-        for(let i=0;i<8;i++) await next()
-        previous=await next()
-        for(let i=0;i<count;i++){
+        if(warmMs) {
+          const start=await next()
+          while(await next()-start<warmMs) {}
+        } else for(let i=0;i<warm;i++) await next()
+        const start=previous=await next()
+        for(let i=0;duration?previous-start<duration:i<count;i++){
           const now=await next()
           if(document.body.dataset.view!=='play') break
           const elapsed=now-previous
@@ -87,12 +117,12 @@ async function main() {
         const avg=a=>a.reduce((s,t)=>s+t,0)/a.length
         const fps=a=>+(1000/avg(a)).toFixed(2)
         const at=q=>+frames[Math.ceil(q*frames.length)-1].toFixed(2)
-        return {frames:frames.length,sizes:[...sizes],fps:fps(frames),
+        return {frames:frames.length,spanMs:+(previous-start).toFixed(2),sizes:[...sizes],fps:fps(frames),
           slowestPercentFPS:fps(frames.slice(-Math.ceil(frames.length*.01))),
           frameMs:{p50:at(.5),p95:at(.95),p99:at(.99),max:at(1)}}
-      },count)
+      },{count,warm:Number(env.WARMUP||8),duration:Number(env.DURATION_MS||0),warmMs:Number(env.WARM_MS||0)})
       await page.keyboard.up('f')
-      console.log(JSON.stringify({driver,quality,width,height,...result},null,2))
+      console.log(JSON.stringify({driver,quality,width,height,uncapped:env.UNCAPPED==='1',...result},null,2))
       assert.deepEqual(errors,[])
       return
     }
@@ -188,15 +218,48 @@ async function main() {
         window.renderStep()
         window.sampleFrame(['+w','+Shift'],30,false)
         window.renderStep(false,30)
+        // Repeat just the final fullscreen triangle with zero exposure.
+        // All geometry, lighting, AA, history and camera samples stay
+        // identical, isolating actual shutter changes from ordinary motion.
+        const draw=gl.drawArrays
+        let changed=0,centre=0,exposure=0
+        gl.drawArrays=function(...args) {
+          const result=draw.apply(gl,args)
+          if(args[2]!==3 || gl.getParameter(gl.FRAMEBUFFER_BINDING)) return result
+          const program=gl.getParameter(gl.CURRENT_PROGRAM)
+          const location=gl.getUniformLocation(program,'shutter')
+          if(!location) return result
+          exposure=gl.getUniform(program,location)
+          const blurred=new Uint8Array(pixels.length)
+          gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,blurred)
+          gl.uniform1f(location,0)
+          draw.apply(gl,args)
+          gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+          gl.uniform1f(location,exposure)
+          draw.apply(gl,args)
+          const radius2=(height*.04)**2
+          for(let i=0;i<pixels.length;i+=4) {
+            const diff=Math.abs(blurred[i]-pixels[i])+Math.abs(blurred[i+1]-pixels[i+1])+
+              Math.abs(blurred[i+2]-pixels[i+2])
+            if(diff<3) continue
+            changed++
+            const x=(i/4)%width+.5-width*.5, y=Math.floor(i/4/width)+.5-height*.5
+            if(x*x+y*y<radius2) centre++
+          }
+          return result
+        }
         sample=true
         window.sampleFrame(['+ArrowRight'],30,false)
         gl.bindFramebuffer=bind
-        return {pose,moving,world,total:width*height,error:gl.getError()}
+        gl.drawArrays=draw
+        return {pose,moving,world,changed,centre,exposure,total:width*height,error:gl.getError()}
       })
       console.log(JSON.stringify(result))
       assert.equal(result.error,0)
       assert.ok(result.world>result.total*.25 && result.pose>result.total*.01)
       assert.ok(result.moving>result.pose*.025)
+      assert.ok(result.exposure>0 && result.changed>result.total*.001)
+      assert.equal(result.centre,0)
       assert.deepEqual(errors,[])
       return
     }

@@ -110,18 +110,22 @@ pub struct Garden {
     impact: V3, strength: f32
     trail: [V3; 4096]
     contact: [u32; 4096]
+    live: [u32; 4096]
+    used: u32
 }
 
 @inline
 priv fn pressure(delta: V3, weight: f32) -> V3 {
-    let r = std.f32.sqrt(delta.x*delta.x+delta.z*delta.z)
+    let d2 = delta.x*delta.x+delta.z*delta.z
+    if d2 >= 1.36*1.36 { return v3(0.0,0.0,0.0) }
+    let r = std.f32.sqrt(d2)
     let f = weight*smoother((1.36-r)*0.96)
     let k = f / std.f32.max(r,0.17)
     v3(delta.x*k,f,delta.z*k)
 }
 
 @export("growth")
-pub fn growth(mut g: Garden, active: u32, seconds: f32, time: f32, storm: f32, slam: f32) {
+pub fn growth(mut g: Garden, active: u32, seconds: f32, time: f32, storm: f32, slam: f32) -> u32 {
     let dt = std.f32.clamp(seconds,0.0,0.1)
     let recover = std.f32.exp(-4.2*dt)
     let press = 1.0-std.f32.exp(-39.0*dt)
@@ -129,7 +133,23 @@ pub fn growth(mut g: Garden, active: u32, seconds: f32, time: f32, storm: f32, s
     if slam > g.strength && count > 0 { g.impact = g.steps[0].point }
     g.strength = slam
     let shock = (1.0-slam)*6.6
-    for j in 0..4096 { g.trail[j] = g.trail[j].mul(recover) }
+    // Positive pressure doubles as the membership bit. Retire a footprint
+    // once even its strongest component falls below half an 8-bit step.
+    let changed = 0u32
+    let nlive = 0u32
+    for j in 0..g.used {
+        let k = g.live[j]
+        let faded = g.trail[k].mul(recover)
+        if faded.y < 0.0019 {
+            g.trail[k] = v3(0.0,0.0,0.0)
+            g.contact[k] = 0xff008080
+            changed = 1
+        } else {
+            g.trail[k] = faded
+            g.live[nlive] = k
+            nlive += 1
+        }
+    }
 
     // Scatter only in the five-by-five footprint around each moving body.
     // No work at ground level when the boots clear the tallest grass.
@@ -148,15 +168,25 @@ pub fn growth(mut g: Garden, active: u32, seconds: f32, time: f32, storm: f32, s
                 let k = (z*64+u).to_u32()
                 let p = v3(u.to_f32()-31.5,0.0,z.to_f32()-31.5).mul(0.78125)
                 let foot = pressure(p.sub(step.point),force)
-                if foot.y > g.trail[k].y {
+                if press > 0.0 && foot.y > g.trail[k].y {
+                    if g.trail[k].y == 0.0 {
+                        g.live[nlive] = k
+                        nlive += 1
+                    }
                     g.trail[k] = g.trail[k].add(foot.sub(g.trail[k]).mul(press))
                 }
             }
         }
     }
-    for j in 0..4096 {
-        let t = g.trail[j]
-        g.contact[j] = rgba(v3(0.5+t.x*0.46,0.5+t.z*0.46,t.y),1.0)
+    g.used = nlive
+    for j in 0..nlive {
+        let k = g.live[j]
+        let t = g.trail[k]
+        let color = rgba(v3(0.5+t.x*0.46,0.5+t.z*0.46,t.y),1.0)
+        if color != g.contact[k] {
+            g.contact[k] = color
+            changed = 1
+        }
     }
 
     // Continuous periodic wind, foot contact, and a travelling impulse.
@@ -193,4 +223,5 @@ pub fn growth(mut g: Garden, active: u32, seconds: f32, time: f32, storm: f32, s
         g.angles[i] = angle
         g.rates[i] = rate
     }
+    changed
 }

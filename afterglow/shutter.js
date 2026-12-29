@@ -45,23 +45,44 @@ export function preserveMotion(m) {
   m.blending=T.CustomBlending
 }
 
-export function writeMotion(shader) {
+// A carried rigid item rotates faster than the camera. Store its own
+// preceding transform, and reset the local sample on an equipment swap.
+// Every such item has its own material and uniform.
+export function rigidMotion(mesh) {
+  const last=new T.Matrix4()
+  let geometry
+  mesh.material.userData.lastObject=last
+  mesh.onBeforeRender=()=>{
+    if(geometry!==mesh.geometry) last.copy(mesh.matrixWorld)
+  }
+  mesh.onAfterRender=()=>{
+    geometry=mesh.geometry
+    last.copy(mesh.matrixWorld)
+  }
+}
+
+export function writeMotion(shader,previous) {
+  if(previous) shader.uniforms.lastObject={value:previous}
   // Per fragment flow handles the perspective distortion of close limbs.
   // Only the main pass reads the previous page, never the shadow depth pass.
   const vary=`
     uniform bool trackPose;
     varying vec4 oldClip;
   `
-  shader.vertexShader=vary+'uniform mat4 lastCamera;\n'+shader.vertexShader.replace(
+  shader.vertexShader=vary+'uniform mat4 lastCamera, lastObject;\n'+shader.vertexShader.replace(
     '#include <project_vertex>',`
     #include <project_vertex>
     oldClip=vec4(0.);
-    #ifdef USE_SKINNING
+    #ifdef CROWD_MOTION
+    if(trackPose) oldClip=lastCamera*(crowdPose(1)*vec4(position,1.));
+    #elif defined(USE_SKINNING)
     if(trackPose){
       ivec2 bytes=textureSize(boneTexture,0);
       float page=float(bytes.x*bytes.y/8);
       oldClip=lastCamera*(getBoneMatrix(skinIndex.x+page)*vec4(position,1.));
     }
+    #else
+    if(trackPose) oldClip=lastCamera*(lastObject*vec4(position,1.));
     #endif
   `)
   shader.fragmentShader=vary+`
@@ -101,12 +122,20 @@ export const exposure = `
     line*=texel*min(1.,min(14.,.012/texel.y)/extent);
     vec3 integral=vec3(0.);
     float weight=0.;
-    for(int i=0;i<4;i++){
-      float t=(float(i)-1.5)*.28;
+    // Short paths need just a pair. Long strokes receive six evenly
+    // spaced taps on High. Fast has a fixed two-tap upper bound.
+    #ifdef QUICK_SHUTTER
+      const int taps=2;
+    #else
+      int taps=extent<2.5 ? 2 : extent<6. ? 4 : 6;
+    #endif
+    float spacing=1./float(taps+1);
+    for(int i=0;i<taps;i++){
+      float t=(float(i-taps/2)+(i<taps/2?0.:1.))*spacing;
       vec2 tap=uv0+t*line;
       float dz=abs(range(tap)-z);
       float accepted=1.-smoothstep(.025,.095,dz/max(z,.6));
-      vec4 value=texture2D(picture,tap);
+      vec4 value=textureLod(picture,tap,0.);
       if(limb!=(value.a<.92)) accepted=0.;
       integral+=value.rgb*accepted;
       weight+=accepted;

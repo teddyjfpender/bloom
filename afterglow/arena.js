@@ -2,6 +2,7 @@
 // The same rectangles drive the art, camera obstruction and combat simulation.
 import * as T from 'three'
 import { visibility } from './daylight.js'
+import { rigidMotion } from './shutter.js'
 
 export const cover = [
   [-16,-3,9,12,5.5], [17,4,8,10,5.5],
@@ -50,14 +51,25 @@ class Batch {
   finish(parent, material, shadows=true) {
     if (!this.index.length) return
     const geo = new T.BufferGeometry()
-    for (const attribute of ['position','normal','color']) {
-      geo.setAttribute(attribute,new T.Float32BufferAttribute(this[attribute],3))
+    // Preserve world-space seams at full precision. Normals fit in a
+    // normalized signed byte per component, padded for aligned GPU fetch.
+    const normals=new Int8Array(this.normal.length/3*4)
+    for(let i=0,j=0;i<this.normal.length;i+=3,j+=4) {
+      normals[j]=Math.round(this.normal[i]*127)
+      normals[j+1]=Math.round(this.normal[i+1]*127)
+      normals[j+2]=Math.round(this.normal[i+2]*127)
     }
+    const Color=typeof Float16Array==='function'?T.Float16BufferAttribute:T.Float32BufferAttribute
+    geo.setAttribute('position',new T.Float32BufferAttribute(this.position,3))
+    geo.setAttribute('normal',new T.BufferAttribute(normals,4,true))
+    geo.setAttribute('color',new Color(this.color,3))
     if (this.flex.length) geo.setAttribute('flex',new T.Float32BufferAttribute(this.flex,1))
     if (this.uv.length) geo.setAttribute('uv',new T.Float32BufferAttribute(this.uv,2))
     geo.setIndex(this.index)
     const mesh = new T.Mesh(geo, material)
     mesh.castShadow = mesh.receiveShadow = shadows
+    // All transforms in a batch are already baked into its vertices.
+    mesh.matrixAutoUpdate=false
     parent.add(mesh)
     return mesh
   }
@@ -121,7 +133,7 @@ function cullRing(mesh,padding=1.6) {
 export function cullDeck(mesh, size, padding=0) {
   const {geometry}=mesh
   const {index,attributes:{position,joint}}=geometry
-  const groups=new Map()
+  const groups=new Map(), blocks=new Map()
   const a=vec(), b=vec(), c=vec(), normal=vec(), edge=vec()
   const twoSided=mesh.material.side===T.DoubleSide
   for (let i=0;i<index.count;i+=3) {
@@ -140,17 +152,25 @@ export function cullDeck(mesh, size, padding=0) {
     const x=Math.floor(a.x/size), z=Math.floor(a.z/size)
     const plane=sign ? sign*a.getComponent(axis) : 0
     const key=x+','+z+','+axis+','+sign+','+Math.floor(plane)
-    if(!groups.has(key)) groups.set(key,{bounds:new T.Box3(),axis,sign,plane,indices:[],seen:true,padding:0})
+    if(!groups.has(key)) {
+      const tile=x+','+z
+      if(!blocks.has(tile)) blocks.set(tile,{bounds:new T.Box3(),visible:true})
+      groups.set(key,{bounds:new T.Box3(),block:blocks.get(tile),axis,sign,plane,indices:[],seen:true,padding:0})
+    }
     const cell=groups.get(key)
     if (!joint || moving) cell.padding=padding
     cell.bounds.expandByPoint(a).expandByPoint(b).expandByPoint(c)
     cell.plane=Math.min(cell.plane,plane)
     cell.indices.push(index.getX(i),index.getX(i+1),index.getX(i+2))
   }
-  const cells=Array.from(groups.values())
+  const cells=Array.from(groups.values()), tiles=Array.from(blocks.values())
+  let offset=0
   for(const cell of cells) {
     cell.bounds.expandByScalar(cell.padding)
+    cell.block.bounds.union(cell.bounds)
     cell.indices=new index.array.constructor(cell.indices)
+    index.array.set(cell.indices,offset)
+    offset+=cell.indices.length
   }
   const clip=new T.Matrix4(), frustum=new T.Frustum(), eye=vec()
   index.setUsage(T.DynamicDrawUsage)
@@ -161,23 +181,27 @@ export function cullDeck(mesh, size, padding=0) {
     eye.setFromMatrixPosition(camera.matrixWorld)
     clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     frustum.setFromProjectionMatrix(clip)
-    let changed=false
+    // Cull whole tiles before the individual planes. Repack only the
+    // suffix starting at the first visibility change, often a few faces.
+    if(!full) for(const tile of tiles) tile.visible=frustum.intersectsBox(tile.bounds)
+    let count=0,start=-1
     for(const cell of cells) {
-      const visible=full || ((!cell.sign || cell.sign*eye.getComponent(cell.axis)>cell.plane-.02) &&
+      const visible=full || (cell.block.visible &&
+        (!cell.sign || cell.sign*eye.getComponent(cell.axis)>cell.plane-.02) &&
         frustum.intersectsBox(cell.bounds))
-      if (visible!==cell.seen) changed=true
-      cell.seen=visible
-    }
-    if (!changed) return
-    let count=0
-    for(const cell of cells) if(cell.seen) {
-      index.array.set(cell.indices,count)
+      if(visible!==cell.seen) {
+        if(start<0) start=count
+        cell.seen=visible
+      }
+      if(!visible) continue
+      if(start>=0) index.array.set(cell.indices,count)
       count+=cell.indices.length
     }
+    if(start<0) return
     geometry.setDrawRange(0,count)
     index.clearUpdateRanges()
-    if (count) {
-      index.addUpdateRange(0,count)
+    if(count>start) {
+      index.addUpdateRange(start,count-start)
       index.needsUpdate=true
     }
   }
@@ -1251,7 +1275,8 @@ export function createGarden(module) {
   const size=64, cells=size*size, capacity=33
   const steps=capacity*4, plants=4*3
   const field=steps+3*plants+4+3*cells
-  const base=e.blood_alloc(4*(field+cells),16)
+  const words=field+cells*2+1 // contacts, active indices and count
+  const base=e.blood_alloc(4*words,16)
   if(!base) throw Error('Unable to allocate station garden')
   const data=new Float32Array(e.memory.buffer,base,field)
   const roots=data.subarray(steps,steps+plants)
@@ -1259,7 +1284,7 @@ export function createGarden(module) {
   const rgba=new Uint8Array(e.memory.buffer,base+field*4,cells*4)
   const map=new T.DataTexture(rgba,size,size)
   map.minFilter=map.magFilter=T.LinearFilter
-  e.growth(base,0,0,0,0,0)
+  new Uint32Array(e.memory.buffer,base,words).fill(0).fill(0xff008080,field,field+cells)
   map.needsUpdate=true
   function step(dt,time,storm,pose,enemies) {
     if (dt<=0) return
@@ -1279,13 +1304,167 @@ export function createGarden(module) {
       data[k+2]=enemy.z
       data[k+3]=enemy.kind===2 ? 1.18 : .82
     }
-    e.growth(base,n,dt,time,storm,pose?.slam||0)
-    map.needsUpdate=true
+    if(e.growth(base,n,dt,time,storm,pose?.slam||0)) map.needsUpdate=true
   }
   return {roots,angles,map,step}
 }
 
+// Keep the vegetation and tide alive across a world change. Each alternate
+// deck uses the original collision footprints and the same traversal shader.
+function periodDeck(theme, kit, growth, weather, contact) {
+  const group=new T.Group()
+  const identity=new T.Quaternion()
+  const material=traversal(exposed(weather),contact)
+  const fixtures=new Batch()
+  for(const [x,z,w,d,h] of cover) {
+    const building=h>3
+    const source=building?kit.fort:kit.chest
+    const side=building?10:3
+    fixtures.add(source.geometry,0xffffff,vec(x,0,z),vec(w/side,h/(building?5.5:1.35),d/side),identity)
+  }
+  cullDeck(fixtures.finish(group,material),5)
+  const rim=new Batch()
+  const tint=theme.era===1?0xa69585:theme.era===2?0x777860:0x46385a
+  const trim=theme.era===1?0x57483c:theme.era===2?0xb7a783:0xc98d57
+  const cube=new T.BoxGeometry()
+  rim.add(cube,tint,vec(0,-.55,0),vec(50,1,50),identity)
+  for(let i=0;i<4;i++) {
+    rim.frame.makeRotationY(i*PI/2)
+    rim.add(cube,tint,vec(0,.10,-24.82),vec(50,.23,.36),identity)
+    for(let j=-24;j<=24;j+=3) {
+      rim.add(cube,trim,vec(j,.37,-24.82),vec(.27,.66,.38),identity)
+      rim.add(cube,tint,vec(j,.72,-24.82),vec(.35,.12,.45),identity)
+    }
+  }
+  cullDeck(rim.finish(group,material),7)
+
+  const skyline=new Batch()
+  const medieval=theme.era===1, field=theme.era===2
+  const islands=new Batch()
+  for(const [x,z,h] of shoals) {
+    if(field) {
+      islands.add(kit.shore.geometry,0xffffff,vec(x*1.17,0,z*1.17),vec(1,1,1),identity)
+    } else {
+      const phase=new T.Quaternion().setFromAxisAngle(up,2.17*h)
+      islands.add(kit.shore.geometry,0xffffff,vec(x,-.14,z),vec(1,h/9,1),phase)
+    }
+  }
+  cullDeck(islands.finish(group,material),7)
+  for(const [x,z,s,stretch] of [[-14,-38,1,.97],[15,-35,.77,.81],[-35,7,.87,.78],
+    [-24,33,.84,.83],[12,38,1,1.13],[39,15,.78,.9],[41,-18,.71,.65]]) {
+    const f=field?1.23:1
+    const rotation=new T.Quaternion().setFromAxisAngle(up,Math.atan2(-x,-z))
+    skyline.add(kit.tower.geometry,0xffffff,vec(x,0,z),vec(s*f,stretch,s*f),rotation)
+  }
+  const harborX=1.35
+  skyline.add(kit.quay.geometry,0xffffff,vec(harborX,0,-46),vec(1,1,1),identity)
+  cullRing(skyline.finish(group,material,false),.15)
+  const gear=kit.mechanism
+  gear.castShadow=gear.receiveShadow=false
+  gear.material=gear.material.clone()
+  rigidMotion(gear)
+  group.add(gear)
+  let propeller
+  if(field) {
+    const blades=new Batch()
+    for(let i=0;i<3;i++) {
+      blades.frame.makeRotationZ(i*TAU/3)
+      blades.add(cube,graphite,vec(0,.75,0),vec(.177,1.46,.076),identity)
+      blades.add(cube,yellow,vec(0,1.55,0),vec(.16,.14,.077),identity)
+    }
+    propeller=blades.finish(gear,kit.tower.material.clone(),false)
+    propeller.matrixAutoUpdate=true
+    propeller.position.z=-4
+    rigidMotion(propeller)
+  }
+  function animate(t) {
+    if(medieval) {
+      gear.position.set(harborX,10.4,-41.16)
+      gear.rotation.z=.74-.51*t
+    } else if(field) {
+      // Offset the orbit over the bay so the patrol crosses the runway
+      // at an angle. Follow its tangent and bank toward the turning centre.
+      const a=t*.35+.77
+      gear.position.set(54*Math.sin(a)-41,16.4+1.28*Math.sin(2*a),-54*Math.cos(a))
+      gear.rotation.set(.0474*Math.cos(2*a),-a-PI*.5,-.593,'YXZ')
+      propeller.rotation.z=t*29
+    } else {
+      gear.position.set(harborX,11.87+.45*Math.sin(.94*t),-46)
+      gear.rotation.set(.096*Math.sin(t),t*.59,.087,'YXZ')
+    }
+  }
+  animate(0)
+  // The same ground painting supplies the tactical map. Use one sheet
+  // per active deck, with grain and stains from the shared Blood field.
+  const ctx=canvas(1536)
+  ctx.translate(768,768)
+  ctx.scale(1536/50,1536/50)
+  const rock=medieval?['#a59184','#ac9486','#918275','#9d8e88']:
+    field?['#8e8c72','#988f74','#928b76','#9b927d']:['#4a4660','#504d66','#594f65','#474559']
+  const accent=medieval?'#e4bc66':field?'#f4ebbf':'#6deeda'
+  const ink=medieval?'#574640':field?'#635c45':'#272440'
+  const step=medieval?.82:field?3.5:2
+  ctx.fillStyle=ink
+  ctx.fillRect(-25,-25,50,50)
+  let seed=211
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+  for(let i=0;i*step<51;i++) {
+    for(let j=-1;j*step<50;j++){
+      const x=-25+(j+(medieval?i%2*.5:0))*step,z=i*step-25
+      ctx.fillStyle=rock[Math.floor(4*random())]
+      ctx.fillRect(x+.013,z+.013,step-.026,step-.026)
+      ctx.fillStyle='#ffffff30'
+      ctx.fillRect(x+.021,z+.025,step-.043,.019)
+    }
+  }
+  ctx.drawImage(growth.soil,-25,-25,50,50)
+  for(const s of [-1,1]){
+    ctx.fillStyle=ink
+    ctx.fillRect(s*4.2-.14,-25,.28,50)
+    ctx.fillStyle=accent
+    ctx.fillRect(s*4.2-.039,-25,.078,50)
+    for(let j=-24;j<=24;j+=2) {
+      ctx.fillRect(s*3.91-.034,j,.068,field?1.46:.26)
+      if(!field) ctx.fillRect(s*4.2-.135,j,.27,.09)
+    }
+  }
+  for(const [x,z,w,d] of cover) {
+    ctx.fillStyle='#21132f47'
+    ctx.fillRect(x-w/2-.22,z-d/2-.22,w+.44,d+.44)
+  }
+  ctx.fillStyle=field?'#4d544d':medieval?'#74263b':'#322542'
+  ctx.beginPath()
+  ctx.arc(0,0,3.69,0,TAU)
+  ctx.fill()
+  ctx.strokeStyle=accent
+  for(const r of [3.12,3.52,3.61]){
+    ctx.beginPath()
+    ctx.arc(0,0,r,0,TAU)
+    ctx.lineWidth=r===3.52?.09:.042
+    ctx.stroke()
+  }
+  ctx.save()
+  ctx.fillStyle=accent
+  for(let i=0;i<36;i++){
+    ctx.rotate(TAU/36)
+    ctx.fillRect(-.046,3.15,.092,i%3?.11:.29)
+  }
+  ctx.scale(.23,.23)
+  ctx.translate(-12,-12)
+  ctx.fill(new Path2D(theme.emblem))
+  ctx.restore()
+  for(let i=0;i<5300;i++) {
+    ctx.fillStyle=i%3?'#462f350e':'#ffdfa616'
+    ctx.fillRect(random()*50-25,random()*50-25,.03+random()*.43,.024+random()*.09)
+  }
+  patina(ctx,weather)
+  return {group,animate,map:paint(ctx)}
+}
+
 export function createArena(scene,assets,lighting,module,enemies=[]) {
+  const station=new T.Group()
+  station.name='afterglow'
+  scene.add(station)
   let seed=1701
   const rand = () => ((seed = Math.imul(1664525,seed)+1013904223 >>> 0) / 4294967296)
   const windows=glazing(rand)
@@ -1399,8 +1578,8 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
   let batch = new Batch()
   const lights = new Batch()
   let leaves = new Batch()
-  function finishLeaves(shadows=false) {
-    const mesh = leaves.finish(scene,foliage,shadows)
+  function finishLeaves(shadows=false,parent=scene) {
+    const mesh = leaves.finish(parent,foliage,shadows)
     leaves = new Batch()
     return mesh
   }
@@ -1482,7 +1661,7 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
       box(x,.8,-24.8,.24,.12,.28,ice)
     }
   }
-  cullDeck(finish(),7)
+  cullDeck(finish(matte,true,station),7)
 
   function rooted(x,y,z,w,h,a,id,lean=0) {
     const dx=Math.cos(a), dz=Math.sin(a)
@@ -1636,10 +1815,8 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
   }
   // Modular, sealed field laboratories. Work in wall-local space so window
   // mullions, sign panels and inset loading bay detail wrap all four sides.
-  // Pair neighbouring crates by quadrant to limit draw calls while still
-  // culling the far side during a turn. The two labs cull independently.
-  const freight=Array.from({length:4},()=>new Batch())
-  const quadrant=[0,1,2,3,0,1,3,2]
+  // The tile pass handles visibility within each construction batch.
+  // Keep the two labs independent and submit the crates together.
   for (const [i,[x,z,w,d,h]] of cover.entries()) {
     if (i<2) {
       const paint = i===0 ? orange : teal
@@ -1738,7 +1915,6 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
         rooted(sx,5.11,sz,1.86,1.23,PI/2,j%2?11:9,side*.28)
       }
     } else {
-      batch=freight[quadrant[i-2]]
       const cargo = i>=6, accent=i%2?teal:orange
       box(x,h/2,z,w-.1,h,d-.1,cargo?petrol:chalk,.14)
       box(x,.16,z,w+.028,.3,d+.028,graphite,.067)
@@ -1797,15 +1973,15 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
         batch.frame.identity()
       }
     }
-    if (i<2 || i>=6) {
+    if (i<2 || i===cover.length-1) {
       const {joints}=batch
-      const mesh=finish(solid)
+      const mesh=finish(solid,true,station)
       const attr=new T.BufferAttribute(new Float32Array(mesh.geometry.attributes.position.count*2),2)
       for(const [k,px,py] of joints) attr.setXY(k,px,py)
       mesh.geometry.setAttribute('joint',attr)
       cullDeck(mesh,6,1.1)
     }
-    if (i===5) finishLeaves(true)
+    if (i===5) finishLeaves(true,station)
   }
 
 
@@ -1965,6 +2141,8 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
   cullRing(finishLeaves())
   // The palms near the playing area also cast shadows onto the deck.
   // Leave a three-metre apron beyond the player boundary for the chase camera.
+  const palms=new T.Group()
+  scene.add(palms)
   for (const [x,z,h] of shoals) {
     rock(x,-3,z,3.62,3.42,3.05,0xcf7351)
     palm(x,-.44,z,h)
@@ -1975,8 +2153,8 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
       shrub(px,.14,pz,1.04,j%3?4:14)
     }
   }
-  cullDeck(finish(stone),9)
-  cullDeck(finishLeaves(true),9,1.2)
+  cullDeck(finish(stone,true,palms),9)
+  cullDeck(finishLeaves(true,palms),9,1.2)
   seed=9771
   for (const side of [-1,1]) {
     for (let i=0;i<44;i++) for (let j=0;j<88;j++) {
@@ -2012,7 +2190,7 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
       rod(p,q,.104,chalk,4)
     }
   }
-  panes.finish(scene,traversal(glassMaterial(windows,hothouse(rand),lighting,breeze,storm),contact),false)
+  panes.finish(station,traversal(glassMaterial(windows,hothouse(rand),lighting,breeze,storm),contact),false)
   for (const [y,r,c] of [[-6,9,steel],[.61,10.09,orange],[1.31,10.17,petrol],[1.76,10,chalk]]) {
     rod(vec(-14,y,-38),vec(-14,y+(y<0?7:.71),-38),r,c,24,1,batch,true)
   }
@@ -2060,7 +2238,7 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
       rod(vec(side*.16,.86,3.95),vec(side*.16,4.82,3.03),.107,petrol,5)
     }
   }
-  markings.finish(scene,traversal(graphics(),contact),false)
+  markings.finish(station,traversal(graphics(),contact),false)
   // Maintenance ladder, water lines and warning bands on the seaward face.
   for (const [y,r,c] of [[.6,3.55,petrol],[2.49,3.39,steel],[5,3.065,petrol],[7.47,3.03,steel],[9.49,3.14,petrol]]) {
     rod(mast.clone().setY(y),mast.clone().setY(y+.16),r,c,16,1,batch,true)
@@ -2097,10 +2275,10 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
     const q=vec(12+Math.cos(angle+TAU/24)*3.38,11.36,-32+Math.sin(angle+TAU/24)*3.38)
     rod(p.clone().setY(11.36),q,.06,yellow,4)
   }
-  cullDeck(finish(relay,false),10)
+  cullDeck(finish(relay,false,station),10)
   const turret=new T.Group()
   turret.position.set(12,16.04,-32)
-  scene.add(turret)
+  station.add(turret)
   batch.frame.makeRotationX(1.1)
   const arc=[]
   for (let i=0;i<=7;i++) arc.push(new T.Vector2(i,i*i*.048))
@@ -2175,15 +2353,30 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
     farm.instanceMatrix.needsUpdate = true
   }
   turn(0)
-  scene.add(farm)
-  finish(matte,false)
-  lights.finish(scene,signals(lights,pennants,socks,breeze,storm),false)
+  station.add(farm)
+  finish(matte,false,station)
+  lights.finish(station,signals(lights,pennants,socks,breeze,storm),false)
 
   if (assets.tide) lagoon(scene,assets,breeze,storm,lighting)
-  if (assets.aerostat) surveyCraft(scene,assets.aerostat,breeze)
+  if (assets.aerostat) surveyCraft(station,assets.aerostat,breeze)
 
+  const decks=[{group:station,map:floorMap}]
+  let current=decks[0]
+  function dress(theme,kit) {
+    const next=decks[theme.era] ??= periodDeck(theme,kit,growth,assets.weather,contact)
+    if(next===current) return
+    scene.remove(current.group)
+    if(theme.era===0 || theme.era===2) scene.add(palms)
+    else scene.remove(palms)
+    // Keep the CPU painting for repeat visits, releasing the inactive mip chain.
+    current.map.dispose()
+    current=next
+    scene.add(next.group)
+    floor.material.map=next.map
+    next.map.needsUpdate=true
+  }
   return {
-    floor,
+    floor,dress,
     update(time,pose,weather=0) {
       garden.step(time-breeze.value,time,weather,pose,enemies)
       breeze.value = time
@@ -2201,6 +2394,7 @@ export function createArena(scene,assets,lighting,module,enemies=[]) {
         if (slam>impact) shock.value.set(x,y,z,slam)
         shock.value.w=impact=slam
       }
+      if(current.group!==station) return current.animate(time)
       turn(time)
       turret.rotation.y = -.68+.39*Math.sin(time*.25)
       if (assets.aerostat) surveyFlight(time,assets.aerostat)

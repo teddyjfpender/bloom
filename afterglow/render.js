@@ -36,10 +36,12 @@ export function createView(canvas, assets) {
   scene.add(sky, sun, rain)
 
   const budget=frameBudget()
-  let quality = 'auto', scale = 1, lastShadow = -1
+  let quality = 'auto', scale = 1, lastShadow = -1, preferred=0, cap=0, refresh=60
   function resize() {
     const ratio = Math.min(devicePixelRatio, 1.75, Math.sqrt(2560*1440/(innerWidth*innerHeight)))
-    renderer.setSize(Math.round(innerWidth*ratio*scale), Math.round(innerHeight*ratio*scale), false)
+    const width=Math.max(1,Math.round(innerWidth*ratio*scale))
+    const height=Math.max(1,Math.round(innerHeight*ratio*scale))
+    if(canvas.width!==width || canvas.height!==height) renderer.setSize(width,height,false)
     const size = scale <= .73 ? 512 : 1024
     uniforms.economy.value = scale <= .73
     if (sun.shadow.mapSize.x !== size) {
@@ -53,7 +55,14 @@ export function createView(canvas, assets) {
   }
   resize()
   addEventListener('resize', resize)
-  function setQuality(mode) {
+  function setRefresh(hz) {
+    refresh=hz
+    budget.rate(Math.min(hz,preferred || hz,cap || hz),hz,cap)
+  }
+  function setQuality(mode,target=0,limit=0) {
+    preferred=target
+    cap=limit
+    setRefresh(refresh)
     quality = mode
     scale = mode === 'fast' ? .72 : 1
     lastShadow = -1
@@ -64,7 +73,7 @@ export function createView(canvas, assets) {
   const daySun = sun.color.clone(), nightSun = new T.Color(0xff8559)
   const rainFog = new T.Color(0x425c9a), rainKey = new T.Color(0x708ddc)
   let dusk=0
-  function render(time,frameTime,playing,wave=1,angle=0,casters) {
+  function render(time,frameTime,playing,wave=1,angle=0,casters,vignette=0) {
     dusk = wave===1 ? 0 : damp(dusk,(wave-1)*.25,1.1,Math.min(.1,frameTime))
     uniforms.evening.value = dusk
     sun.color.lerpColors(daySun,nightSun,dusk)
@@ -81,24 +90,48 @@ export function createView(canvas, assets) {
       if(next!==scale) { scale=next; resize() }
     }
     rain.geometry.setDrawRange(0,uniforms.economy.value?2100:5600)
-    const hz = scale<=.73 ? 24 : quality==='high' ? 120 : 60
+    const hz = scale<=.73 ? 30 : quality==='high' ? 120 : Math.min(refresh,90)
     if (lastShadow < 0 || time-lastShadow >= 1/hz-.001) {
       if(casters) fit(casters)
       sun.shadow.needsUpdate = true
       lastShadow = time
     }
-    expose.draw(scene,frameTime,playing?angle:0)
+    expose.draw(scene,frameTime,playing?angle:0,vignette)
   }
-  function freeze() {
-    return staticSun(renderer,scene,uniforms)
+  let stationShadow
+  function freeze(world=scene,theme) {
+    if(theme) {
+      dayFog.setHex(theme.fog)
+      daySun.setHex(theme.sun)
+      sky.material.uniforms.tint.value.setHex(theme.sky)
+      sky.material.uniforms.planet.value=theme.era===3
+    }
+    lastShadow=-1
+    expose.cut()
+    // The orthographic traversal restores every static index before the
+    // lighting worker copies geometry. Actors never enter the bake.
+    stationShadow=staticSun(renderer,world,uniforms,stationShadow)
+    return stationShadow
   }
-  return { scene, camera, renderer, render, setQuality, uniforms, freeze, warm:expose.warm, cut:expose.cut, get scale() { return scale } }
+  return { scene, camera, renderer, render, setQuality, setRefresh, uniforms, freeze, warm:expose.warm, cut:expose.cut, get scale() { return scale } }
 }
 
 // A CPU hitch must not evict the two full-frame targets. Adapt to repeated
 // misses, ignore the single worst frame, and require headroom before
 // re-enabling High. If a probe fails, back off before trying it again.
 export function frameBudget() {
+  let period=1/60,missAfter=period*1.23
+  function rate(hz,display=hz,cap=0) {
+    const next=1/clamp(hz,30,480)
+    // A 90 fps limit at 120 Hz deliberately alternates one and two
+    // refresh intervals. Only flag frames longer than that schedule.
+    const longest=cap && cap<display ? Math.ceil(display/cap)/display : next
+    const threshold=Math.max(next*1.23,longest*1.08)
+    if(next===period && threshold===missAfter) return
+    missAfter=threshold
+    period=next
+    elapsed=count=worst=misses=healthy=0
+  }
   const steps=[.55,.63,.72,.8,.88,.94,1]
   let index,elapsed,count,worst,misses,healthy,clock,retry,wait
   function reset() {
@@ -113,19 +146,19 @@ export function frameBudget() {
     clock+=dt
     elapsed+=dt
     count++
-    if(dt>.0205) misses++
+    if(dt>missAfter) misses++
     worst=Math.max(worst,dt)
     if(count<9 || elapsed<.34) return steps[index]
     const avg=(elapsed-worst)/(count-1)
-    if(avg>.0194 || misses>=count*.24) {
-      const next=Math.max(0,index-(avg>.034?2:1))
+    if(avg>period*1.164 || misses>=count*.24) {
+      const next=Math.max(0,index-(avg>period*2.04?2:1))
       if(index>2 && next<=2) {
         retry=clock+wait
         wait=Math.min(30,wait*2)
       }
       healthy=0
       index=next
-    } else if(avg<.01735 && misses<=1){
+    } else if(avg<period*1.041 && misses<=1){
       healthy+=elapsed
       if(index>2 && healthy>=4) wait=3
       if(healthy>=1.4 && index<steps.length-1 && (index!==2 || clock>=retry)) {
@@ -136,7 +169,60 @@ export function frameBudget() {
     elapsed=count=worst=misses=0
     return steps[index]
   }
-  return {sample,reset}
+  return {sample,reset,rate}
+}
+
+// Observe the browser clock before limiting presentation. A single
+// unusually short callback interval is no evidence of a faster display.
+// The lobby can measure while the scene itself runs at 30 Hz or is paused.
+export function frameClock() {
+  const intervals=new Float32Array(36)
+  const rates=[30,48,50,60,72,75,90,100,120,144,165,180,200,240,300,360,480]
+  let previous=-1,count=0,hz=60,deadline=0
+  function observe(now,idle) {
+    const gap=now-previous
+    previous=now
+    if(gap<1.9 || gap>45) return hz
+    intervals[count++]=gap
+    if(count===intervals.length) {
+      count=0
+      intervals.sort()
+      const measured=1000/intervals[12]
+      let nearest=60
+      for(const rate of rates) if(Math.abs(measured-rate)<Math.abs(measured-nearest)) nearest=rate
+      // Never lower the target in response to overload during play.
+      if(idle || nearest>hz) hz=nearest
+    }
+    return hz
+  }
+  function due(now,limit) {
+    if(!limit || limit>=hz) return true
+    const interval=1000/limit
+    if(now<deadline-.6) return false
+    if(!deadline || now-deadline>=interval) deadline=now
+    deadline+=interval
+    return true
+  }
+  return {observe,due,reset(){deadline=0}}
+}
+
+// The overlay measures delivered frames including deliberate cap waits.
+// Keep percentiles off the critical path unless the overlay is requested.
+export function frameMeter() {
+  const samples=new Float32Array(320)
+  let elapsed=0,count=0
+  function reset() { elapsed=count=0 }
+  function tick(dt) {
+    if(!(dt>0)) return
+    samples[count++]=dt*1000
+    elapsed+=dt
+    if(elapsed<.55 && count<samples.length) return
+    const p95=samples.subarray(0,count).sort()[Math.ceil(.95*count)-1]
+    const text=Math.round(count/elapsed)+' FPS   '+(1000*elapsed/count).toFixed(1)+' ms   p95 '+p95.toFixed(1)+' ms'
+    reset()
+    return text
+  }
+  return {tick,reset}
 }
 
 // Slab intersection in segment coordinates. Expand by the camera's near-plane
@@ -164,7 +250,7 @@ export function shoulderCamera(camera,cover,code) {
   const previous=mount.pose.slice(), output=mount.pose.slice()
   const pivot=new T.Vector3(), arm=new T.Vector3(), direction=new T.Vector3()
   const lateral=new T.Vector3(), centered=new T.Vector3()
-  let pull=1, shoulder=1, visible=true, amount=1
+  let pull=1, shoulder=1, visible=true, amount=1, fovOffset=0
   function reset() {
     pull=shoulder=1
     visible=true
@@ -199,7 +285,10 @@ export function shoulderCamera(camera,cover,code) {
     const portrait=Math.max(0,1-camera.aspect)
     pivot.set(p.x,p.y+output[1],p.z)
     centered.set(0,output[2],output[3]+portrait).applyQuaternion(camera.quaternion)
-    lateral.set(output[0],0,0).applyQuaternion(camera.quaternion)
+    // Preserve the central sight line and the near shoulder on phones.
+    // A wide shoulder offset would put the head outside the viewport.
+    const framing=clamp(1-(.91-camera.aspect)*.75,.55,1)
+    lateral.set(output[0]*framing,0,0).applyQuaternion(camera.quaternion)
 
     // When shoulder room is tight on just one side, slide toward the
     // spine before sacrificing distance. Test the actual final arm too.
@@ -221,7 +310,7 @@ export function shoulderCamera(camera,cover,code) {
       pull=distance
     }
     camera.position.copy(pivot).addScaledVector(arm,distance)
-    const fov=output[5]+14*portrait
+    const fov=output[5]+14*portrait+fovOffset*(1-.75*output[6])
     if(camera.fov!==fov) {
       camera.fov=fov
       camera.updateProjectionMatrix()
@@ -235,6 +324,7 @@ export function shoulderCamera(camera,cover,code) {
   return {follow,reset,event:mount.event,
     get aim(){return output[6]},
     get shutter(){return amount===0?0:output[7]},
+    set fov(value){fovOffset=clamp(value,50,82)-57},
     set amount(value){amount=clamp(value,0,1)}
   }
 }

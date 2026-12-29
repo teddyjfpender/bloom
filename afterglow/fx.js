@@ -7,7 +7,7 @@ import { sparkBatch } from './studio/particles.js'
 // Short, non-musical cues. Reuse the noise buffer for every weapon and
 // compress overlapping transients during a close-range fight.
 export function audioBus() {
-  let ac, gain, buffer, enabled = true, lastFire = -1, lastHit = -1
+  let ac, gain, buffer, enabled = true, volume=.34, lastFire = -1, lastHit = -1
   function start() {
     if (!window.AudioContext || !enabled) return
     if (!ac) {
@@ -16,7 +16,7 @@ export function audioBus() {
       const samples = buffer.getChannelData(0)
       for (let i=0; i<samples.length; i++) samples[i] = 2*Math.random()-1
       gain = ac.createGain()
-      gain.gain.value = .34
+      gain.gain.value = volume
       gain.connect(ac.createDynamicsCompressor()).connect(ac.destination)
     }
     ac.resume().catch(()=>{})
@@ -76,11 +76,12 @@ export function audioBus() {
       burst(4300,510,.15,.62,true,.29)
     }
   }
-  return { start, cue, toggle() {
-    enabled = !enabled
-    if (gain) gain.gain.value = enabled ? .34 : 0
-    return enabled
-  } }
+  function configure(settings) {
+    enabled=settings.audio && settings.volume>0
+    volume=.34*settings.volume/70
+    if(gain) gain.gain.setTargetAtTime(enabled?volume:0,ac.currentTime,.012)
+  }
+  return { start, cue, configure }
 }
 
 const V = T.Vector3
@@ -402,5 +403,11 @@ export function effects(scene, kit, hero, sim, cover, code, uniforms) {
   // changes the shader variant even if the material was already visited.
   rays.setColorAt(0,dye)
   rays.instanceColor.setUsage(T.DynamicDrawUsage)
-  return { event, update, reset }
+  function dress(art) {
+    const row=items[4].geometry.attributes.hitRow
+    art.barrier.geometry.setAttribute('hitRow',row)
+    ghosts[0].geometry=items[4].geometry=art.barrier.geometry
+    ghosts[1].geometry=items[5].geometry=art.turret.geometry
+  }
+  return { event, update, reset, dress }
 }
