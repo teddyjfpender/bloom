@@ -20,10 +20,10 @@ function skyDome(texture) {
       uniform float clock;
       void main(){
         vec3 d = normalize(ray);
-        vec3 sun = normalize(vec3(-.72,.34,-1.));
+        vec3 sun = normalize(vec3(-.63,.29,-1.));
         float facing = max(0., dot(d,sun));
         float t = max(0.,d.y);
-        vec3 sky = mix(vec3(1.,.61,.43), vec3(.125,.53,.97), smoothstep(-.09,.39,t));
+        vec3 sky = mix(vec3(1.,.61,.43), vec3(.063,.415,.96), smoothstep(-.09,.39,t));
         sky = mix(sky, vec3(.025,.115,.48), smoothstep(.28,1.,t));
         vec2 uv = d.xz * .22 / (t + .16) + vec2(clock*.002,0.);
         vec4 n = texture2D(field, uv);
@@ -31,11 +31,11 @@ function skyDome(texture) {
         float body = n.r*.75 + n.g*.24 + w.g*.12 - n.b*.14;
         float cloud = smoothstep(.49,.59,body) * smoothstep(.02,.18,t);
         float silver = 1. - smoothstep(.51,.70,body);
-        vec3 vapor = mix(vec3(.50,.45,.79), vec3(1.,.87,.81),
+        vec3 vapor = mix(vec3(.54,.43,.74), vec3(1.,.87,.81),
           clamp(.22+silver*.68+w.r*.34,0.,1.));
         sky = mix(sky, vapor, cloud * .90);
         sky += vec3(1.,.45,.15)*pow(facing,12.)*.55;
-        sky += vec3(1.,.76,.43)*(pow(facing,110.)*.55+smoothstep(.9978,.9983,facing));
+        sky += vec3(1.,.76,.43)*(pow(facing,110.)*.34+smoothstep(.9978,.9983,facing));
         gl_FragColor = vec4(sky,1.);
         #include <colorspace_fragment>
       }`
@@ -50,15 +50,14 @@ export function createView(canvas, assets) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
-  renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.09
+  renderer.toneMapping = T.NoToneMapping
   const scene = new T.Scene()
-  scene.fog = new T.FogExp2(0xffc6b4, .012)
+  scene.fog = new T.FogExp2(0xffc8bb, .013)
   const camera = new T.PerspectiveCamera(58, 1, .055, 280)
   camera.rotation.order = 'YXZ'
   const sky = skyDome(assets.weather)
-  const sun = new T.DirectionalLight(0xffe2b5, 2.35)
-  sun.position.set(-24,32,-18)
+  const sun = new T.DirectionalLight(0xffe4ba, 3.12)
+  sun.position.set(-24,25,-18)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048,2048)
   Object.assign(sun.shadow.camera, {left:-34, right:34, top:34, bottom:-34, near:2, far:88})
@@ -67,9 +66,9 @@ export function createView(canvas, assets) {
   sun.shadow.normalBias = .031
   sun.shadow.radius = 1.6
   sun.shadow.autoUpdate = false
-  const fill = new T.DirectionalLight(0x9fcbff, 1.05)
+  const fill = new T.DirectionalLight(0x97beff, .84)
   fill.position.set(12,9,8)
-  scene.add(sky, sun, fill, new T.HemisphereLight(0xc8eaff,0xffbd9e,1.42))
+  scene.add(sky, sun, fill, new T.HemisphereLight(0xc4e6ff,0xffb18f,1.22))
 
   let quality = 'auto', scale = 1, lastShadow = -1, sample = 0, frames = 0
   function resize() {
@@ -151,7 +150,7 @@ export function shoulderCamera(camera, cover) {
     }
     pull = Math.min(limit, damp(pull,limit,10,dt))
     camera.position.copy(pivot).addScaledVector(arm,pull)
-    const fov = 57 - 17*aim + 5*p.sprint + 14*portrait
+    const fov = 57 - 17*aim + 5*p.sprint + 14*portrait + 6*Math.sin(Math.PI*(p.dash||0))
     if (Math.abs(camera.fov - fov) > .005) {
       camera.fov = fov
       camera.updateProjectionMatrix()
@@ -161,4 +160,43 @@ export function shoulderCamera(camera, cover) {
     return pull * arm.length() > .78
   }
   return { follow, get aim() { return aim } }
+}
+
+// Keep the original shader cache key for the different skin, foliage and
+// ground programs. All opaque lit surfaces use the same Bloodshot AgX cube.
+export function colorPipeline(assets) {
+  const installed = new WeakSet()
+  const wind = { value:0 }
+  function bind(object) {
+    const m = object.material
+    if (!m || installed.has(m) || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial)) return
+    installed.add(m)
+    const prev=m.onBeforeCompile, key=m.customProgramCacheKey()
+    m.customProgramCacheKey = () => key + '/afterglow'
+    m.onBeforeCompile = (shader, renderer) => {
+      prev.call(m,shader,renderer)
+      shader.uniforms.agxCube={value:assets.grade}
+      shader.uniforms.cloudCover={value:assets.weather}
+      shader.uniforms.wind=wind
+      shader.vertexShader='varying vec3 locus;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+        #include <project_vertex>
+        locus = (vec4(mvPosition.xyz,0.) * viewMatrix).xyz + cameraPosition;
+      `)
+      shader.fragmentShader=`
+        varying vec3 locus;
+        uniform highp sampler3D agxCube;
+        uniform sampler2D cloudCover;
+        uniform float wind;
+      `+shader.fragmentShader.replace('#include <tonemapping_fragment>',`
+        vec2 coord = (locus.xz + locus.y*vec2(.75,.56))*.014;
+        float cloud = texture2D(cloudCover,coord+vec2(wind*.002,0.)).r;
+        float shade = smoothstep(.43,.76,cloud);
+        vec3 islandLight = gl_FragColor.rgb * mix(vec3(1.33,1.28,1.26),vec3(.74,.85,1.06),shade);
+        vec3 uvw = sqrt(clamp(islandLight*(1./6.),0.,1.));
+        vec3 graded = texture(agxCube, uvw*(31./32.)+vec3(.5/32.)).rgb;
+        gl_FragColor.rgb = graded*graded;
+      `)
+    }
+  }
+  return {bind,wind}
 }

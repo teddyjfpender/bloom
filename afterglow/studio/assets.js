@@ -20,7 +20,10 @@ export function unpack(packet) {
   weather.minFilter = T.LinearMipmapLinearFilter
   weather.generateMipmaps = true
   weather.needsUpdate = true
-  const kit = { weather }
+  const grade = new T.Data3DTexture(packet.grade, 32, 32, 32)
+  grade.magFilter = grade.minFilter = T.LinearFilter
+  grade.needsUpdate = true
+  const kit = { weather, grade }
   const paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.53, metalness: 0.09 })
   const color = new T.Color()
   for (const name of names) {

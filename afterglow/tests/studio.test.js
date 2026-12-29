@@ -28,3 +28,19 @@ test('Bloodshot produces deterministic, self-contained indexed assets and four n
     assert.ok(Math.max(...band) - Math.min(...band) > 120)
   }
 })
+
+test('AgX lookup covers the neutral ramp without clipping middle grey', async () => {
+  const { grade } = await generate(code)
+  assert.equal(grade.byteLength, 32**3*4)
+  let last = -1
+  for (let i=0; i<32; i++) {
+    const k = i*(1+32+1024)*4
+    assert.ok(grade[k]>=last)
+    assert.ok(Math.abs(grade[k]-grade[k+1])<=1)
+    assert.ok(Math.abs(grade[k]-grade[k+2])<=1)
+    assert.equal(grade[k+3],255)
+    last=grade[k]
+  }
+  assert.ok(grade[6*1057*4]>110 && grade[6*1057*4]<150)
+  assert.ok(last>245)
+})

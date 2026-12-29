@@ -83,7 +83,7 @@ function paint(ctx) {
 
 // The entire courtyard, including baked contact shadows, is one texture. Painting
 // in metres keeps engineering marks and shadows registered with collision.
-function courtyard(rand) {
+function courtyard(rand, weather) {
   const ctx = canvas(2048)
   const density = ctx.canvas.width / 50
   ctx.translate(1024,1024)
@@ -108,23 +108,28 @@ function courtyard(rand) {
       fill(x+a,z+b,.06,.06,'#897e78')
     }
   }
-  // Overgrowth encroaches on the landing pad. Avoid a regular grass border.
-  for (let i=0;i<1350;i++) {
-    const x = rand()*50-25, z = rand()*50-25
-    if (Math.max(Math.abs(x),Math.abs(z)) < 20 && (Math.abs(x)<6 || Math.abs(z)<4)) continue
-    ctx.fillStyle = ['#73a231','#91bc3f','#95bb3d','#7cb048'][i%4]
-    ctx.beginPath()
-    ctx.ellipse(x,z,rand()*1.4+.35,rand()*1.6+.15,rand()*PI,0,TAU)
-    ctx.fill()
-  }
-  for (let i=0;i<1900;i++) {
-    const x=rand()*50-25,z=rand()*50-25
-    if (Math.abs(x)<5.5 || Math.abs(z)<4) continue
-    const r=rand()*.22+.015
-    ctx.fillStyle=i%2?'#d4df5794':'#407e2882'
-    ctx.beginPath()
-    ctx.ellipse(x,z,r,r*.42,rand()*PI,0,TAU)
-    ctx.fill()
+  // Threshold the same periodic field used for grit and weather. This low
+  // resolution mask is composited once and doesn't add a grass draw pass.
+  const channels = weather?.image.data
+  if (channels) {
+    const n=512, moss=canvas(n), stamp=moss.createImageData(n,n)
+    for (let i=0;i<n*n;i++) {
+      const x=i%n, y=Math.floor(i/n)
+      const a=Math.abs(x-n/2)*50/n, b=Math.abs(y-n/2)*50/n
+      if (a < 4.8) continue
+      const p=4*((x&255)+256*(y&255))
+      const q=4*(((x*3)&255)+256*((y*3)&255))
+      const edge=Math.max(a,b)>19 ? .25 : 0
+      const patch=channels[p]/255 + channels[q+1]/690 + edge
+      const margin=T.MathUtils.clamp((a-4.8)*.3,0,1)
+      const mix=T.MathUtils.clamp((patch-.68)*8,0,1)
+      stamp.data[i*4]=102+channels[q+2]*.26+mix*17
+      stamp.data[i*4+1]=138+channels[p+1]*.24+mix*28
+      stamp.data[i*4+2]=48+channels[p]*.18
+      stamp.data[i*4+3]=T.MathUtils.clamp((patch-.59)*8,0,1)*margin*250
+    }
+    moss.putImageData(stamp,0,0)
+    ctx.drawImage(moss.canvas,-25,-25,50,50)
   }
   // Runway inlays, service tracks, landing zone and radial locking plates.
   for (const side of [-1,1]) {
@@ -242,11 +247,101 @@ function sign(text, accent) {
   return new T.MeshBasicMaterial({map: paint(ctx)})
 }
 
+// Project two tiling Bloodshot fields along an oblique axis. Irregular strata
+// continue across neighbouring outcrops, while the same field leaves vertical
+// salt streaks on the relay and its rotating reflector.
+function exposed(weather, stone=false, side=T.FrontSide) {
+  const material = new T.MeshLambertMaterial({ vertexColors:true, side })
+  if (!weather) return material
+  material.customProgramCacheKey = () => stone ? 'sandstone' : 'seaworn'
+  material.onBeforeCompile = shader => {
+    shader.uniforms.weather = {value:weather}
+    shader.vertexShader = 'varying vec3 local;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nlocal = position;')
+    const paint = stone ? `
+      vec2 uv = vec2(local.x - .87*local.z, local.y);
+      vec4 field = texture2D(weather, uv * vec2(.042,.089));
+      vec4 strata = texture2D(weather, uv * vec2(.058,.29) + field.g*.055);
+      float band = fract(local.y*.53 + local.z*.086 + field.r*.46);
+      float ridge = smoothstep(.54,.58,band) - smoothstep(.78,.84,band);
+      float seam = smoothstep(.33,.37,band) - smoothstep(.37,.45,band);
+      float headland = smoothstep(.0,.09,diffuseColor.r - diffuseColor.g);
+      float moss = smoothstep(.48,.71,field.g*.75 + strata.r*.28 - field.b*.12);
+      float lightness = (.45-field.g)*.28 + (.5-strata.r)*.59 + .11*(field.a-.5);
+      diffuseColor.rgb *= .96 + lightness + headland * (.18*ridge - .32*seam);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.055,.166,.052), moss*.58);
+      diffuseColor.rgb *= mix(vec3(.52,.5,.64),vec3(1.),smoothstep(-1.5,6.,local.y));
+    ` : `
+      vec2 uv = vec2(local.x + local.z*.71, local.y);
+      vec4 patina = texture2D(weather, uv * vec2(.24,.061));
+      vec4 paint = texture2D(weather, uv * .58);
+      float drips = smoothstep(.57,.75,patina.r + .08*paint.g);
+      float chip = smoothstep(.79,.9,paint.b + .27*patina.g);
+      diffuseColor.rgb *= 1.04 - .18*drips - .16*chip + (.48-paint.r)*.19;
+      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.074,.085,.121),chip*drips*.27);
+    `
+    shader.fragmentShader = 'varying vec3 local; uniform sampler2D weather;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n'+paint)
+  }
+  return material
+}
+
+// An opaque painted interior keeps the conservatory a single inexpensive draw.
+// Nested silhouettes of specimen trees, grow lights and reflected clouds avoid
+// sorting transparent panes or drawing foliage behind multiple layers of glass.
+function hothouse(rand) {
+  const ctx=canvas(768,384)
+  const shade=ctx.createLinearGradient(0,0,0,384)
+  shade.addColorStop(0,'#0c6d9b')
+  shade.addColorStop(.37,'#24b5c1')
+  shade.addColorStop(.56,'#9ce1c2')
+  shade.addColorStop(.93,'#164154')
+  ctx.fillStyle=shade
+  ctx.fillRect(0,0,768,384)
+  for (let layer=0;layer<3;layer++) {
+    ctx.fillStyle=['#298376aa','#175861bb','#073648bb'][layer]
+    for (let i=0;i<18;i++) {
+      const x=rand()*768, top=138+rand()*117+layer*32
+      ctx.fillRect(x-3,top,6,384-top)
+      for (let j=0;j<7;j++) {
+        ctx.beginPath()
+        ctx.ellipse(x+(rand()-.5)*73,top+rand()*40,23,12+rand()*19,rand()*3,0,TAU)
+        ctx.fill()
+      }
+    }
+  }
+  for (let i=0;i<9;i++) {
+    const x=29+i*88
+    ctx.fillStyle='#083a56aa'
+    ctx.fillRect(x,49,4,208)
+    ctx.fillRect(x-19,252,43,7)
+    ctx.fillStyle='#ffc44a'
+    ctx.fillRect(x-11,259,28,6)
+  }
+  ctx.transform(1,0,-.4,1,0,0)
+  for (let i=0;i<12;i++) {
+    const x=rand()*948
+    ctx.fillStyle='#bdfcfe34'
+    ctx.fillRect(x,0,9+rand()*43,384)
+    ctx.fillRect(x-13,0,6,384)
+  }
+  for (let i=0;i<67;i++) {
+    ctx.fillStyle='#fceae229'
+    ctx.beginPath()
+    ctx.ellipse(rand()*856,rand()*85+20,rand()*65+12,rand()*12+5,0,0,TAU)
+    ctx.fill()
+  }
+  return paint(ctx)
+}
+
 export function createArena(scene, assets={}) {
   let seed=1701
   const rand = () => ((seed = Math.imul(1664525,seed)+1013904223 >>> 0) / 4294967296)
   const windows=glazing(rand)
+  const stone=exposed(assets.weather,true)
+  const relay=exposed(assets.weather)
   const solid = new T.MeshStandardMaterial({vertexColors:true,roughness:.72,metalness:.07})
+  solid.onBeforeCompile = relay.onBeforeCompile
   const matte = new T.MeshLambertMaterial({vertexColors:true})
   const luminous = new T.MeshBasicMaterial({vertexColors:true})
   const foliage = new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
@@ -265,7 +360,7 @@ export function createArena(scene, assets={}) {
       `)
   }
   const unit = new T.BoxGeometry()
-  const boulder = new T.DodecahedronGeometry(1)
+  const boulder = new T.IcosahedronGeometry(1,0)
   // Keep broad, faceted planes on the cliffs, but soften the terminator
   // enough to read the rounded mass from across the bay.
   const {position,normal} = boulder.attributes
@@ -309,7 +404,7 @@ export function createArena(scene, assets={}) {
     return mesh
   }
   const floor = new T.Mesh(new T.PlaneGeometry(50,50),
-    new T.MeshStandardMaterial({map:courtyard(rand),roughness:.84}))
+    new T.MeshStandardMaterial({map:courtyard(rand,assets.weather),roughness:.84}))
   // Layer Bloodshot's periodic cellular wear and grain over the broad painted
   // marks. Mipmaps take out subpixel grit at grazing angles and at distance.
   if (assets.weather) floor.material.onBeforeCompile = shader => {
@@ -393,19 +488,30 @@ export function createArena(scene, assets={}) {
         0x116651,i%3?0x83ca4b:0x40b985,3)
     }
   }
-  // A single two-sided blade per triangle. The brighter tips make
-  // clusters legible against shadowed concrete at grazing angles.
+  // Fan out curved blades from a shaded core. Bend the long leaves twice,
+  // retaining a one-triangle profile for the short undergrowth.
   function grass(x,z,scale) {
     for (let j=0;j<5;j++) {
       const a=j*2.4+x, dx=Math.cos(a), dz=Math.sin(a)
-      const w=.055*scale, h=(.13+.25*rand())*scale
-      const bx=x+rand()*.25-.125,bz=z+rand()*.27-.135
+      const w=.035*scale, h=(.09+.21*rand())*scale
+      const bx=x+rand()*.14-.07,bz=z+rand()*.17-.085
       const i=leaves.position.length/3
-      leaves.position.push(bx-dz*w,0,bz+dx*w,bx+dz*w,0,bz-dx*w,bx+h*dx*.61,h,bz+h*dz*.61)
-      leaves.flex.push(0,0,h*.24)
-      leaves.color.push(.057,.139,.016,.091,.287,.024,j%2?.47:.83,.88,.073)
-      leaves.normal.push(0,1,0,0,1,0,0,1,0)
-      leaves.index.push(i,i+1,i+2)
+      leaves.position.push(bx-dz*w,-.008,bz+dx*w,bx+dz*w,-.008,bz-dx*w)
+      leaves.flex.push(0,0)
+      leaves.color.push(.023,.115,.022,.058,.187,.031)
+      leaves.normal.push(0,1,0,0,1,0)
+      if (j===1 || j===4) {
+        const px=bx+h*dx*.22, pz=bz+h*dz*.22
+        leaves.position.push(px-dz*w,h*.64,pz+dx*w,px+dz*w,h*.64,pz-dx*w)
+        leaves.normal.push(0,1,0,0,1,0)
+        leaves.flex.push(h*.06,h*.06)
+        leaves.color.push(.18,.44,.059,.26,.53,.046)
+        leaves.index.push(i,i+2,i+1,i+1,i+2,i+3,i+2,i+4,i+3)
+      } else leaves.index.push(i,i+2,i+1)
+      leaves.position.push(bx+h*dx*.88,h,bz+h*dz*.88)
+      leaves.flex.push(h*.28)
+      leaves.color.push(j%2?.43:.68,.88,.083)
+      leaves.normal.push(0,1,0)
     }
   }
   function flower(x,y,z,size) {
@@ -462,6 +568,14 @@ export function createArena(scene, assets={}) {
           box(0,4.57,.16,width-1.51,.24,.36,paint)
         } else {
           box(0,1.81,.08,4.32,3.6,.26,graphite,.12)
+          box(0,1.25,.3,.42,.54,.08,petrol)
+          box(0,1.25,.35,.21,.12,.06,orange)
+          for (const s of [-1,1]) {
+            for (let k=0;k<4;k++) {
+              box(s*(.62+.33*k),1.07,.29,.15,.29,.046,yellow,0,rotation(0,0,-.49*s))
+            }
+            box(s*.94,2.55,.405,1.37,.047,.02,ice)
+          }
           for (const side of [-1,1]) {
             box(side*.97,1.61,.23,1.88,3.22,.1,steel)
             box(side*.97,2.35,.31,1.58,.7,.1,petrol,.05)
@@ -489,6 +603,16 @@ export function createArena(scene, assets={}) {
         rod(p.clone().add(vec(0,2.75,0)),p.clone().add(vec(0,3.06,0)),.105,orange,8,1,lights)
       }
       for (let j=0;j<6;j++) shrub(x+1.7,5.47,z+rand()*5-2.5,.9)
+      // Escaped specimens spill from the rain gutters over the glass.
+      const side=i===0?1:-1
+      for (let j=0;j<7;j++) {
+        const sx=x+side*(w*.5+.16), sz=z+d*(i===0?-.31:.31)+.22*(j-3)
+        const len=2+Math.round((.5+.5*Math.sin(j*4))*4)
+        for (let k=0;k<len;k++) {
+          const stem=vec(sx,5.48-k*.25,sz+.06*Math.sin(k*2))
+          frond(stem,PI*i+Math.sin(k+j)*1.33,.36,.21,-.51,.18,0x094f43,k%2?0x7db239:0x28a571,2)
+        }
+      }
     } else {
       const cargo = i>=6, accent=i%2?teal:orange
       box(x,h/2,z,w-.1,h,d-.1,cargo?petrol:chalk,.14)
@@ -531,18 +655,31 @@ export function createArena(scene, assets={}) {
     finishLeaves(i<6)
   }
 
+  seed = 9691
   // A staggered chain of sandstone islands. Layering rock masses both sides of
   // the water line avoids a hard horizon through the gaps in the foreground.
   for (let sector=0;sector<4;sector++) {
     for (let j=0;j<8;j++) {
       const a=sector*PI/2+j*PI/16, r=70+rand()*19
       const x=Math.cos(a)*r, z=Math.sin(a)*r
-      const size=6+rand()*9, h=6+rand()*16
-      rock(x,-3,z,size,h,size, j%2?0x87647b:0xad7278)
-      rock(x,h*.32,z,size*.72,h*.6,size*.81,0xc8816b)
-      rock(x,h*.56-1,z,size*.53,h*.31,size*.54,0x678059)
+      const size=6+rand()*9
+      const ridgeline = 6+rand()*16
+      const h=sector===3 && j===0 ? 6 : ridgeline
+      rock(x,-3,z,size*1.35,h,size, j%2?0x87647b:0xad7278)
+      rock(x,h*.32,z,size*.83,h*.58,size*.88,0xc8816b)
+      rock(x,h*.635,z,size*.54,h*.23,size*.49,0x718750)
+      for (let k=0;k<3;k++) {
+        const t=(k-1)*size*.26
+        batch.add(boulder,k===1?0x70904e:0x447e5b,vec(x+t*Math.sin(a),h*(k===1?.84:.74),z-t*Math.cos(a)),
+          vec(size*.24,h*.13,size*.23),rotation(.2,a+k,.13))
+      }
+      for (const side of [-1,1]) {
+        const u=x+side*size*Math.sin(a)*.81, v=z-side*size*Math.cos(a)*.81
+        batch.add(boulder,side===1?0xd18a69:0xab6972,vec(u,1,v),
+          vec(size*.55,h*(side===1?.46:.68),size*.48),rotation(.06,a,.19*side))
+      }
     }
-    finish(matte,false)
+    finish(stone,false)
     for (let j=0;j<9;j++) {
       const a = sector*PI/2
       const localX = j*6.7-27, localZ = -35-rand()*4
@@ -561,9 +698,26 @@ export function createArena(scene, assets={}) {
         rock(bx,h-foot-rand()*.35,bz,1.8,foot+rand(),1.7,k%2?0xda8153:0xc26753)
         rock(bx,h-.25,bz,1.5,.68+rand(),1.41,k%2?0x429855:0x78ac47)
       }
+      // Deep-green crowns over brighter seams of mineral and grass. Cluster
+      // around the lip facing inward, leaving the central horizon open.
+      if (h>1.3) for (let k=-1;k<=1;k++) {
+        const u=k*size*.53, v=size*(.86-.15*Math.abs(k))
+        const px=x+Math.cos(a)*u+Math.sin(a)*v, pz=z-Math.sin(a)*u+Math.cos(a)*v
+        const crown=h+rand()*.44
+        rock(px,crown,pz,1.54,.97,1.59,0x2b7250)
+        rock(px+.39,crown+.67,pz+.12,1.18,.68,1.18,0x73ae3e)
+        const length=3+Math.floor(rand()*6)
+        for (let j=0;j<length;j++) {
+          const spread=v+1.32+.19*Math.sin(j*.87)
+          const tx=x+Math.cos(a)*u+Math.sin(a)*spread
+          const tz=z-Math.sin(a)*u+Math.cos(a)*spread
+          const width=.33-.019*j, height=crown-.38*j
+          frond(vec(tx,height,tz),a+PI*.5+k+j*.56,.53,width,-.79,.12,0x285b46,0x77bd3e,2)
+        }
+      }
       if (j%2===1 && h>-.5) palm(x,h,z,5.5+rand()*3)
     }
-    finish(matte,false)
+    finish(stone,false)
     finishLeaves()
   }
   // Plants close to the play space still cast dynamic shadows.
@@ -579,17 +733,22 @@ export function createArena(scene, assets={}) {
       shrub(px,.14,pz,.95)
     }
   }
-  finish()
+  finish(stone)
   finishLeaves(true)
   // Short grass clumps around the island edges keep the playing surface readable.
   for (let sector=0;sector<4;sector++) {
-    for (let i=0;i<175;i++) {
+    for (let i=0;i<146;i++) {
       const t=rand()*49-24.5
       const depth=24.93-rand()*(Math.abs(t)<8?2.9:4.4)
       const x = sector%2?t:depth*(sector===0?1:-1)
       const z = sector%2?depth*(sector===1?1:-1):t
       grass(x,z,1+rand()*.44)
-      if (i<60) grass((rand()-.5)*6*(sector%2?1:-1)+(sector%2?8:-8),sector<2?rand()*13+4:-rand()*13-4,.85)
+      if (i<108) {
+        const gx=(sector%2?1:-1)*(5.4+rand()*10.3)
+        const gz=(sector<2?1:-1)*rand()*18.5
+        grass(gx,gz,.93)
+        if (i%5===0) grass(gx+.12,gz-.08,1.21)
+      }
     }
     finishLeaves()
   }
@@ -598,29 +757,45 @@ export function createArena(scene, assets={}) {
   // without rendering the obscured interior or sorting transparent surfaces.
   const dome = new T.IcosahedronGeometry(10,2).translate(-14,1,-38)
   const plate = dome.attributes.position
-  const glass = [0x105467,0x087f7f,0x128da4,0x40999b,0x12677d]
+  const glass = [0x99e3eb,0xa9daca,0x76b9d9,0xe1fff3,0xc1ecf2]
+  const panes = new Batch(), uv=[]
   for (let i=0;i<plate.count;i+=3) {
     const a=vec().fromBufferAttribute(plate,i), b=vec().fromBufferAttribute(plate,i+1),
       c=vec().fromBufferAttribute(plate,i+2)
     if (Math.max(a.y,b.y,c.y)<1.1) continue
     const n=b.clone().sub(a).cross(c.clone().sub(a)).normalize()
-    const tint=new T.Color(n.y>.65 ? 0x3eabdc : glass[Math.floor(rand()*glass.length)])
+    const tint=new T.Color(glass[Math.floor(rand()*glass.length)])
     for (const p of [a,b,c]) {
-      batch.index.push(batch.position.length/3)
-      batch.position.push(p.x,p.y,p.z)
-      batch.normal.push(n.x,n.y,n.z)
-      const glint=tint.clone().lerp(new T.Color(0xcafffb),Math.max(0,1-Math.abs(p.y-6)*.34)*.49)
-      batch.color.push(glint.r,glint.g,glint.b)
+      panes.index.push(panes.position.length/3)
+      panes.position.push(p.x,p.y,p.z)
+      panes.normal.push(n.x,n.y,n.z)
+      const glint=tint.clone().multiplyScalar(.99+.6*n.y)
+      panes.color.push(glint.r,glint.g,glint.b)
+      uv.push((p.x+24)/20+n.x*.026,(p.y-1)/10+n.y*.031)
     }
     for (const [p,q] of [[a,b],[b,c],[c,a]]) if (p.x<q.x || (p.x===q.x && p.y<q.y)) {
-      rod(p,q,.112,chalk,5)
+      rod(p,q,.104,chalk,4)
     }
   }
+  const glazingMat=new T.MeshBasicMaterial({map:hothouse(rand),vertexColors:true})
+  panes.finish(scene,glazingMat,false).geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
   for (const [y,r,c] of [[-6,9,steel],[.61,10.09,orange],[1.31,10.17,petrol],[1.76,10,chalk]]) {
     rod(vec(-14,y,-38),vec(-14,y+(y<0?7:.71),-38),r,c,32)
   }
-  finish(luminous,false)
-
+  // Ventilation cap, a navigation beacon, and louvers around the foundation.
+  for (const [y,h,r,c] of [[10.31,.33,3.35,graphite],[10.64,.59,2.78,steel],[11.23,.23,3.13,chalk],
+    [11.46,.32,1.21,orange],[11.78,1.22,.09,graphite],[13,.27,.21,yellow]]) {
+    rod(vec(-14,y,-38),vec(-14,y+h,-38),r,c,16)
+  }
+  for (let i=0;i<16;i++) {
+    const a=i*TAU/16
+    batch.frame.makeRotationY(a).setPosition(-14,0,-38)
+    box(0,1.53,10.06,2.94,.24,.31,steel)
+    box(0,2.12,9.83,2.86,.56,.38,petrol)
+    box(0,2.12,10.03,2.18,.12,.08,ice)
+    box(0,10.94,2.72,.11,.6,.13,petrol)
+  }
+  batch.frame.identity()
   // A tracking dish with a ribbed reflector and a braced feed horn.
   const mast=vec(12,0,-32)
   for (const [low, high, radius, c] of [
@@ -630,14 +805,43 @@ export function createArena(scene, assets={}) {
   ]) {
     rod(mast.clone().setY(low),mast.clone().setY(high),radius,c,16,.94)
   }
+  // Maintenance ladder, water lines and warning bands on the seaward face.
+  for (const [y,r,c] of [[.6,3.55,petrol],[2.49,3.39,steel],[5,3.065,petrol],[7.47,3.03,steel],[9.49,3.14,petrol]]) {
+    rod(mast.clone().setY(y),mast.clone().setY(y+.16),r,c,16)
+  }
+  for (let j=0;j<12;j++) {
+    const a=j*TAU/12
+    batch.frame.makeRotationY(a).setPosition(12,0,-32)
+    box(0,8.33,2.81,1.17,.78,.136,graphite)
+    box(0,8.4,2.89,.93,.41,.086,j%3?0x408699:0x9deedc)
+    box(0,8.94,2.88,1.29,.14,.37,steel)
+    box(0,2.04,3.25,.66,.38,.31,petrol)
+    box(0,1.93,3.44,.43,.06,.09,ice)
+    if (j%3===1) {
+      rod(vec(0,.38,3.49),vec(0,10,3.17),.113,steel,6)
+      for (const h of [1,3,5,7,9]) box(0,h,3.51-.033*h,.42,.17,.37,yellow)
+    }
+  }
+  batch.frame.makeRotationY(-.38).setPosition(12,0,-32)
+  for (const s of [-1,1]) box(s*.46,5.2,3.5,.083,10.13,.088,steel)
+  for (let j=0;j<22;j++) box(0,.63+j*.44,3.53,.99,.062,.084,yellow)
+  // Stencilled relay number on the southern concrete panels.
+  batch.frame.makeRotationY(.147).setPosition(12,0,-32)
+  for (const s of [-1,1]) {
+    box(-.61+s*.38,6.21,2.931,.21,1.61,.035,chalk)
+    box(-.61,6.21+s*.70,2.93,.86,.21,.034,chalk)
+  }
+  box(.62,6.91,2.93,.99,.21,.034,chalk)
+  box(.74,6.21,2.93,.22,1.58,.034,chalk,0,rotation(0,0,-.38))
+  batch.frame.identity()
   for (let i=0;i<24;i++) {
     const angle=i*TAU/24
     const p=vec(12+Math.cos(angle)*3.38,10,-32+Math.sin(angle)*3.38)
-    rod(p,p.clone().setY(11.36),.048,yellow,5)
+    rod(p,p.clone().setY(11.36),.048,yellow,4)
     const q=vec(12+Math.cos(angle+TAU/24)*3.38,11.36,-32+Math.sin(angle+TAU/24)*3.38)
-    rod(p.clone().setY(11.36),q,.06,yellow,5)
+    rod(p.clone().setY(11.36),q,.06,yellow,4)
   }
-  finish(matte,false)
+  finish(relay,false)
   const turret=new T.Group()
   turret.position.set(12,16.04,-32)
   scene.add(turret)
@@ -646,18 +850,24 @@ export function createArena(scene, assets={}) {
   for (let i=0;i<=7;i++) arc.push(new T.Vector2(i,i*i*.048))
   const bowl = new T.LatheGeometry(arc,32)
   batch.add(bowl,chalk,vec(),vec(1,1,1),identity)
+  for (const r of [3.3,5.9]) {
+    const hoop = new T.TorusGeometry(r,.051,4,32)
+    batch.add(hoop,steel,vec(0,r*r*.048+.07,0),vec(1,1,1),rotation(PI/2,0,0))
+  }
   for (let j=0;j<16;j++) {
     const a=j*PI/8
     const rim=vec(7*Math.cos(a),2.36,7*Math.sin(a))
     rod(rim,vec(7*Math.cos(a+PI/8),2.36,7*Math.sin(a+PI/8)),.17,orange)
     if (j%4===0) rod(rim,vec(0,6.62,0),.095,petrol)
-    rod(vec(3.5*Math.cos(a),.52,3.5*Math.sin(a)),rim,.106,steel)
+    rod(vec(3.5*Math.cos(a),.58,3.5*Math.sin(a)),rim,.076,steel,5)
+    const panel = new T.Quaternion().setFromEuler(new T.Euler(.57,PI/2-a,0,'YXZ'))
+    batch.add(unit,j%4===0?orange:steel,vec(6.42*Math.cos(a),2.05,6.42*Math.sin(a)),vec(1.45,.093,.44),panel)
   }
   rod(vec(),vec(0,.24,0),.86,steel,12)
   rod(vec(0,.24,0),vec(0,6.5,0),.23,graphite,9)
   rod(vec(0,5.9,0),vec(0,6.68,0),.68,orange,9,.7)
   rod(vec(0,6.68,0),vec(0,6.92,0),.49,ice,9)
-  finish(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),false,turret)
+  finish(exposed(assets.weather,false,T.DoubleSide),false,turret)
 
   // Utility cables and signal pennants silhouette the horizon at the two docks.
   for (const side of [-1,1]) {
@@ -670,7 +880,7 @@ export function createArena(scene, assets={}) {
     for (let i=1;i<=29;i++) {
       const t=i/29, next=a.clone().lerp(b,t)
       next.y -= 11*t*(1-t)
-      rod(p,next,.042,graphite,5)
+      rod(p,next,.042,graphite,3)
       if (i%2) {
         const mid = p.clone().lerp(next,.5)
         const point=mid.clone().add(vec(.34,-.81,.41))
@@ -680,6 +890,37 @@ export function createArena(scene, assets={}) {
       p=next
     }
   }
+  // The offshore wind farm powers the labs. Every rotor shares one draw.
+  const sites = [[32,12,-51], [41,15,-54], [-49,16,-17], [-52,12,-7],
+    [8,12,56], [-4,17,57], [54,15,9]]
+  const vane = []
+  for (let j=0;j<3;j++) {
+    const a=j*TAU/3
+    for (const [x,y] of [[-.11,0],[.17,0],[.39,1.63],[-.11,0],[.39,1.63],[-.07,5.6]]) {
+      vane.push(x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a),0)
+    }
+  }
+  const sails = new T.BufferGeometry()
+  sails.setAttribute('position',new T.Float32BufferAttribute(vane,3))
+  const farm = new T.InstancedMesh(sails,new T.MeshBasicMaterial({color:chalk,side:T.DoubleSide}),sites.length)
+  const rotor = new T.Object3D()
+  for (const [x,y,z] of sites) {
+    rod(vec(x,-4,z),vec(x,y,z),.39,chalk,7,.58)
+    const inward=vec(-x,0,-z).normalize()
+    rod(vec(x,y,z).addScaledVector(inward,-1),vec(x,y,z).addScaledVector(inward,.78),.44,steel,7,.75)
+  }
+  function turn(time) {
+    sites.forEach(([x,y,z],i) => {
+      const bearing = Math.atan2(-x,-z)
+      rotor.position.set(x+.72*Math.sin(bearing),y,z+.72*Math.cos(bearing))
+      rotor.rotation.set(0,bearing,time*(.41+.037*i)+i,'YXZ')
+      rotor.updateMatrix()
+      farm.setMatrixAt(i,rotor.matrix)
+    })
+    farm.instanceMatrix.needsUpdate = true
+  }
+  turn(0)
+  scene.add(farm)
   finish(matte,false)
   lights.finish(scene,luminous,false)
 
@@ -701,6 +942,7 @@ export function createArena(scene, assets={}) {
   return {
     update(time) {
       breeze.value = time
+      turn(time)
       turret.rotation.y = -.68+.39*Math.sin(time*.25)
       sea.offset.x = time*.007
       sea.offset.y = time*.003

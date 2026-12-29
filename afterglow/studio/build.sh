@@ -13,12 +13,7 @@ mkdir -p .toolchain
 out=$(mktemp -d "$PWD/.toolchain/studio.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 cp afterglow/studio/props.blood "$out"
-cat > "$out/package.blood" <<'PKG'
-Package {
-    name: "bloodshot"
-    ffi: .Some { value: Ffi { symbols: ["produce"] } }
-}
-PKG
+cp afterglow/studio/package.blood "$out"
 
 # Slice only at declaration boundaries in the immutable revision above.
 # V3 math, mesh construction, topology, periodic noise and the C2 envelope.
@@ -36,7 +31,9 @@ take() {
   take core/noise/perlin '22,23p;54,62p'
   take core/noise/cellular '30,32p;69,79p'
   take core/noise/periodic '8,152p'
+  take shading/grade/cinema_math '7,13p;29,33p;49,54p;67,69p;79,82p;107,113p;121,142p;191,217p'
 } > "$out/extract"
 sed 's/ui\.clamp01/clamp01/g' "$out/extract" > "$out/geometry.blood"
 (cd "$out" && "${BLOOD:-blood}" build bloodshot.produce --target wasm32-unknown-unknown --emit cdylib --opt 3 -o studio.wasm)
 cp "$out/studio.wasm" afterglow/studio/studio.wasm
+chmod 644 afterglow/studio/studio.wasm

@@ -25,6 +25,8 @@ export async function generate(code) {
   }
   e.produce(base, names.length)
   outputs.weather = new Uint8Array(e.memory.buffer, indexStart, 256 * 256 * 4).slice()
+  e.produce(base, names.length + 1)
+  outputs.grade = new Uint8Array(e.memory.buffer, indexStart, 32 ** 3 * 4).slice()
   e.blood_free(base, bytes)
   return outputs
 }

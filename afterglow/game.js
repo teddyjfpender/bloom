@@ -1,4 +1,4 @@
-import { createView, shoulderCamera } from './render.js'
+import { createView, shoulderCamera, colorPipeline } from './render.js'
 import { createArena, cover } from './arena.js'
 import { createHero, createEnemy } from './actors.js'
 import { buildAssets } from './studio/assets.js'
@@ -55,6 +55,8 @@ async function run() {
     free[kind].push(rig)
   }
   const fx=effects(scene,kit,hero,sim,cover)
+  const grading=colorPipeline(kit)
+  scene.traverse(grading.bind)
   const hud=createHud(el('hud'),sim,cover)
   const input=controls(canvas,pause,playing)
   const keys=input.state
@@ -152,10 +154,12 @@ async function run() {
       root.rotation.y=e.yaw
       e.distance=root.position.distanceTo(camera.position)
       a.rig.update(e,dt)
+      grading.bind(root)
     }
     hero.root.position.set(pose.x,pose.y,pose.z)
-    hero.root.rotation.y=intro?2.41:keys.yaw
+    hero.root.rotation.y=intro?2.55:keys.yaw
     hero.update(pose,dt)
+    grading.bind(hero.root)
   }
 
   function present(dt,elapsed,intro) {
@@ -170,14 +174,15 @@ async function run() {
     if (intro) {
       const portrait=camera.aspect<1
       const shift=Math.min(.5,camera.aspect*.28)
-      camera.position.set(portrait?-.07:-shift,portrait?1.46:1.37,portrait?14.85:14.44)
-      camera.rotation.set(portrait?-.28:-.074,portrait?0:.145+Math.sin(time*.27)*.019,0,'YXZ')
+      camera.position.set(portrait?-.07:-shift,portrait?1.46:1.43,portrait?14.85:14.64)
+      camera.rotation.set(portrait?-.28:-.052,portrait?0:.168+Math.sin(time*.27)*.019,0,'YXZ')
       camera.fov=portrait?53:40
       camera.updateProjectionMatrix()
       hero.root.visible=true
     } else hero.root.visible=boom.follow(pose,keys,sim.walls,0)
     cast(dt,alpha,intro)
     arena.update(time)
+    grading.wind.value=time
     fx.update(dt,time)
     view.render(time,elapsed,playing())
     if (!intro) {
