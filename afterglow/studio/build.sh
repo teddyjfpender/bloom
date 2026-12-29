@@ -66,6 +66,8 @@ take() {
     sed 's/space3d[.]Vec3[.]new/v3/g;s/space3d[.]Vec3/V3/g;s/1[.]0e300/1.0e30/g;s/f64/f32/g'
 } > "$out/extract"
 sed 's/ui\.clamp01/clamp01/g' "$out/extract" > "$out/geometry.blood"
-(cd "$out" && "${BLOOD:-blood}" build bloodshot.produce --target wasm32-unknown-unknown --emit cdylib --opt 3 -o studio.wasm)
-cp "$out/studio.wasm" afterglow/studio/studio.wasm
+# This workspace is unique to each run. Keep the per-workspace Blood
+# database inside it so the EXIT trap also removes its compiler cache.
+(cd "$out" && "${BLOOD:-blood}" build bloodshot.produce --db "$out/cache" --target wasm32-unknown-unknown --emit cdylib --opt 3 -o studio.wasm)
+mv "$out/studio.wasm" afterglow/studio/studio.wasm
 chmod 644 afterglow/studio/studio.wasm

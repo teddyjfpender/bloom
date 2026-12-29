@@ -152,7 +152,7 @@ export function effects(scene, kit, hero, sim, cover, code, uniforms) {
     })
   )
   scene.add(dust)
-  const sparks=sparkBatch(scene,code), spray=sparks.spray
+  const sparks=sparkBatch(scene,code,cover,sim.walls), spray=sparks.spray
   const streaks=trails(scene,hero)
   const wave=shockwave(scene,cover,sim.walls,obstruction)
   const rays = pool(scene,new T.CylinderGeometry(.003,.007,1,5),new T.MeshBasicMaterial({

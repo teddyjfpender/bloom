@@ -3,6 +3,9 @@
 /// so we can stream the 32-byte active prefix without a matrix rebuild.
 namespace bloodshot
 
+const SPARK_DRAG: f64 = 1.42
+const SPARK_GRAVITY: f32 = 12.6
+
 @repr(C)
 @derive(Copy)
 pub struct Ember {
@@ -11,11 +14,150 @@ pub struct Ember {
 }
 
 @repr(C)
+@derive(Copy)
+pub struct SparkBox {
+    left: f32, right: f32, back: f32, front: f32, top: f32
+}
+
+@repr(C)
 pub struct Spray {
     count: u32, sequence: u32, next: u32, reserved: u32
     origin: V3, normal: V3, power: f32, color: f32
     particles: [Ember; 384]
     gpu: [f32; 3072]
+    // Keep the original GPU stream and particle offsets intact.
+    solids: u32
+    boxes: [SparkBox; 76]
+}
+
+@derive(Copy)
+priv struct SparkHit {
+    at: f32 = 1.0
+    normal: V3 = V3 { x: 0.0, y: 1.0, z: 0.0 }
+    depth: f32 = 0.0
+}
+
+// Parameterize flight by A = (1-exp(-kt))/k from particle_motion. Both
+// horizontal axes are linear in A and height is concave. B=(t-A)/k is
+// the gravity integral. Its expansion avoids cancellation near zero.
+// At 100 ms, k*A < .133 and the height error is below a micrometre.
+@inline
+priv fn spark_gravity(a: f32) -> f32 {
+    let t = SPARK_DRAG.to_f32()*a
+    a*a*(0.5+t*(1.0/3.0+t*(0.25+t*(0.2+t*(1.0/6.0+t/7.0)))))
+}
+
+@inline
+priv fn spark_height(e: Ember, a: f32) -> f32 {
+    e.pos.y + e.vel.y*a - SPARK_GRAVITY*spark_gravity(a)
+}
+
+// A newly built barricade or a near-surface emission can start inside
+// the expanded box. Expel through the nearest exposed face. An outward
+// velocity must stay outward, even on the first frame of an impact.
+priv fn spark_inside(e: Ember, box: SparkBox, top: f32) -> SparkHit {
+    let p = e.pos
+    let hit = SparkHit { at: 0.0, depth: top-p.y }
+    let left = p.x-box.left+e.radius
+    let right = box.right-p.x+e.radius
+    let back = p.z-box.back+e.radius
+    let front = box.front-p.z+e.radius
+    if left < hit.depth { hit.depth = left; hit.normal = v3(-1.0,0.0,0.0) }
+    if right < hit.depth { hit.depth = right; hit.normal = v3(1.0,0.0,0.0) }
+    if back < hit.depth { hit.depth = back; hit.normal = v3(0.0,0.0,-1.0) }
+    if front < hit.depth { hit.depth = front; hit.normal = v3(0.0,0.0,1.0) }
+    hit
+}
+
+// Broad-phase bounds include the radius. Intersect the XZ footprint,
+// then test the actual curved flight across that interval, even if both
+// endpoints lie outside a thin wall. Ground is resolved separately.
+priv fn spark_sweep(s: Spray, e: Ember, end: V3, limit: f32) -> SparkHit {
+    let p = e.pos
+    let v = e.vel
+    let r = e.radius
+    let pad = v3(r,r,r)
+    let lo = p.min(end).sub(pad)
+    let hi = p.max(end).add(pad)
+    let best = SparkHit {}
+    for i in 0..std.num.min(s.solids,76) {
+        let box = s.boxes[i]
+        if lo.y >= box.top || lo.x >= box.right || hi.x <= box.left ||
+            lo.z >= box.front || hi.z <= box.back { continue }
+        let first = 0.0f32
+        let last = std.f32.min(best.at,limit)
+        let normal = v3(0.0,1.0,0.0)
+        // A parallel axis was already tested by the bounds above.
+        if v.x != 0.0 {
+            let a = (box.left-r-p.x)/v.x
+            let b = (box.right+r-p.x)/v.x
+            let enter = std.f32.min(a,b)
+            if enter > first {
+                first = enter
+                normal = v3(if v.x > 0.0 { -1.0 } else { 1.0 },0.0,0.0)
+            }
+            last = std.f32.min(last,std.f32.max(a,b))
+        }
+        if v.z != 0.0 {
+            let a = (box.back-r-p.z)/v.z
+            let b = (box.front+r-p.z)/v.z
+            let enter = std.f32.min(a,b)
+            if enter > first {
+                first = enter
+                normal = v3(0.0,0.0,if v.z > 0.0 { -1.0 } else { 1.0 })
+            }
+            last = std.f32.min(last,std.f32.max(a,b))
+        }
+        if first > last { continue }
+        let top = box.top+r
+        if spark_height(e,first) <= top {
+            if first == 0.0 { return spark_inside(e,box,top) }
+            best = SparkHit { at: first, normal }
+        } else {
+            // Only the descending root can lie in this bracket. From the
+            // lower endpoint, concavity keeps Newton steps on that branch.
+            let depth = top-spark_height(e,last)
+            if depth < 0.0 { continue }
+            for _ in 0..8 {
+                if depth <= 0.000001 { break }
+                let slope = SPARK_GRAVITY*last/(1.0-SPARK_DRAG.to_f32()*last)-v.y
+                if slope <= 0.000001 { break }
+                last = std.f32.max(first,last-depth/slope)
+                depth = top-spark_height(e,last)
+            }
+            best = SparkHit { at: last, depth: std.f32.max(0.0,depth) }
+        }
+    }
+    best
+}
+
+priv fn spark_flight(s: Spray, mut e: Ember, dt: f32, motion: (f32,f32,f32)) {
+    let gravity = v3(0.0,-SPARK_GRAVITY,0.0)
+    let remaining = dt
+    let flight = motion
+    // Keep the unspent flight after a rebound. In a tight corner stop
+    // on the third face to bound work and prevent tunneling.
+    for pass in 0..3 {
+        let (a,b,decay) = flight
+        let end = e.pos.add(e.vel.mul(a)).add(gravity.mul(b))
+        let hit = spark_sweep(s,e,end,a)
+        if hit.at > a {
+            e.pos = end
+            e.vel = e.vel.mul(decay).add(gravity.mul(a))
+            return
+        }
+        let u = hit.at
+        let fall = spark_gravity(u)
+        let at = e.pos.add(e.vel.mul(u)).add(gravity.mul(fall))
+        let velocity = e.vel.mul(1.0-SPARK_DRAG.to_f32()*u).add(gravity.mul(u))
+        let contact = spark_resolve_contact(at,velocity,hit.normal,-hit.depth-0.0002,e.bounce,0.32)
+        e.pos = contact.0
+        e.vel = contact.1
+        if velocity.dot(hit.normal) < 0.0 { e.bounce *= 0.7 }
+        remaining -= u+SPARK_DRAG.to_f32()*fall
+        if remaining <= 0.0 || pass == 2 { return }
+        flight = particle_motion(remaining.to_f64(),SPARK_DRAG)
+    }
 }
 
 // Pass an emission count to spawn or zero to advance and pack. Particle
@@ -48,8 +190,8 @@ pub fn spray(mut s: Spray, burst: u32, seconds: f32) {
         return
     }
     let dt = std.f32.clamp(seconds,0.0,0.1)
-    let gravity = v3(0.0,-12.6,0.0)
-    let (a,b,decay) = particle_motion(dt.to_f64(),1.42)
+    let gravity = v3(0.0,-SPARK_GRAVITY,0.0)
+    let motion = particle_motion(dt.to_f64(),SPARK_DRAG)
     let i = 0u32
     while i < s.count {
         let e = s.particles[i]
@@ -59,8 +201,13 @@ pub fn spray(mut s: Spray, burst: u32, seconds: f32) {
             s.particles[i] = s.particles[s.count]
             continue
         }
-        e.pos = e.pos.add(e.vel.mul(a)).add(gravity.mul(b))
-        e.vel = e.vel.mul(decay).add(gravity.mul(a))
+        if s.solids == 0 {
+            let (a,b,decay) = motion
+            e.pos = e.pos.add(e.vel.mul(a)).add(gravity.mul(b))
+            e.vel = e.vel.mul(decay).add(gravity.mul(a))
+        } else {
+            spark_flight(s,mut e,dt,motion)
+        }
         if e.pos.y < e.radius {
             let contact = spark_resolve_contact(e.pos,e.vel,v3(0.0,1.0,0.0),e.pos.y-e.radius,e.bounce,0.32)
             e.pos = contact.0
