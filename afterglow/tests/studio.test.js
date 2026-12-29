@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { generate, names } from '../studio/generate.js'
+import { generate, names, traceProbes } from '../studio/generate.js'
 import { unpack } from '../studio/assets.js'
 
 const code = readFileSync(new URL('../studio/studio.wasm', import.meta.url))
@@ -50,12 +50,15 @@ import { collectTriangles } from '../studio/assets.js'
 import { gather } from '../studio/generate.js'
 
 test('sky is HDR, with a bright lobe towards the same key as the shadow pass',async()=>{
-  const {sky}=await generate(code)
+  const {sky,sun}=await generate(code)
   assert.equal(sky.length,768*384*4)
+  assert.ok(Math.abs(Math.hypot(...sun)-1)<1e-6)
+  assert.ok(sky.some((c,i)=>(i%4===3)&&c>200))
+  assert.ok(sky.some((c,i)=>(i%4===3)&&c===0))
   // Bloodshot longitude increases from +Z towards -X.
-  const yaw = Math.atan2(-.49,-1)
+  const yaw = Math.atan2(sun[0],sun[2])
   const cx = Math.floor((.5-yaw/(Math.PI*2))*768)
-  const cy = Math.floor(Math.atan2(Math.hypot(.49,1),.46)/Math.PI*384)
+  const cy = Math.floor(Math.acos(sun[1])/Math.PI*384)
   const at = x => sky[(cy*768+x)*4]
   assert.ok(at(cx)>at((cx+384)%768))
   const peak = Math.max(...Array.from({length:33},(_,i)=>at(cx+i-16)))
@@ -82,4 +85,26 @@ test('station transfer tracks parent transforms, exposure, color and packet boun
   stream.set(triangles,65530)
   assert.deepEqual(await gather(code,stream),data)
   await assert.rejects(gather(code,new Float32Array(9)),/Invalid light/)
+})
+
+test('BVH rays resolve both sides of a suspended red canopy, including the shaded floor',async()=>{
+  const shade = new Float32Array([-6,2,-6,6,2,-6,6,2,6,255, -6,2,-6,-6,2,6,6,2,6,255])
+  const canopy = await traceProbes(code, shade)
+  const clear = await traceProbes(code, new Float32Array(0))
+  const i = (x,y,z) => 4*(x+z*40+y*1600)
+  const below=i(20,1,20), above=i(20,2,20)
+  assert.equal(canopy.light.length,40*40*8*4)
+  assert.equal(clear.light[below+3],255)
+  assert.ok(canopy.light[below+3]<48)
+  assert.ok(canopy.light[below+1]<clear.light[below+1]/3)
+  assert.ok(canopy.direction[below+2]<20)
+  assert.equal(canopy.light[above+3],255)
+  assert.ok(canopy.light[above]>200 && canopy.light[above+1]<18)
+  assert.ok(canopy.direction[above+3]<100) // Bounce comes from below.
+  // Force internal nodes and coplanar triangles. A degenerate face must be ignored.
+  const repeated=new Float32Array(8*shade.length+10)
+  for(let n=0;n<8;n++) repeated.set(shade,n*shade.length)
+  assert.deepEqual(await traceProbes(code,repeated),canopy)
+  await assert.rejects(traceProbes(code,new Float32Array(10*131073)),/Invalid probe/)
+  await assert.rejects(traceProbes(code,new Float32Array(10).fill(NaN)),/Invalid probe/)
 })

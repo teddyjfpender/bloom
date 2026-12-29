@@ -34,7 +34,7 @@ export function unpack(packet) {
   sky.minFilter = T.LinearMipmapLinearFilter
   sky.generateMipmaps = true
   sky.needsUpdate = true
-  const kit = { weather, grade, sky }
+  const kit = { weather, grade, sky, sun:new T.Vector3().fromArray(packet.sun) }
   const paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.53, metalness: 0.09 })
   const color = new T.Color()
   for (const name of names) {
@@ -99,8 +99,14 @@ export function collectTriangles(scene) {
 
 export async function bakeStation(scene) {
   const data = await bake(collectTriangles(scene))
-  const transfer = new T.DataTexture(data,256,256)
+  const transfer = new T.DataTexture(data.transfer,256,256)
   transfer.magFilter = transfer.minFilter = T.LinearFilter
   transfer.needsUpdate = true
-  return transfer
+  function volume(bytes) {
+    const grid = new T.Data3DTexture(bytes,40,40,8)
+    grid.magFilter = grid.minFilter = T.LinearFilter
+    grid.needsUpdate = true
+    return grid
+  }
+  return { transfer, light:volume(data.light), direction:volume(data.direction) }
 }

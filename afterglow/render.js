@@ -3,7 +3,7 @@ import * as T from 'three'
 const { clamp, damp } = T.MathUtils
 
 import { optics } from './optics.js'
-import { solar, skyDome, lighting, staticSun } from './daylight.js'
+import { skyDome, lighting, staticSun } from './daylight.js'
 export { colorPipeline } from './daylight.js'
 
 export function createView(canvas, assets) {
@@ -12,26 +12,24 @@ export function createView(canvas, assets) {
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.toneMapping = T.NoToneMapping
   const scene = new T.Scene()
-  scene.fog = new T.FogExp2(0xfba983, .012)
+  scene.fog = new T.FogExp2(0x8fc4f9, .0107)
   const camera = new T.PerspectiveCamera(58, 1, .055, 280)
   camera.rotation.order = 'YXZ'
   const uniforms = lighting(assets)
   const expose = optics(renderer,camera,uniforms,assets)
   const sky = skyDome(assets,uniforms)
-  const sun = new T.DirectionalLight(0xffd29a, 6.2)
-  sun.position.copy(solar).multiplyScalar(48)
+  const sun = new T.DirectionalLight(0xffdbab, 5.45)
+  sun.position.copy(assets.sun).multiplyScalar(48)
   sun.castShadow = true
   sun.shadow.mapSize.set(1024,1024)
-  Object.assign(sun.shadow.camera, {left:-26, right:26, top:16, bottom:-16, near:2, far:88})
+  Object.assign(sun.shadow.camera, {left:-31, right:31, top:22, bottom:-22, near:2, far:88})
   sun.shadow.camera.layers.enable(1)
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.bias = -.00025
   sun.shadow.normalBias = .038
   sun.shadow.radius = 1.24
   sun.shadow.autoUpdate = false
-  const fill = new T.DirectionalLight(0xabbaff, .57)
-  fill.position.set(12,9,8)
-  scene.add(sky, sun, fill, new T.HemisphereLight(0x91bdff,0xf98f7a,1.02))
+  scene.add(sky, sun)
 
   let quality = 'auto', scale = 1, lastShadow = -1, sample = 0, frames = 0
   function resize() {

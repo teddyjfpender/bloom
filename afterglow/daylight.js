@@ -1,18 +1,13 @@
 import * as T from 'three'
 
-// Keep this direction in sync with PhysicalSkyOptions in studio/props.blood.
-// The pinhole camera, solar disk, reflection highlights and both shadow maps
-// must agree even as the sky changes color between waves.
-export const solar = new T.Vector3(-.49,.46,-1).normalize()
-
 const skySample = `
   uniform sampler2D atmosphere;
   uniform vec3 toSun;
   uniform float evening;
-  vec3 dome(vec3 d,float lod){
+  vec4 skyTexel(vec3 d,float lod){
     vec2 st=vec2(.5-atan(d.x,d.z)*.15915494,acos(clamp(d.y,-1.,1.))*.31830989);
-    vec3 hdr=textureLod(atmosphere,st,lod).rgb;
-    return hdr*hdr*8.;
+    vec4 raw=textureLod(atmosphere,st,lod);
+    return vec4(raw.rgb*raw.rgb*8.,raw.a);
   }
 `
 
@@ -36,22 +31,20 @@ export function skyDome(assets, uniforms) {
         float h = max(0.,d.y);
         vec2 uv = d.xz*.31/(h+.14)+vec2(clock*.002,0.);
         vec4 cirrus = texture2D(field,uv);
-        vec3 breeze = normalize(d+vec3(cirrus.r-.5,cirrus.g-.5,0.)*.051);
-        vec3 radiance = dome(breeze,.16);
-        float mist = exp(-h*7.);
-        float warmth = pow(facing,6.);
-        // Teal high sky, warm sea haze and peach undersides on the anvil.
-        float cover = smoothstep(.67,1.19,radiance.r/(radiance.b+.002));
-        vec3 air = mix(vec3(.012,.217,.86),vec3(.14,.56,1.15),mist);
-        vec3 clouds = vec3(1.28,.98,.93)*radiance;
-        clouds = mix(vec3(.13,.235,.52),vec3(1.,.80,.67),clouds/(.48+clouds));
-        vec3 sky = mix(air, clouds, cover*.94);
-        sky += .088*min(radiance,vec3(1.6)) + .14*(cirrus.g-.46);
-        sky += cover*vec3(.19,.15,.13)*smoothstep(.47,.77,cirrus.r);
-        sky = mix(sky, vec3(1.,.55,.34),mist*.84);
-        sky = mix(sky,sky*vec3(.66,.27,.55)+vec3(.09,.019,.122),evening);
-        sky += vec3(.95,.30,.072)*exp(-h*5.)*evening;
-        sky += vec3(.78,.24,.07)*warmth*.29;
+        vec3 breeze=normalize(d+vec3(cirrus.r-.5,cirrus.g-.5,0.)*.037);
+        vec4 layer=skyTexel(breeze,.25);
+        float mist=exp(-h*6.);
+        float cover=smoothstep(.02,.94,layer.a);
+        vec3 air=mix(vec3(.021,.20,.715),vec3(.27,.80,1.22),exp(-h*3.4));
+        float lit=smoothstep(.39,1.51,layer.r);
+        vec3 cloud=mix(vec3(.32,.46,.80),vec3(1.17,1.05,.975),lit);
+        cloud+=vec3(.22,.146,.087)*cirrus.r;
+        vec3 sky=mix(air,cloud,cover);
+        sky+=vec3(.035,.049,.076)*min(layer.rgb,vec3(2.));
+        sky=mix(sky,vec3(.93,.78,.65),mist*.87);
+        sky=mix(sky,sky*vec3(.66,.27,.55)+vec3(.09,.019,.122),evening);
+        sky+=vec3(.95,.30,.072)*exp(-h*5.)*evening;
+        sky+=vec3(.78,.24,.07)*pow(facing,6.)*.32;
         sky += vec3(1.,.66,.30)*(.31*pow(facing,78.)+.71*pow(facing,520.));
         sky += vec3(1.,.99,.82)*smoothstep(.99918,.99938,facing);
         gl_FragColor=vec4(sky,1.);
@@ -69,7 +62,7 @@ export function skyDome(assets, uniforms) {
 // entire station again whenever one enemy moves.
 export function staticSun(renderer,scene,uniforms) {
   const light = new T.OrthographicCamera(-36,36,36,-36,1,110)
-  light.position.copy(solar).multiplyScalar(54)
+  light.position.copy(uniforms.toSun.value).multiplyScalar(54)
   light.lookAt(0,0,0)
   light.updateMatrixWorld()
   const shadow = new T.WebGLRenderTarget(2048,2048,{
@@ -120,9 +113,9 @@ export function staticSun(renderer,scene,uniforms) {
 
 export function lighting(assets) {
   return {
-    atmosphere:{value:assets.sky}, toSun:{value:solar}, evening:{value:0},
+    atmosphere:{value:assets.sky}, toSun:{value:assets.sun}, evening:{value:0},
     stationDepth:{value:null}, stationMatrix:{value:new T.Matrix4()},
-    transport:{value:null}, economy:{value:false}, wind:{value:0}
+    transport:{value:null}, irradiance:{value:null}, bent:{value:null}, economy:{value:false}, wind:{value:0}
   }
 }
 
@@ -140,6 +133,8 @@ export const visibility = `
 const lookup = skySample+visibility+`
   varying vec3 locus;
   uniform sampler2D transport;
+  uniform highp sampler3D irradiance;
+  uniform highp sampler3D bent;
   uniform highp sampler3D agxCube;
   uniform sampler2D cloudCover;
   uniform float wind;
@@ -175,66 +170,99 @@ const pavement = `
   diffuseColor.rgb*=mix(.84,1.,depthMark)*(1.-wet*.39);
 `
 
-const indirect = `
+// The first volume holds RGB bounce and the visible sky fraction. The
+// second stores directional moments. Bias the lookup toward the exposed
+// side of the surface to avoid interpolating probes inside the structure.
+const illumination = `
   vec3 N=normalize(normal*mat3(viewMatrix));
   vec3 eye=normalize(cameraPosition-locus);
   vec3 reflection=reflect(-eye,N);
-  float fres=1.-clamp(dot(N,eye),0.,1.);
-  float islandRim=fres*fres;
+  float nv=clamp(dot(N,eye),.001,1.);
   float skyHeight=clamp(.5+.5*N.y,0.,1.);
+  float nl=dot(N,toSun);
   float shadow=sunMask(locus,N);
-  vec4 transfer=texture2D(transport,(locus.xz+.22*N.xz)*(1./64.)+.5);
-  float foot=1.-smoothstep(.1,3.2,locus.y);
-  float openSky=mix(1.,transfer.a,foot);
+  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+    if(receiveShadow) shadow*=movingShadow(directionalShadowMap[0],vDirectionalShadowCoord[0]);
+  #endif
   vec2 coord=(locus.xz-locus.y*toSun.xz/toSun.y)*.017;
   float cloud=texture2D(cloudCover,coord+vec2(wind*.002,0.)).r;
-  float sunlit=shadow*(1.-.40*smoothstep(.44,.68,cloud));
-  vec3 bounce=transfer.rgb*vec3(.50,.37,.29)*foot;
-`
-// On lower scales skip the general BRDF and the per-fragment DFG lookup.
-// Preserve key and fill directions, the Bloodshot sky, muzzle flash, both
-// shadow fields and the same material palette. The gloss lobe uses x^16.
-const directFast = `
-  if(economy){
-    float beam=sunlit;
-    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
-      if(receiveShadow) beam*=movingShadow(directionalShadowMap[0],vDirectionalShadowCoord[0]);
-    #endif
-    vec3 key=beam*directionalLights[0].color*max(0.,dot(N,toSun));
-    vec3 fill=directionalLights[1].color*max(0.,dot(normal,directionalLights[1].direction));
-    #if NUM_POINT_LIGHTS > 0
-      vec3 delta=pointLights[0].position+vViewPosition;
-      float d2=dot(delta,delta);
-      if(d2<9.) fill+=pointLights[0].color*max(0.,dot(normal,delta))*inversesqrt(.001+d2)
-          *max(0.,1.-d2/9.)/(.08+d2);
-    #endif
-    reflectedLight.directDiffuse=diffuseColor.rgb*(key+fill)*.31831;
-    reflectedLight.indirectDiffuse=diffuseColor.rgb*mix(vec3(.31,.085,.081),vec3(.095,.18,.32),skyHeight);
-    #ifdef STANDARD
-      float shine=max(0.,dot(reflection,toSun));
-      shine*=shine; shine*=shine; shine*=shine; shine*=shine;
-      reflectedLight.directSpecular=shine*beam*vec3(.73,.50,.28)*(1.-roughnessFactor);
-    #endif
-  } else {
+  float sunlit=shadow*(1.-.33*smoothstep(.44,.68,cloud));
+  vec4 ground=texture2D(transport,(locus.xz+.22*N.xz)*(1./64.)+.5);
+  float foot=1.-smoothstep(.1,2.1,locus.y);
+  vec3 probe=(locus+.55*N).xzy*vec3(.02,.02,.125)+vec3(.5,.5,.03125);
+  vec4 fieldLight=texture(irradiance,probe);
+  float boundary=max(max(abs(locus.x),abs(locus.z))*.04,locus.y*.125);
+  float outside=smoothstep(.88,1.1,boundary);
+  float sky=fieldLight.a;
+  float weight=.64;
+  if(!economy){
+    vec4 skyDir=texture(bent,probe);
+    sky=mix(sky,skyDir.z,max(0.,N.y))+.65*dot(skyDir.xy-.5,N.xz);
+    weight+=N.y*(skyDir.w-.5);
+  }
+  float openSky=mix(clamp(sky,0.,1.),1.,outside);
+  float visibility=(.12+.88*openSky)*mix(1.,.31+.69*ground.a*ground.a,foot);
+  vec3 indirect=mix(vec3(.16,.098,.127),vec3(.18,.36,.635),skyHeight*skyHeight);
+  vec3 bounce=ground.rgb*vec3(.35,.28,.205)*foot;
+  bounce+=fieldLight.rgb*vec3(.46,.342,.227)*weight*(1.-outside);
+  vec3 ambient=indirect*visibility+bounce;
+  vec3 sun=directionalLights[0].color*(sunlit*.31831);
+  vec3 direct=sun*max(0.,nl);
+  #if NUM_POINT_LIGHTS > 0
+    vec3 delta=pointLights[0].position+vViewPosition;
+    float d2=dot(delta,delta);
+    if(d2<9.) direct+=pointLights[0].color*max(0.,dot(normal,delta))*inversesqrt(.001+d2)
+        *max(0.,1.-d2/9.)/(.22+d2)*.31831;
+  #endif
+  vec3 pigment=diffuseColor.rgb;
+  #ifdef STANDARD
+    pigment*=1.-metalnessFactor*.81;
+  #endif
+  reflectedLight.directDiffuse=pigment*direct;
+  reflectedLight.indirectDiffuse=pigment*ambient;
 `
 
-const transferLight = `
-  reflectedLight.indirectDiffuse *= .29 + .71*openSky*openSky;
-  reflectedLight.indirectDiffuse += diffuseColor.rgb*bounce;
-`
-
+// A single GGX lobe with normal variance filtering on small facets. Rough
+// materials sample a wider footprint of the same sky that lights the island.
 const gloss = `
-  vec3 env=dome(reflection,roughnessFactor*5.8);
-  vec3 lacquer=mix(vec3(.042),diffuseColor.rgb,metalnessFactor);
-  float grazing=islandRim*islandRim*fres;
-  vec3 reflected=env*mix(lacquer,vec3(.85),grazing);
-  reflected*=mix(.16,1.,skyHeight)*openSky*(1.-.46*evening);
-  reflectedLight.indirectSpecular += reflected*(1.-.83*roughnessFactor);
+  float f=1.-nv;
+  float fresnel=f*f*f*f*f;
+  vec3 base=mix(vec3(.038),diffuseColor.rgb,metalnessFactor);
+  float rough=roughnessFactor;
+  if(!economy){
+    vec3 dx=dFdx(N), dy=dFdy(N);
+    rough=sqrt(min(1.,rough*rough+min(.19,.23*(dot(dx,dx)+dot(dy,dy)))));
+    vec3 H=normalize(eye+toSun);
+    float nh=max(0.,dot(N,H));
+    float a=max(.055,rough*rough);
+    float denom=1.+(a*a-1.)*nh*nh;
+    float dist=(a*a)/(denom*denom);
+    float k=.125*(1.+rough)*(1.+rough);
+    float att=4.*(nv*(1.-k)+k)*(max(0.,nl)*(1.-k)+k);
+    float fh=1.-max(0.,dot(eye,H));
+    vec3 spec=mix(base,vec3(1.),fh*fh*fh*fh*fh);
+    reflectedLight.directSpecular=min(vec3(1.75),spec*sun*max(0.,nl)*dist/att);
+    vec3 env=skyTexel(reflection,rough*6.45).rgb;
+    vec3 lacquer=mix(base,vec3(.68),fresnel);
+    float access=openSky*mix(.18,1.,smoothstep(-.03,.68,reflection.y));
+    reflectedLight.indirectSpecular=env*lacquer*access*(1.-.90*rough)*(1.-.46*evening);
+  }else{
+    float shine=max(0.,dot(reflection,toSun));
+    shine*=shine; shine*=shine; shine*=shine; shine*=shine;
+    reflectedLight.directSpecular=shine*sun*(.47-.39*rough);
+    reflectedLight.indirectSpecular=base*ambient;
+  }
 `
+
 const crown = `
-  float keyEdge=max(0.,dot(N,toSun)*.64+.36);
-  vec3 gold=mix(vec3(1.,.61,.21),vec3(1.,.31,.11),evening);
-  reflectedLight.indirectSpecular += islandRim*(gold*keyEdge*sunlit*.62 + vec3(.038,.091,.175)*skyHeight);
+  vec3 cool=vec3(.105,.25,.50);
+  vec3 edge=mix(cool,vec3(1.,.58,.19),sunlit*max(0.,nl*.63+.37));
+  reflectedLight.indirectSpecular += f*f*edge*(.19+.62*skyHeight);
+`
+const leaf = `
+  // Thin leaves transmit light from the reverse side.
+  float through=max(0.,dot(-eye,toSun));
+  reflectedLight.indirectDiffuse+=pigment*sun*(.16+.47*through*through)*max(0.,-nl);
 `
 
 const grading = `
@@ -247,24 +275,14 @@ const grading = `
 // skinning and cloth, and keep distinct keys for pavement and character code.
 export function colorPipeline(assets,uniforms) {
   const installed=new WeakSet()
-  // The moving shadow map is a depth-comparison texture. One hardware
-  // bilinear check already filters four depths, without a per-pixel disk.
-  const lights = T.ShaderChunk.lights_fragment_begin
-    .replace(/getShadow\( directionalShadowMap\[ i \].*?\)/,
-      'movingShadow(directionalShadowMap[ i ],vDirectionalShadowCoord[ i ])')
-    .replace('getDirectionalLightInfo( directionalLight, directLight );',`
-      getDirectionalLightInfo( directionalLight, directLight );
-      #if UNROLLED_LOOP_INDEX == 0
-        directLight.color *= sunlit;
-      #endif
-    `)
   function bind(object) {
     const m=object.material
     if (!m || installed.has(m) || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial)) return
     installed.add(m)
     const floor=object.name==='courtyard', actor=object.isSkinnedMesh || !!object.geometry.attributes.finish
+    const foliage=!!m.alphaTest
     const prev=m.onBeforeCompile, key=m.customProgramCacheKey()
-    m.customProgramCacheKey=()=>key+'/island/'+floor+'/'+actor
+    m.customProgramCacheKey=()=>key+'/island/'+floor+'/'+actor+'/'+foliage
     m.onBeforeCompile=(shader,renderer)=>{
       prev.call(m,shader,renderer)
       Object.assign(shader.uniforms,uniforms,{agxCube:{value:assets.grade},cloudCover:{value:assets.weather}})
@@ -274,10 +292,8 @@ export function colorPipeline(assets,uniforms) {
       `)
       shader.fragmentShader=lookup+shader.fragmentShader
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n'+(floor?pavement:''))
-        .replace('#include <lights_fragment_begin>',indirect+directFast+lights)
-        .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n}')
-        .replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+transferLight+
-          (m.isMeshStandardMaterial?gloss:'')+(actor?crown:''))
+        .replace(/#include <lights_fragment_begin>[\s\S]*?#include <lights_fragment_end>/,
+          illumination+(m.isMeshStandardMaterial?gloss:'')+(actor?crown:'')+(foliage?leaf:''))
         .replace('#include <tonemapping_fragment>',grading)
     }
   }

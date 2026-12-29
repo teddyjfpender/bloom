@@ -14,6 +14,7 @@ out=$(mktemp -d "$PWD/.toolchain/studio.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 cp afterglow/studio/props.blood "$out"
 cp afterglow/studio/light.blood "$out"
+cp afterglow/studio/probes.blood "$out"
 cp afterglow/studio/package.blood "$out"
 
 # Slice only at declaration boundaries in the immutable revision above.
@@ -36,9 +37,17 @@ take() {
   take core/math/scalar '44,48p'
   take shading/texture/tex2d '23,25p;30,34p;240p'
   take shading/texture/tex2d_color '6,12p'
-  take shading/texture/sky_hdr '16,$p'
+  # Preserve cloud transmittance in the unused sky alpha channel.
+  take shading/texture/sky_hdr '16,$p' | awk '
+    !seen && sub(/out[.]a\[idx\] = 1[.]0/, "out.a[idx] = cloud_tr") { seen=1 }
+    { print }
+    END { if (!seen) exit 1 }
+  '
   take shading/texture/sky_hdr_clouds '7,$p'
   take shading/grade/cinema_math '7,13p;29,33p;49,54p;67,69p;79,82p;107,113p;121,142p;191,217p'
+  # Specialize the skip-link BVH for the bounded, f32 station coordinates.
+  take sim/contact/bvh '16,19p;22,29p;46,77p;88,103p;168,296p;321,335p' |
+    sed 's/space3d[.]Vec3[.]new/v3/g;s/space3d[.]Vec3/V3/g;s/1[.]0e300/1.0e30/g;s/f64/f32/g'
 } > "$out/extract"
 sed 's/ui\.clamp01/clamp01/g' "$out/extract" > "$out/geometry.blood"
 (cd "$out" && "${BLOOD:-blood}" build bloodshot.produce --target wasm32-unknown-unknown --emit cdylib --opt 3 -o studio.wasm)

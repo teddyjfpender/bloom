@@ -56,6 +56,8 @@ priv fn octet(x: f32) -> u32 { (clamp01(x)*255.0+0.5).to_u32() }
 // Weight each sector by its projected area and the actual reflector color.
 // The remaining sky fraction lives in alpha. Direct shadows use depth maps.
 priv fn gather(mut out: Packet) {
+    let sun = sun_direction()
+    let toward = v3(-sun.x,0.0,-sun.z).unit()
     for i in 0..CELLS {
         let x = (i % 256).to_f32()
         let z = (i / 256).to_f32()
@@ -66,7 +68,7 @@ priv fn gather(mut out: Packet) {
         for _ in 0..12 {
             let horizon = 0.0f32
             let distance = 1.0f32
-            let illumination = 0.24 + 0.76 * clamp01(0.44*dx + 0.90*dz)
+            let illumination = 0.24 + 0.76 * clamp01(toward.x*dx + toward.z*dz)
             for _ in 0..9 {
                 let at = cell(x+dx*distance, z+dz*distance)
                 let height = out.data[at]-0.05

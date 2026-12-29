@@ -39,7 +39,10 @@ async function run() {
   const arena=createArena(scene,kit)
   const chart=bakeStation(scene)
   view.freeze()
-  view.uniforms.transport.value=await chart
+  const { transfer, light, direction }=await chart
+  view.uniforms.transport.value=transfer
+  view.uniforms.irradiance.value=light
+  view.uniforms.bent.value=direction
   const hero=createHero()
   hero.pack.add(kit.pack)
   scene.add(hero.root)
@@ -173,6 +176,7 @@ async function run() {
     pose.y=lerp(prev.y,p.y,alpha)
     pose.z=lerp(prev.z,p.z,alpha)
     pose.side=keys.side
+    pose.fast=view.scale<=.73
     pose.aim=boom.aim
     pose.pitch=keys.pitch
     if (intro) {

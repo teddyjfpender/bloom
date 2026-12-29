@@ -28,6 +28,7 @@ export async function generate(code) {
   e.produce(base, names.length + 1)
   outputs.grade = new Uint8Array(e.memory.buffer, indexStart, 32 ** 3 * 4).slice()
   e.produce(base, 11)
+  outputs.sun = new Float32Array(e.memory.buffer, start, 3).slice()
   outputs.sky = new Uint8Array(e.memory.buffer, indexStart, 768 * 384 * 4).slice()
   e.blood_free(base, bytes)
   return outputs
@@ -53,4 +54,27 @@ export async function gather(code, triangles) {
   const data = new Uint8Array(e.memory.buffer, base + 8 + words * 4, 256 * 256 * 4).slice()
   e.blood_free(base, bytes)
   return data
+}
+
+// The packet holds the solid scene once, followed by two 40×40×8 RGBA8
+// volumes in X,Z,Y order. Copy after the call as BVH construction grows memory.
+export async function traceProbes(code, triangles) {
+  const capacity = 131072 * 10
+  const volume = 40 * 40 * 8 * 4
+  if (triangles.length > capacity || triangles.length % 10 || !triangles.every(Number.isFinite)) {
+    throw Error('Invalid probe geometry')
+  }
+  const { instance } = await WebAssembly.instantiate(code)
+  const e = instance.exports
+  e.__wasm_call_ctors?.()
+  const size = capacity * 4 + 2 * volume
+  const base = e.blood_alloc(size, 16)
+  if (!base) throw Error('Could not allocate station probes')
+  new Float32Array(e.memory.buffer,base,triangles.length).set(triangles)
+  e.probe(base,triangles.length/10)
+  const offset = base+capacity*4
+  const light = new Uint8Array(e.memory.buffer,offset,volume).slice()
+  const direction = new Uint8Array(e.memory.buffer,offset+volume,volume).slice()
+  e.blood_free(base,size)
+  return { light, direction }
 }

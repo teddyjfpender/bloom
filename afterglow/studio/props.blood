@@ -269,18 +269,22 @@ priv fn radiance(x: f32) -> u32 {
 }
 
 priv fn atmosphere(mut out: Packet) {
+    let sun = sun_direction()
+    out.data[0] = sun.x
+    out.data[1] = sun.y
+    out.data[2] = sun.z
     let sky = bake_physical_sky(768, 384, PhysicalSkyOptions {
-        sun_dir: .Some(v3(-0.49, 0.46, -1.0))
+        sun_dir: .Some(sun)
         turbidity: 2.35
         ozone_density: 1.65
         ground_albedo: v3(0.21, 0.15, 0.16)
         clouds: CloudLayerOptions {
-            coverage: 0.55, density: 1.26, scale: 1.38, cirrus: 0.64, seed: 524
+            coverage: 0.58, density: 1.18, scale: 0.82, cirrus: 0.42, seed: 524
         }
     })
     for i in 0..294912 {
         out.triangles[i] = radiance(sky.r[i]) | (radiance(sky.g[i])<<8) |
-            (radiance(sky.b[i])<<16) | 0xff000000
+            (radiance(sky.b[i])<<16) | (octet(1.0-sky.a[i])<<24)
     }
 }
 

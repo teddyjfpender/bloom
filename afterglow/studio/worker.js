@@ -1,4 +1,4 @@
-import { generate, gather, names } from './generate.js'
+import { generate, gather, traceProbes, names } from './generate.js'
 
 const source = fetch(new URL('./studio.wasm', import.meta.url))
 self.onmessage = async ({data}) => {
@@ -8,7 +8,8 @@ self.onmessage = async ({data}) => {
     const bytes = await response.arrayBuffer()
     if (data) {
       const transfer = await gather(bytes, data)
-      postMessage(transfer, [transfer.buffer])
+      const {light,direction} = await traceProbes(bytes,data)
+      postMessage({transfer,light,direction}, [transfer.buffer,light.buffer,direction.buffer])
     } else {
       const result = await generate(bytes)
       postMessage(result, [result.weather.buffer, result.grade.buffer, result.sky.buffer,

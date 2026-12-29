@@ -1,0 +1,163 @@
+/// Ray-traced station irradiance. Reuse Bloodshot's skip-link BVH for
+/// primary and sun rays. Once built, the inner loop makes no allocations.
+namespace bloodshot
+
+priv fn sun_direction() -> V3 { v3(-1.0,0.73,0.38).unit() }
+
+@repr(C)
+pub struct ProbePacket {
+    faces: [f32; 1310720]
+    light: [u32; 12800]
+    direction: [u32; 12800]
+}
+
+@derive(Copy)
+priv struct Surface {
+    a: V3
+    u: V3
+    v: V3
+    n: V3
+    albedo: V3
+}
+
+@derive(Copy)
+priv struct Beam {
+    dir: V3
+    inv: V3
+}
+
+// The fixed sampling pattern avoids all three axes.
+priv fn beam(d: V3) -> Beam {
+    Beam { dir: d, inv: v3(1.0/d.x,1.0/d.y,1.0/d.z) }
+}
+
+@inline
+priv fn slab(b: ContactAabb, p: V3, inv: V3, limit: f32) -> bool {
+    let l = b.lo.sub(p)
+    let h = b.hi.sub(p)
+    let a = v3(l.x*inv.x,l.y*inv.y,l.z*inv.z)
+    let z = v3(h.x*inv.x,h.y*inv.y,h.z*inv.z)
+    let lo = a.min(z)
+    let hi = a.max(z)
+    let near = std.f32.max(std.f32.max(lo.x,lo.y),std.f32.max(lo.z,0.0))
+    let far = std.f32.min(std.f32.min(hi.x,hi.y),std.f32.min(hi.z,limit))
+    near <= far
+}
+
+// Two-sided Möller–Trumbore test. A miss preserves the current closest hit.
+@inline
+priv fn intersect(s: Surface, p: V3, d: V3, limit: f32) -> f32 {
+    let h = d.cross(s.v)
+    let det = s.u.dot(h)
+    if det.abs() < 0.0000001 { return limit }
+    let v = p.sub(s.a)
+    let u = v.dot(h)/det
+    if u < 0.0 || u > 1.0 { return limit }
+    let q = v.cross(s.u)
+    let w = d.dot(q)/det
+    if w < 0.0 || w+u > 1.0 { return limit }
+    let t = s.v.dot(q)/det
+    if t > 0.003 && t < limit { t } else { limit }
+}
+
+priv fn cast(tree: ContactBvh, faces: [Surface], p: V3, ray: Beam, limit: f32, any: bool) -> (f32,u64) {
+    let best = limit
+    let face = faces.len()
+    let k = 0u64
+    while k < tree.nodes.len() {
+        let node = tree.nodes[k]
+        if !slab(tree.boxes[k],p,ray.inv,best) {
+            k = node.skip.to_u64()
+            continue
+        }
+        if node.is_leaf {
+            let id = node.item.to_u64()
+            let distance = intersect(faces[id],p,ray.dir,best)
+            if distance < best {
+                if any { return (distance,id) }
+                best = distance
+                face = id
+            }
+        }
+        k += 1
+    }
+    (best,face)
+}
+
+@inline
+priv fn rgba(rgb: V3, w: f32) -> u32 {
+    octet(rgb.x) | (octet(rgb.y)<<8) | (octet(rgb.z)<<16) | (octet(w)<<24)
+}
+
+priv fn vertex(packet: ProbePacket, i: u64) -> V3 {
+    v3(packet.faces[i],packet.faces[i+1],packet.faces[i+2])
+}
+
+@export("probe")
+pub fn probe(mut packet: ProbePacket, count: u32) {
+    let size = if count < 131072 { count.to_u64() } else { 131072u64 }
+    let faces: Vec<Surface> = Vec.with_capacity(size)
+    let boxes: Vec<ContactAabb> = Vec.with_capacity(size)
+    for i in 0..size {
+        let j = i*10
+        let a = vertex(packet,j)
+        let b = vertex(packet,j+3)
+        let c = vertex(packet,j+6)
+        let u = b.sub(a)
+        let v = c.sub(a)
+        let n = u.cross(v)
+        if n.dot(n) < 0.000000000001 { continue }
+        let color = packet.faces[j+9].to_u32()
+        let rgb = v3((color&255).to_f32(),((color>>8)&255).to_f32(),(color>>16).to_f32())
+        faces.push(Surface { a, u, v, n: n.unit(), albedo: rgb.mul(1.0/255.0) })
+        boxes.push(ContactAabb { lo: a.min(b).min(c), hi: a.max(b).max(c) })
+    }
+    let tree = bvh_build_boxes(boxes)
+    let sun = beam(sun_direction())
+    let rays: Vec<Beam> = Vec.with_capacity(32)
+    for i in 0..32 {
+        let h = (i.to_f32()+0.5)/16.0-1.0
+        let r = std.f32.sqrt(1.0-h*h)
+        let angle = i.to_f32()*2.39996323+0.712
+        rays.push(beam(v3(r*std.f32.cos(angle),h,r*std.f32.sin(angle))))
+    }
+    for i in 0..12800 {
+        let p = v3((i%40).to_f32()*1.25-24.375,(i/1600).to_f32()+0.25,((i/40)%40).to_f32()*1.25-24.375)
+        let sky = 0.0f32
+        let bent = v3(0.0,0.0,0.0)
+        let flux = v3(0.0,0.0,0.0)
+        let moment = 0.0f32
+        for j in 0..32 {
+            let ray = rays[j]
+            let floor = if ray.dir.y < 0.0 { -p.y/ray.dir.y } else { 1000.0 }
+            let hit = cast(tree,faces,p,ray,std.f32.min(19.0,floor),false)
+            let n = v3(0.0,1.0,0.0)
+            let tint = v3(0.30,0.32,0.39)
+            if hit.1 < faces.len() {
+                let face = faces[hit.1]
+                n = if face.n.dot(ray.dir) < 0.0 { face.n } else { face.n.mul(-1.0) }
+                tint = face.albedo
+            } else if floor > 19.0 {
+                if ray.dir.y > 0.0 {
+                    sky += 1.0
+                    bent = bent.add(ray.dir)
+                }
+                continue
+            }
+            let cos = n.dot(sun.dir)
+            let strength = 0.12f32
+            if cos > 0.0 {
+                let q = p.add(ray.dir.mul(hit.0)).add(n.mul(0.012))
+                if cast(tree,faces,q,sun,40.0,true).1 == faces.len() { strength += 1.9*cos }
+            }
+            let light = tint.mul(strength/(1.0+0.15*hit.0))
+            flux = flux.add(light)
+            moment += ray.dir.y*(light.x+light.y+light.z)
+        }
+        // RGBA8 bounce and sky fraction, plus horizontal sky moment,
+        // vertical sky visibility and vertical bias of the reflected light.
+        packet.light[i] = rgba(flux.mul(1.0/12.0),sky/16.0)
+        let total = flux.x+flux.y+flux.z+0.001
+        packet.direction[i] = rgba(v3(0.5+bent.x/12.0,0.5+bent.z/12.0,bent.y/8.0),0.5+0.5*moment/total)
+    }
+}
