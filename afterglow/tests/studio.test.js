@@ -44,3 +44,42 @@ test('AgX lookup covers the neutral ramp without clipping middle grey', async ()
   assert.ok(grade[6*1057*4]>110 && grade[6*1057*4]<150)
   assert.ok(last>245)
 })
+
+import { BoxGeometry, Mesh, MeshLambertMaterial, Group } from 'three'
+import { collectTriangles } from '../studio/assets.js'
+import { gather } from '../studio/generate.js'
+
+test('sky is HDR, with a bright lobe towards the same key as the shadow pass',async()=>{
+  const {sky}=await generate(code)
+  assert.equal(sky.length,384*192*4)
+  // Bloodshot longitude increases from +Z towards -X.
+  const yaw = Math.atan2(-.49,-1)
+  const cx = Math.floor((.5-yaw/(Math.PI*2))*384)
+  const cy = Math.floor(Math.atan2(Math.hypot(.49,1),.46)/Math.PI*192)
+  const at = x => sky[(cy*384+x)*4]
+  assert.ok(at(cx)>at((cx+192)%384))
+  const peak = Math.max(...Array.from({length:17},(_,i)=>at(cx+i-8)))
+  assert.ok(8*(peak/255)**2>1)
+})
+
+test('station transfer tracks parent transforms, exposure, color and packet boundaries',async()=>{
+  const parent = new Group()
+  const box = new Mesh(new BoxGeometry(3,2,3), new MeshLambertMaterial())
+  parent.add(box)
+  assert.equal(collectTriangles(parent).length,0)
+  parent.position.x = 5
+  box.position.y = 1
+  box.castShadow = true
+  const triangles = collectTriangles(parent)
+  assert.equal(triangles.length,120)
+  for (let i=9;i<triangles.length;i+=10) triangles[i]=255
+  const data = await gather(code,triangles)
+  const at = (x,z)=>data.slice(((z+128)*256+x+128)*4,((z+128)*256+x+128)*4+4)
+  assert.deepEqual([...at(-90,-90)],[0,0,0,255])
+  const [red,green,blue,sky] = at(20,-7)
+  assert.ok(red>30 && green===0 && blue===0 && sky<200)
+  const stream = new Float32Array(65530+120)
+  stream.set(triangles,65530)
+  assert.deepEqual(await gather(code,stream),data)
+  await assert.rejects(gather(code,new Float32Array(9)),/Invalid light/)
+})

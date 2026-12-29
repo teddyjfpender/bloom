@@ -13,6 +13,7 @@ mkdir -p .toolchain
 out=$(mktemp -d "$PWD/.toolchain/studio.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 cp afterglow/studio/props.blood "$out"
+cp afterglow/studio/light.blood "$out"
 cp afterglow/studio/package.blood "$out"
 
 # Slice only at declaration boundaries in the immutable revision above.
@@ -20,6 +21,7 @@ cp afterglow/studio/package.blood "$out"
 take() {
   git -C "$repo" show "$pin:src/$1.blood" > "$out/source"
   sed -n "$2" "$out/source"
+  echo
 }
 {
   take geometry/mesh/transform3d '1,48p;64,184p'
@@ -31,6 +33,11 @@ take() {
   take core/noise/perlin '22,23p;54,62p'
   take core/noise/cellular '30,32p;69,79p'
   take core/noise/periodic '8,152p'
+  take core/math/scalar '44,48p'
+  take shading/texture/tex2d '23,25p;30,34p;240p'
+  take shading/texture/tex2d_color '6,12p'
+  take shading/texture/sky_hdr '16,$p'
+  take shading/texture/sky_hdr_clouds '7,$p'
   take shading/grade/cinema_math '7,13p;29,33p;49,54p;67,69p;79,82p;107,113p;121,142p;191,217p'
 } > "$out/extract"
 sed 's/ui\.clamp01/clamp01/g' "$out/extract" > "$out/geometry.blood"

@@ -27,6 +27,30 @@ export async function generate(code) {
   outputs.weather = new Uint8Array(e.memory.buffer, indexStart, 256 * 256 * 4).slice()
   e.produce(base, names.length + 1)
   outputs.grade = new Uint8Array(e.memory.buffer, indexStart, 32 ** 3 * 4).slice()
+  e.produce(base, 11)
+  outputs.sky = new Uint8Array(e.memory.buffer, indexStart, 384 * 192 * 4).slice()
   e.blood_free(base, bytes)
   return outputs
+}
+
+// Scratch layout matches light.blood. Process 6,553 triangles at a time so
+// a large station never requires resizing the ABI packet in a wasm call.
+export async function gather(code, triangles) {
+  if (triangles.length % 10 || !triangles.every(Number.isFinite)) throw Error('Invalid light geometry')
+  const { instance } = await WebAssembly.instantiate(code)
+  const e = instance.exports
+  e.__wasm_call_ctors?.()
+  const base = e.blood_alloc(bytes, 16)
+  if (!base) throw Error('Could not allocate lighting chart')
+  e.produce(base, 12)
+  const stream = new Float32Array(e.memory.buffer, base + 8 + 131072 * 4, 65530)
+  for (let i=0; i<triangles.length; i+=stream.length) {
+    const batch = triangles.subarray(i, i+stream.length)
+    stream.set(batch)
+    e.produce(base, 14 + batch.length / 10)
+  }
+  e.produce(base, 13)
+  const data = new Uint8Array(e.memory.buffer, base + 8 + words * 4, 256 * 256 * 4).slice()
+  e.blood_free(base, bytes)
+  return data
 }

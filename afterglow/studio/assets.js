@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { names } from './generate.js'
 
-export function buildAssets() {
+function bake(input) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
     worker.onerror = e => { worker.terminate(); reject(Error(e.message)) }
@@ -10,7 +10,12 @@ export function buildAssets() {
       if (data.error) reject(Error(data.error))
       else resolve(data)
     }
-  }).then(unpack)
+    worker.postMessage(input, input ? [input.buffer] : [])
+  })
+}
+
+export function buildAssets() {
+  return bake(null).then(unpack)
 }
 
 export function unpack(packet) {
@@ -23,7 +28,13 @@ export function unpack(packet) {
   const grade = new T.Data3DTexture(packet.grade, 32, 32, 32)
   grade.magFilter = grade.minFilter = T.LinearFilter
   grade.needsUpdate = true
-  const kit = { weather, grade }
+  const sky = new T.DataTexture(packet.sky, 384, 192)
+  sky.wrapS = T.RepeatWrapping
+  sky.magFilter = T.LinearFilter
+  sky.minFilter = T.LinearMipmapLinearFilter
+  sky.generateMipmaps = true
+  sky.needsUpdate = true
+  const kit = { weather, grade, sky }
   const paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.53, metalness: 0.09 })
   const color = new T.Color()
   for (const name of names) {
@@ -48,4 +59,48 @@ export function unpack(packet) {
     kit[name] = mesh
   }
   return kit
+}
+
+// Only static occluders exist when the station is frozen. Use true vertex
+// positions (including any parent transforms) and one linear RGB per face.
+export function collectTriangles(scene) {
+  scene.updateMatrixWorld(true)
+  const meshes = []
+  let count = 0
+  scene.traverseVisible(o => {
+    if (!o.isMesh || !o.castShadow || o.isInstancedMesh || o.isSkinnedMesh) return
+    count += o.geometry.index?.count ?? o.geometry.attributes.position.count
+    meshes.push(o)
+  })
+  const point = new T.Vector3()
+  const faces = new Float32Array(count / 3 * 10)
+  let dst = 0
+  const pack = x => Math.round(Math.min(1,Math.max(0,x))*255)
+  for (const mesh of meshes) {
+    const {index,attributes:{position,color}} = mesh.geometry
+    const n = index?.count ?? position.count
+    for (let j=0; j<n; j+=3) {
+      let r=0, g=0, b=0
+      for (let k=0; k<3; k++) {
+        const v = index ? index.getX(j+k) : j+k
+        point.fromBufferAttribute(position,v).applyMatrix4(mesh.matrixWorld).toArray(faces,dst)
+        dst+=3
+        if (color) {
+          r+=color.getX(v)
+          g+=color.getY(v)
+          b+=color.getZ(v)
+        }
+      }
+      faces[dst++] = color ? pack(r/3) | pack(g/3)<<8 | pack(b/3)<<16 : 0x505050
+    }
+  }
+  return faces
+}
+
+export async function bakeStation(scene) {
+  const data = await bake(collectTriangles(scene))
+  const transfer = new T.DataTexture(data,256,256)
+  transfer.magFilter = transfer.minFilter = T.LinearFilter
+  transfer.needsUpdate = true
+  return transfer
 }
