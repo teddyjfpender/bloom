@@ -46,3 +46,55 @@ test('all three infected strains share a rig between detailed and distant meshes
     assert.equal(enemy.root.geometry.index.count,near)
   }
 })
+
+test('slide, dash and recovery move the pilot while keeping the trigger hand seated',()=>{
+  for (const side of [-1,1]) {
+    const {root,update} = createHero()
+    const joint = name => root.skeleton.getBoneByName(name).getWorldPosition(new Vector3())
+    const pose = state => {
+      update({side,...state},1/60)
+      assert.ok(joint('gun').distanceTo(joint('hand'+side))<.02)
+      return joint('head')
+    }
+    for (let i=0;i<30;i++) update({side},1/60)
+    const idle = pose({})
+    let low
+    for (let i=0;i<35;i++) low=pose({forward:10,slide:1,crouch:1})
+    assert.ok(idle.y-low.y>.55)
+    for (let i=0;i<30;i++) pose({})
+    let mid
+    for (let i=1;i<=12;i++) {
+      const head = pose({strafe:side*18,dash:i/12})
+      if (i===6) mid=head
+    }
+    assert.ok(side*(mid.x-idle.x)>.18)
+    for (let i=0;i<60;i++) pose({})
+    assert.ok(pose({}).distanceTo(idle)<.05)
+    verifyPose(root)
+  }
+})
+
+test('crowds reuse each indexed costume and keep both detail levels aligned with head hits',()=>{
+  for (let kind=0; kind<3; kind++) {
+    const a=createEnemy(kind), b=createEnemy(kind)
+    assert.equal(a.root.geometry,b.root.geometry)
+    assert.notEqual(a.root.skeleton,b.root.skeleton)
+    const head=a.root.skeleton.getBoneByName('head')
+    for (const distance of [4,40]) {
+      b.update({distance},1/20)
+      let height=0
+      for (let i=0;i<120;i++) {
+        a.update({speed:3,distance},1/60)
+        height+=head.getWorldPosition(new Vector3()).y/120
+      }
+      assert.ok(Math.abs(height-[1.57,1.2,2.21][kind])<.06)
+      const geometry=a.root.geometry
+      assert.equal(geometry,b.root.geometry)
+      assert.equal(geometry.groups.length,0)
+      for (const attribute of Object.values(geometry.attributes)) {
+        assert.equal(attribute.count,geometry.attributes.position.count)
+        assert.ok(attribute.array.every(Number.isFinite))
+      }
+    }
+  }
+})
