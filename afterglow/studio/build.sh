@@ -1,0 +1,42 @@
+#!/bin/sh
+# Compile Bloodshot's pure mesh and texture code without any native film host.
+set -eu
+cd "$(dirname "$0")/../.."
+pin=f48e988d3d264913a81dfffc5658b53668fb81ab
+repo=${BLOODSHOT_ROOT:-"$PWD/.toolchain/bloodshot"}
+if [ ! -d "$repo" ]; then
+  git init -q "$repo"
+  git -C "$repo" fetch --depth=1 https://github.com/anomalyco/bloodshot.git "$pin"
+fi
+git -C "$repo" cat-file -e "$pin^{commit}"
+mkdir -p .toolchain
+out=$(mktemp -d "$PWD/.toolchain/studio.XXXXXX")
+trap 'rm -rf "$out"' EXIT
+cp afterglow/studio/props.blood "$out"
+cat > "$out/package.blood" <<'PKG'
+Package {
+    name: "bloodshot"
+    ffi: .Some { value: Ffi { symbols: ["produce"] } }
+}
+PKG
+
+# Slice only at declaration boundaries in the immutable revision above.
+# V3 math, mesh construction, topology, periodic noise and the C2 envelope.
+take() {
+  git -C "$repo" show "$pin:src/$1.blood" > "$out/source"
+  sed -n "$2" "$out/source"
+}
+{
+  take geometry/mesh/transform3d '1,48p;64,184p'
+  take scene/camera/viewfinder '6p'
+  take geometry/mesh/mesh3d '28,37p;202,$p'
+  take geometry/mesh/mesh3d_primitives '4,8p;75,298p;399,$p'
+  take geometry/mesh/mesh3d_ops '7,299p'
+  take core/time_envelopes '19,23p'
+  take core/noise/perlin '22,23p;54,62p'
+  take core/noise/cellular '30,32p;69,79p'
+  take core/noise/periodic '8,152p'
+} > "$out/extract"
+sed 's/ui\.clamp01/clamp01/g' "$out/extract" > "$out/geometry.blood"
+(cd "$out" && "${BLOOD:-blood}" build bloodshot.produce --target wasm32-unknown-unknown --emit cdylib --opt 3 -o studio.wasm)
+cp "$out/studio.wasm" afterglow/studio/studio.wasm

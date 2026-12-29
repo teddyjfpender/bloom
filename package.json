@@ -1,0 +1,13 @@
+{
+  "name": "bloom-afterglow",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node serve.js",
+    "test": "node --test afterglow/tests/*.test.js",
+    "build:studio": "sh afterglow/studio/build.sh"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  }
+}

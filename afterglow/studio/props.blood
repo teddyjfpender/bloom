@@ -1,0 +1,202 @@
+/// Original kit built on Bloodshot's pure mesh builders. Each prop is one
+/// indexed draw, regardless of how many times we stamp a detail.
+namespace bloodshot
+
+priv fn clamp01(x: f32) -> f32 { std.f32.clamp(x, 0.0, 1.0) }
+priv fn at(x: f32, y: f32, z: f32) -> Transform3D { Transform3D.at(v3(x, y, z)) }
+priv const INK: u32 = 0x12243a
+priv const STEEL: u32 = 0x426079
+priv const MINT: u32 = 0x154ffeb
+priv const CREAM: u32 = 0xffeac1
+priv const GOLD: u32 = 0xffaa27
+priv const RED: u32 = 0xef4926
+priv const HALF_PI: f32 = std.f32.PI * 0.5
+
+@repr(C)
+pub struct Packet {
+    vertices: u32
+    indices: u32
+    data: [f32; 196608]
+    triangles: [u32; 98304]
+}
+
+// Position, normal, packed sRGB and shading. JS splits these once, then
+// drops the Wasm heap before play starts.
+priv fn stamp(mut out: Packet, move m: Mesh3D, xf: Transform3D, color: u32) {
+    mesh_transform(mut m, xf)
+    for i in 0..m.positions.len() {
+        let k = (out.vertices.to_u64() + i) * 8
+        let p = m.positions[i]
+        let n = m.normals[i]
+        out.data[k] = p.x
+        out.data[k+1] = p.y
+        out.data[k+2] = p.z
+        out.data[k+3] = n.x
+        out.data[k+4] = n.y
+        out.data[k+5] = n.z
+        out.data[k+6] = (color & 0xffffff).to_f32()
+        out.data[k+7] = if color > 0xffffff { 3.0 } else { 0.72 + 0.28 * m.uvs[i].v }
+    }
+    for i in 0..m.indices.len() {
+        out.triangles[out.indices.to_u64() + i] = m.indices[i] + out.vertices
+    }
+    out.vertices += m.positions.len().to_u32()
+    out.indices += m.indices.len().to_u32()
+}
+
+priv fn plate(mut out: Packet, xf: Transform3D, size: V3, r: f32, color: u32) {
+    stamp(mut out, Mesh3D.slab_segs(size, r, 1), xf, color)
+}
+
+priv fn disc(mut out: Packet, xf: Transform3D, r: f32, h: f32, color: u32, sides: u64) {
+    let path = [profile3d(r * 0.96, 0.0), profile3d(r, h * 0.16), profile3d(r, h * 0.82),
+        profile3d(r * 0.91, h), profile3d(0.0, h)]
+    stamp(mut out, Mesh3D.lathe_profile(path, LatheOptions { segments: sides.to_u32(), crease_deg: 47.0 }), xf, color)
+}
+
+priv fn flower(mut out: Packet) {
+    let trunk = [profile3d(0.04, -0.03),profile3d(0.102,0.21),profile3d(0.078,0.56),profile3d(0.044,0.74)]
+    stamp(mut out, mesh_lathe_fluted(trunk, 16, 4, 0.22), Transform3D {}, 0x127576)
+    let leaf = [profile3d(0.01,0.0), profile3d(0.086,0.17), profile3d(0.072,0.30), profile3d(0.0,0.424)]
+    for i in 0..13 {
+        let a = i.to_f32() * 2.4
+        let h = i.to_f32() * 0.034
+        let xf = at(0.0, h + 0.08, 0.0).yaw(a).pitch(1.22-h).scaled(1.0,1.0,0.35)
+        stamp(mut out, Mesh3D.lathe(leaf, 5), xf, if i % 2 == 0 { 0x10c4a6 } else { 0x53e698 })
+    }
+    let petals = [profile3d(0.04,0.62),profile3d(0.15,0.763),profile3d(0.165,0.845),profile3d(0.096,0.796)]
+    stamp(mut out, mesh_lathe_fluted(petals, 24, 6, 0.29), Transform3D {}, 0xff4860)
+    disc(mut out, at(0.0,0.755,0.0), 0.086, 0.17, 0x1ffb82d, 8)
+}
+
+priv fn fan(mut out: Packet) {
+    let face = at(0.0,0.0,0.0).pitch(HALF_PI)
+    disc(mut out, face, 0.49, 0.066, INK, 20)
+    let rim = [profile3d(0.50,0.03),profile3d(0.49,0.118),profile3d(0.46,0.14),
+        profile3d(0.414,0.14),profile3d(0.395,0.065)]
+    stamp(mut out, Mesh3D.lathe_profile(rim, LatheOptions { segments: 24 }), face, CREAM)
+    for i in 0..9 {
+        let xf = face.yaw(i.to_f32() * std.f32.TAU / 9.0)
+        plate(mut out, xf.compose(at(0.26,0.101,0.0)).yaw(0.31).pitch(0.25), v3(0.25,0.02,0.105), 0.0, STEEL)
+    }
+    disc(mut out, face, 0.14, 0.146, RED, 12)
+    disc(mut out, at(0.0,0.0,0.146).pitch(HALF_PI), 0.07, 0.024, MINT, 8)
+}
+
+priv fn pack(mut out: Packet) {
+    plate(mut out, at(0.0,0.0,0.040), v3(0.256,0.354,0.09), 0.04, INK)
+    plate(mut out, at(0.0,0.0,0.052), v3(0.222,0.375,0.095), 0.026, STEEL)
+    for i in 0..2 {
+        let s = i.to_f32() * 2.0 - 1.0
+        let x = s * 0.113
+        let bottle = [profile3d(0.0,-0.165),profile3d(0.022,-0.152),profile3d(0.031,-0.13),
+            profile3d(0.031,0.121),profile3d(0.022,0.143),profile3d(0.0,0.151)]
+        stamp(mut out, Mesh3D.lathe(bottle, 12), at(x,0.0,0.076), GOLD)
+        for j in 0..3 {
+            disc(mut out, at(x,j.to_f32()*0.111-0.126,0.076),0.035,0.023, INK, 12)
+        }
+        plate(mut out, at(0.0, s * 0.161,0.089), v3(0.18,0.054,0.045), 0.012, CREAM)
+        for j in 0..3 {
+            plate(mut out, at(j.to_f32()*0.033-0.033,s*0.161,0.113), v3(0.022,0.014,0.003), 0.0, INK)
+        }
+    }
+    let face = at(0.0,0.008,0.086).pitch(HALF_PI)
+    disc(mut out, face, 0.111, 0.030, INK, 24)
+    stamp(mut out, mesh_torus(0.091,0.011,32,6), at(0.0,0.008,0.115).pitch(HALF_PI), RED)
+    stamp(mut out, mesh_torus(0.066,0.006,32,6), at(0.0,0.008,0.121).pitch(HALF_PI), MINT)
+    for i in 0..10 {
+        let xf = face.yaw(i.to_f32() * std.f32.TAU / 10.0)
+        plate(mut out, xf.compose(at(0.080,0.038,0.0)), v3(0.015,0.012,0.009), 0.0, CREAM)
+    }
+    disc(mut out, face, 0.048, 0.047, STEEL, 6)
+    disc(mut out, face, 0.033, 0.055, MINT, 6)
+    disc(mut out, face, 0.021, 0.057, INK, 6)
+}
+
+priv fn sentry(mut out: Packet) {
+    let base = [profile3d(0.49,0.0),profile3d(0.49,0.115),profile3d(0.37,0.16),
+        profile3d(0.20,0.25),profile3d(0.16,0.83),profile3d(0.31,0.87)]
+    stamp(mut out, mesh_lathe_fluted(base,24,6,0.09),Transform3D {}, INK)
+    disc(mut out,at(0.0,0.256,0.0),0.22,0.45,RED,12)
+    disc(mut out,at(0.0,0.7,0.0),0.195,0.045,MINT,12)
+    plate(mut out,at(0.0,1.078,0.0),v3(0.77,0.465,0.68),0.09,STEEL)
+    plate(mut out,at(0.0,1.266,0.0),v3(0.80,0.235,0.72),0.082,CREAM)
+    plate(mut out,at(0.0,1.237,-0.352),v3(0.4,0.09,0.036),0.02,INK)
+    plate(mut out,at(0.0,1.237,-0.374),v3(0.27,0.042,0.018),0.0,MINT)
+    for i in 0..2 {
+        let x = i.to_f32() * 0.43 - 0.215
+        disc(mut out, at(x,1.02,-0.26).pitch(-HALF_PI),0.112,0.54,INK,10)
+        disc(mut out, at(x,1.02,-0.59).pitch(-HALF_PI),0.126,0.172,GOLD,10)
+        disc(mut out, at(x,1.02,-0.8).pitch(-HALF_PI),0.06,0.015,MINT,8)
+    }
+}
+
+priv fn barrier(mut out: Packet) {
+    plate(mut out,at(0.0,0.49,0.0),v3(0.974,0.94,0.66),0.04,INK)
+    for i in 0..4 {
+        let y = i.to_f32()*0.208+0.186
+        plate(mut out,at(0.0,y,0.0),v3(0.895,0.192,0.796),0.03,if i == 3 { GOLD } else { STEEL })
+    }
+    for i in 0..2 {
+        let s = i.to_f32()*2.0-1.0
+        plate(mut out,at(0.451*s,0.5,0.0),v3(0.095,1.0,0.96),0.025,CREAM)
+        plate(mut out,at(0.451*s,0.5,0.0),v3(0.1,0.32,1.0),0.02,RED)
+        for j in 0..5 {
+            plate(mut out,at(j.to_f32()*0.158-0.316,0.81,s*0.399).rotated_about(v3(0.0,0.0,1.0),0.53),
+                v3(0.054,0.205,0.012),0.0,INK)
+        }
+    }
+    plate(mut out,at(0.0,0.973,0.0),v3(0.7,0.04,0.32),0.01,MINT)
+}
+
+priv fn supply(mut out: Packet, kind: u32) {
+    let tint = [0xffb236u32, 0xff465eu32, 0x29adffu32, 0x65e8a4u32]
+    let color = tint[kind.to_u64()]
+    plate(mut out,Transform3D {},v3(0.66,0.47,0.4),0.055,INK)
+    plate(mut out,Transform3D {},v3(0.60,0.51,0.43),0.045,color)
+    if kind == 1 {
+        plate(mut out,Transform3D {},v3(0.110,0.35,0.446),0.0,0x1fff6ce)
+        plate(mut out,Transform3D {},v3(0.348,0.11,0.447),0.0,0x1fff6ce)
+    } else if kind == 2 {
+        for i in 0..2 {
+            let s = i.to_f32()*2.0-1.0
+            disc(mut out,at(0.0,0.0,s*0.215).pitch(s*HALF_PI),0.154,0.02,CREAM,6)
+        }
+    } else {
+        for i in 0..3 {
+            let x = i.to_f32()*0.14-0.14
+            plate(mut out,at(x,0.0,0.0).rotated_about(v3(0.0,0.0,1.0),if kind == 0 { 0.0 } else { -0.41 }),
+                v3(0.074,0.286,0.446),0.01,INK)
+        }
+    }
+}
+
+// RGBA8 in the same scratch space. Two cloud layers, cellular edges and grain.
+priv fn weather(mut out: Packet) {
+    let n = Noise { seed: 731 }
+    for i in 0..65536 {
+        let x = (i % 256).to_f32()/256.0
+        let y = (i / 256).to_f32()/256.0
+        let a = n.fbm2_tile(x,y,TileNoiseOptions { octaves: 6, gain: 0.52 })
+        let b = n.fbm2_tile(x,y,TileNoiseOptions { period_x: 13, period_y: 13 })
+        let cell = n.worley2_tile(x,y,9,9)
+        let grain = n.hash1(i.to_u32())
+        out.triangles[i] = (a*255.0).to_u32() | ((b*255.0).to_u32()<<8) |
+            ((clamp01(cell.1)*255.0).to_u32()<<16) | ((grain*255.0).to_u32()<<24)
+    }
+}
+
+@export("produce")
+pub fn produce(mut out: Packet, id: u32) {
+    out.vertices = 0
+    out.indices = 0
+    match id {
+        0 => flower(mut out)
+        1 => fan(mut out)
+        2 => pack(mut out)
+        3 => sentry(mut out)
+        4 => barrier(mut out)
+        5 | 6 | 7 | 8 => supply(mut out, id-5)
+        _ => weather(mut out)
+    }
+}
