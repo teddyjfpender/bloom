@@ -35,7 +35,8 @@ export function createView(canvas, assets) {
   const rain = squall(assets,uniforms)
   scene.add(sky, sun, rain)
 
-  let quality = 'auto', scale = 1, lastShadow = -1, sample = 0, frames = 0
+  const budget=frameBudget()
+  let quality = 'auto', scale = 1, lastShadow = -1
   function resize() {
     const ratio = Math.min(devicePixelRatio, 1.75, Math.sqrt(2560*1440/(innerWidth*innerHeight)))
     renderer.setSize(Math.round(innerWidth*ratio*scale), Math.round(innerHeight*ratio*scale), false)
@@ -56,7 +57,7 @@ export function createView(canvas, assets) {
     quality = mode
     scale = mode === 'fast' ? .72 : 1
     lastShadow = -1
-    frames = sample = 0
+    budget.reset()
     resize()
   }
   const dayFog = scene.fog.color.clone(), nightFog = new T.Color(0xc59ac6)
@@ -73,18 +74,13 @@ export function createView(canvas, assets) {
     scene.fog.color.lerp(rainFog,storm)
     sun.color.lerp(rainKey,storm)
     rain.visible=storm>0
-    rain.geometry.setDrawRange(0,uniforms.economy.value?2100:5600)
     sky.position.copy(camera.position)
     sky.material.uniforms.clock.value = time
-    if (playing && quality === 'auto' && frameTime > 0) {
-      sample += Math.min(.1,frameTime)
-      if (++frames >= 55 || (frames >= 8 && sample > .45)) {
-        const avg = sample/frames
-        const next = clamp(scale + (avg > .020 ? -.12 : avg < .0172 ? .04 : 0), .55, 1)
-        if (next !== scale) { scale = next; resize() }
-        sample = frames = 0
-      }
+    if (playing && quality==='auto') {
+      const next=budget.sample(frameTime)
+      if(next!==scale) { scale=next; resize() }
     }
+    rain.geometry.setDrawRange(0,uniforms.economy.value?2100:5600)
     const hz = scale<=.73 ? 24 : quality==='high' ? 120 : 60
     if (lastShadow < 0 || time-lastShadow >= 1/hz-.001) {
       if(casters) fit(casters)
@@ -97,6 +93,50 @@ export function createView(canvas, assets) {
     return staticSun(renderer,scene,uniforms)
   }
   return { scene, camera, renderer, render, setQuality, uniforms, freeze, warm:expose.warm, cut:expose.cut, get scale() { return scale } }
+}
+
+// A CPU hitch must not evict the two full-frame targets. Adapt to repeated
+// misses, ignore the single worst frame, and require headroom before
+// re-enabling High. If a probe fails, back off before trying it again.
+export function frameBudget() {
+  const steps=[.55,.63,.72,.8,.88,.94,1]
+  let index,elapsed,count,worst,misses,healthy,clock,retry,wait
+  function reset() {
+    index=steps.length-1
+    elapsed=count=worst=misses=healthy=clock=retry=0
+    wait=3
+  }
+  reset()
+  function sample(seconds) {
+    if(!(seconds>0)) return steps[index]
+    const dt=Math.min(.1,seconds)
+    clock+=dt
+    elapsed+=dt
+    count++
+    if(dt>.0205) misses++
+    worst=Math.max(worst,dt)
+    if(count<9 || elapsed<.34) return steps[index]
+    const avg=(elapsed-worst)/(count-1)
+    if(avg>.0194 || misses>=count*.24) {
+      const next=Math.max(0,index-(avg>.034?2:1))
+      if(index>2 && next<=2) {
+        retry=clock+wait
+        wait=Math.min(30,wait*2)
+      }
+      healthy=0
+      index=next
+    } else if(avg<.01735 && misses<=1){
+      healthy+=elapsed
+      if(index>2 && healthy>=4) wait=3
+      if(healthy>=1.4 && index<steps.length-1 && (index!==2 || clock>=retry)) {
+        index++
+        healthy=0
+      }
+    } else healthy=0
+    elapsed=count=worst=misses=0
+    return steps[index]
+  }
+  return {sample,reset}
 }
 
 // Slab intersection in segment coordinates. Expand by the camera's near-plane
