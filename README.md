@@ -13,11 +13,12 @@ npm ci
 npm start
 ```
 
-Open [localhost](http://127.0.0.1:47935/). Choose **Play solo**. If pointer capture is blocked, drag to turn or use the arrow keys. Touch controls work best in landscape. Pause to change graphics quality. Only the best score is stored locally.
+Open [localhost](http://127.0.0.1:47935/). Choose **Clear** for daylight or **Squall** for a rainstorm, then select **Play solo**. If pointer capture is blocked, drag to turn or use the arrow keys. Touch controls work best in landscape. Pause to change graphics quality or weather. Only the best score is stored locally.
 
 | Action | Controls |
 |---|---|
 | Move, sprint, jump | WASD, Shift, Space |
+| Vault a barricade or climb a ledge | H near the lip, or hold forward and jump to catch a tall stack |
 | Crouch or slide while running | C |
 | Dash in the movement direction | X |
 | Fire, aim, swap shoulder | Left click or F, right click or Z, V |
@@ -33,11 +34,13 @@ Aim at an infected head to interrupt a lunge. Precision eliminations within four
 
 Eliminations give two scrap each. Walk over supplies to collect them. A wall costs five scrap, a sentry ten, and a weapon upgrade eight. Each weapon has three upgrades worth 25% of base damage each. Damaged walls and sentries cost up to three and six scrap respectively to repair. Dismantling returns scrap according to remaining durability. Use the six-second break between waves to reload and reposition.
 
-High uses contact shading, reflected scenery on wet tiles and light shafts. Fast keeps the physically generated sky and character shadows at a lower render resolution. Auto adjusts resolution and switches paths when frame times change.
+Climb a supply stack to get a clear line of fire. Infected can lob spores at you on high ground. A yellow arrow points to the closest off-screen spore and turns red inside four metres. Move after it launches to dodge it.
+
+Bloodshot traces the station during loading to capture bounced light and reflections. High adds directional sky lighting, contact shading, reflected scenery on wet tiles, light shafts and two-frame antialiasing. Fast keeps the physically generated sky, bounced light and moving shadows at a lower render resolution. Auto adapts to frame times.
 
 Afterglow is an original solo survival mode on one map. It has no online multiplayer, account service, matchmaking, battle royale mode or freeform building editor. It uses no classic game data. The [classic player](http://127.0.0.1:47935/classic) and the original embed route `/play` still require your own shareware WAD.
 
-[View the sentry in combat](art/sentry.webp) · [Compare the previous lighting](https://github.com/teddyjfpender/bloom/blob/1f259ccd736f216a82af2d5337204c4fbb7c2518/art/afterglow.webp)
+[View the sentry in Squall](art/sentry.webp) · [Compare the previous lighting](https://github.com/teddyjfpender/bloom/blob/1b68615f450c9942f9ba31d2f492ea20a4d95505/art/afterglow.webp)
 
 ## Development
 
