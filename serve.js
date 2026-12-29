@@ -1,13 +1,32 @@
-// Serve the game on 127.0.0.1. Only these files are public.
-const files = { "/": "index.html", "/play": "index.html", "/card.png": "card.png", "/bloom.png": "bloom.png", "/doom.wasm": "doom.wasm", "/doom1.wad": "doom1.wad", "/doom.blood": "doom.blood" }
-const server = Bun.serve({
-  hostname: "127.0.0.1",
-  port: Number(process.env.PORT ?? 47935),
-  fetch(req) {
-    const name = files[new URL(req.url).pathname]
-    if (!name) return new Response("Not found", { status: 404 })
-    const type = name.endsWith(".blood") ? { "content-type": "text/plain; charset=utf-8" } : {}
-    return new Response(Bun.file(import.meta.dir + "/" + name), { headers: { "cache-control": "no-cache", ...type } })
-  },
+// Run with Node or Bun. A missing WAD only affects the classic mode.
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { extname } from 'node:path'
+import { files } from './site.js'
+
+const routes = new Map([
+  ['/', '/afterglow/index.html'], ['/afterglow', '/afterglow/index.html'],
+  ['/afterglow/', '/afterglow/index.html'], ['/classic', '/index.html'], ['/play', '/index.html'],
+])
+const types = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
+  '.wasm': 'application/wasm', '.png': 'image/png', '.blood': 'text/plain; charset=utf-8',
+}
+const server = createServer(async (req, res) => {
+  const path = req.url.split('?')[0]
+  const file = files.get(routes.get(path) || path)
+  if (file) {
+    try {
+      const data = await readFile(new URL(file, import.meta.url))
+      res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream',
+        'Cache-Control': 'no-cache' })
+      return res.end(data)
+    } catch (e) {
+      if (e.code !== 'ENOENT') console.error(e.message)
+    }
+  }
+  res.writeHead(404).end('Not found')
 })
-console.log(server.url.href)
+server.listen(Number(process.env.PORT ?? 47935), '127.0.0.1', () => {
+  console.log('http://127.0.0.1:' + server.address().port)
+})

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#102435">
+<title>Bloom • Afterglow</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/afterglow/game.css">
+<script type="importmap">{"imports":{"three":"/three/three.module.js","three/addons/":"/three/"}}</script>
+</head>
+<body data-view="loading">
+<canvas id="world" aria-label="Afterglow coastal research station"></canvas>
+<canvas id="hud" aria-hidden="true"></canvas>
+<div id="touch" hidden>
+  <button id="hold" aria-label="Pause">Ⅱ</button>
+  <div id="stick"><i></i></div>
+  <button data-key="KeyQ">Pulse</button><button data-key="KeyB">Wall</button><button data-key="KeyT">Sentry</button>
+  <button data-key="KeyC">Slide</button><button data-key="Space">Jump</button>
+  <button data-key="KeyF">Fire</button><button data-key="KeyR">Load</button>
+  <button data-key="KeyZ">Aim</button><button data-key="next">Swap</button>
+</div>
+<main id="menu">
+  <header>
+    <span class="station"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 21L12 2l11 19h-5L12 10 6 21zm8 0 3-6 3 6z"/></svg> STATION 07 <b> / </b> PACIFIC RIM</span>
+    <div class="tools">
+      <button id="audio" title="Toggle game audio" aria-label="Game sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="line" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
+      <label title="Graphics quality"><select id="quality" aria-label="Graphics quality"><option value="auto">Auto</option><option value="high">High</option><option value="fast">Fast</option></select></label>
+      <button id="full" title="Full screen" aria-label="Toggle full screen"><svg viewBox="0 0 24 24"><path class="line" d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button>
+    </div>
+  </header>
+  <section>
+    <div id="title">
+      <svg id="logo" viewBox="0 0 490 140" role="img" aria-label="Bloom">
+        <g transform="translate(24,8) skewX(-9)" fill-rule="evenodd">
+          <path d="M0 0H65L84 15V50L72 61L86 73V107L67 124H0ZM33 25V49H48L52 44V29L48 25ZM33 75V99H49L53 95V79L49 75Z"/>
+          <path d="M93 0H128V95H165V124H93Z"/>
+          <path id="o" d="M171 16L189 0H240L258 16V108L240 124H189L171 108ZM205 31V93L210 98H220L225 93V31L220 26H210Z"/>
+          <use href="#o" x="94"/>
+          <path d="M359 0H394L411 46L428 0H462V124H431V61L414 102H407L390 61V124H359Z"/>
+        </g>
+      </svg>
+      <div class="subtitle"><i></i>AFTERGLOW<i></i></div>
+    </div>
+    <h1 id="headline" hidden></h1>
+    <p id="description" role="status">Growing the island…</p>
+    <div class="actions">
+      <button id="start" disabled>Loading</button>
+      <button id="guide">Controls</button>
+    </div>
+    <button id="restart" hidden>Restart run</button>
+  </section>
+  <footer><span id="record">Solo &nbsp; / &nbsp; Horde survival</span><a href="/classic">Classic Bloom</a></footer>
+</main>
+<dialog id="manual">
+  <h2>Field manual</h2>
+  <p>Clear five waves. Collect supplies by running over them. Each kill earns two scrap. Use scrap to fortify the courtyard.</p>
+  <dl>
+    <dt>Move · sprint</dt><dd>WASD · Shift</dd><dt>Jump · duck or slide</dt><dd>Space · C</dd>
+    <dt>Look · fire · aim</dt><dd>Mouse · LMB · RMB</dd><dt>Swap shoulder</dt><dd>V</dd>
+    <dt>Weapon · reload</dt><dd>1 2 3 / wheel · R</dd><dt>Pulse nearby enemies</dt><dd>Q</dd>
+    <dt>Wall · sentry</dt><dd>B (5) · T (10)</dd><dt>Pause · performance</dt><dd>Esc / P · F3</dd>
+  </dl>
+  <p id="alt">Keyboard aiming uses arrow keys, F to fire and Z to aim. On touch, drag left to move and right to look. Push the stick to the edge to sprint.</p>
+  <button id="back">Back</button>
+</dialog>
+<script type="module" src="/afterglow/game.js"></script>
+</body>
+</html>

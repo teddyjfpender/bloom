@@ -1,0 +1,164 @@
+import * as T from 'three'
+
+const { clamp, damp } = T.MathUtils
+
+// Project the tileable Bloodshot maps onto a moving, curved cloud deck.
+// The sun disk is lower than the directional key, so the combat floor stays lit.
+function skyDome(texture) {
+  const material = new T.ShaderMaterial({
+    side: T.BackSide, depthWrite: false,
+    uniforms: { field: { value: texture }, clock: { value: 0 } },
+    vertexShader: `
+      varying vec3 ray;
+      void main(){
+        ray = position;
+        gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.)).xyww;
+      }`,
+    fragmentShader: `
+      varying vec3 ray;
+      uniform sampler2D field;
+      uniform float clock;
+      void main(){
+        vec3 d = normalize(ray);
+        vec3 sun = normalize(vec3(-.72,.34,-1.));
+        float facing = max(0., dot(d,sun));
+        float t = max(0.,d.y);
+        vec3 sky = mix(vec3(1.,.61,.43), vec3(.125,.53,.97), smoothstep(-.09,.39,t));
+        sky = mix(sky, vec3(.025,.115,.48), smoothstep(.28,1.,t));
+        vec2 uv = d.xz * .22 / (t + .16) + vec2(clock*.002,0.);
+        vec4 n = texture2D(field, uv);
+        vec4 w = texture2D(field, uv*1.83 - vec2(0.,clock*.003));
+        float body = n.r*.75 + n.g*.24 + w.g*.12 - n.b*.14;
+        float cloud = smoothstep(.49,.59,body) * smoothstep(.02,.18,t);
+        float silver = 1. - smoothstep(.51,.70,body);
+        vec3 vapor = mix(vec3(.50,.45,.79), vec3(1.,.87,.81),
+          clamp(.22+silver*.68+w.r*.34,0.,1.));
+        sky = mix(sky, vapor, cloud * .90);
+        sky += vec3(1.,.45,.15)*pow(facing,12.)*.55;
+        sky += vec3(1.,.76,.43)*(pow(facing,110.)*.55+smoothstep(.9978,.9983,facing));
+        gl_FragColor = vec4(sky,1.);
+        #include <colorspace_fragment>
+      }`
+  })
+  const mesh = new T.Mesh(new T.SphereGeometry(160, 32, 16), material)
+  mesh.frustumCulled = false
+  mesh.renderOrder = 100
+  return mesh
+}
+
+export function createView(canvas, assets) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
+  renderer.toneMapping = T.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.09
+  const scene = new T.Scene()
+  scene.fog = new T.FogExp2(0xffc6b4, .012)
+  const camera = new T.PerspectiveCamera(58, 1, .055, 280)
+  camera.rotation.order = 'YXZ'
+  const sky = skyDome(assets.weather)
+  const sun = new T.DirectionalLight(0xffe2b5, 2.35)
+  sun.position.set(-24,32,-18)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(2048,2048)
+  Object.assign(sun.shadow.camera, {left:-34, right:34, top:34, bottom:-34, near:2, far:88})
+  sun.shadow.camera.updateProjectionMatrix()
+  sun.shadow.bias = -.00016
+  sun.shadow.normalBias = .031
+  sun.shadow.radius = 1.6
+  sun.shadow.autoUpdate = false
+  const fill = new T.DirectionalLight(0x9fcbff, 1.05)
+  fill.position.set(12,9,8)
+  scene.add(sky, sun, fill, new T.HemisphereLight(0xc8eaff,0xffbd9e,1.42))
+
+  let quality = 'auto', scale = 1, lastShadow = -1, sample = 0, frames = 0
+  function resize() {
+    const ratio = Math.min(devicePixelRatio, 1.75, Math.sqrt(2560*1440/(innerWidth*innerHeight)))
+    renderer.setSize(Math.round(innerWidth*ratio*scale), Math.round(innerHeight*ratio*scale), false)
+    camera.aspect = innerWidth / innerHeight
+    camera.updateProjectionMatrix()
+  }
+  resize()
+  addEventListener('resize', resize)
+  function setQuality(mode) {
+    quality = mode
+    scale = mode === 'fast' ? .72 : 1
+    lastShadow = -1
+    frames = sample = 0
+    resize()
+  }
+  function render(time, frameTime, playing) {
+    sky.position.copy(camera.position)
+    sky.material.uniforms.clock.value = time
+    // Shadow updates are decoupled from display refresh. Contacts stay live
+    // even on the fast preset, where the key light's projection is cached.
+    const hz = quality === 'high' ? 120 : quality === 'fast' || scale < .7 ? 8 : 30
+    if (lastShadow < 0 || time - lastShadow >= 1/hz - .001 || time < lastShadow) {
+      sun.shadow.needsUpdate = true
+      lastShadow = time
+    }
+    if (playing && quality === 'auto' && frameTime > 0 && frameTime < .25) {
+      sample += frameTime
+      if (++frames === 55) {
+        const avg = sample/frames
+        const next = clamp(scale + (avg > .020 ? -.12 : avg < .0172 ? .04 : 0), .55, 1)
+        if (next !== scale) { scale = next; resize() }
+        sample = frames = 0
+      }
+    }
+    renderer.render(scene, camera)
+  }
+  return { scene, camera, renderer, render, setQuality, get scale() { return scale } }
+}
+
+// Slab intersection in segment coordinates. Expand by the camera's near-plane
+// radius so looking around a corner never reveals the interior of a crate.
+export function obstruction(p, delta, x, z, width, depth, height) {
+  let near = 0, far = 1
+  for (let i=0; i<3; i++) {
+    const s = i===0 ? p.x-x : i===1 ? p.y-height*.5 : p.z-z
+    const d = i===0 ? delta.x : i===1 ? delta.y : delta.z
+    const r = (i===0 ? width : i===1 ? height : depth)*.5 + .14
+    if (Math.abs(d)<1e-6) {
+      if (Math.abs(s)>r) return 1
+    } else {
+      const a = (-r-s)/d, b = (r-s)/d
+      near = Math.max(near, Math.min(a,b))
+      far = Math.min(far, Math.max(a,b))
+      if (near > far) return 1
+    }
+  }
+  return near
+}
+
+export function shoulderCamera(camera, cover) {
+  const pivot = new T.Vector3(), arm = new T.Vector3(), direction = new T.Vector3()
+  let pull = 1, aim = 0, side = 1, height = 1.69
+  function follow(p, input, walls, dt) {
+    aim = damp(aim, input.aim ? 1 : 0, 19, dt)
+    side = damp(side, input.side, 15, dt)
+    height = damp(height, 1.69 - p.crouch*.50 - p.slide*.28, 18, dt)
+    pivot.set(p.x,p.y + height,p.z)
+    const pitch = input.pitch + .014*p.recoil
+    camera.rotation.set(pitch, input.yaw, 0, 'YXZ')
+    direction.set(0,0,-1).applyQuaternion(camera.quaternion)
+    const portrait = Math.max(0, 1-camera.aspect)
+    arm.set(side*(.72-.21*aim), .21-.16*aim, 2.48-1.17*aim+.32*p.sprint+portrait).applyQuaternion(camera.quaternion)
+    let limit = arm.y < 0 ? Math.min(1, (.14-pivot.y)/arm.y) : 1
+    for (const b of cover) limit = Math.min(limit, obstruction(pivot, arm, ...b))
+    for (const w of walls) if (w.active) {
+      limit = Math.min(limit, obstruction(pivot, arm, w.x,w.z,w.width,w.depth,w.height))
+    }
+    pull = Math.min(limit, damp(pull,limit,10,dt))
+    camera.position.copy(pivot).addScaledVector(arm,pull)
+    const fov = 57 - 17*aim + 5*p.sprint + 14*portrait
+    if (Math.abs(camera.fov - fov) > .005) {
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+    }
+    input.direction = direction
+    input.camera = camera.position
+    return pull * arm.length() > .78
+  }
+  return { follow, get aim() { return aim } }
+}

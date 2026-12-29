@@ -1,0 +1,225 @@
+import { createView, shoulderCamera } from './render.js'
+import { createArena, cover } from './arena.js'
+import { createHero, createEnemy } from './actors.js'
+import { buildAssets } from './studio/assets.js'
+import { createSim } from './sim/sim.js'
+import { controls } from './input.js'
+import { createHud } from './hud.js'
+import { audioBus, effects } from './fx.js'
+
+const el = id => document.getElementById(id)
+const start = el('start'), description = el('description')
+const sound = audioBus()
+el('audio').onclick = () => el('audio').setAttribute('aria-pressed',String(sound.toggle()))
+el('guide').onclick = () => el('manual').showModal()
+el('back').onclick = () => el('manual').close()
+el('full').hidden = !document.fullscreenEnabled
+el('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+
+const step = 1/60
+const lerp = (a,b,t) => a + (b-a)*t
+const mode = () => document.body.dataset.view
+const playing = () => mode()==='play'
+const storageKey = 'bloom.afterglow.best'
+let best = 0
+try { best=Number(localStorage.getItem(storageKey))||0 } catch {}
+function record(score) {
+  if (score>best) {
+    best=score
+    try { localStorage.setItem(storageKey,String(best)) } catch {}
+  }
+  if (best) el('record').textContent='Solo   /   Best   '+best.toLocaleString('en-US')
+}
+
+async function run() {
+  const [kit,sim] = await Promise.all([buildAssets(),createSim(cover)])
+  const canvas=el('world')
+  const view=createView(canvas,kit)
+  const { scene, camera }=view
+  const arena=createArena(scene,kit)
+  const hero=createHero()
+  hero.pack.add(kit.pack)
+  scene.add(hero.root)
+  const actors=sim.enemies.map(()=>({ x:0,z:0,alive:false,kind:-1,rig:null }))
+  const free=[[],[],[]]
+  function take(kind) {
+    if (free[kind].length) return free[kind].pop()
+    const rig=createEnemy(kind)
+    scene.add(rig.root)
+    return rig
+  }
+  // Build each strain once before combat instead of compiling meshes mid-wave.
+  for (let kind=0;kind<3;kind++) {
+    const rig=take(kind)
+    rig.root.visible=false
+    free[kind].push(rig)
+  }
+  const fx=effects(scene,kit,hero,sim,cover)
+  const hud=createHud(el('hud'),sim,cover)
+  const input=controls(canvas,pause,playing)
+  const keys=input.state
+  const p=sim.player
+  const pose={}, prev={}
+  let boom=shoulderCamera(camera,cover)
+  let time=0, last=0, debt=0, frames=0, sample=0, stats=''
+  let redraw=true
+  el('quality').onchange=()=>{
+    view.setQuality(el('quality').value)
+    redraw=true
+  }
+  addEventListener('resize',()=>{redraw=true})
+  function setMode(name) {
+    document.body.dataset.view=name
+    el('menu').hidden=playing()
+    el('title').hidden=name!=='intro'
+    el('headline').hidden=name==='intro'
+    el('restart').hidden=name!=='pause'
+    start.disabled=false
+    if (!playing()) input.release()
+    if (name==='intro') {
+      start.textContent='Play solo'
+      description.textContent='Hold the station against five waves of infected. Scavenge scrap and build your defenses.'
+    } else if (name==='pause') {
+      el('headline').textContent='Paused'
+      start.textContent='Resume'
+      description.textContent='Wave '+p.wave+' of 5  ·  '+p.kills+' eliminations  ·  '+p.score+' points'
+    } else if (name==='end') {
+      el('headline').textContent=p.status===2?'Station secured':'Station lost'
+      start.textContent='Play again'
+      description.textContent='Wave '+p.wave+' of 5  ·  '+p.kills+' eliminations  ·  '+p.score+' points'
+      record(p.score)
+    }
+  }
+  function pause() {
+    if(playing()) setMode('pause')
+  }
+  function begin(restart) {
+    if (playing()) return
+    if (restart) {
+      sim.reset()
+      fx.reset()
+      hud.reset()
+      boom=shoulderCamera(camera,cover)
+      for(const a of actors) a.alive=false
+      Object.assign(prev,p)
+      debt=0
+    }
+    setMode('play')
+    input.activate(restart)
+    sound.start()
+    last=performance.now()
+  }
+  start.onclick=()=>begin(mode()!=='pause')
+  el('restart').onclick=()=>begin(true)
+  record(0)
+  Object.assign(prev,p)
+
+  function advance() {
+    input.sample()
+    boom.follow(p,keys,sim.walls,step)
+    Object.assign(prev,p)
+    for(let i=0;i<actors.length;i++){
+      const a=actors[i],e=sim.enemies[i]
+      a.alive=e.active
+      a.x=e.x
+      a.z=e.z
+    }
+    sim.step(keys)
+    for(const event of sim.events) {
+      fx.event(event)
+      hud.event(event)
+      sound.cue(event)
+    }
+  }
+
+  function cast(dt,alpha,intro) {
+    for (let i=0;i<actors.length;i++) {
+      const a=actors[i],e=sim.enemies[i]
+      if (a.rig && (!e.active||e.kind!==a.kind)) {
+        a.rig.root.visible=false
+        free[a.kind].push(a.rig)
+        a.rig=null
+      }
+      if (!e.active) continue
+      if (!a.rig) {
+        a.kind=e.kind
+        a.rig=take(e.kind)
+        a.rig.root.visible=true
+      }
+      const root=a.rig.root
+      const blend=a.alive?alpha:1
+      root.position.set(lerp(a.x,e.x,blend),0,lerp(a.z,e.z,blend))
+      root.rotation.y=e.yaw
+      e.distance=root.position.distanceTo(camera.position)
+      a.rig.update(e,dt)
+    }
+    hero.root.position.set(pose.x,pose.y,pose.z)
+    hero.root.rotation.y=intro?2.41:keys.yaw
+    hero.update(pose,dt)
+  }
+
+  function present(dt,elapsed,intro) {
+    const alpha=intro?1:Math.min(1,debt/step)
+    Object.assign(pose,p)
+    pose.x=lerp(prev.x,p.x,alpha)
+    pose.y=lerp(prev.y,p.y,alpha)
+    pose.z=lerp(prev.z,p.z,alpha)
+    pose.side=keys.side
+    pose.aim=boom.aim
+    pose.pitch=keys.pitch
+    if (intro) {
+      const portrait=camera.aspect<1
+      const shift=Math.min(.5,camera.aspect*.28)
+      camera.position.set(portrait?-.07:-shift,portrait?1.46:1.37,portrait?14.85:14.44)
+      camera.rotation.set(portrait?-.28:-.074,portrait?0:.145+Math.sin(time*.27)*.019,0,'YXZ')
+      camera.fov=portrait?53:40
+      camera.updateProjectionMatrix()
+      hero.root.visible=true
+    } else hero.root.visible=boom.follow(pose,keys,sim.walls,0)
+    cast(dt,alpha,intro)
+    arena.update(time)
+    fx.update(dt,time)
+    view.render(time,elapsed,playing())
+    if (!intro) {
+      frames++
+      sample+=elapsed
+      if(sample>.6) {
+        const {calls,triangles}=view.renderer.info.render
+        stats=Math.round(frames/sample)+' FPS   '+calls+' draws   '+Math.round(triangles/1000)+'k tris   '+Math.round(view.scale*100)+'%'
+        frames=sample=0
+      }
+      hud.draw(keys,camera,dt,stats)
+    }
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame)
+    const elapsed=Math.max(0,(now-last)/1000)
+    const intro=mode()==='intro'
+    if (document.hidden || (!redraw && !playing() && !intro)) return
+    if (!redraw && intro && elapsed<1/31) return
+    redraw=false
+    last=now
+    const dt=Math.min(.1,elapsed)
+    if (playing()) {
+      debt+=dt
+      while (debt>=step && !p.status) {
+        advance()
+        debt-=step
+      }
+    }
+    if(playing()||intro) time+=dt
+    present(dt, elapsed, intro)
+    if(p.status && playing()) setMode('end')
+  }
+  setMode('intro')
+  frame(performance.now())
+}
+
+run().catch(error=>{
+  console.error(error)
+  description.textContent='Unable to start. Check WebGL 2 and the game files. '+error.message
+  start.textContent='Retry'
+  start.disabled=false
+  start.onclick=()=>location.reload()
+})
