@@ -21,6 +21,8 @@ Open [localhost](http://127.0.0.1:47935/). Choose **Clear** for daylight or **Sq
 | Vault a barricade or climb a ledge | H near the lip, or hold forward and jump to catch a tall stack |
 | Crouch or slide while running | C |
 | Dash in the movement direction | X |
+| Kick away from a wall | Space while airborne against it or just after dashing into it |
+| Dive with the rescue axe | E while airborne with clearance |
 | Fire, aim, swap shoulder | Left click or F, right click or Z, V |
 | Rifle, scattergun, plasma | 1, 2, 3 or wheel |
 | Reload, upgrade equipped weapon | R, U |
@@ -30,23 +32,31 @@ Open [localhost](http://127.0.0.1:47935/). Choose **Clear** for daylight or **Sq
 | Repair a damaged defense | Aim within 4.5 m and press G |
 | Pause, performance counter | P or Esc, F3 |
 
+**Try a wall kick.** Tap B to put a barricade in front of you. Dash into it with X. When the kick prompt appears, tap Space while holding A or D to spring away at an angle. Press E near the top of the jump. The strike hits exposed enemies within four metres. Height adds power, distance reduces it and cover stops it. You can also ram an infected into cover by dashing or sliding.
+
+![A diving strike beside an impact-marked barricade](art/momentum.webp)
+
+**Standard controllers.** Use Menu to start, pause or resume. The left stick moves and clicks to sprint. The right stick aims and clicks for melee or a dive. LT aims down sights, RT fires, LB dashes and RB pulses. A jumps, vaults or kicks, B slides, X reloads and Y cycles weapons. View swaps shoulders. Hold D-pad left or right for a wall or sentry, then release to build or aim to cancel. Up repairs and down upgrades. The field manual’s reduced-motion option disables rumble and action trails.
+
 Aim at an infected head to interrupt a lunge. Precision eliminations within four seconds build a bonus up to ×5. A plasma shot can pass through three enemies. The reticle shows distance while aiming and warns when the muzzle is obstructed.
 
 Eliminations give two scrap each. Walk over supplies to collect them. A wall costs five scrap, a sentry ten, and a weapon upgrade eight. Each weapon has three upgrades worth 25% of base damage each. Damaged walls and sentries cost up to three and six scrap respectively to repair. Dismantling returns scrap according to remaining durability. Use the six-second break between waves to reload and reposition.
 
 Climb a supply stack to get a clear line of fire. Infected can lob spores at you on high ground. A yellow arrow points to the closest off-screen spore and turns red inside four metres. Move after it launches to dodge it.
 
-Bloodshot traces the station during loading to capture bounced light and reflections. High adds directional sky lighting, contact shading, reflected scenery on wet tiles, light shafts and two-frame antialiasing. Fast keeps the physically generated sky, bounced light and moving shadows at a lower render resolution. Auto adapts to frame times.
+Bloodshot traces the station during loading to capture bounced light and reflections. Its camera springs, two-bone solves, particle dynamics and mesh processing run inside the browser through Blood’s WebAssembly output. High adds directional sky lighting, contact shading, reflected scenery on wet tiles, light shafts and two-frame antialiasing and a depth-tested shutter driven by actual joint motion. Fast keeps the physically generated sky, bounced light and moving shadows at a lower render resolution. Auto adapts to frame times.
 
 Afterglow is an original solo survival mode on one map. It has no online multiplayer, account service, matchmaking, battle royale mode or freeform building editor. It uses no classic game data. The [classic player](http://127.0.0.1:47935/classic) and the original embed route `/play` still require your own shareware WAD.
 
-[View the sentry in Squall](art/sentry.webp) · [Compare the previous lighting](https://github.com/teddyjfpender/bloom/blob/1b68615f450c9942f9ba31d2f492ea20a4d95505/art/afterglow.webp)
+[View the sentry in Squall](art/sentry.webp) · [Compare the previous lighting](https://github.com/teddyjfpender/bloom/blob/38b68c76f50364f31f134465c7126ad56fabc629/art/afterglow.webp)
 
 ## Development
 
 ```sh
 npm test
 npm run bench
+npm run bench:rigs
+npm run bench:studio
 npm run build
 ```
 
