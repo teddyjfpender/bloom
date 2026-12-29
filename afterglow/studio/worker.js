@@ -9,7 +9,7 @@ self.onmessage = async ({data:{code,input}}) => {
         [transfer.buffer,map.buffer,light.buffer,direction.buffer,mirror.buffer,...cards.map(c=>c.buffer)])
     } else {
       const result = await generate(code)
-      postMessage(result, [result.weather.buffer, result.grade.buffer, result.sky.buffer,
+      postMessage(result, [result.weather.buffer, result.grade.buffer, result.sky.buffer, result.tide.buffer,
         ...names.flatMap(k => [result[k].vertices.buffer, result[k].indices.buffer])])
     }
   } catch (error) {

@@ -302,6 +302,8 @@ pub fn produce(mut out: Packet, id: u32) {
         9 => weather(mut out)
         10 => grade(mut out)
         11 => atmosphere(mut out)
+        14000 => aerostat(mut out)
+        14001 => tide(mut out)
         _ => lighting(mut out, id)
     }
 }

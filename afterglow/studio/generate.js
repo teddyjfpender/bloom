@@ -1,5 +1,6 @@
 // This module can run in a worker or in Node for asset validation.
-export const names = ['flower', 'vent', 'pack', 'turret', 'barrier', 'ammo', 'health', 'shield', 'scrap']
+export const names = ['flower', 'vent', 'pack', 'turret', 'barrier', 'ammo', 'health', 'shield', 'scrap','aerostat']
+const meshIds = [0,1,2,3,4,5,6,7,8,14000]
 const words = 196608, indexCapacity = 294912
 const bytes = (2 + words + indexCapacity) * 4
 
@@ -25,7 +26,7 @@ export async function generate(code) {
   const start = base + 8, indexStart = start + words * 4
   const outputs = {}
   for (let id = 0; id < names.length; id++) {
-    e.produce(base, id)
+    e.produce(base, meshIds[id])
     // Mesh allocation can grow memory, invalidating earlier views.
     const heap = e.memory.buffer
     const [count, n] = new Uint32Array(heap, base, 2)
@@ -36,13 +37,15 @@ export async function generate(code) {
     const indices = Uint16Array.from(new Uint32Array(heap, indexStart, n))
     outputs[names[id]] = { vertices, indices }
   }
-  e.produce(base, names.length)
+  e.produce(base, 9)
   outputs.weather = new Uint8Array(e.memory.buffer, indexStart, 256 * 256 * 4).slice()
-  e.produce(base, names.length + 1)
+  e.produce(base, 10)
   outputs.grade = new Uint8Array(e.memory.buffer, indexStart, 32 ** 3 * 4).slice()
   e.produce(base, 11)
   outputs.sun = new Float32Array(e.memory.buffer, start, 3).slice()
   outputs.sky = new Uint8Array(e.memory.buffer, indexStart, 768 * 384 * 4).slice()
+  e.produce(base, 14001)
+  outputs.tide = new Uint8Array(e.memory.buffer, indexStart, 64 * 64 * 16 * 4).slice()
   e.blood_free(base, bytes)
   return outputs
 }

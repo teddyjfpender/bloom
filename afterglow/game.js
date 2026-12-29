@@ -200,7 +200,7 @@ async function run() {
       hero.root.visible=true
     } else hero.root.visible=boom.follow(pose,keys,sim.walls,0)
     cast(dt,alpha,intro)
-    arena.update(time)
+    arena.update(time,pose,view.uniforms.storm.value)
     grading.wind.value=time
     fx.update(dt,time,keys.preview)
     if (keys.coarse) {

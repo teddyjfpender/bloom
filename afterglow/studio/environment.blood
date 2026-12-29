@@ -1,0 +1,95 @@
+/// Bloodshot's Tessendorf FFT in the loading worker. Store a three-second
+/// loop as sixteen spatial slices of one volume. At runtime trilinear
+/// sampling in X, Z, time interpolates displaced normals, height and foam.
+namespace bloodshot
+
+priv fn tide(mut out: Packet) {
+    let config = OceanConfig {
+        resolution: 64, wind_speed: 9.5, wind_dir_rad: 0.41
+        amplitude_scale: 1.18, choppiness: 1.24
+        depth_m: 7.0, fetch_m: 14000.0, seed: 537
+        loop_period_s: .Some(3.0)
+    }
+    let shape = OceanCascade { length_m: 28.0, k_max: 6.0 }
+    let spectrum = build_cascade_spectrum(config,shape,0)
+    for i in 0..16 {
+        let field = evaluate_cascade(spectrum,64,i.to_f64()*3.0/16.0,6.0)
+        for j in 0..4096 {
+            let acc = OceanAccum {
+                dy: field.dy[j].to_f64()
+                sx: field.sx[j].to_f64(), sz: field.sz[j].to_f64()
+                dxx: field.dxx[j].to_f64(), dzz: field.dzz[j].to_f64()
+                dxz: field.dxz[j].to_f64()
+            }
+            let sample = finish_ocean_sample(acc,0.84,4.0)
+            out.triangles[i*4096+j] = rgba(v3(0.5+sample.normal.x,0.5+sample.normal.z,
+                0.5+sample.disp.y),sample.foam)
+        }
+    }
+}
+
+// A cetacean-shaped survey craft. Local +Z faces forward. A flexible tail
+// extends aft of the pressure envelope. Its two fins share a pivot at runtime.
+priv fn aerostat(mut out: Packet) {
+    let envelope = [
+        profile3d(0.0,-6.8),profile3d(0.53,-6.6),profile3d(0.99,-5.5),
+        profile3d(1.52,-4.2),profile3d(2.25,-2.33),profile3d(2.68,-0.38),
+        profile3d(2.75,1.5),profile3d(2.55,3.04),profile3d(2.13,4.04),
+        profile3d(1.61,4.72),profile3d(0.8,5.12),profile3d(0.0,5.26)
+    ]
+    let hull = at(0.0,0.0,0.0).pitch(HALF_PI)
+    stamp(mut out,mesh_lathe_fluted(envelope,24,8,0.019),hull,CREAM)
+    // Teal back and ivory belly wrap the lifting cells. Shape the dorsal
+    // stripe and rising waterline from local coordinates in one pass.
+    for i in 0..out.vertices.to_u64() {
+        let j = i*8
+        let y = out.data[j+1]
+        let z = out.data[j+2]
+        let color = if y < -0.9+0.044*z*z { CREAM } else if y < 0.57 { 0x18afc9u32 } else { 0x126481u32 }
+        out.data[j+6] = color.to_f32()
+        out.data[j+7] = 0.85+0.08*y
+    }
+    for i in 0..2 {
+        let s = 2.0*i.to_f32()-1.0
+        // Orange safety bands follow the balloon taper, clear of the ribs.
+        let collar = if i == 0 { [profile3d(1.99,-3.17),profile3d(2.24,-2.55)] }
+            else { [profile3d(2.78,0.39),profile3d(2.81,0.82)] }
+        stamp(mut out,mesh_lathe_fluted(collar,24,8,0.016),hull,RED)
+        let fin = [profile3d(0.57,-0.13),profile3d(0.88,0.54),profile3d(0.79,1.57),
+            profile3d(0.4,2.65),profile3d(0.0,2.99)]
+        let tail = Transform3D.align_y(v3(0.18*s,0.0,-6.1),v3(s,0.19,-0.61))
+        stamp(mut out,Mesh3D.lathe(fin,7),tail.scaled(1.11,1.0,0.38),RED)
+        let wing = Transform3D.align_y(v3(1.8*s,-1.11,1.5),v3(s,-0.47,-0.56))
+        stamp(mut out,Mesh3D.lathe(fin,7),wing.scaled(1.18,1.13,0.27),0x136584)
+        // Twin eye-like portholes and navigation lamps.
+        let eye = Transform3D.align_y(v3(1.97*s,0.08,3.88),v3(s,0.05,0.63))
+        disc(mut out,eye,0.62,0.22,GOLD,10)
+        disc(mut out,eye.compose(at(0.0,0.19,0.0)),0.49,0.09,INK,10)
+        disc(mut out,eye.compose(at(0.13*s,0.29,0.08)),0.16,0.04,MINT,7)
+        // Canted engines mounted below the side fins.
+        let engine = [profile3d(0.44,-1.17),profile3d(0.67,-0.68),
+            profile3d(0.68,0.71),profile3d(0.49,1.03),profile3d(0.0,1.03)]
+        let axis = at(s*3.21,-2.29,0.61).pitch(HALF_PI)
+        stamp(mut out,Mesh3D.lathe_profile(engine,LatheOptions { segments: 10, crease_deg: 39.0 }),axis,GOLD)
+        disc(mut out,axis.compose(at(0.0,1.0,0.0)),0.48,0.1,INK,9)
+        disc(mut out,axis.compose(at(0.0,1.08,0.0)),0.18,0.15,RED,7)
+        disc(mut out,axis.compose(at(0.0,-1.16,0.0)).pitch(std.f32.PI),0.48,0.21,INK,9)
+        disc(mut out,axis.compose(at(0.0,-1.37,0.0)).pitch(std.f32.PI),0.3,0.05,MINT,9)
+        for j in 0..2 {
+            let z = j.to_f32()*2.31-0.51
+            let strut = at(0.92*s,-2.98,z).rotated_about(v3(0.0,0.0,1.0),-0.43*s)
+            plate(mut out,strut,v3(0.115,1.76,0.13),0.0,STEEL)
+        }
+    }
+    let crest = Transform3D.align_y(v3(0.0,2.43,-0.64),v3(0.0,0.82,-1.0))
+    plate(mut out,crest,v3(0.27,2.87,1.16),0.11,RED)
+    plate(mut out,crest.compose(at(0.0,1.28,0.0)),v3(0.29,0.17,1.19),0.0,CREAM)
+    // Pressurized observatory beneath the lifting body.
+    plate(mut out,at(0.0,-3.65,0.48),v3(1.93,1.24,4.04),0.47,INK)
+    plate(mut out,at(0.0,-3.36,0.48),v3(2.08,0.44,4.21),0.18,RED)
+    for i in 0..4 {
+        plate(mut out,at(0.0,-3.86,i.to_f32()*0.73-0.61),v3(1.96,0.33,0.51),0.0,MINT)
+    }
+    disc(mut out,at(0.0,-4.19,0.84).pitch(std.f32.PI),0.49,0.39,RED,9)
+    disc(mut out,at(0.0,-4.58,0.84).pitch(std.f32.PI),0.28,0.15,0x1ffe395,8)
+}

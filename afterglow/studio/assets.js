@@ -34,7 +34,11 @@ export function unpack(packet) {
   sky.minFilter = T.LinearMipmapLinearFilter
   sky.generateMipmaps = true
   sky.needsUpdate = true
-  const kit = { weather, grade, sky, sun:new T.Vector3().fromArray(packet.sun) }
+  const tide = new T.Data3DTexture(packet.tide,64,64,16)
+  tide.wrapS = tide.wrapT = tide.wrapR = T.RepeatWrapping
+  tide.magFilter = tide.minFilter = T.LinearFilter
+  tide.needsUpdate = true
+  const kit = { weather, grade, sky, tide, sun:new T.Vector3().fromArray(packet.sun) }
   const paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.53, metalness: 0.09 })
   const color = new T.Color()
   for (const name of names) {

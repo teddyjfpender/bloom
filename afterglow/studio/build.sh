@@ -15,6 +15,7 @@ trap 'rm -rf "$out"' EXIT
 cp afterglow/studio/props.blood "$out"
 cp afterglow/studio/light.blood "$out"
 cp afterglow/studio/probes.blood "$out"
+cp afterglow/studio/environment.blood "$out"
 cp afterglow/studio/package.blood "$out"
 
 # Slice only at declaration boundaries in the immutable revision above.
@@ -35,6 +36,10 @@ take() {
   take core/noise/cellular '30,32p;69,79p'
   take core/noise/periodic '8,152p'
   take core/math/scalar '44,48p'
+  # Tessendorf wave spectrum, capillary damping and surface Jacobian.
+  take sim/waves/ocean_capillary '12,$p'
+  take sim/waves/ocean_fft '15,73p;91,101p;119,176p;213,225p;239,322p;396,462p;482,550p'
+  take sim/waves/ocean_bake '11,16p;37,59p'
   take shading/texture/tex2d '23,25p;30,34p;240p'
   take shading/texture/tex2d_color '6,12p'
   # Preserve cloud transmittance in the unused sky alpha channel.
