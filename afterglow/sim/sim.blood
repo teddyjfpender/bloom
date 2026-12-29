@@ -1,0 +1,871 @@
+/// Afterglow arena. Each 60 Hz tick consumes one input and writes one snapshot
+/// and event stream. No allocator, host imports, clock or external RNG.
+namespace afterglow
+
+const DT: f32 = 1.0 / 60.0
+const INF: f32 = 10000.0
+const NONE: u32 = 65535
+const JUMP: u32 = 1
+const SPRINT: u32 = 2
+const CROUCH: u32 = 4
+const AIM: u32 = 8
+const FIRE: u32 = 16
+const RELOAD: u32 = 32
+const BUILD: u32 = 64
+const TURRET: u32 = 128
+const PULSE: u32 = 256
+
+const SHOT: u32 = 1
+const HIT: u32 = 2
+const CRIT: u32 = 3
+const KILL: u32 = 4
+const HURT: u32 = 5
+const PICKUP: u32 = 6
+const BUILT: u32 = 7
+const BROKEN: u32 = 8
+const BLOCKED: u32 = 9
+const WAVE: u32 = 10
+const LOADING: u32 = 11
+const SPAWN: u32 = 12
+const BURST: u32 = 13
+
+const CAPACITY: [u32; 3] = [30, 6, 8]
+const RELOAD_TIME: [u32; 3] = [83, 108, 94]
+const INTERVAL: [u32; 3] = [6, 39, 28]
+const ATTACK_TIME: [u32; 3] = [52, 38, 66]
+const STRIKE: [u32; 3] = [36, 26, 46]
+const STRENGTH: [u32; 3] = [13, 9, 28]
+const HP: [u32; 3] = [84, 56, 270]
+const SPEED: [f32; 3] = [1.85, 4.6, 1.55]
+const REACH: [f32; 3] = [1.38, 1.19, 1.92]
+const RADIUS: [f32; 3] = [0.35, 0.32, 0.62]
+const HEAD: [f32; 3] = [1.57, 1.20, 2.21]
+const BROW: [f32; 3] = [0.20, 0.28, 0.34]
+const SKULL: [f32; 3] = [0.28, 0.24, 0.42]
+const WAVES: [u32; 5] = [7, 11, 15, 21, 28]
+
+@repr(C)
+@derive(Copy)
+pub struct Point { x: f32, y: f32, z: f32 }
+
+@repr(C)
+@derive(Copy)
+pub struct Input {
+    forward: f32, strafe: f32, sn: f32, cs: f32
+    camera: Point, direction: Point
+    weapon: u32, buttons: u32
+}
+
+@repr(C)
+pub struct Player {
+    pos: Point, vel: Point
+    forward: f32, strafe: f32, slide: f32, crouch: f32, sprint: f32
+    hit: f32, reload: f32, recoil: f32
+    air: u32, weapon: u32, hp: u32, shield: u32, scrap: u32
+    score: u32, kills: u32, wave: u32, remaining: u32, status: u32
+    wait: u32, cooldown: u32
+    ammo: [u32; 3], reserve: [u32; 3], capacity: [u32; 3]
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Enemy {
+    x: f32, z: f32, fx: f32, fz: f32
+    speed: f32, attack: f32, hit: f32, death: f32
+    kind: u32, hp: u32, swing: u32 = 0, target: u32 = NONE, rest: u32 = 0
+    repel: f32 = 0.0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Drop { x: f32, z: f32, kind: u32, ttl: u32 }
+
+@repr(C)
+@derive(Copy)
+pub struct Box { x: f32, z: f32, w: f32, d: f32, h: f32 }
+
+@repr(C)
+@derive(Copy)
+pub struct Wall {
+    box: Box, hp: u32, kind: u32, fx: f32, fz: f32, timer: u32 = 0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Event {
+    tag: u32, pos: Point, kind: u32, value: u32
+    origin: Point = Point { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+@repr(C)
+pub struct State {
+    input: Input
+    player: Player
+    enemies: [Enemy; 32]
+    drops: [Drop; 32]
+    walls: [Wall; 12]
+    count: u32
+    events: [Event; 128]
+    size: u32
+    cover: [Box; 64]
+
+    seed: u32
+    last: u32
+    slide: u32
+    slide_lock: u32
+    reload: u32
+    delay: u32
+    invulnerable: u32
+    pending: u32
+    spawn_in: u32
+    next_drop: u32
+    goal: u32
+    blocked: [u32; 2401]
+    dist: [u32; 2401]
+    queue: [u32; 2401]
+}
+
+fn abs(x: f32) -> f32 { std.f32.abs(x) }
+fn min(x: f32, y: f32) -> f32 { if x < y { x } else { y } }
+fn max(x: f32, y: f32) -> f32 { if x > y { x } else { y } }
+fn clamp(v: f32, a: f32, b: f32) -> f32 { max(a, min(b, v)) }
+fn sq(x: f32, z: f32) -> f32 { x * x + z * z }
+fn mag(x: f32, z: f32) -> f32 { std.f32.sqrt(sq(x, z)) }
+fn point(x: f32, y: f32, z: f32) -> Point { Point { x, y, z } }
+fn minus(a: Point, b: Point) -> Point { point(a.x - b.x, a.y - b.y, a.z - b.z) }
+fn along(p: Point, d: Point, t: f32) -> Point { point(p.x + d.x*t, p.y + d.y*t, p.z + d.z*t) }
+fn dot(a: Point, b: Point) -> f32 { a.x*b.x + a.y*b.y + a.z*b.z }
+fn unit(a: Point) -> Point {
+    let k = 1.0 / std.f32.sqrt(max(dot(a, a), 0.000001))
+    point(k*a.x, k*a.y, k*a.z)
+}
+fn dec(x: u32) -> u32 { if x > 0 { x - 1 } else { 0 } }
+
+@overflow(wrap)
+fn random(mut s: State) -> u32 {
+    s.seed = s.seed * 1664525 + 1013904223
+    s.seed >> 8
+}
+
+fn emit(mut s: State, e: Event) {
+    if s.count < 128 {
+        s.events[s.count] = e
+        s.count += 1
+    }
+}
+
+fn note(mut s: State, tag: u32, pos: Point, kind: u32, value: u32) {
+    emit(mut s, Event { tag, pos, kind, value })
+}
+
+// Boxes in the shared ABI always use full dimensions.
+fn box_at(s: State, i: u32) -> Box {
+    if i < s.size { s.cover[i] } else { s.walls[i - s.size].box }
+}
+fn solid(s: State, i: u32) -> bool { i < s.size || s.walls[i - s.size].hp > 0 }
+fn inside(b: Box, x: f32, z: f32, r: f32) -> bool {
+    abs(x-b.x) < b.w*0.5 + r && abs(z-b.z) < b.d*0.5 + r
+}
+fn open(s: State, x: f32, z: f32, y: f32, r: f32) -> bool {
+    for i in 0..(s.size + 12) {
+        if !solid(s, i) { continue }
+        let b = box_at(s, i)
+        if y < b.h && inside(b, x, z, r) { return false }
+    }
+    true
+}
+
+fn move_player(mut s: State, pressed: u32) {
+    let k = s.input
+    let f = k.forward
+    let r = k.strafe
+    let scale = 1.0 / max(1.0, mag(f, r))
+    let run = k.buttons & SPRINT != 0 && k.buttons & (AIM | FIRE) == 0 && f > 0.1
+    s.slide_lock = dec(s.slide_lock)
+    if pressed & CROUCH != 0 && s.slide_lock == 0 && s.player.air == 0 && (run || sq(s.player.vel.x, s.player.vel.z) > 30.0) {
+        s.slide = 35
+        s.slide_lock = 66
+    }
+    if pressed & JUMP != 0 && s.player.air == 0 {
+        s.player.vel.y = 8.8
+        s.player.air = 1
+        s.slide = 0
+    }
+    let low = k.buttons & CROUCH != 0 || s.slide > 0
+    s.player.crouch = clamp(s.player.crouch + (if low { 0.16 } else { -0.16 }), 0.0, 1.0)
+    s.player.sprint = clamp(s.player.sprint + (if run && !low { 0.12 } else { -0.12 }), 0.0, 1.0)
+    s.player.slide = min(1.0, s.slide.to_f32() * 0.14)
+    let speed = if low { 2.9 } else if run { 8.5 } else if k.buttons & AIM != 0 { 3.45 } else { 5.65 }
+    let dx = (k.cs*r - k.sn*f)*scale
+    let dz = (-k.sn*r - k.cs*f)*scale
+    if s.slide > 0 {
+        let v = max(0.01, mag(s.player.vel.x, s.player.vel.z))
+        if s.slide == 35 && v < 1.0 {
+            s.player.vel.x = dx * 13.0
+            s.player.vel.z = dz * 13.0
+        } else {
+            let a = (4.0 + s.slide.to_f32() * 0.27) / v
+            s.player.vel.x *= a
+            s.player.vel.z *= a
+        }
+        s.slide -= 1
+    } else {
+        let blend = if s.player.air == 1 { 0.075 } else { 0.31 }
+        s.player.vel.x += (dx * speed - s.player.vel.x) * blend
+        s.player.vel.z += (dz * speed - s.player.vel.z) * blend
+    }
+
+    let x = clamp(s.player.pos.x + s.player.vel.x * DT, -24.0, 24.0)
+    let z = clamp(s.player.pos.z + s.player.vel.z * DT, -24.0, 24.0)
+    if open(s, x, s.player.pos.z, s.player.pos.y, 0.33) { s.player.pos.x = x } else { s.player.vel.x = 0.0 }
+    if open(s, s.player.pos.x, z, s.player.pos.y, 0.33) { s.player.pos.z = z } else { s.player.vel.z = 0.0 }
+
+    // Vertical motion uses the top of the actual box, including deployables.
+    let floor = 0.0
+    if s.player.pos.y > 0.0 {
+        for i in 0..(s.size + 12) {
+            if !solid(s, i) { continue }
+            let b = box_at(s, i)
+            if b.h <= s.player.pos.y && inside(b, s.player.pos.x, s.player.pos.z, 0.33) { floor = max(floor, b.h) }
+        }
+    }
+    s.player.vel.y -= 21.0 * DT
+    s.player.pos.y += s.player.vel.y * DT
+    s.player.air = 1
+    if s.player.pos.y <= floor {
+        s.player.pos.y = floor
+        s.player.vel.y = 0.0
+        s.player.air = 0
+    }
+    s.player.forward = -k.sn*s.player.vel.x - k.cs*s.player.vel.z
+    s.player.strafe = k.cs*s.player.vel.x - k.sn*s.player.vel.z
+}
+
+// Intersect the ray with a box expanded horizontally by r. Also used as a
+// swept visibility test to steer the horde around the static architecture.
+fn inv(x: f32) -> f32 { if abs(x) < 0.000001 { 1.0e8 } else { 1.0 / x } }
+fn reciprocal(d: Point) -> Point { point(inv(d.x), inv(d.y), inv(d.z)) }
+fn slab(o: Point, v: Point, b: Box, r: f32) -> f32 {
+    let tx = (b.x-o.x)*v.x
+    let tz = (b.z-o.z)*v.z
+    let ty = (b.h*0.5-o.y)*v.y
+    let dx = abs(v.x)*(b.w*0.5+r)
+    let dz = abs(v.z)*(b.d*0.5+r)
+    let dy = abs(v.y)*b.h*0.5
+    let near = max(0.0, max(tx-dx, max(ty-dy, tz-dz)))
+    if near <= min(tx+dx, min(ty+dy, tz+dz)) { near } else { INF }
+}
+fn barrier(s: State, o: Point, d: Point, skip: u32) -> f32 {
+    let v = reciprocal(d)
+    let nearest = if d.y < -0.0001 { -o.y / d.y } else { INF }
+    for i in 0..(s.size + 12) {
+        if i == skip || !solid(s, i) { continue }
+        nearest = min(nearest, slab(o, v, box_at(s, i), 0.0))
+    }
+    nearest
+}
+
+// Find an unoccupied approach, preferentially outside melee distance.
+fn spawn(mut s: State) {
+    let p = s.player.pos
+    let slot = NONE
+    for i in 0..32u32 {
+        if s.enemies[i].hp == 0 && s.enemies[i].death == 0.0 { slot = i; break }
+    }
+    if slot == NONE { return }
+    let n = WAVES[s.player.wave-1] - s.pending
+    let kind = 0u32
+    if s.player.wave >= 2 && n % 3 == 1 { kind = 1 }
+    if s.player.wave >= 3 && n % 6 == 0 { kind = 2 }
+    let x = 0.0f32
+    let z = 0.0f32
+    for attempt in 0..64u32 {
+        let lateral = (random(mut s) % 430).to_f32()*0.1 - 21.5
+        match random(mut s) % 4 {
+            0 => { x = lateral; z = -22.0 },
+            1 => { x = lateral; z = 22.0 },
+            2 => { z = lateral; x = -22.0 },
+            _ => { z = lateral; x = 22.0 },
+        }
+        if s.player.wave == 1 && n < 6 && attempt == 0 {
+            x = [0.5f32, -3.2, 3.0, -1.0, 6.6, -5.0][n]
+            z = [-0.5f32, -2.5, -4.0, -8.0, 1.0, -10.0][n]
+        }
+        if sq(x-p.x, z-p.z) < 81.0 || !open(s, x, z, 0.0, 0.72) { continue }
+        let occupied = for e in s.enemies {
+            if e.hp > 0 && sq(e.x-x, e.z-z) < 2.25 { break true }
+        } else { false }
+        if occupied { continue }
+        let scale = 1.0 / mag(p.x-x,p.z-z)
+        s.enemies[slot] = Enemy {
+            kind, x, z, fx: (p.x-x)*scale, fz: (p.z-z)*scale, hp: HP[kind]
+            speed: 0.0, attack: 0.0, hit: 0.0, death: 0.0
+        }
+        s.pending -= 1
+        note(mut s, SPAWN, point(x, 0.0, z), kind, 0)
+        return
+    }
+}
+
+fn begin_wave(mut s: State) {
+    s.player.wave += 1
+    s.player.remaining = WAVES[s.player.wave-1]
+    s.pending = s.player.remaining
+    s.spawn_in = 85
+    note(mut s, WAVE, s.player.pos, 0, s.player.wave)
+    for i in 0..(4 + s.player.wave) { spawn(mut s) }
+}
+
+fn drop_loot(mut s: State, e: Enemy) {
+    // Guaranteed health drops when low. Scrap from kills keeps construction
+    // available even when the fight moves away from the loot.
+    let kind = s.player.kills % 4
+    if s.player.hp <= 60 && kind == 2 { kind = 1 }
+    if s.player.shield < 25 && s.player.hp == 100 && kind == 1 { kind = 2 }
+    s.drops[s.next_drop] = Drop { x: e.x, z: e.z, kind, ttl: 1500 }
+    s.next_drop = (s.next_drop + 1) % 32
+}
+
+fn collect(mut s: State) {
+    for i in 0..32u32 {
+        let d = s.drops[i]
+        if d.ttl == 0 { continue }
+        s.drops[i].ttl -= 1
+        if sq(s.player.pos.x-d.x,s.player.pos.z-d.z) > 2.56 || s.player.pos.y > 1.5 { continue }
+        let amount = 0u32
+        match d.kind {
+            0 => {
+                for j in 0..3u32 {
+                    let bonus = std.num.min(CAPACITY[j], CAPACITY[j]*8 - s.player.reserve[j])
+                    s.player.reserve[j] += bonus
+                    amount += bonus
+                }
+            },
+            1 => { amount = std.num.min(35, 100-s.player.hp); s.player.hp += amount },
+            2 => { amount = std.num.min(25, 50-s.player.shield); s.player.shield += amount },
+            _ => { amount = 5; s.player.scrap += amount },
+        }
+        if amount == 0 { continue }
+        s.drops[i].ttl = 0
+        note(mut s, PICKUP, point(d.x, 0.5, d.z), d.kind, amount)
+    }
+}
+
+fn damage(mut s: State, i: u32, amount: u32, critical: bool, pos: Point) {
+    let e = s.enemies[i]
+    if e.hp == 0 { return }
+    note(mut s, if critical { CRIT } else { HIT }, pos, e.kind, amount)
+    e.hit = 1.0
+    e.hp -= std.num.min(e.hp, amount)
+    if e.hp == 0 {
+        e.attack = 0.0
+        e.death = 0.001
+        e.speed = 0.0
+        s.player.remaining -= 1
+        s.player.kills += 1
+        s.player.scrap += 2
+        let points = [100u32, 150, 350][e.kind] + (if critical { 50 } else { 0 })
+        s.player.score += points
+        note(mut s, KILL, point(e.x, HEAD[e.kind]*0.7, e.z), e.kind, points)
+        drop_loot(mut s, e)
+    }
+    s.enemies[i] = e
+}
+
+fn pulse(mut s: State) {
+    let p = s.player.pos
+    if s.player.cooldown > 0 { return }
+    s.player.cooldown = 720
+    note(mut s, BURST, point(p.x, p.y+0.9, p.z), 0, 7)
+    for i in 0..32u32 {
+        let e = s.enemies[i]
+        if e.hp > 0 && sq(e.x-p.x,e.z-p.z) <= 49.0 {
+            s.enemies[i].swing = 0
+            s.enemies[i].attack = 0.0
+            s.enemies[i].rest = 42
+            s.enemies[i].repel = 15.0
+            damage(mut s, i, 110, false, point(e.x, HEAD[e.kind]*0.7, e.z))
+        }
+    }
+}
+
+fn splash(mut s: State, at: Point, direct: u32) {
+    for i in 0..32u32 {
+        let e = s.enemies[i]
+        if e.hp == 0 || i == direct { continue }
+        let chest = point(e.x, HEAD[e.kind]*0.7, e.z)
+        let ray = minus(chest, at)
+        let dist = std.f32.sqrt(dot(ray, ray))
+        if dist >= 4.6 || barrier(s, at, ray, NONE) < 0.999 { continue }
+        damage(mut s, i, (108.0 - 21.0*dist).to_u32(), false, chest)
+    }
+}
+
+@derive(Copy)
+struct Impact { t: f32, enemy: u32 = NONE, critical: bool = false, surface: u32 = 0 }
+
+fn intersect(e: Enemy, o: Point, d: Point) -> Impact {
+    // Vertical cylinder below an offset spherical head. Head slack includes
+    // the full vertical travel of the animation.
+    let k = e.kind
+    let c = point(e.x + BROW[k]*e.fx, HEAD[k], e.z + BROW[k]*e.fz)
+    let diff = minus(c, o)
+    let a = dot(diff, d)
+    let det = a*a + SKULL[k]*SKULL[k] - dot(diff, diff)
+    let head = INF
+    if det > 0.0 && a > 0.0 { head = max(0.0, a - std.f32.sqrt(det)) }
+    let dx = e.x - o.x
+    let dz = e.z - o.z
+    let aa = max(0.000001, sq(d.x, d.z))
+    let bb = dx*d.x + dz*d.z
+    let cc = sq(dx,dz) - RADIUS[k]*RADIUS[k]
+    let disc = bb*bb - aa*cc
+    let body = INF
+    if disc >= 0.0 {
+        let root = std.f32.sqrt(disc)
+        let y0 = -o.y * inv(d.y)
+        let y1 = (HEAD[k] - 0.08 - o.y) * inv(d.y)
+        let near = max(0.0, max((bb-root)/aa, min(y0,y1)))
+        if near <= min((bb+root)/aa, max(y0,y1)) { body = near }
+    }
+    if head < body { Impact { t: head, critical: true } } else { Impact { t: body } }
+}
+
+fn trace(s: State, origin: Point, dir: Point, range: f32) -> Impact {
+    let t = barrier(s, origin, dir, NONE)
+    let hit = Impact { t: min(t, range), surface: if t < range { 1 } else { 0 } }
+    for i in 0..32u32 {
+        let e = s.enemies[i]
+        if e.hp == 0 { continue }
+        let candidate = intersect(e, origin, dir)
+        if candidate.t < hit.t { hit = Impact { enemy: i, surface: 2, ..candidate } }
+    }
+    hit
+}
+
+fn shot(mut s: State, dir: Point) {
+    let p = s.player.pos
+    let weapon = s.player.weapon
+    let d = unit(dir)
+    let muzzle = point(p.x, p.y+1.37 - 0.56*s.player.crouch, p.z)
+    // Ignore targets between the camera and the player, behind the muzzle.
+    let advance = max(0.0, dot(minus(muzzle, s.input.camera), d))
+    let origin = along(s.input.camera, d, advance)
+    let hit = trace(s, origin, d, 75.0)
+    let end = along(origin, d, hit.t)
+
+    // Reticle selects the target. The second sweep prevents shooting through
+    // a wall using an unobstructed shoulder camera on the far side.
+    let flight = minus(end, muzzle)
+    let length = std.f32.sqrt(dot(flight, flight))
+    let line = unit(flight)
+    let check = trace(s, muzzle, line, length)
+    if check.t + 0.01 < length {
+        hit = check
+        end = along(muzzle, line, check.t)
+    }
+    emit(mut s, Event { tag: SHOT, pos: end, kind: weapon, value: hit.surface, origin: muzzle })
+    if hit.enemy != NONE {
+        let amount = [30u32, 19, 108][weapon] * (if hit.critical { 2 } else { 1 })
+        damage(mut s, hit.enemy, amount, hit.critical, end)
+    }
+    if weapon == 2 && hit.surface > 0 {
+        splash(mut s, along(end, line, -0.025), hit.enemy)
+    }
+}
+
+fn weapons(mut s: State) {
+    let k = s.input
+    if k.weapon < 3 && k.weapon != s.player.weapon {
+        s.player.weapon = k.weapon
+        s.reload = 0
+        s.player.reload = 0.0
+        s.delay = std.num.max(6, s.delay)
+    }
+    let w = s.player.weapon
+    s.delay = dec(s.delay)
+    if s.reload > 0 {
+        s.reload -= 1
+        s.player.reload = 1.0 - s.reload.to_f32() / RELOAD_TIME[w].to_f32()
+        if s.reload == 0 {
+            let add = std.num.min(s.player.reserve[w], CAPACITY[w] - s.player.ammo[w])
+            s.player.ammo[w] += add
+            s.player.reserve[w] -= add
+            s.player.reload = 0.0
+        }
+        return
+    }
+    if (k.buttons & RELOAD != 0 || s.player.ammo[w] == 0) &&
+        s.player.ammo[w] < CAPACITY[w] && s.player.reserve[w] > 0 {
+        s.reload = RELOAD_TIME[w]
+        note(mut s, LOADING, s.player.pos, w, 0)
+        return
+    }
+    if k.buttons & FIRE == 0 || s.delay > 0 || s.player.ammo[w] == 0 { return }
+    s.player.ammo[w] -= 1
+    s.player.recoil = 1.0
+    s.delay = INTERVAL[w]
+    shot(mut s, k.direction)
+    if w == 1 {
+        let spread = if k.buttons & AIM == 0 { 0.054f32 } else { 0.031f32 }
+        for i in 0..8u32 {
+            let dx = [1.0f32,0.7,0.0,-0.7,-1.0,-0.7,0.0,0.7][i] * spread
+            let dy = [0.0f32,0.7,1.0,0.7,0.0,-0.7,-1.0,-0.7][i] * spread
+            shot(mut s, point(k.direction.x+k.cs*dx, k.direction.y+dy, k.direction.z-k.sn*dx))
+        }
+    }
+}
+
+fn permitted(s: State, b: Box) -> bool {
+    if abs(b.x) + b.w*0.5 > 24.0 || abs(b.z) + b.d*0.5 > 24.0 { return false }
+    if inside(b, s.player.pos.x, s.player.pos.z, 0.4) { return false }
+    for i in 0..(s.size+12) {
+        if !solid(s, i) { continue }
+        let a = box_at(s, i)
+        if abs(a.x-b.x) < (a.w+b.w)*0.5+0.1 && abs(a.z-b.z) < (a.d+b.d)*0.5+0.1 { return false }
+    }
+    for e in s.enemies {
+        if e.hp > 0 && inside(b, e.x, e.z, RADIUS[e.kind]) { return false }
+    }
+    true
+}
+
+fn construct(mut s: State, kind: u32) {
+    let cost = if kind == 0 { 5u32 } else { 10 }
+    let p = s.player.pos
+    if s.player.scrap < cost { note(mut s, BLOCKED, p, kind, 1); return }
+    let x = p.x - s.input.sn*2.8
+    let z = p.z - s.input.cs*2.8
+    let across = abs(s.input.cs) > abs(s.input.sn)
+    let b = Box { x, z, w: 1.0, d: 1.0, h: 1.4 }
+    if kind == 0 {
+        b.w = if across { 4.0 } else { 0.45 }
+        b.d = if across { 0.45 } else { 4.0 }
+        b.h = 1.25
+    }
+    if permitted(s, b) {
+        for i in 0..12u32 {
+            if s.walls[i].hp > 0 { continue }
+            s.walls[i] = Wall { box: b, kind, hp: 100, fx: -s.input.sn, fz: -s.input.cs }
+            s.player.scrap -= cost
+            note(mut s, BUILT, point(x, b.h*0.5, z), kind, cost)
+            return
+        }
+    }
+    note(mut s, BLOCKED, p, kind, 2)
+}
+
+// A turret scans at most ten times per second. It shares the same occlusion
+// test as the player, excluding its own housing from the ray.
+fn turrets(mut s: State) {
+    for i in 0..12u32 {
+        let w = s.walls[i]
+        if w.hp == 0 || w.kind != 1 { continue }
+        if w.timer > 0 { s.walls[i].timer -= 1; continue }
+        s.walls[i].timer = 5
+        let from = point(w.box.x, 1.27, w.box.z)
+        let best = 18.0f32*18.0
+        let target = NONE
+        let to = from
+        for j in 0..32u32 {
+            let e = s.enemies[j]
+            if e.hp == 0 { continue }
+            let q = point(e.x, HEAD[e.kind]*0.73, e.z)
+            let ray = minus(q, from)
+            let dist = dot(ray, ray)
+            if dist < best && barrier(s, from, ray, s.size+i) >= 1.0 {
+                best = dist
+                target = j
+                to = q
+            }
+        }
+        if target != NONE {
+            s.walls[i].fx = to.x-from.x
+            s.walls[i].fz = to.z-from.z
+            s.walls[i].timer = 27
+            emit(mut s, Event { tag: SHOT, pos: to, kind: 3, value: 2, origin: from })
+            damage(mut s, target, 21, false, to)
+        }
+    }
+}
+
+fn cell(x: f32, z: f32) -> u32 {
+    clamp(x+24.5, 0.0, 48.0).to_u32() + 49*clamp(z+24.5, 0.0, 48.0).to_u32()
+}
+fn world(i: u32) -> Point { point((i%49).to_f32()-24.0, 0.0, (i/49).to_f32()-24.0) }
+
+fn obstacles(mut s: State) {
+    for i in 0..2401u32 {
+        let q = world(i)
+        for j in 0..s.size {
+            if inside(s.cover[j], q.x, q.z, 0.72) { s.blocked[i] = 1; break }
+        }
+    }
+    s.goal = NONE
+}
+
+fn visit(mut s: State, i: u32, distance: u32, n: u32) -> u32 {
+    if s.dist[i] != NONE || s.blocked[i] != 0 { return n }
+    s.dist[i] = distance
+    s.queue[n] = i
+    n+1
+}
+
+// A reverse flood from the player's cell is shared by every creature.
+// Rebuild only on a cell transition. Dynamic walls are destructible targets.
+fn navigate(mut s: State) {
+    let p = s.player.pos
+    let here = cell(p.x,p.z)
+    if here == s.goal { return }
+    s.goal = here
+    let goal = here
+    let best = INF
+    for i in 0..2401u32 {
+        s.dist[i] = NONE
+        if s.blocked[here] == 0 || s.blocked[i] != 0 { continue }
+        let q = world(i)
+        let d = sq(p.x-q.x, p.z-q.z)
+        if d < best { best = d; goal = i }
+    }
+    let n = visit(mut s, goal, 0, 0)
+    for j in 0..2401u32 {
+        if j >= n { break }
+        let i = s.queue[j]
+        let d = s.dist[i]+1
+        if i%49 > 0 { n = visit(mut s, i-1, d, n) }
+        if i%49 < 48 { n = visit(mut s, i+1, d, n) }
+        if i >= 49 { n = visit(mut s, i-49, d, n) }
+        if i < 2352 { n = visit(mut s, i+49, d, n) }
+    }
+}
+
+fn accessible(s: State, from: Point, to: Point, r: f32) -> bool {
+    let v = reciprocal(point(to.x-from.x, 0.0, to.z-from.z))
+    for j in 0..s.size {
+        if slab(from, v, s.cover[j], r) < 1.0 { return false }
+    }
+    true
+}
+
+fn steer(mut s: State, e: Enemy) -> Point {
+    let p = s.player.pos
+    let from = point(e.x, 0.5, e.z)
+    let r = RADIUS[e.kind]
+    if accessible(s, from, p, r) { return p }
+    // No field work on clear sight lines or during a wave break.
+    navigate(mut s)
+    let center = cell(e.x,e.z)
+    let best = INF
+    let target = p
+    let x = center%49
+    let z = center/49
+    // Look two metres down the field. Test clearance to avoid cutting corners.
+    for a in 0..5u32 {
+        if a+x < 2 || a+x > 50 { continue }
+        for b in 0..5u32 {
+            if b+z < 2 || b+z > 50 { continue }
+            let i = (a+x-2) + 49*(b+z-2)
+            if s.dist[i] == NONE { continue }
+            let q = world(i)
+            let rank = s.dist[i].to_f32() + 0.15*sq(e.x-q.x,e.z-q.z)
+            if rank < best && accessible(s, from, q, r) {
+                best = rank
+                target = q
+            }
+        }
+    }
+    target
+}
+
+fn wall_distance_sq(e: Enemy, b: Box) -> f32 {
+    sq(max(0.0, abs(b.x-e.x)-b.w*0.5), max(0.0, abs(b.z-e.z)-b.d*0.5))
+}
+
+fn bite(mut s: State, e: Enemy) {
+    let k = e.kind
+    let amount = STRENGTH[k]
+    if e.target != NONE {
+        let w = s.walls[e.target]
+        // A destroyed target slot may have been reused during the wind-up.
+        if w.hp == 0 || wall_distance_sq(e, w.box) > 1.1 + RADIUS[k] { return }
+        s.walls[e.target].hp -= std.num.min(w.hp, 2*amount)
+        if s.walls[e.target].hp == 0 {
+            note(mut s, BROKEN, point(w.box.x,w.box.h*0.5,w.box.z), w.kind, 0)
+        }
+        return
+    }
+    if s.player.status != 0 || s.invulnerable > 0 { return }
+    let dx = s.player.pos.x-e.x
+    let dz = s.player.pos.z-e.z
+    let reach = REACH[k] + 0.28 + (if s.player.pos.y > 0.5 && s.player.air == 0 { 1.4 } else { 0.0 })
+    if mag(dx,dz) > reach || (s.player.air > 0 && s.player.pos.y > HEAD[k]) { return }
+    // A grounded target standing on a low crate is in reach of a swipe.
+    let hand = if s.player.air == 0 { max(HEAD[k], s.player.pos.y+0.05) } else { HEAD[k] }
+    let jaw = point(e.x, hand, e.z)
+    let ray = point(dx, s.player.pos.y+1.0-jaw.y, dz)
+    if barrier(s, jaw, ray, NONE) < 1.0 { return }
+    let soak = std.num.min(s.player.shield, amount)
+    s.player.shield -= soak
+    s.player.hp -= std.num.min(s.player.hp, amount-soak)
+    s.player.hit = 1.0
+    if s.player.hp == 0 { s.player.status = 1 }
+
+    s.invulnerable = 18
+    note(mut s, HURT, jaw, k, amount)
+}
+
+fn target_wall(s: State, e: Enemy) -> u32 {
+    let jaw = point(e.x, 0.8, e.z)
+    for i in 0..12u32 {
+        let w = s.walls[i]
+        if w.hp == 0 { continue }
+        let b = w.box
+        let dx = b.x-e.x
+        let dz = b.z-e.z
+        if wall_distance_sq(e, b) > 1.1 + RADIUS[e.kind] { continue }
+        if barrier(s, jaw, point(dx, 0.0, dz), i+s.size) < 1.0 { continue }
+        return i
+    }
+    NONE
+}
+
+fn chase(mut s: State, i: u32, mut e: Enemy) {
+    let k = e.kind
+    let p = s.player.pos
+    let goal = steer(mut s, e)
+    let d = max(0.01, mag(goal.x-e.x, goal.z-e.z))
+    e.fx = (goal.x-e.x)/d
+    e.fz = (goal.z-e.z)/d
+    let dx = e.fx * SPEED[k] * (1.0 + 0.035*s.player.wave.to_f32())
+    let dz = e.fz * SPEED[k] * (1.0 + 0.035*s.player.wave.to_f32())
+    let r = RADIUS[k]
+
+    // Resolve crowd pressure and the pulse impulse separately from facing.
+    let distance = max(0.01, mag(p.x-e.x, p.z-e.z))
+    if distance < REACH[k]*0.75 {
+        dx = 0.0
+        dz = 0.0
+    }
+    let push = (max(0.0, 0.36+r-distance)*16.0 + e.repel) / distance
+    dx += push*(e.x-p.x)
+    dz += push*(e.z-p.z)
+    e.repel *= 0.88
+    for j in 0..32u32 {
+        let other = s.enemies[j]
+        if i == j || other.hp == 0 { continue }
+        let x = e.x-other.x
+        let z = e.z-other.z
+        let gap = r + RADIUS[other.kind] + 0.18
+        if sq(x,z) >= gap*gap { continue }
+        let away = max(0.001, mag(x,z))
+        let strength = (gap-away)*9.0/away
+        dx += x*strength
+        dz += z*strength
+    }
+    let x = clamp(e.x+dx*DT, -24.0, 24.0)
+    let z = clamp(e.z+dz*DT, -24.0, 24.0)
+    let prev = point(e.x, 0.0, e.z)
+    if open(s, x, e.z, 0.0, r) { e.x = x }
+    if open(s, e.x, z, 0.0, r) { e.z = z }
+    e.speed = mag(prev.x-e.x, prev.z-e.z)/DT
+
+    if e.rest > 0 { return }
+    let target = target_wall(s, e)
+    let reach = REACH[k] + (if p.y > 0.5 && s.player.air == 0 { 1.4 } else { 0.0 })
+    if target == NONE && distance > reach { return }
+    if target == NONE && !accessible(s, point(e.x,0.5,e.z), p, 0.0) && p.y < 0.5 { return }
+    let tx = if target == NONE { p.x } else { s.walls[target].box.x }
+    let tz = if target == NONE { p.z } else { s.walls[target].box.z }
+    let scale = 1.0 / max(0.001, mag(tx-e.x,tz-e.z))
+    e.fx = (tx-e.x)*scale
+    e.fz = (tz-e.z)*scale
+    e.target = target
+    e.swing = 1
+}
+
+fn horde(mut s: State) {
+    for i in 0..32u32 {
+        let e = s.enemies[i]
+        e.hit = max(0.0, e.hit-0.14)
+        if e.hp == 0 {
+            if e.death > 0.0 {
+                e.death += 1.0 / 38.0
+                if e.death >= 1.0 { e.death = 0.0 }
+            }
+        } else if e.swing > 0 {
+            e.speed = 0.0
+            e.swing += 1
+            if e.swing == STRIKE[e.kind] { bite(mut s, e) }
+            e.attack = e.swing.to_f32() / ATTACK_TIME[e.kind].to_f32()
+            if e.swing >= ATTACK_TIME[e.kind] {
+                e.swing = 0
+                e.attack = 0.0
+                e.rest = 19
+            }
+        } else {
+            e.rest = dec(e.rest)
+            chase(mut s, i, mut e)
+        }
+        s.enemies[i] = e
+    }
+}
+
+fn advance(mut s: State) {
+    if s.player.status != 0 { return }
+    if s.pending > 0 {
+        s.spawn_in = dec(s.spawn_in)
+        if s.spawn_in == 0 {
+            spawn(mut s)
+            s.spawn_in = 90 - s.player.wave*11
+        }
+    }
+    if s.player.remaining > 0 { return }
+    if s.player.wave == 5 {
+        s.player.status = 2
+        return
+    }
+    if s.player.wait == 0 {
+        s.player.wait = 360
+        for j in 0..3u32 {
+            s.player.reserve[j] = std.num.min(CAPACITY[j]*8, s.player.reserve[j]+2*CAPACITY[j])
+        }
+        s.player.shield = std.num.min(50, s.player.shield+20)
+    } else {
+        s.player.wait -= 1
+        if s.player.wait == 0 { begin_wave(mut s) }
+    }
+}
+
+@export("tick")
+pub fn tick(mut s: State) {
+    s.count = 0
+    if s.player.wave == 0 {
+        s.player.pos.z = 12.0
+        s.player.hp = 100
+        s.player.shield = 50
+        s.player.scrap = 10
+        s.player.ammo = CAPACITY
+        s.player.reserve = [120, 36, 32]
+        s.player.capacity = CAPACITY
+        s.seed = 3141592
+        obstacles(mut s)
+        begin_wave(mut s)
+        return
+    }
+    if s.player.status != 0 { return }
+    let pressed = s.input.buttons & ~s.last
+    s.last = s.input.buttons
+    s.player.cooldown = dec(s.player.cooldown)
+    s.player.hit = max(0.0, s.player.hit - 0.055)
+    s.player.recoil = max(0.0, s.player.recoil - 0.2)
+    s.invulnerable = dec(s.invulnerable)
+    move_player(mut s, pressed)
+    if pressed & PULSE != 0 { pulse(mut s) }
+    if pressed & TURRET != 0 { construct(mut s, 1) }
+    else if pressed & BUILD != 0 { construct(mut s, 0) }
+    collect(mut s)
+    weapons(mut s)
+    turrets(mut s)
+    horde(mut s)
+    advance(mut s)
+}

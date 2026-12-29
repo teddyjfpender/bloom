@@ -1,0 +1,4 @@
+Package {
+    name: "afterglow"
+    ffi: .Some { value: Ffi { symbols: ["tick"] } }
+}

@@ -1,0 +1,137 @@
+// Shared 32-bit words in the @repr(C) prefix of State. The ABI test checks
+// offsets against the Blood declarations, including struct and array strides.
+const PLAYER = 12, ENEMY = PLAYER + 35, DROP = ENEMY + 32 * 14
+const WALL = DROP + 32 * 4, COUNT = WALL + 12 * 10, COVER = COUNT + 1 + 128 * 9
+const tags = ['', 'shot', 'hit', 'crit', 'kill', 'hurt', 'pickup', 'build',
+  'break', 'blocked', 'wave', 'reload', 'spawn', 'pulse']
+const slots = n => Array.from({ length: n }, () => ({}))
+const idle = {}
+
+/** With no explicit bytes, instantiate the vendored Blood module beside this file. */
+export async function createSim(cover = [], bytes) {
+  if (cover.length > 64 || cover.some(b => b.length !== 5 ||
+      !b.every(Number.isFinite) || b[2] <= 0 || b[3] <= 0 || b[4] <= 0)) {
+    throw new RangeError('Expected at most 64 finite [x, z, width, depth, height] boxes')
+  }
+  if (!bytes) {
+    const response = await fetch(new URL('./sim.wasm', import.meta.url))
+    if (!response.ok) throw new Error('Could not load sim.wasm')
+    bytes = await response.arrayBuffer()
+  }
+  const { instance } = await WebAssembly.instantiate(bytes)
+  const { memory, tick } = instance.exports
+  const offset = memory.grow(1) * 65536
+  const f = new Float32Array(memory.buffer, offset)
+  const u = new Uint32Array(memory.buffer, offset)
+  const player = {}, enemies = slots(32), drops = slots(32), walls = slots(12)
+  const pool = slots(128), events = []
+
+  function read() {
+    const p = player, i = PLAYER
+    p.x = f[i]
+    p.y = f[i+1]
+    p.z = f[i+2]
+    p.vx = f[i+3]
+    p.vy = f[i+4]
+    p.vz = f[i+5]
+    p.forward = f[i+6]
+    p.strafe = f[i+7]
+    p.slide = f[i+8]
+    p.crouch = f[i+9]
+    p.sprint = f[i+10]
+    p.hit = f[i+11]
+    p.reload = f[i+12]
+    p.recoil = f[i+13]
+    p.air = !!u[i+14]
+    p.weapon = u[i+15]
+    p.hp = u[i+16]
+    p.shield = u[i+17]
+    p.scrap = u[i+18]
+    p.score = u[i+19]
+    p.kills = u[i+20]
+    p.wave = u[i+21]
+    p.waves = 5
+    p.remaining = u[i+22]
+    p.status = u[i+23]
+    p.intermission = u[i+24] / 60
+    p.cooldown = u[i+25] / 60
+    p.ammo = u[i+26+p.weapon]
+    p.reserve = u[i+29+p.weapon]
+    p.capacity = u[i+32+p.weapon]
+    for (let j = 0; j < enemies.length; j++) {
+      const e = enemies[j], d = drops[j], a = ENEMY + j*14, b = DROP + j*4
+      e.x = f[a]
+      e.z = f[a+1]
+      e.speed = f[a+4]
+      e.attack = f[a+5]
+      e.hit = f[a+6]
+      e.death = f[a+7]
+      e.kind = u[a+8]
+      e.hp = u[a+9]
+      e.active = e.hp > 0 || e.death > 0
+      e.yaw = e.active ? Math.atan2(-f[a+2], -f[a+3]) : 0
+      d.x = f[b]
+      d.z = f[b+1]
+      d.kind = u[b+2]
+      d.active = u[b+3] > 0
+    }
+    for (let j = 0; j < walls.length; j++) {
+      const w = walls[j], a = WALL + j*10
+      w.x = f[a]
+      w.z = f[a+1]
+      w.width = f[a+2]
+      w.depth = f[a+3]
+      w.height = f[a+4]
+      w.hp = u[a+5]
+      w.active = w.hp > 0
+      w.kind = u[a+6]
+      w.yaw = w.active ? Math.atan2(-f[a+7], -f[a+8]) : 0
+    }
+    events.length = u[COUNT]
+    for (let j = 0; j < events.length; j++) {
+      const e = pool[j], a = COUNT + 1 + j*9
+      e.type = tags[u[a]]
+      e.x = f[a+1]
+      e.y = f[a+2]
+      e.z = f[a+3]
+      e.kind = u[a+4]
+      e.value = u[a+5]
+      e.fromX = f[a+6]
+      e.fromY = f[a+7]
+      e.fromZ = f[a+8]
+      events[j] = e
+    }
+  }
+
+  // The application retains these objects. Events must be consumed before
+  // advancing the next tick (especially when catching up after a slow frame).
+  function reset() {
+    u.fill(0)
+    u[COVER] = cover.length
+    cover.forEach((b, j) => f.set(b, COVER + 1 + j * 5))
+    tick(offset)
+    read()
+  }
+
+  function step(k = idle) {
+    const yaw = k.yaw ?? 0
+    f[0] = k.forward ?? 0
+    f[1] = k.strafe ?? 0
+    f[2] = Math.sin(yaw)
+    f[3] = Math.cos(yaw)
+    f[4] = k.camera?.x ?? player.x
+    f[5] = k.camera?.y ?? player.y + 1.4
+    f[6] = k.camera?.z ?? player.z
+    f[7] = k.direction?.x ?? -f[2]
+    f[8] = k.direction?.y ?? 0
+    f[9] = k.direction?.z ?? -f[3]
+    u[10] = k.weapon ?? player.weapon
+    u[11] = (k.jump ? 1 : 0) | (k.sprint ? 2 : 0) | (k.crouch ? 4 : 0) |
+      (k.aim ? 8 : 0) | (k.fire ? 16 : 0) | (k.reload ? 32 : 0) |
+      (k.build ? 64 : 0) | (k.turret ? 128 : 0) | (k.pulse ? 256 : 0)
+    tick(offset)
+    read()
+  }
+  reset()
+  return { player, enemies, walls, drops, events, reset, step }
+}

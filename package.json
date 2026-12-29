@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node serve.js",
-    "test": "node --test afterglow/tests/*.test.js",
+    "test": "node --test afterglow/tests/*.test.js afterglow/sim/*.test.js",
     "build:studio": "sh afterglow/studio/build.sh"
   },
   "dependencies": {
