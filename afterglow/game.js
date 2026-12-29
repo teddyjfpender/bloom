@@ -157,6 +157,7 @@ async function run() {
 
   function advance() {
     input.sample()
+    if(!playing()) return
     boom.follow(p,keys,sim.walls,step)
     Object.assign(prev,p)
     for(let i=0;i<actors.length;i++){
@@ -176,7 +177,10 @@ async function run() {
       if(!secondary) boom.event(event,p,keys.yaw,keys.side)
       fx.event(event,secondary)
       hud.event(event)
-      if(!secondary) sound.cue(event)
+      if(!secondary) {
+        sound.cue(event)
+        input.feedback(event,el('steady').checked)
+      }
     }
   }
 
@@ -252,9 +256,11 @@ async function run() {
 
   function frame(now) {
     requestAnimationFrame(frame)
+    if(document.hidden) return
+    if(!playing() && input.menu() && !el('manual').open && !start.disabled) begin(mode()!=='pause')
     const elapsed=Math.max(0,(now-last)/1000)
     const intro=mode()==='intro'
-    if (document.hidden || (!redraw && !playing() && !intro)) return
+    if (!redraw && !playing() && !intro) return
     if (!redraw && intro && elapsed<1/31) return
     redraw=false
     last=now
@@ -263,6 +269,7 @@ async function run() {
       debt+=dt
       while (debt>=step && !p.status) {
         advance()
+        if(!playing()) return
         debt-=step
       }
     }

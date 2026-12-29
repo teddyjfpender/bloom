@@ -37,6 +37,7 @@ const heart = new Path2D('M-3 -8H3V-3H8V3H3V8H-3V3H-8V-3H-3Z')
 const hazard = new Path2D('M0 -16L17 13H-17Z M-2 -6L-1 4H1L2 -6Z M-2 6V10H2V6Z')
 const incoming = new Path2D('M0 -10L13 4L0 0L-13 4Z')
 const shard = new Path2D('M-8 -4L1 -9L9 -5L7 4L-2 9L-9 5Z M-5 -2V3L0 5L5 2V-3L0 -5Z')
+const padIcons={B:'◀',T:'▶',E:'R3',V:'⇆',X:'LB',Q:'RB'}
 const builds = [['B','Wall','5',77],['T','Sentry','10',95],['E','Axe','',57],['V','Shoulder','',96]]
 
 export function createHud(canvas,sim,ground,map,cards) {
@@ -242,7 +243,7 @@ export function createHud(canvas,sim,ground,map,cards) {
 
   function draw(input,camera,dt,stats) {
     ctx.clearRect(0,0,W,H)
-    const small=W<820
+    const small=W<820, pad=input.gamepad
     const gap=small?16:34
     ctx.save()
     ctx.fillStyle=damage>.25?wound:shade
@@ -281,7 +282,7 @@ export function createHud(canvas,sim,ground,map,cards) {
     const extent=lifeWidth+76
     const ready=(action,cooldown,key,x,w)=>{
       panel(x,bottom-81,w,25,navy)
-      const text=(input.coarse?'':key+'  ')+action+(cooldown?' '+cooldown.toFixed(1):'')
+      const text=(pad?padIcons[key]+' ':input.coarse?'':key+'  ')+action+(cooldown?' '+cooldown.toFixed(1):'')
       label(text,x+w*.5+2,bottom-68,small?10:12,cooldown?white:ice,'center',true)
       panel(x,bottom-58,w*(1-cooldown/(key==='X'?2.5:12)),2,ice)
     }
@@ -295,7 +296,7 @@ export function createHud(canvas,sim,ground,map,cards) {
       for(const [key,action,cost,width] of builds) {
         panel(left,bottom-29,width,26,'#081b32c7')
         panel(left+5,bottom-25,18,18,'#f1fbffed')
-        label(key,left+16,bottom-15,12,navy,'center')
+        label(pad?padIcons[key]:key,left+15,bottom-15,pad?10:12,navy,'center')
         label(key==='E'&&p.canDive?'Dive':action,left+29,bottom-15,12)
         if(cost) label(cost,left+width-6,bottom-15,11,yellow,'right')
         left+=width+4
@@ -303,21 +304,21 @@ export function createHud(canvas,sim,ground,map,cards) {
     }
     const q=sim.previews[input.preview], fix=sim.repair
     if((p.canKick || p.canDive) && !q && !fix.active){
-      const kick=(input.coarse?'':'SPACE  ')+'KICK'
-      const dive=(input.coarse?'':'E  ')+'DIVE'
+      const kick=(pad?'A  ':input.coarse?'':'SPACE  ')+'KICK'
+      const dive=(pad?'R3  ':input.coarse?'':'E  ')+'DIVE'
       const text=p.canKick?(p.canDive?kick+'     /     '+dive:kick):dive
       const half=p.canKick&&p.canDive&&!input.coarse?94:62
       panel(W*.5-half,H*.5+56,2*half,26,navy)
       label(text,W*.5,H*.5+70,13,yellow,'center',true)
     } else if(p.canMantle && !q && !fix.active){
-      const key=input.coarse?'': 'H   '
+      const key=pad?'A   ':input.coarse?'': 'H   '
       panel(W*.5-65,H*.5+56,130,26,navy)
       label(key+(p.mantleHeight>1.55?'CLIMB':'VAULT'),W*.5,H*.5+70,13,ice,'center')
     }
     if(q || fix.active) {
       const enabled=q?q.valid:fix.valid
       const action=q?['RELEASE TO BUILD','NEED SCRAP','AREA BLOCKED','LIMIT REACHED'][q.code]
-        :(input.coarse?'FIX':'G   REPAIR')+'   +'+fix.amount+' HP'
+        :(pad?'▲   REPAIR':input.coarse?'FIX':'G   REPAIR')+'   +'+fix.amount+' HP'
       const text=action+'    /    '+(q||fix).cost+' SCRAP'
       panel(W*.5-119,H*.5+72,238,28,navy)
       label(text,W*.5,H*.5+87,13,enabled?mint:'#ff835e','center')
@@ -340,7 +341,7 @@ export function createHud(canvas,sim,ground,map,cards) {
       for(let j=0;j<tier[i];j++) panel(x+51-j*9,y+40,5,4,yellow)
     }
     panel(-204,-131,199,24)
-    label((p.level===3?'MAX':input.coarse?'BOOST 8':'U   BOOST  8'),-194,-118,12,p.scrap>=8?yellow:white)
+    label((p.level===3?'MAX':pad?'▼   BOOST 8':input.coarse?'BOOST 8':'U   BOOST  8'),-194,-118,12,p.scrap>=8?yellow:white)
     for(let i=0;i<3;i++) panel(-80+i*21,-125,14,11,i<p.level?yellow:'#5a738e')
     panel(-211,-104,206,38)
     label(p.ammo,-197,-83,29,p.ammo?white:yellow,'left',true)

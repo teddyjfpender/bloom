@@ -40,6 +40,7 @@ p{font-size:clamp(14px,min(1.4vw,2.6vh),22px);line-height:1.42;margin:clamp(12px
 dialog{color:white;background:#102842;border:0;border-top:4px solid var(--acid);padding:clamp(18px,4vh,48px);width:min(90vw,550px);max-height:92dvh;border-radius:6px;touch-action:pan-y}
 dialog::backdrop{background:#030e24ba}
 dialog h2{font-size:32px}
+dialog details{margin-bottom:18px;color:#dceeff}dialog summary{cursor:pointer;color:var(--acid)}
 .comfort{display:flex;align-items:center;gap:10px;cursor:pointer;margin:16px 0;color:var(--acid)}
 .comfort input{width:19px;height:19px;margin:0;accent-color:var(--acid)}
 dialog p,dl{margin:18px 0;font-size:15px}
