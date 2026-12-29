@@ -1,10 +1,60 @@
+# Bloom Afterglow
+
+Defend Station 07 through sunset. You play Ember, a rescue ranger facing five waves of infected at a coastal greenhouse. Earn scrap, keep moving and decide whether to upgrade a weapon or put a sentry on your flank.
+
+![Ember firing across the Station 07 courtyard in the browser](art/afterglow.webp)
+
+## Play
+
+Use Node.js 22 or later and a browser with WebGL 2 and module workers. The two compiled Blood modules are included. No WAD, compiler, native renderer or online asset service is needed for Afterglow.
+
+```sh
+npm ci
+npm start
+```
+
+Open [localhost](http://127.0.0.1:47935/). Choose **Play solo**. If pointer capture is blocked, drag to turn or use the arrow keys. Touch controls work best in landscape. Pause to change graphics quality. Only the best score is stored locally.
+
+| Action | Controls |
+|---|---|
+| Move, sprint, jump | WASD, Shift, Space |
+| Crouch or slide while running | C |
+| Dash in the movement direction | X |
+| Fire, aim, swap shoulder | Left click or F, right click or Z, V |
+| Rifle, scattergun, plasma | 1, 2, 3 or wheel |
+| Reload, upgrade equipped weapon | R, U |
+| Swing rescue axe or salvage a nearby build | E |
+| Pulse within seven metres | Q |
+| Place wall or sentry | B or T |
+| Pause, performance counter | P or Esc, F3 |
+
+Eliminations give two scrap each. Walk over supplies to collect them. A wall costs five scrap, a sentry ten, and a weapon upgrade eight. Each weapon has three upgrades worth 25% of base damage each. Dismantling returns scrap according to remaining durability. Use the six-second break between waves to reload and reposition.
+
+Afterglow is an original solo survival mode on one map. It has no online multiplayer, account service, matchmaking, battle royale mode or freeform building editor. It uses no classic game data. The [classic player](http://127.0.0.1:47935/classic) and the original embed route `/play` still require your own shareware WAD.
+
+## Development
+
+```sh
+npm test
+npm run bench
+npm run build
+```
+
+The build stages the public files in `dist/site`. Use the included Caddyfile for the root, classic and embed routes. The local development server serves the same game modules directly from source. The existing deployment script targets the upstream author's domain and requires the classic WAD. It is unnecessary for local play.
+
+Read the [renderer and performance notes](afterglow/README.md) for the Bloodshot source pin, rebuild instructions, design references, browser tests and benchmark limits.
+
+---
+
+# Classic Bloom
+
 <div align="center">
 
 <img src="art/logo.png" alt="BLOOM" width="424">
 
 **DOOM's shareware episode, rewritten in [Blood](https://github.com/anomalyco/blood). The whole engine is 34 KB of WebAssembly.**
 
-[**Play it in your browser**](https://bloom.vogel.dev)
+[**Classic upstream site**](https://bloom.vogel.dev)
 
 <img src="art/play.gif" alt="A bot playing the first level: a shootout with two zombie soldiers, then an imp up close" width="640">
 
@@ -39,7 +89,7 @@ You need the shareware `doom1.wad`, version 1.9 (MD5 `f0cefca49926d00903cf57551d
 bun serve.js
 ```
 
-Open http://127.0.0.1:47935. The built `doom.wasm` is included, so you don't need Blood to play.
+Open http://127.0.0.1:47935/classic. The built `doom.wasm` is included, so you don't need Blood to play.
 
 ## Build it
 

@@ -21,6 +21,9 @@ export const files = new Map([
 ])
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const [url, source] of files) {
+    // Keep the classic source dev-only. A second copy in dist/site would
+    // also be picked up by the root Blood package.
+    if (source === 'doom.blood') continue
     if (source === 'doom1.wad' && !existsSync(join(root, source))) continue
     const dest = join(root, 'dist/site', url)
     mkdirSync(dirname(dest), { recursive: true })
