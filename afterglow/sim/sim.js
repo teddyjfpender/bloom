@@ -8,7 +8,7 @@ const PREVIEWS = PROGRESS + 11, REPAIR = PREVIEWS + 2 * 8
 const TRAVERSAL = REPAIR + 4, SPORE = TRAVERSAL + 6, LIP = SPORE + 32 * 8
 const tags = ['', 'shot', 'hit', 'crit', 'kill', 'hurt', 'pickup', 'build',
   'break', 'blocked', 'wave', 'reload', 'spawn', 'pulse', 'upgrade', 'slash', 'dash', 'pierce', 'repair',
-  'jump', 'land', 'mantle', 'spore', 'burst']
+  'jump', 'land', 'mantle', 'spore', 'burst', 'dent']
 const slots = n => Array.from({ length: n }, () => ({}))
 const idle = {}
 
@@ -169,6 +169,7 @@ export async function createSim(cover = [], bytes) {
       e.nz = f[a+11]
       e.headshot = !!(u[a+12] & 1)
       e.blocked = !!(u[a+12] & 2)
+      e.wall = (u[a+12] >>> 8)-1
       e.chain = u[a+13]
       e.cost = u[a+14]
       events[j] = e

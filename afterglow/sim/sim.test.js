@@ -120,6 +120,35 @@ test('barricades block enemies and reject overlaps, then break under attack', as
   assert.ok(destroyed && !s.walls[0].active)
 })
 
+test('temporary cover contacts identify the same slot, face normal and health lost', async () => {
+  const s=await battle()
+  s.step({build:true,fire:true,direction:{x:0,y:-.24,z:-1}})
+  const shot=event(s,'shot')
+  assert.equal(event(s,'build').wall,0)
+  assert.equal(shot.wall,0)
+  assert.deepEqual([shot.nx,shot.ny,shot.nz], [0,0,1])
+  const wall=s.walls[0]
+  near(shot.z,wall.z+wall.depth/2)
+  ticks(s,6,{fire:true,direction:{x:0,y:-1,z:0}})
+  assert.equal(event(s,'shot').wall,-1)
+  let loss=0
+  for(let i=0;i<600 && wall.active;i++){
+    s.step()
+    for(const e of s.events) if(e.type==='dent'){
+      assert.equal(e.wall,0)
+      assert.equal(e.kind,0)
+      assert.equal(Math.abs(e.nx)+Math.abs(e.nz),1)
+      if(e.nx) near(e.x,wall.x+e.nx*wall.width/2)
+      else near(e.z,wall.z+e.nz*wall.depth/2)
+      assert.ok((e.fromX-e.x)*e.nx + (e.fromZ-e.z)*e.nz>0)
+      loss+=e.value
+    }
+    assert.equal(loss,100-wall.hp)
+  }
+  assert.equal(event(s,'break').wall,0)
+  assert.equal(loss,100)
+})
+
 test('turret tracks visible targets and respects opaque cover', async () => {
   const s = await battle()
   s.step({ turret: true })
@@ -510,6 +539,7 @@ test('repair quotes on damaged walls and sentries match the debit and restored h
     assert.equal(s.player.scrap,balance-q.cost)
     assert.equal(event(s,'repair').value,q.amount)
     assert.equal(event(s,'repair').cost,q.cost)
+    assert.equal(event(s,'repair').wall,q.index)
     assert.ok(!s.repair.active && !s.repair.valid)
     s.step({repair:true})
     assert.equal(event(s,'blocked'),undefined)

@@ -49,6 +49,7 @@ const LANDED: u32 = 20
 const CLIMBED: u32 = 21
 const SPORE: u32 = 22
 const SPORE_IMPACT: u32 = 23
+const DENT: u32 = 24
 const HEADSHOT: u32 = 1
 const OBSTRUCTED: u32 = 2
 
@@ -235,6 +236,13 @@ fn emit(mut s: State, e: Event) {
 
 fn note(mut s: State, tag: u32, pos: Point, kind: u32, value: u32) {
     emit(mut s, Event { tag, pos, kind, value })
+}
+
+// Bits 8 and up associate an impact with a temporary defense. Zero
+// denotes no slot. Effects can retire decals when the defense breaks.
+fn wall_flags(slot: u32) -> u32 { (slot+1) << 8 }
+fn contact_flags(s: State, index: u32) -> u32 {
+    if index == NONE || index < s.size { 0 } else { wall_flags(index-s.size) }
 }
 
 // Boxes in the shared ABI always use full dimensions.
@@ -750,7 +758,7 @@ fn slash(mut s: State) {
     s.walls[target].hp = 0
     s.player.scrap += refund
     let pos = point(w.box.x, w.box.h*0.5, w.box.z)
-    note(mut s, BROKEN, pos, w.kind, refund)
+    emit(mut s, Event { tag: BROKEN, pos, kind: w.kind, value: refund, flags: wall_flags(target) })
     note(mut s, PICKUP, pos, 3, refund)
 }
 
@@ -770,6 +778,7 @@ fn splash(mut s: State, at: Point, excluded: u32) {
 struct Impact {
     t: f32, enemy: u32 = NONE, critical: bool = false, surface: u32 = 0
     normal: Point = Point { x: 0.0, y: 0.0, z: 0.0 }
+    flags: u32 = 0
 }
 
 // Intersect a spheroid after scaling the vertical axis to a sphere. Using
@@ -837,7 +846,10 @@ fn trace(s: State, origin: Point, dir: Point, range: f32, excluded: u32, skip: u
         let candidate = intersect(e, origin, dir, hit.t)
         if candidate.t < hit.t { hit = Impact { enemy: i, ..candidate } }
     }
-    if hit.surface == 1 { hit.normal = stop_normal(s, along(origin,dir,hit.t), stop.index) }
+    if hit.surface == 1 {
+        hit.normal = stop_normal(s, along(origin,dir,hit.t), stop.index)
+        hit.flags = contact_flags(s,stop.index)
+    }
     hit
 }
 
@@ -901,7 +913,7 @@ fn pierce(mut s: State, aim: Sight) {
 fn shot(mut s: State, aim: Sight) {
     let weapon = s.player.weapon
     let hit = aim.hit
-    let flags = (if hit.critical { HEADSHOT } else { 0 }) | (if aim.blocked { OBSTRUCTED } else { 0 })
+    let flags = hit.flags | (if hit.critical { HEADSHOT } else { 0 }) | (if aim.blocked { OBSTRUCTED } else { 0 })
     emit(mut s, Event { tag: SHOT, pos: aim.end, kind: weapon, value: hit.surface, origin: aim.muzzle,
         normal: hit.normal, flags })
     if hit.enemy != NONE {
@@ -1023,7 +1035,7 @@ fn construct(mut s: State, kind: u32) {
     s.walls[q.index] = Wall { box: q.box, kind, hp: 100, fx: -s.input.sn, fz: -s.input.cs }
     s.player.scrap -= q.cost
     let pos = point(q.box.x, q.box.h*0.5, q.box.z)
-    emit(mut s, Event { tag: BUILT, pos, kind, value: q.cost, cost: q.cost })
+    emit(mut s, Event { tag: BUILT, pos, kind, value: q.cost, cost: q.cost, flags: wall_flags(q.index) })
 }
 
 // Give exact reticle hits priority over the close-range assist cone. Walls
@@ -1076,7 +1088,7 @@ fn repair(mut s: State) {
     s.player.scrap -= q.cost
     s.walls[q.index].hp += q.amount
     let pos = point(w.box.x, w.box.h*0.5, w.box.z)
-    emit(mut s, Event { tag: REPAIRED, pos, kind: w.kind, value: q.amount, cost: q.cost })
+    emit(mut s, Event { tag: REPAIRED, pos, kind: w.kind, value: q.amount, cost: q.cost, flags: wall_flags(q.index) })
 }
 
 fn previews(mut s: State) {
@@ -1292,9 +1304,19 @@ fn bite(mut s: State, e: Enemy) {
         let w = s.walls[e.target]
         // A destroyed target slot may have been reused during the wind-up.
         if w.hp == 0 || wall_distance_sq(e, w.box) > 1.1 + RADIUS[k] { return }
-        s.walls[e.target].hp -= std.num.min(w.hp, 2*amount)
+        let jaw = point(e.x,min(w.box.h*0.75,HEAD[k]*0.7),e.z)
+        let ray = point(w.box.x-e.x,0.0,w.box.z-e.z)
+        let stop = first_stop(s,jaw,ray,NONE)
+        if stop.index != s.size+e.target { return }
+        let pos = along(jaw,ray,stop.t)
+        let flags = wall_flags(e.target)
+        let loss = std.num.min(w.hp, 2*amount)
+        emit(mut s, Event { tag: DENT, pos, kind: w.kind, value: loss, origin: jaw,
+            normal: stop_normal(s,pos,stop.index), flags })
+        s.walls[e.target].hp -= loss
         if s.walls[e.target].hp == 0 {
-            note(mut s, BROKEN, point(w.box.x,w.box.h*0.5,w.box.z), w.kind, 0)
+            emit(mut s, Event { tag: BROKEN, pos: point(w.box.x,w.box.h*0.5,w.box.z),
+                kind: w.kind, value: 0, flags })
         }
         return
     }
