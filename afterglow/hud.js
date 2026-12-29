@@ -35,6 +35,7 @@ const point = new Vector3()
 const shield = new Path2D('M0 -9L8 -6L7 3L0 10L-7 3L-8 -6Z')
 const heart = new Path2D('M-3 -8H3V-3H8V3H3V8H-3V3H-8V-3H-3Z')
 const hazard = new Path2D('M0 -16L17 13H-17Z M-2 -6L-1 4H1L2 -6Z M-2 6V10H2V6Z')
+const incoming = new Path2D('M0 -10L13 4L0 0L-13 4Z')
 const shard = new Path2D('M-8 -4L1 -9L9 -5L7 4L-2 9L-9 5Z M-5 -2V3L0 5L5 2V-3L0 -5Z')
 const builds = [['B','Wall','5',77],['T','Sentry','10',95],['E','Axe','',57],['V','Shoulder','',96]]
 
@@ -43,9 +44,15 @@ export function createHud(canvas,sim,ground,map,cards) {
   const tier=[0,0,0]
   const ctx=canvas.getContext('2d')
   const p=sim.player
-  let W,H,scale,hit=0,kill=false,message='',ttl=0,damage=0,bearing=0
+  let W,H,scale,shade,wound,hit=0,kill=false,message='',ttl=0,damage=0,bearing=0
   const numbers=Array.from({length:16},()=>({life:0,pos:new Vector3()}))
   let next=0
+  function vignette(edge) {
+    const field=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.32,W/2,H/2,Math.hypot(W,H)*.53)
+    field.addColorStop(0,'#10193000')
+    field.addColorStop(1,edge)
+    return field
+  }
   function resize() {
     const ratio=Math.min(devicePixelRatio,2)
     canvas.width=Math.round(innerWidth*ratio)
@@ -54,6 +61,8 @@ export function createHud(canvas,sim,ground,map,cards) {
     W=innerWidth/scale
     H=innerHeight/scale
     ctx.setTransform(scale*ratio,0,0,scale*ratio,0,0)
+    shade=vignette('#0817315c')
+    wound=vignette('#ff172686')
   }
   resize()
   addEventListener('resize',resize)
@@ -141,6 +150,7 @@ export function createHud(canvas,sim,ground,map,cards) {
     ctx.fillStyle=yellow
     for (const w of sim.walls) if (w.active) ctx.fillRect(w.x-w.width/2,w.z-w.depth/2,w.width,w.depth)
     for (const d of sim.drops) if (d.active) dot(d.x,d.z,.75,mint)
+    for (const s of sim.spores) if (s.active) dot(s.x,s.z,.88,yellow)
     for (const e of sim.enemies) if (e.hp) {
       const dx=e.x-p.x,dz=e.z-p.z
       const k=Math.min(1,25/Math.hypot(dx,dz))
@@ -167,6 +177,30 @@ export function createHud(canvas,sim,ground,map,cards) {
     ctx.beginPath()
     ctx.moveTo(x,y-10);ctx.lineTo(x+7,y+7);ctx.lineTo(x,y+4);ctx.lineTo(x-7,y+7)
     ctx.fill()
+  }
+  // Warn about the nearest off-screen lob. Its bearing stays relative
+  // to the player even when the camera is pressed against a wall.
+  function warn(input,camera) {
+    let closest=Infinity, angle=0
+    for(const s of sim.spores) if(s.active){
+      const x=s.x-p.x, z=s.z-p.z, y=s.y-p.y-1
+      const d=x*x+y*y+z*z
+      if(d>=closest) continue
+      point.set(s.x,s.y,s.z).project(camera)
+      if(point.z>=-1 && point.z<=1 && Math.abs(point.x)<.98 && Math.abs(point.y)<.96) continue
+      closest=d
+      angle=Math.atan2(x,-z)+input.yaw
+    }
+    if(closest===Infinity) return
+    ctx.save()
+    ctx.translate(W/2,H/2)
+    ctx.rotate(angle)
+    ctx.translate(0,-112)
+    ctx.lineWidth=4
+    ctx.strokeStyle=navy
+    ctx.stroke(incoming)
+    glyph(incoming,0,0,closest<16?'#ff6046':yellow)
+    ctx.restore()
   }
   function reticle(input,dt) {
     ctx.save()
@@ -211,11 +245,9 @@ export function createHud(canvas,sim,ground,map,cards) {
     const small=W<820
     const gap=small?16:34
     ctx.save()
-    const vignette=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.32,W/2,H/2,Math.hypot(W,H)*.53)
-    vignette.addColorStop(0,'#10193000')
-    vignette.addColorStop(1,damage>.25?'#ff172686':'#0817315c')
-    ctx.fillStyle=vignette
+    ctx.fillStyle=damage>.25?wound:shade
     ctx.fillRect(0,0,W,H)
+    warn(input,camera)
     reticle(input,dt)
     fade(gap,26,190,42,'#08172bf5','#0f2544c2')
     panel(gap,26,42,42,yellow)

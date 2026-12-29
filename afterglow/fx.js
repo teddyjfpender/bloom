@@ -87,11 +87,18 @@ function put(batch, color) {
   if (color !== undefined) batch.setColorAt(batch.count, dye.setHex(color))
   batch.setMatrixAt(batch.count++,temp.matrix)
 }
-function upload(batch) {
+function stream(attribute, count) {
+  // Instances are packed at the head. A short burst shouldn't upload
+  // every inactive matrix and color in the particle pool.
+  attribute.clearUpdateRanges()
+  attribute.addUpdateRange(0,count*attribute.itemSize)
+  attribute.needsUpdate=true
+}
+export function uploadInstances(batch) {
   batch.visible = batch.count > 0
   if (batch.visible) {
-    batch.instanceMatrix.needsUpdate = true
-    if (batch.instanceColor) batch.instanceColor.needsUpdate = true
+    stream(batch.instanceMatrix,batch.count)
+    if (batch.instanceColor) stream(batch.instanceColor,batch.count)
   }
 }
 
@@ -319,7 +326,7 @@ export function effects(scene, kit, hero, sim, cover) {
     contact(p.x,p.z,h,1.52)
     for (const e of sim.enemies) if (e.active) contact(e.x,e.z,0,e.kind===2?2.45:1.72)
     for (const d of sim.drops) if (d.active) contact(d.x,d.z,0,.92)
-    upload(contacts)
+    uploadInstances(contacts)
     for (const m of items) m.count=0
     for (const d of sim.drops) if (d.active) {
       temp.position.set(d.x,.5+Math.sin(time*3+d.x)*.085,d.z)
@@ -338,7 +345,7 @@ export function effects(scene, kit, hero, sim, cover) {
       }
       put(items[4+w.kind])
     }
-    for (const m of items) upload(m)
+    for (const m of items) uploadInstances(m)
     temp.rotation.set(0,0,0)
     spores.count=0
     for(const s of sim.spores) if(s.active) {
@@ -347,7 +354,7 @@ export function effects(scene, kit, hero, sim, cover) {
       put(spores)
       if(dt>0) spray(s,1,0xff574a,1.1)
     }
-    upload(spores)
+    uploadInstances(spores)
     for (const part of parts) if (part.life>0) {
       temp.position.copy(part.pos)
       const length=part.vel.length()
@@ -360,7 +367,7 @@ export function effects(scene, kit, hero, sim, cover) {
       part.life-=dt
       if (part.pos.y<0) part.life=0
     }
-    upload(sparks)
+    uploadInstances(sparks)
     for (const r of lines) if (r.life>0) {
       dir.subVectors(r.b,r.a)
       const fraction=Math.min(1,r.life/.055)
@@ -370,7 +377,7 @@ export function effects(scene, kit, hero, sim, cover) {
       put(rays,r.color)
       r.life-=dt
     }
-    upload(rays)
+    uploadInstances(rays)
     flame.intensity *= Math.exp(-dt*32)
     shock.visible = shockAge < .43
     shock.scale.setScalar(.4+7*(1-Math.pow(1-Math.min(1,shockAge/.43),2)))
@@ -387,5 +394,7 @@ export function effects(scene, kit, hero, sim, cover) {
   // changes the shader variant even if the material was already visited.
   sparks.setColorAt(0,dye)
   rays.setColorAt(0,dye)
+  sparks.instanceColor.setUsage(T.DynamicDrawUsage)
+  rays.instanceColor.setUsage(T.DynamicDrawUsage)
   return { event, update, reset }
 }
