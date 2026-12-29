@@ -1,7 +1,7 @@
 import { createView, shoulderCamera, colorPipeline } from './render.js'
 import { createArena, cover } from './arena.js'
 import { createHero, createEnemy } from './actors.js'
-import { buildAssets } from './studio/assets.js'
+import { buildAssets,bakeStation } from './studio/assets.js'
 import { createSim } from './sim/sim.js'
 import { controls } from './input.js'
 import { createHud } from './hud.js'
@@ -37,6 +37,9 @@ async function run() {
   const view=createView(canvas,kit)
   const { scene, camera }=view
   const arena=createArena(scene,kit)
+  const chart=bakeStation(scene)
+  view.freeze()
+  view.uniforms.transport.value=await chart
   const hero=createHero()
   hero.pack.add(kit.pack)
   scene.add(hero.root)
@@ -55,11 +58,12 @@ async function run() {
     free[kind].push(rig)
   }
   const fx=effects(scene,kit,hero,sim,cover)
-  const grading=colorPipeline(kit)
+  const grading=colorPipeline(kit,view.uniforms)
   scene.traverse(grading.bind)
   const hud=createHud(el('hud'),sim,cover)
   const input=controls(canvas,pause,playing)
   const keys=input.state
+  const repair=document.querySelector('[data-key="KeyG"]')
   const p=sim.player
   const pose={}, prev={}
   let boom=shoulderCamera(camera,cover)
@@ -183,7 +187,8 @@ async function run() {
     cast(dt,alpha,intro)
     arena.update(time)
     grading.wind.value=time
-    fx.update(dt,time)
+    fx.update(dt,time,keys.preview)
+    if (keys.coarse) repair.hidden=!sim.repair?.active
     view.render(time,elapsed,playing(),p.wave)
     if (!intro) {
       frames++

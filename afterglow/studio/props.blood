@@ -17,7 +17,7 @@ pub struct Packet {
     vertices: u32
     indices: u32
     data: [f32; 196608]
-    triangles: [u32; 98304]
+    triangles: [u32; 294912]
 }
 
 // Position, normal, packed sRGB and shading. JS splits these once, then
@@ -215,7 +215,7 @@ priv fn radiance(x: f32) -> u32 {
 }
 
 priv fn atmosphere(mut out: Packet) {
-    let sky = bake_physical_sky(384, 192, PhysicalSkyOptions {
+    let sky = bake_physical_sky(768, 384, PhysicalSkyOptions {
         sun_dir: .Some(v3(-0.49, 0.46, -1.0))
         turbidity: 2.35
         ozone_density: 1.65
@@ -224,7 +224,7 @@ priv fn atmosphere(mut out: Packet) {
             coverage: 0.55, density: 1.26, scale: 1.38, cirrus: 0.64, seed: 524
         }
     })
-    for i in 0..73728 {
+    for i in 0..294912 {
         out.triangles[i] = radiance(sky.r[i]) | (radiance(sky.g[i])<<8) |
             (radiance(sky.b[i])<<16) | 0xff000000
     }

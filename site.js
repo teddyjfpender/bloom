@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('.', import.meta.url))
 const classic = ['index.html', 'card.png', 'bloom.png', 'doom.wasm', 'doom.blood', 'doom1.wad']
 const game = [
-  'index.html', 'game.css', 'game.js', 'input.js', 'render.js', 'hud.js', 'fx.js',
+  'index.html', 'game.css', 'game.js', 'input.js', 'optics.js', 'daylight.js', 'render.js', 'hud.js', 'fx.js',
   'arena.js', 'actors.js', 'sim/sim.js', 'sim/sim.wasm', 'studio/generate.js',
   'studio/assets.js', 'studio/worker.js', 'studio/studio.wasm', 'studio/BLOODSHOT-LICENSE.txt',
 ]
@@ -17,7 +17,6 @@ export const files = new Map([
   ['/three/three.module.js', 'node_modules/three/build/three.module.js'],
   ['/three/three.core.js', 'node_modules/three/build/three.core.js'],
   ['/three/LICENSE', 'node_modules/three/LICENSE'],
-  ['/three/geometries/RoundedBoxGeometry.js', 'node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js'],
 ])
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const [url, source] of files) {

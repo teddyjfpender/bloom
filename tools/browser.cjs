@@ -109,7 +109,20 @@ async function main() {
     console.log(JSON.stringify({driver,quality,width,height,count,first:results[0],p50_p95_p99:stats},null,2))
     assert.ok(results.every(r=>r.error===0&&r.calls>10&&r.triangles>5000))
     assert.deepEqual(errors,[])
-    for(const key of ['v','3','t','x','e','q']){
+    // Hold to preview both holograms, cancel the wall with aim and
+    // place the sentry by releasing the key. Exercise the repair action.
+    await page.keyboard.down('b')
+    const preview=await step()
+    assert.equal(preview.error,0)
+    await page.keyboard.down('z')
+    await page.keyboard.up('b')
+    await step()
+    await page.keyboard.up('z')
+    await page.keyboard.down('t')
+    await step()
+    await page.keyboard.up('t')
+    await step()
+    for(const key of ['v','3','g','x','e','q']){
       await page.keyboard.press(key)
       await step()
     }

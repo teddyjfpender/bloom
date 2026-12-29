@@ -28,7 +28,7 @@ export function unpack(packet) {
   const grade = new T.Data3DTexture(packet.grade, 32, 32, 32)
   grade.magFilter = grade.minFilter = T.LinearFilter
   grade.needsUpdate = true
-  const sky = new T.DataTexture(packet.sky, 384, 192)
+  const sky = new T.DataTexture(packet.sky, 768, 384)
   sky.wrapS = T.RepeatWrapping
   sky.magFilter = T.LinearFilter
   sky.minFilter = T.LinearMipmapLinearFilter
@@ -68,7 +68,7 @@ export function collectTriangles(scene) {
   const meshes = []
   let count = 0
   scene.traverseVisible(o => {
-    if (!o.isMesh || !o.castShadow || o.isInstancedMesh || o.isSkinnedMesh) return
+    if (!o.isMesh || o.material.alphaTest || !o.castShadow || o.isInstancedMesh || o.isSkinnedMesh) return
     count += o.geometry.index?.count ?? o.geometry.attributes.position.count
     meshes.push(o)
   })

@@ -51,14 +51,14 @@ import { gather } from '../studio/generate.js'
 
 test('sky is HDR, with a bright lobe towards the same key as the shadow pass',async()=>{
   const {sky}=await generate(code)
-  assert.equal(sky.length,384*192*4)
+  assert.equal(sky.length,768*384*4)
   // Bloodshot longitude increases from +Z towards -X.
   const yaw = Math.atan2(-.49,-1)
-  const cx = Math.floor((.5-yaw/(Math.PI*2))*384)
-  const cy = Math.floor(Math.atan2(Math.hypot(.49,1),.46)/Math.PI*192)
-  const at = x => sky[(cy*384+x)*4]
-  assert.ok(at(cx)>at((cx+192)%384))
-  const peak = Math.max(...Array.from({length:17},(_,i)=>at(cx+i-8)))
+  const cx = Math.floor((.5-yaw/(Math.PI*2))*768)
+  const cy = Math.floor(Math.atan2(Math.hypot(.49,1),.46)/Math.PI*384)
+  const at = x => sky[(cy*768+x)*4]
+  assert.ok(at(cx)>at((cx+384)%768))
+  const peak = Math.max(...Array.from({length:33},(_,i)=>at(cx+i-16)))
   assert.ok(8*(peak/255)**2>1)
 })
 

@@ -1,6 +1,6 @@
 // This module can run in a worker or in Node for asset validation.
 export const names = ['flower', 'vent', 'pack', 'turret', 'barrier', 'ammo', 'health', 'shield', 'scrap']
-const words = 196608, indexCapacity = 98304
+const words = 196608, indexCapacity = 294912
 const bytes = (2 + words + indexCapacity) * 4
 
 export async function generate(code) {
@@ -28,7 +28,7 @@ export async function generate(code) {
   e.produce(base, names.length + 1)
   outputs.grade = new Uint8Array(e.memory.buffer, indexStart, 32 ** 3 * 4).slice()
   e.produce(base, 11)
-  outputs.sky = new Uint8Array(e.memory.buffer, indexStart, 384 * 192 * 4).slice()
+  outputs.sky = new Uint8Array(e.memory.buffer, indexStart, 768 * 384 * 4).slice()
   e.blood_free(base, bytes)
   return outputs
 }
