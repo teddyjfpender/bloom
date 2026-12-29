@@ -15,15 +15,22 @@ const server = spawn(process.execPath,[join(__dirname,'../serve.js')],{
 })
 
 async function startRun(page) {
-  return page.evaluate(mode=>{
+  return page.evaluate(({mode,weather,silent})=>{
     const gl=document.querySelector('#world').getContext('webgl2')
     const ext=gl.getExtension('WEBGL_debug_renderer_info')
     const quality=document.querySelector('#quality')
     quality.value=mode
     quality.dispatchEvent(new Event('change'))
+    const sky=document.querySelector('#weather')
+    if (weather) {
+      sky.value=weather
+      if(!sky.value) throw Error('Invalid weather')
+      sky.dispatchEvent(new Event('change'))
+    }
+    if(silent) document.querySelector('#audio').click()
     document.querySelector('#start').click()
     return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
-  },quality)
+  },{mode:quality,weather:env.WEATHER,silent:!!(env.SEQUENCE_DIR||env.FRAME_OUT)})
 }
 
 async function main() {
@@ -37,8 +44,8 @@ async function main() {
   try {
     const page = await browser.newPage({viewport:{width,height},hasTouch:touch,isMobile:touch})
     const errors=[]
-    page.on('pageerror',e=>errors.push(e.message))
-    page.on('console',m=>{if (m.type()==='error') errors.push(m.text())})
+    page.on('pageerror',e=>{console.error(e);errors.push(e.message)})
+    page.on('console',m=>{if (m.type()==='error') { console.error(m.text()); errors.push(m.text()) }})
     page.on('response',r=>{if (r.status()>=400) errors.push(r.url())})
     if (env.LIVE==='1') {
       // The browser owns the frame clock. No forced GPU readback, WebGL
@@ -79,7 +86,7 @@ async function main() {
     // Control the clock only in the test page. The renderer, worker, input,
     // Wasm, shaders, HUD and asset requests all run unmodified.
     await page.addInitScript(()=>{
-      let callbacks=new Map(), id=0, time=0, calls=0, triangles=0
+      let callbacks=new Map(), id=0, time=0, calls=0, triangles=0, lines=0
       window.resetTime=()=>{time=0}
       window.requestAnimationFrame=cb=>{ callbacks.set(++id,cb);return id }
       window.cancelAnimationFrame=key=>callbacks.delete(key)
@@ -89,9 +96,22 @@ async function main() {
         proto[name]=function(...args) {
           calls++
           const indexed=name.startsWith('drawElements')
+          if(args[0]===this.LINES) lines+=args[indexed?1:2]/2
           if(args[0]===this.TRIANGLES) triangles+=args[indexed?1:2]/3*(name.endsWith('Instanced')?args.at(-1):1)
           return draw.apply(this,args)
         }
+      }
+      // Dispatch each scripted input in the same callback as its captured
+      // frame. The interactive smoke test below still uses Playwright keys.
+      window.sampleFrame=(keys,hz,capture=true)=>{
+        for(const key of keys) {
+          const name=key.replace(/^[+-]/,'')
+          const code = name==='Shift' ? 'ShiftLeft' : name.startsWith('Arrow') ? name :
+            /^[0-9]$/.test(name) ? 'Digit'+name : 'Key'+name.toUpperCase()
+          if(key[0]!=='-') window.dispatchEvent(new KeyboardEvent('keydown',{code}))
+          if(key[0]!=='+') window.dispatchEvent(new KeyboardEvent('keyup',{code}))
+        }
+        return window.renderStep(capture,hz)
       }
       const pixel = new Uint8Array(4)
       window.renderStep = (capture=false,hz=60) => {
@@ -99,7 +119,7 @@ async function main() {
         const gl=game.getContext('webgl2')
         const run=callbacks
         callbacks=new Map()
-        calls=triangles=0
+        calls=triangles=lines=0
         time=(time || performance.now())+1000/hz
         const start=performance.now()
         run.forEach(cb=>cb(time))
@@ -116,19 +136,30 @@ async function main() {
           ctx.drawImage(document.querySelector('#hud'),0,0,output.width,output.height)
           return output.toDataURL('image/webp',.91).split(',')[1]
         }
-        return {ms,submit,calls,triangles,w:game.width,h:game.height,error:gl.getError()}
+        return {ms,submit,calls,triangles,lines,w:game.width,h:game.height,error:gl.getError()}
       }
     })
     await page.goto(url.href)
     await page.waitForFunction(()=>document.body.dataset.view==='intro',null,{polling:100,timeout:60000})
     const driver=await startRun(page)
     console.log(driver)
-    const step=()=>page.evaluate(()=>window.renderStep())
+    const step=async()=>{
+      const res=await page.evaluate(()=>window.renderStep())
+      if(env.LOG_STEPS) console.log(res)
+      return res
+    }
     if (env.SEQUENCE_DIR) {
       // Record a reproducible 20 fps game-clock sequence. The encoder
       // consumes these frames offline. Never use capture mode to time FPS.
       mkdirSync(env.SEQUENCE_DIR,{recursive:true})
-      const actions = new Map([
+      const vault=[
+        [0,['+f']], [5,['+z']], [14,['-z','-f']], [15,['+b']], [22,['-b','+w']],
+        [29,['-w','h']], [36,['3']], [39,['+f']], [47,['-f','+d']],
+        [55,['-d','q']], [60,['2','+a']], [66,['-a','+f']], [71,['-f','e']],
+        [78,['+d','x']], [82,['-d','+ArrowLeft']], [86,['-ArrowLeft','+f']],
+        [97,['-f','+w','+Shift']], [104,['+c']], [109,['-w','-Shift','-c']]
+      ]
+      const actions = new Map(env.VAULT==='1'?vault:[
         [0,['+f']], [5,['+z']], [15,['-z','-f','+d']], [23,['-d','+t']],
         [32,['-t','+a']], [41,['-a','3']], [46,['+f']], [53,['+w','+Shift']],
         [59,['-f','+c']], [66,['-c','-Shift','-w','q']], [71,['+a','x']],
@@ -139,16 +170,11 @@ async function main() {
       const length=Number(env.SEQUENCE_FRAMES || 112)
       assert.ok(Number.isInteger(length) && length>=1 && length<=112)
       for(let i=0;i<length;i++){
-        for(const key of actions.get(i)||[]){
-          if(key[0]==='+') await page.keyboard.down(key.slice(1))
-          else if(key[0]==='-') await page.keyboard.up(key.slice(1))
-          else await page.keyboard.press(key)
-        }
         let timer
         const timeout=new Promise((_,reject)=>{
           timer=setTimeout(()=>reject(Error('Browser stalled at capture frame '+i)),60000)
         })
-        const data=await Promise.race([page.evaluate(()=>window.renderStep(true,20)),timeout])
+        const data=await Promise.race([page.evaluate(keys=>window.sampleFrame(keys,20),actions.get(i)||[]),timeout])
           .finally(()=>clearTimeout(timer))
         writeFileSync(join(env.SEQUENCE_DIR,String(i).padStart(3,'0')+'.webp'), Buffer.from(data,'base64'))
         assert.deepEqual(errors,[])
@@ -156,14 +182,14 @@ async function main() {
       return
     }
     if (env.FRAME_OUT) {
-      await step()
-      if(env.BUILD_SHOT==='1'){
-        await page.keyboard.press('t')
-        await page.keyboard.down('a')
-        for(let i=0;i<5;i++) await page.evaluate(()=>window.renderStep(false,12))
-        await page.keyboard.up('a')
-      } else await page.keyboard.down('f')
-      const frame=await page.evaluate(()=>window.renderStep(true))
+      const frame=await page.evaluate(build=>{
+        window.renderStep()
+        if(build){
+          window.sampleFrame(['t','+a'],12,false)
+          for(let i=1;i<5;i++) window.renderStep(false,12)
+        }
+        return window.sampleFrame(build?['-a']:['+f'],60)
+      },env.BUILD_SHOT==='1')
       writeFileSync(env.FRAME_OUT,Buffer.from(frame,'base64'))
       assert.deepEqual(errors,[])
       return
@@ -204,6 +230,34 @@ async function main() {
     }
     await page.keyboard.press('p')
     assert.equal(await page.locator('body').getAttribute('data-view'),'pause')
+    // Exercise both directions of the history buffer transition while
+    // paused. A weather change should redraw the stationary scene.
+    const switched=await page.evaluate(()=>{
+      function select(id,value){
+        const picker=document.getElementById(id)
+        picker.value=value
+        picker.dispatchEvent(new Event('change'))
+      }
+      const weather=document.querySelector('#weather').value
+      const quality=document.querySelector('#quality').value
+      select('quality','high')
+      const high=window.renderStep()
+      select('weather',weather==='clear'?'squall':'clear')
+      const changed=window.renderStep()
+      select('quality','fast')
+      const fast=window.renderStep()
+      select('quality','high')
+      const again=window.renderStep()
+      select('weather',weather)
+      select('quality',quality)
+      return {high,changed,fast,again}
+    })
+    assert.ok(Object.values(switched).every(r=>!r.error && r.calls>10))
+    assert.ok(switched.fast.w<switched.high.w && switched.fast.h<switched.high.h)
+    assert.equal(switched.again.w,switched.high.w)
+    assert.equal(switched.again.h,switched.high.h)
+    assert.equal(Math.abs(switched.high.lines-switched.changed.lines),2800)
+    assert.equal(switched.fast.lines,switched.changed.lines?1050:0)
     await page.evaluate(()=>[document.querySelector('#restart').click(),window.resetTime()])
     assert.equal(await page.locator('body').getAttribute('data-view'),'play')
     await step()
