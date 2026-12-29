@@ -25,7 +25,7 @@ test('snapshot ABI uses 32-bit words, fits the reserved page and requires no imp
   }
   assert.deepEqual([words.Input, words.Player, words.Enemy, words.Drop,
     words.Wall, words.Event, words.Box, words.Placement, words.Repair, words.Spore, words.Climb],
-    [12,35,14,4,10,15,5,8,4,8,13])
+    [12,35,16,4,10,15,5,8,4,8,13])
   assert.ok(words.State > 9000 && words.State * 4 <= 65536)
 })
 
@@ -316,6 +316,161 @@ test('dash commits to a direction for 12 ticks, collides with cover and recovers
   const wall = await battle([[0,10,2,.1,4]])
   ticks(wall, 20, { dash:true })
   assert.ok(wall.player.z > 10.37 && wall.player.z < 11)
+})
+
+test('a dash or slide hits the exact barricade face and permits a directed kick for twelve ticks', async () => {
+  for(const slide of [false,true]){
+    const s=await battle([]),p=s.player
+    s.step({build:true})
+    const wall=s.walls[0], face=wall.z+wall.depth/2
+    const input=slide?{forward:1,sprint:true,crouch:true}:{dash:true}
+    for(let i=0;i<20 && !event(s,'bump');i++) s.step(input)
+    const bump=event(s,'bump')
+    assert.ok(bump.value>8 && p.brace===1 && p.canKick)
+    assert.deepEqual([bump.wall,bump.nx,bump.nz],[0,0,1])
+    near(bump.z,face)
+    near(p.z,face+.3302)
+    assert.equal(p.dash+p.slide,0)
+    ticks(s,11)
+    assert.ok(p.canKick)
+    s.step({jump:true,strafe:-1})
+    assert.ok(event(s,'kick') && p.air && !p.canKick && !p.brace)
+    assert.ok(p.vz>9 && p.vy>8 && p.vx < -5.9 && p.kick===1)
+    assert.equal(event(s,'kick').wall,0)
+    ticks(s,60,{jump:true})
+    assert.ok(!p.air && !p.kick)
+  }
+})
+
+test('oblique sweeps transfer unspent travel along a face and resolve a second wall',async()=>{
+  const a=[0,11,12,.005,4], b=[2,12,.005,8,4]
+  for(const boxes of [[a],[a,b],[b,a]]){
+    const s=await battle(boxes),p=s.player
+    s.step({forward:1,strafe:1,dash:true})
+    ticks(s,11)
+    near(p.z,11.3327)
+    near(p.x,boxes.length===1?4.2/Math.sqrt(2):1.6673)
+    assert.equal(p.vz,0)
+    if(boxes.length>1) assert.equal(p.vx,0)
+  }
+})
+
+test('a fresh jump kicks off an airborne wall once, never a boundary or a held jump',async()=>{
+  const box=[0,9.5,3,3,5.5]
+  const s=await battle([box]),p=s.player
+  ticks(s,18,{forward:1,jump:true})
+  assert.ok(p.canKick && !p.kick)
+  s.step({forward:1})
+  s.step({forward:1,jump:true})
+  assert.ok(event(s,'kick') && p.vz>9 && p.y>1.8)
+  let apex=p.y
+  for(let i=0;i<70 && p.air;i++){
+    s.step({forward:1,jump:i===52})
+    assert.ok(!event(s,'kick') && !p.canKick && !p.mantle)
+    apex=Math.max(apex,p.y)
+  }
+  assert.ok(apex>3.3 && apex<3.5 && !p.air)
+  const edge=await battle([])
+  ticks(edge,140,{forward:-1})
+  ticks(edge,25,{forward:-1,jump:true})
+  assert.ok(edge.player.z===24 && edge.player.vz===0 && !edge.player.canKick)
+})
+
+test('dash and slide ram each body once, and its stagger keeps going after we pass',async()=>{
+  for(const dash of [false,true]){
+    const s=await battle([]),e=s.enemies[0]
+    ticks(s,53,{forward:1,sprint:true})
+    let count=0, x=0
+    for(let i=0;i<30;i++){
+      s.step({forward:1,sprint:true,dash:dash && i===0,crouch:!dash && i===0})
+      for(const hit of s.events) if(hit.type==='ram'){
+        assert.equal(hit.value,dash?60:38)
+        near(Math.hypot(hit.nx,hit.nz),1)
+        assert.ok(e.stagger>.9 && e.hp===84-hit.value && e.attack===0)
+        x=e.x
+        count++
+      }
+    }
+    assert.ok(count===1 && s.player.z<e.z && e.x>x+.7)
+  }
+})
+
+test('a dash cannot strike an infected through a thin wall',async()=>{
+  // At this narrow partition the two footprints can be closer than ram reach.
+  const s=await battle([[0,5,52,.005,3]])
+  ticks(s,68,{forward:1})
+  ticks(s,155)
+  const e=s.enemies[0],p=s.player
+  assert.ok(Math.hypot(e.x-p.x,e.z-p.z)>.78)
+  for(let i=0;i<20;i++){
+    s.step({dash:i===0,forward:1})
+    if(i===0) assert.ok(event(s,'bump') && Math.hypot(e.x-p.x,e.z-p.z)<.78)
+    assert.ok(!event(s,'ram') && p.z>5.33)
+  }
+  assert.ok(s.enemies.every(e=>!e.active || e.hp===84))
+})
+
+test('wall kick chains into a single diving strike and consumes the held melee until released',async()=>{
+  const s=await battle([]),p=s.player
+  s.step({build:true})
+  s.step({dash:true})
+  ticks(s,10)
+  assert.equal(p.canKick,true)
+  s.step({jump:true})
+  ticks(s,16)
+  assert.ok(p.canDive && p.kick>0)
+  let dives=0,slams=0
+  for(let i=0;i<50;i++){
+    s.step({melee:true})
+    if(event(s,'dive')){
+      dives++
+      assert.ok(p.dive>0 && p.kick===0 && p.dash===0 && !p.canDive)
+    }
+    if(event(s,'slam')){
+      slams++
+      assert.ok(event(s,'land') && p.slam===1 && p.dive===0)
+      assert.equal(event(s,'slam').value,4)
+      assert.equal(p.y,0)
+    }
+    assert.ok(!event(s,'slash') && p.melee===0)
+  }
+  assert.ok(dives===1 && slams===1 && p.slam===0 && p.ammo===30)
+  s.step()
+  ticks(s,8,{melee:true})
+  assert.ok(event(s,'slash'))
+})
+
+test('the ground strike hits exposed enemies with falloff and cover blocks it',async()=>{
+  for(const covered of [true,false]){
+    const s=await battle(covered?[[0,3,10,.05,2.7]]:[])
+    for(let i=0;i<=80;i++){
+      s.step({forward:1,sprint:true,jump:i===47,melee:i===67,fire:i>=67})
+      assert.ok(!event(s,'shot'))
+    }
+    const e=s.enemies[0],p=s.player
+    const hits=s.events.filter(e=>e.type==='hit')
+    assert.ok(event(s,'slam') && Math.hypot(p.x-e.x,p.z-e.z)<4)
+    if(covered) assert.ok(hits.length===0 && e.hp===84)
+    else {
+      assert.ok(hits.length>=2 && hits[0].value>hits[1].value)
+      assert.ok(!e.hp && event(s,'kill') && p.scrap===12)
+    }
+  }
+})
+
+test('a dive can be cancelled by dashing and contacts a raised platform at its actual top',async()=>{
+  for(const cancel of [true,false]){
+    const s=await battle([[0,9,6,3,1.35]]),p=s.player
+    ticks(s,20,{jump:true,forward:1})
+    assert.ok(p.canDive)
+    s.step({melee:true})
+    assert.ok(event(s,'dive'))
+    s.step({dash:cancel,strafe:cancel?1:0})
+    if(cancel) assert.ok(!p.dive && event(s,'dash'))
+    for(let i=0;i<60 && p.air;i++) s.step()
+    assert.equal(!!event(s,'slam'),!cancel)
+    if(!cancel) near(p.y,1.35)
+  }
 })
 
 test('live reticle distinguishes the body, head and leg gap using the firing ray', async () => {

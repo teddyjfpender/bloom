@@ -1,14 +1,15 @@
 // Shared 32-bit words in the @repr(C) prefix of State. The ABI test checks
 // offsets against the Blood declarations, including struct and array strides.
-const PLAYER = 12, ENEMY = PLAYER + 35, DROP = ENEMY + 32 * 14
+const PLAYER = 12, ENEMY = PLAYER + 35, ENEMY_WORDS = 16, DROP = ENEMY + 32 * ENEMY_WORDS
 const WALL = DROP + 32 * 4, COUNT = WALL + 12 * 10
 const EVENT_WORDS = 15, COVER = COUNT + 1 + 128 * EVENT_WORDS
 const PROGRESS = COVER + 1 + 64 * 5
 const PREVIEWS = PROGRESS + 11, REPAIR = PREVIEWS + 2 * 8
 const TRAVERSAL = REPAIR + 4, SPORE = TRAVERSAL + 6, LIP = SPORE + 32 * 8
+const PARKOUR = LIP + 3
 const tags = ['', 'shot', 'hit', 'crit', 'kill', 'hurt', 'pickup', 'build',
   'break', 'blocked', 'wave', 'reload', 'spawn', 'pulse', 'upgrade', 'slash', 'dash', 'pierce', 'repair',
-  'jump', 'land', 'mantle', 'spore', 'burst', 'dent']
+  'jump', 'land', 'mantle', 'spore', 'burst', 'dent', 'bump', 'kick', 'dive', 'slam', 'ram']
 const slots = n => Array.from({ length: n }, () => ({}))
 const idle = {}
 
@@ -86,6 +87,14 @@ export async function createSim(cover = [], bytes) {
     p.gripX = f[LIP]
     p.gripY = f[LIP+1]
     p.gripZ = f[LIP+2]
+    p.wallX = f[PARKOUR]
+    p.wallZ = f[PARKOUR+1]
+    p.brace = u[PARKOUR+2]/12
+    p.kick = u[PARKOUR+3]/22
+    p.canKick = !!u[PARKOUR+4]
+    p.dive = Math.min(1,Math.max(0,u[PARKOUR+5]-1)/10)
+    p.slam = u[PARKOUR+6]/16
+    p.canDive = !!u[PARKOUR+7]
     for (let j = 0; j < spores.length; j++) {
       const spore = spores[j], a = SPORE + j*8
       spore.active = u[a+7] > 0
@@ -95,7 +104,7 @@ export async function createSim(cover = [], bytes) {
       spore.kind = u[a+6]
     }
     for (let j = 0; j < enemies.length; j++) {
-      const e = enemies[j], d = drops[j], a = ENEMY + j*14, b = DROP + j*4
+      const e = enemies[j], d = drops[j], a = ENEMY + j*ENEMY_WORDS, b = DROP + j*4
       e.x = f[a]
       e.z = f[a+1]
       e.speed = f[a+4]
@@ -103,6 +112,7 @@ export async function createSim(cover = [], bytes) {
       e.ranged = e.attack > 0 && u[a+11] === 65533
       e.hit = f[a+6]
       e.death = f[a+7]
+      e.stagger = f[a+15]
       e.kind = u[a+8]
       e.hp = u[a+9]
       e.active = e.hp > 0 || e.death > 0
