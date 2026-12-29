@@ -25,12 +25,19 @@ Open [localhost](http://127.0.0.1:47935/). Choose **Play solo**. If pointer capt
 | Reload, upgrade equipped weapon | R, U |
 | Swing rescue axe or salvage a nearby build | E |
 | Pulse within seven metres | Q |
-| Place wall or sentry | B or T |
+| Preview wall or sentry | Hold B or T, release to place or aim to cancel |
+| Repair a damaged defense | Aim within 4.5 m and press G |
 | Pause, performance counter | P or Esc, F3 |
 
-Eliminations give two scrap each. Walk over supplies to collect them. A wall costs five scrap, a sentry ten, and a weapon upgrade eight. Each weapon has three upgrades worth 25% of base damage each. Dismantling returns scrap according to remaining durability. Use the six-second break between waves to reload and reposition.
+Aim at an infected head to interrupt a lunge. Precision eliminations within four seconds build a bonus up to ×5. A plasma shot can pass through three enemies. The reticle shows distance while aiming and warns when the muzzle is obstructed.
+
+Eliminations give two scrap each. Walk over supplies to collect them. A wall costs five scrap, a sentry ten, and a weapon upgrade eight. Each weapon has three upgrades worth 25% of base damage each. Damaged walls and sentries cost up to three and six scrap respectively to repair. Dismantling returns scrap according to remaining durability. Use the six-second break between waves to reload and reposition.
+
+High uses contact shading, reflected scenery on wet tiles and light shafts. Fast keeps the physically generated sky and character shadows at a lower render resolution. Auto adjusts resolution and switches paths when frame times change.
 
 Afterglow is an original solo survival mode on one map. It has no online multiplayer, account service, matchmaking, battle royale mode or freeform building editor. It uses no classic game data. The [classic player](http://127.0.0.1:47935/classic) and the original embed route `/play` still require your own shareware WAD.
+
+[View the sentry in combat](art/sentry.webp) · [Compare the previous lighting](https://github.com/teddyjfpender/bloom/blob/1f259ccd736f216a82af2d5337204c4fbb7c2518/art/afterglow.webp)
 
 ## Development
 
