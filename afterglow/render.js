@@ -2,6 +2,7 @@ import * as T from 'three'
 
 const { clamp, damp } = T.MathUtils
 
+import { createCarriage } from './studio/mount.js'
 import { optics } from './optics.js'
 import { skyDome, lighting, staticSun, squall } from './daylight.js'
 export { colorPipeline } from './daylight.js'
@@ -115,43 +116,82 @@ export function obstruction(p, delta, x, z, width, depth, height) {
   return near
 }
 
-export function shoulderCamera(camera, cover) {
-  const pivot = new T.Vector3(), arm = new T.Vector3(), direction = new T.Vector3()
-  let pull = 1, aim = 0, side = 1, height = 1.249
-  let landing=0, lift=0
-  function follow(p, input, walls, dt) {
-    aim = damp(aim, input.aim ? 1 : 0, 19, dt)
-    side = damp(side, input.side, 15, dt)
-    height = damp(height, 1.69 - p.crouch*.50 - p.slide*.28, 18, dt)
-    // Cushion hard landings and the pull over a ledge without detaching
-    // the combat ray from the centered reticle or crossing nearby cover.
-    if(dt>0){
-      landing=Math.max(landing*Math.exp(-dt*12),Math.min(.155,(p.landedSpeed||0)*.011))
-      const rise=clamp((p.vy||0)*.019,-.1,.18)
-      lift=damp(lift,rise,16,dt)
+export function shoulderCamera(camera,cover,code) {
+  const mount=createCarriage(code)
+  const previous=mount.pose.slice(), output=mount.pose.slice()
+  const pivot=new T.Vector3(), arm=new T.Vector3(), direction=new T.Vector3()
+  const lateral=new T.Vector3(), centered=new T.Vector3()
+  let pull=1, shoulder=1, visible=true, amount=1
+  function reset() {
+    pull=shoulder=1
+    visible=true
+    mount.reset()
+    previous.set(mount.pose)
+    output.set(mount.pose)
+  }
+
+  function sweep(walls, scale) {
+    arm.copy(centered).addScaledVector(lateral,scale)
+    let limit = arm.y<0 ? Math.min(1,(.14-pivot.y)/arm.y) : 1
+    for(const b of cover) limit=Math.min(limit,obstruction(pivot,arm,b[0],b[1],b[2],b[3],b[4]))
+    for(const w of walls) if(w.active) {
+      limit=Math.min(limit,obstruction(pivot,arm,w.x,w.z,w.width,w.depth,w.height))
     }
-    pivot.set(p.x,p.y+height-lift-landing,p.z)
-    const pitch = input.pitch + .014*p.recoil
-    camera.rotation.set(pitch, input.yaw, 0, 'YXZ')
+    return Math.max(0,limit)
+  }
+
+  function follow(p,input,walls,dt,alpha=1) {
+    // A render-only query may interpolate the carriage. It must never
+    // advance the impact clocks or filter the player's aim input.
+    if(dt>0) {
+      previous.set(mount.pose)
+      mount.step(p,input,dt,amount)
+    }
+    for(let i=0;i<output.length;i++) {
+      output[i]=previous[i]+alpha*(mount.pose[i]-previous[i])
+    }
+    const pitch=input.pitch+.014*p.recoil
+    camera.rotation.set(pitch,input.yaw,output[4]*Math.PI/180,'YXZ')
     direction.set(0,0,-1).applyQuaternion(camera.quaternion)
-    const portrait = Math.max(0, 1-camera.aspect)
-    const mantle=Math.sin(Math.PI*(p.mantle||0))
-    arm.set(side*(.72-.21*aim), .21-.16*aim, 2.32-1.01*aim+.32*p.sprint+portrait+.4*mantle).applyQuaternion(camera.quaternion)
-    let limit = arm.y < 0 ? Math.min(1, (.14-pivot.y)/arm.y) : 1
-    for (const b of cover) limit = Math.min(limit, obstruction(pivot, arm, ...b))
-    for (const w of walls) if (w.active) {
-      limit = Math.min(limit, obstruction(pivot, arm, w.x,w.z,w.width,w.depth,w.height))
+    const portrait=Math.max(0,1-camera.aspect)
+    pivot.set(p.x,p.y+output[1],p.z)
+    centered.set(0,output[2],output[3]+portrait).applyQuaternion(camera.quaternion)
+    lateral.set(output[0],0,0).applyQuaternion(camera.quaternion)
+
+    // When shoulder room is tight on just one side, slide toward the
+    // spine before sacrificing distance. Test the actual final arm too.
+    let limit=sweep(walls,1), target=1
+    if(limit<.995 && sweep(walls,0)>.998) {
+      let lo=0, hi=1
+      for(let i=0;i<5;i++) {
+        const middle=(lo+hi)*.5
+        if(sweep(walls,middle)>.998) lo=middle
+        else hi=middle
+      }
+      target=lo
     }
-    pull = Math.min(limit, damp(pull,limit,10,dt))
-    camera.position.copy(pivot).addScaledVector(arm,pull)
-    const fov = 57 - 17*aim + 5*p.sprint + 14*portrait + 6*Math.sin(Math.PI*(p.dash||0))
-    if (Math.abs(camera.fov - fov) > .005) {
-      camera.fov = fov
+    const next=Math.min(target,damp(shoulder,target,10,dt))
+    if(next<.9999 || limit<.995) limit=sweep(walls,next)
+    const distance=Math.min(limit,damp(pull,limit,10,dt))
+    if(dt>0) {
+      shoulder=next
+      pull=distance
+    }
+    camera.position.copy(pivot).addScaledVector(arm,distance)
+    const fov=output[5]+14*portrait
+    if(camera.fov!==fov) {
+      camera.fov=fov
       camera.updateProjectionMatrix()
     }
-    input.direction = direction
-    input.camera = camera.position
-    return pull * arm.length() > .78
+    input.direction=direction
+    input.camera=camera.position
+    // Hysteresis avoids flickering in and out of first person at a corner.
+    visible=distance*arm.length()>(visible ? .73 : .87)
+    return visible
   }
-  return { follow, get aim() { return aim } }
+  return {follow,reset,event:mount.event,
+    get aim(){return output[6]},
+    get shutter(){return amount===0?0:output[7]},
+    set amount(value){amount=clamp(value,0,1)}
+  }
 }

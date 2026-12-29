@@ -15,6 +15,7 @@ trap 'rm -rf "$out"' EXIT
 cp afterglow/studio/props.blood "$out"
 cp afterglow/studio/light.blood "$out"
 cp afterglow/studio/probes.blood "$out"
+cp afterglow/studio/mount.blood "$out"
 cp afterglow/studio/environment.blood "$out"
 cp afterglow/studio/package.blood "$out"
 
@@ -28,6 +29,8 @@ take() {
 {
   take geometry/mesh/transform3d '1,48p;64,184p'
   take scene/camera/viewfinder '6p'
+  take scene/camera/support '7,104p'
+  take scene/camera/crane3d '19,50p'
   take geometry/mesh/mesh3d '28,37p;202,$p'
   take geometry/mesh/mesh3d_primitives '4,8p;75,298p;399,$p'
   take geometry/mesh/mesh3d_ops '7,299p'

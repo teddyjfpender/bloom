@@ -1,0 +1,102 @@
+/// Shoulder carriage. Bloom owns the shot composition. Bloodshot supplies
+/// the two-stage crane, handheld carrier and causal impact response.
+/// Optical motion is decoupled from user pitch and yaw. Evaluate at 60 Hz.
+namespace bloodshot
+
+@repr(C)
+@derive(Copy)
+pub struct MountHit {
+    age: f32, sideways: f32, vertical: f32, push: f32
+    bank: f32, frequency: f32, decay: f32
+}
+
+@repr(C)
+pub struct Carriage {
+    // Live controls
+    dt: f32, sight: f32, hand: f32, crouch: f32
+    slide: f32, sprint: f32, dash: f32, vy: f32
+    right: f32, speed: f32, mantle: f32, dive: f32
+    kick: f32, slam: f32, amount: f32, grounded: f32
+    // Outputs
+    truck: f32, height: f32, lift: f32, range: f32
+    bank: f32, fov: f32, focus: f32, shutter: f32
+    // Integrators and transition clocks
+    elapsed: f32, phase: f32, dip: f32, sway: f32
+    drive: f32, step: f32, running: f32, air: f32
+    want: f32, start: f32, duration: f32, side: f32
+    reach: f32, origin: f32, travel: f32
+    hits: [MountHit; 8]
+}
+
+@inline
+priv fn settle_mount(x:f32, y:f32, rate:f32, dt:f32) -> f32 {
+    y + (x-y)*std.f32.exp(-rate*dt)
+}
+
+@export("carriage")
+pub fn carriage(mut c: Carriage) {
+    let dt = c.dt
+    c.elapsed += dt
+    if c.sight != c.want {
+        c.want = c.sight
+        c.start = c.focus
+        c.duration = 0.0
+    }
+    c.duration += dt
+    c.focus = c.start+(c.want-c.start)*crane_spring(c.duration,0.0,0.066,0.21)
+    if c.hand != c.reach {
+        c.reach = c.hand
+        c.origin = c.side
+        c.travel = 0.0
+    }
+    c.travel += dt
+    c.side = c.origin+(c.reach-c.origin)*crane_travel(c.travel,0.0,0.225,0.082)
+    let ads = c.focus
+    let clamped = std.f32.clamp(c.amount,0.0,1.0)
+    let amount = clamped*(1.0-0.90*ads)
+
+    // Spring carriage keeps pace with take-off, then catches up on landing.
+    let ledge = std.f32.sin(std.f32.PI*c.mantle)
+    let push = std.f32.sin(std.f32.PI*c.dash)
+    c.air = settle_mount(c.air,std.f32.clamp(c.vy*0.021,-0.12,0.19),16.0,dt)
+    c.dip = settle_mount(c.dip,0.45*c.crouch+0.30*c.slide,23.0,dt)
+    c.sway = settle_mount(c.sway,std.f32.clamp(c.right*0.115,-1.0,1.0),12.0,dt)
+    c.running = settle_mount(c.running,c.sprint,12.0,dt)
+    c.drive = settle_mount(c.drive,0.22*push+0.25*c.dive+0.33*c.kick+0.13*c.slide,23.0,dt)
+    let pace = clamp01(c.speed*0.14)
+    c.step = settle_mount(c.step,pace*c.grounded*(1.0-c.slide)*(1.0-c.mantle),19.0,dt)
+    c.phase += dt*std.f32.min(15.0,c.speed*1.88)
+    let weight = std.f32.sin(c.phase)
+    let bob = CameraOffset {
+        truck: 0.018*weight
+        lift: 0.019*std.f32.sin(2.0*c.phase-0.31)
+        roll_deg: 0.30*weight
+    }
+    let hand = Handheld {
+        range: CameraOffset { truck: 0.011, lift: 0.009, dolly: 0.006, roll_deg: 0.22 }
+        seed: 1507
+    }
+    let mount = hand.at(c.elapsed.to_f64()).add(bob.scaled(c.step))
+    // Each hit starts at rest with a velocity change. A bounded ring
+    // supports overlapping gun recoil, wall impacts and landing shocks.
+    for i in 0..8 {
+        let h = c.hits[i]
+        if h.frequency <= 0.0 || h.age >= 0.76 { continue }
+        c.hits[i].age += dt
+        let hit = CameraImpulse {
+            at_s: 0.0, hz: h.frequency, half_life_s: h.decay
+            peak: CameraOffset { truck: h.sideways, lift: h.vertical, dolly: h.push, roll_deg: h.bank }
+        }
+        mount = mount.add(hit.at(c.hits[i].age.to_f64()))
+    }
+
+    // Keep sharp framing during aim, even while the carrier is excited.
+    let swing = mount.scaled(amount)
+    c.truck = c.side*(0.71-0.21*ads)+swing.truck-0.105*c.sway*amount
+    c.height = 1.585-c.dip+0.065*ads - c.air*amount + swing.lift
+    c.lift = 0.18-0.12*ads+0.075*ledge
+    c.range = 2.45 - 1.09*ads + 0.62*ledge + (0.34*c.running+c.drive)*amount - swing.dolly
+    c.bank = std.f32.clamp(swing.roll_deg-amount*c.sway*(0.92+1.8*c.slide+2.1*push),-3.0,3.0)
+    c.fov = 57.0-17.0*ads+amount*(4.35*c.running+5.4*push+2.0*c.slide+2.9*c.dive+1.9*c.kick)
+    c.shutter = (1.0-ads)*clamped*(0.33+0.11*c.running+0.23*push+0.18*c.dive)
+}

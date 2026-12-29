@@ -10,6 +10,7 @@ import { audioBus, effects } from './fx.js'
 
 const el = id => document.getElementById(id)
 const start = el('start'), description = el('description')
+el('steady').checked=matchMedia('(prefers-reduced-motion: reduce)').matches
 const sound = audioBus()
 el('audio').onclick = () => el('audio').setAttribute('aria-pressed',String(sound.toggle()))
 el('guide').onclick = () => el('manual').showModal()
@@ -73,9 +74,14 @@ async function run() {
   const repair=document.querySelector('[data-key="KeyG"]')
   const p=sim.player
   const pose={}, prev={}
-  let boom=shoulderCamera(camera,cover)
+  const boom=shoulderCamera(camera,cover,code)
   let time=0, last=0, debt=0, frames=0, sample=0, stats=''
   let redraw=true
+  el('steady').onchange=()=>{
+    boom.amount=el('steady').checked?0:1
+    redraw=true
+  }
+  el('steady').onchange()
   el('weather').onchange=()=>{
     view.uniforms.storm.value=el('weather').value==='squall'?1:0
     redraw=true
@@ -119,7 +125,7 @@ async function run() {
       sim.reset()
       fx.reset()
       hud.reset()
-      boom=shoulderCamera(camera,cover)
+      boom.reset()
       for(const a of actors) a.alive=false
       Object.assign(prev,p)
       debt=0
@@ -146,6 +152,7 @@ async function run() {
     }
     sim.step(keys)
     for(const event of sim.events) {
+      boom.event(event,p,keys.yaw,keys.side)
       fx.event(event)
       hud.event(event)
       sound.cue(event)
@@ -198,7 +205,7 @@ async function run() {
       camera.fov=portrait?53:40
       camera.updateProjectionMatrix()
       hero.root.visible=true
-    } else hero.root.visible=boom.follow(pose,keys,sim.walls,0)
+    } else hero.root.visible=boom.follow(pose,keys,sim.walls,0,alpha)
     cast(dt,alpha,intro)
     arena.update(time,pose,view.uniforms.storm.value)
     grading.wind.value=time
