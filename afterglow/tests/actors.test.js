@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
+import { createSim } from '../sim/sim.js'
 import { createHero, createEnemy } from '../actors.js'
 
 function verifyPose(root) {
   root.updateMatrixWorld(true)
   root.skeleton.update()
   assert.ok(root.skeleton.boneMatrices.every(Number.isFinite))
+  // Joint-local vertices use the world transform directly in both passes.
+  root.skeleton.bones.forEach((bone,j)=>{
+    const transform=bone.matrixWorld.clone().multiply(root.skeleton.boneInverses[j])
+    transform.elements.forEach((x,i)=>{
+      assert.equal(root.skeleton.boneMatrices[j*16+i],Math.fround(x))
+    })
+  })
   const { skinIndex, skinWeight } = root.geometry.attributes
   // The shader fetches exactly one joint. Reject accidental weighted exports.
   for (let i=0;i<skinIndex.count;i++) {
@@ -109,5 +118,65 @@ test('directional shadows share the animation palette and exclude subpixel costu
     assert.ok(caster.geometry.index.count<r.root.geometry.index.count*.28)
     assert.ok(caster.geometry.index.count>300)
     verifyPose(caster)
+  }
+})
+
+test('Fast streamlines the suit while preserving the rig, joint attachments and muzzle',()=>{
+  const a=createHero(), b=createHero()
+  const high=a.root.geometry
+  const p={side:-1,weapon:1,level:2,sprint:.3,forward:3,strafe:.7}
+  for(let i=0;i<40;i++) {
+    a.update({...p,fast:true},1/60)
+    b.update(p,1/60)
+  }
+  verifyPose(a.root)
+  assert.ok(a.root.geometry.index.count<high.index.count*.58)
+  assert.equal(a.guns,b.guns)
+  assert.equal(a.guns.length,12)
+  for(const name of ['head','pack','hand1','foot-1','hem-1_8']) {
+    const point = hero => hero.root.skeleton.getBoneByName(name).getWorldPosition(new Vector3())
+    assert.ok(point(a).distanceTo(point(b))<1e-5)
+  }
+  const muzzle = hero => hero.muzzle.getWorldPosition(new Vector3())
+  assert.ok(muzzle(a).distanceTo(muzzle(b))<1e-5)
+  a.update(p,1/60)
+  assert.equal(a.root.geometry,high)
+})
+
+test('mantles plant both hands on the simulated lip and vaults free the weapon hand',async()=>{
+  const bytes=readFileSync(new URL('../sim/sim.wasm',import.meta.url))
+  for(const height of [1.3,2.7]) {
+    const scene=await createSim([[0,9.5,3,3,height]],bytes)
+    const hero=createHero()
+    const p=scene.player
+    let contacts=0
+    for(let i=0;i<36;i++) {
+      scene.step({mantle:true})
+      hero.root.position.set(p.x,p.y,p.z)
+      hero.update(p,1/60)
+      if(p.mantle<.25 || p.mantle>.55) continue
+      const palm = s => hero.root.skeleton.getBoneByName('hand'+s).getWorldPosition(new Vector3())
+      const grip = s => new Vector3(p.gripX+s*.222,p.gripY+.057,p.gripZ-.046)
+      assert.ok(palm(-1).distanceTo(grip(-1))<.05)
+      if (p.vault) assert.ok(palm(1).distanceTo(grip(1))>.1)
+      else assert.ok(palm(1).distanceTo(grip(1))<.05)
+      contacts++
+    }
+    assert.ok(contacts>=7)
+    verifyPose(hero.root)
+  }
+})
+
+test('each infected strain winds up and leads with the jaw at the simulated strike frame',()=>{
+  for(let kind=0;kind<3;kind++) {
+    const enemy=createEnemy(kind)
+    const at = t => {
+      enemy.update({attack:t,distance:2},1/60)
+      const end=name=>enemy.root.skeleton.getBoneByName(name).getWorldPosition(new Vector3())
+      return {jaw:end('jaw'), claws:[end('hand1'),end('hand-1')]}
+    }
+    const start=at(.37), hit=at(.7)
+    assert.ok(hit.jaw.z < start.jaw.z-.1)
+    assert.ok(hit.claws.some((p,i)=>p.distanceTo(start.claws[i])>.35))
   }
 })

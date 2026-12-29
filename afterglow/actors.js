@@ -9,14 +9,18 @@ const V = THREE.Vector3
 const tau = 2 * PI
 const X = [PI / 2, 0, 0], Z = [0, 0, PI / 2]
 const origin = [0, 0, 0]
-const silk = [.8, 0, .21], textile = [.84, 0, 0], enamel = [.33, .14, 0], steel = [.29, .53, 0]
-const rubber = [.62, .04, 0]
-const brass = 0xc7792d, slate = 0x3c485a, bone = 0xcbbd9b
-const glass = [.15, .24, .09], led = [.34, .07, 1.7], hot = [.36, .05, 3.3]
-const ink = 0x162135, coal = 0x242d41, petrol = 0x255365
-const cream = 0xffedbd, silver = 0x92adc1, gold = 0xffb72a, citrus = 0xff7422
-const red = 0xf34920, wine = 0x812435, cyan = 0x42faff
+// Saturated shadow colors below the ceramic and cotton highlights keep
+// the suit readable against both the apricot sunset and the blue labs.
+const silk = [.82,0,.19], textile = [.79,0,.045], enamel = [.467,.071,.019]
+const steel = [.46,.23,0], rubber = [.69,.025,0]
+const brass = 0xe39849, slate = 0x5c809d, bone = 0xedca98
+const glass = [.27,.14,.09], led = [.46,.04,1.5], hot = [.42,.05,2.94]
+const ink = 0x263958, coal = 0x344c70, petrol = 0x21738a
+const cream = 0xffefcd, silver = 0x9fc2cd, gold = 0xffc039, citrus = 0xff781a
+const red = 0xf4472b, wine = 0xb62940, cyan = 0x42faff
 const sides = [-1, 1]
+// The last three stations define the diagonal reflective stripe and tip.
+const hem = [0,.1,.23,.37,.52,.65,.76,.774,.835,.849,.92,1]
 
 // The costumes are rigid at each joint. Reuse Three's skeleton upload and
 // CPU skinning, but sample one bone matrix per vertex instead of four in
@@ -31,72 +35,23 @@ function singleJoint(shader) {
 const depth = new THREE.MeshDepthMaterial()
 depth.onBeforeCompile = singleJoint
 
-// A single tile carries cotton twill, pitted paint and scuffs. Project in
-// joint space so the surface stays attached through poses and LOD changes.
-// Hardware mip filtering fades the weave before subpixel threads shimmer.
-function fabric() {
-  const size = 128
-  const pixels = new Uint8Array(size*size*4)
-  let seed = 7103
-  function noise() {
-    seed = Math.imul(seed,1664525) + 1013904223 | 0
-    return (seed >>> 0) / 4294967296
-  }
-  for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
-    const p = (y*size+x)*4
-    const over = (x+y) % 5 < 2
-    pixels[p] = 112 + noise()*119 + (over ? 19 : -75)
-    pixels[p+1] = 56 + noise()*148
-    pixels[p+2] = noise()>.983 ? 155 : 0
-    pixels[p+3] = 255
-  }
-  for (let i=0;i<86;i++) {
-    const start = Math.floor(noise()*size*size), length = 2+noise()**3*19
-    const slope = noise()-.36
-    for (let j=0;j<length;j++) {
-      const offset = (start + j + Math.round(j*slope)*size) % (size*size)
-      pixels[offset*4+2] = noise()*200
-    }
-  }
-  const tile = new THREE.DataTexture(pixels,size,size)
-  tile.wrapS = tile.wrapT = THREE.RepeatWrapping
-  tile.magFilter = THREE.LinearFilter
-  tile.minFilter = THREE.LinearMipmapLinearFilter
-  tile.generateMipmaps = tile.needsUpdate = true
-  return tile
-}
-
-const cloth = fabric()
-
+// Broad satin highlights over painted equipment. Keep the roughness
+// stable at shoulder distance and let the scene's daylight supply the rim.
 // Per-vertex finishes let the crew share a draw across cloth, painted
 // alloy, visor glass, and lamps. Preserve MeshStandard lighting and shadows.
 function paint(emissive) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, emissive })
   m.onBeforeCompile = shader => {
     singleJoint(shader)
-    shader.uniforms.surface = { value: cloth }
-    shader.vertexShader = 'attribute vec3 finish; varying vec3 varnish; varying vec2 thread;\n' +
+    shader.vertexShader = 'attribute vec3 finish; varying vec3 varnish;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
         varnish = finish * vec3(1.,1.,4.);
-        thread = (position.xy + position.z * vec2(.48,.77)) * 2.1;
       `)
-    shader.fragmentShader = 'uniform sampler2D surface; varying vec2 thread; varying vec3 varnish;\n' + shader.fragmentShader
-      .replace('#include <color_fragment>', `
-        #include <color_fragment>
-        vec3 detail = texture2D(surface,thread).rgb;
-        float cloth = smoothstep(.56,.82,varnish.x);
-        float chip = smoothstep(.08,.14,varnish.y) * smoothstep(.13,.71,detail.b) * step(.25,varnish.x);
-        diffuseColor.rgb *= 1. + mix((detail.g-.5)*.24,(detail.r-.5)*.56+.28,cloth);
-        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.56,.49,.41),chip*.68);
-      `)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = varnish.x + (detail.g-.5)*.18;')
+    shader.fragmentShader = 'varying vec3 varnish;\n' + shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = varnish.x;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = varnish.y;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += varnish.z * diffuseColor.rgb;')
-      .replace('#include <opaque_fragment>', `
-        float rim = 1. - max(0.,dot(normal,normalize(vViewPosition)));
-        outgoingLight += vec3(.048,.092,.15)*rim*rim*rim;
-        #include <opaque_fragment>`)
   }
   return m
 }
@@ -113,7 +68,7 @@ function contour(n,shape) {
     const power = x => abs(x)<1e-7 ? 0 : Math.sign(x)*abs(x)**shape
     path = new Float32Array(n*2)
     for (let i=0;i<n;i++) {
-      const a = i*tau/n
+      const a = (i+(n===4 && shape<.5 ? .5 : 0))*tau/n
       path[i*2] = power(sin(a))
       path[i*2+1] = power(cos(a))
     }
@@ -122,9 +77,9 @@ function contour(n,shape) {
   return path
 }
 
-// A ring is [y, width radius, depth radius, offsetX, offsetZ]. Rounded
+// A ring is [y, width radius, depth radius, offsetX, offsetZ, color]. Rounded
 // rectangles and cloth folds use the same swept surface as the anatomy.
-function sculpt(coarse = false) {
+function sculpt(coarse = false, distant = false) {
   const pos = [], rgb = [], joins = [], finish = [], faces = [], bones = []
   const color = new THREE.Color(), transform = new THREE.Quaternion(), rotator = new THREE.Euler(), p = new V()
 
@@ -133,19 +88,21 @@ function sculpt(coarse = false) {
   }
 
   function shell(tint, rings, mat = textile, n = 12, at = origin, rot = origin, shape = 1) {
-    if (coarse) n = max(4, Math.round(n * .55))
+    if (distant) n = max(3,Math.round(n*.434))
+    else if (coarse) n = shape<.81 ? max(4,4*Math.round(n*.146)) : max(4, Math.round(n * .53))
     color.setHex(tint)
     if (rot !== origin) transform.setFromEuler(rotator.set(...rot))
     const start = pos.length / 3, path = contour(n,shape)
     for (let r = 0; r < rings.length; r++) {
-      const [y, w, d = w, x = 0, z = 0] = rings[r]
+      const [y, w, d = w, x = 0, z = 0, paint] = rings[r]
+      if (paint!==undefined) color.setHex(paint)
       // Soft baked occlusion at the bottom edge of layered clothing.
-      const shade = .59 + .41 * r / (rings.length - 1)
+      const shade = .68 + .37 * r / (rings.length - 1)
       for (let i = 0; i < n; i++) {
         p.set(x+w*path[2*i], y, z+d*path[2*i+1])
         if (rot !== origin) p.applyQuaternion(transform)
         pos.push(p.x + at[0], p.y + at[1], p.z + at[2])
-        rgb.push(color.r * shade, color.g * shade, color.b * shade)
+        rgb.push(color.r * shade, color.g * shade, color.b * (.81*shade+.17))
         finish.push(Math.round(255*mat[0]),Math.round(255*mat[1]),Math.round(63.75*mat[2]))
         joins.push(max(0, bones.length - 1), 0, 0, 0)
         if (r) {
@@ -160,7 +117,10 @@ function sculpt(coarse = false) {
   }
 
   function box(tint, x, y, z, w, h, d, mat = enamel, rot = origin) {
-    const a = w / 2, b = h / 2, c = d / 2, e = min(a, b, c) * .28
+    const a = w / 2, b = h / 2, c = d / 2, e = min(a, b, c) * .34
+    // Flat stitch lines and fast-mode clips need only two profile rings.
+    if(coarse || e<.0035)
+      return shell(tint,[[-b,a,c],[b,a,c]],mat,4,[x,y,z],rot,.08)
     shell(tint, [[-b, a-e, c-e], [-b+e, a, c], [b-e, a, c], [b, a-e, c-e]],
       mat, 8, [x, y, z], rot, .21)
   }
@@ -177,6 +137,8 @@ function sculpt(coarse = false) {
 
   function drum(tint, x, y, z, radius, length, mat = steel, rot = X, n = 12) {
     const a = length * .5, e = min(a * .23, radius * .12)
+    if (coarse || min(a,radius)<.013)
+      return shell(tint,[[-a,radius],[a,radius]],mat,coarse ? n : min(n,10),[x,y,z],rot)
     shell(tint, [[-a, radius-e], [-a+e, radius], [a-e, radius], [a, radius-e]],
       mat, n, [x, y, z], rot)
   }
@@ -194,12 +156,13 @@ function sculpt(coarse = false) {
     }
     transform.setFromEuler(rotator.set(...rot))
     color.setHex(tint)
-    for (let r=0;r<4;r++) {
-      const k = r===0 || r===3 ? 1-bevel : 1
-      const shade = [.46,.76,1.27,.98][r]
+    const last = coarse || thickness<.014 ? 1 : 3
+    for (let r=0;r<=last;r++) {
+      const k = last===3 && (r===0 || r===3) ? 1-bevel : 1
+      const shade = last===3 ? [.61,.8,1.12,.98][r] : r ? 1 : .69
       for (let i=0;i<n;i++) {
         const [x,y] = path[area>0 ? i : n-1-i]
-        p.set(lerp(cx,x,k),lerp(cy,y,k),thickness * (r-1.5)/3).applyQuaternion(transform)
+        p.set(lerp(cx,x,k),lerp(cy,y,k),thickness * (r/last-.5)).applyQuaternion(transform)
         pos.push(p.x+at[0],p.y+at[1],p.z+at[2])
         rgb.push(color.r*shade,color.g*shade,color.b*shade)
         finish.push(Math.round(255*mat[0]),Math.round(255*mat[1]),Math.round(63.75*mat[2]))
@@ -210,8 +173,35 @@ function sculpt(coarse = false) {
         }
       }
     }
-    const end = first+3*n
+    const end = first+last*n
     for(let i=1;i<n-1;i++) faces.push(first,first+i+1,first+i,end,end+i,end+i+1)
+  }
+
+  // Each cloth cross-section is one joint. Connecting neighboring rows
+  // in the same surface keeps the hem watertight while the wave travels,
+  // without adding a second joint lookup for any vertex on the outfit.
+  function streamer(s) {
+    const tint = s<0 ? citrus : red
+    const len = s<0 ? .68 : .458
+    const start = pos.length/3, base = bones.length, rows=[]
+    for(let i=0;i<hem.length;i++) {
+      const t = hem[i]
+      const width = (.049+.061*smoothstep(t,0,.32)-.02*smoothstep(t,.65,1))*(s<0 ? 1 : .72)
+      joint('hem'+s+'_'+i,'neck')
+      rows.unshift([-len*t,width,.013,0,0,i===7 || i===8 ? cream : tint])
+    }
+    shell(tint,rows,silk,10)
+    const n=(pos.length/3-start)/rows.length
+    for (let k=start; k<pos.length/3; k++) {
+      const i = hem.length-1-Math.floor((k-start)/n)
+      const angle = (k-start)%n*tau/n, a=sin(angle)
+      const t = hem[i], j=k*3
+      joins[4*k] = base+i
+      pos[j+1] += .027*a*t*t + (i===hem.length-1 ? .039*(1-abs(a)) : 0)
+      pos[j+2] += a*a*.023
+      rgb[j+1] *= .92+.42*a
+      rgb[j+2] *= .82+.53*a
+    }
   }
 
   function bake() {
@@ -235,7 +225,7 @@ function sculpt(coarse = false) {
     return { geo, bones }
   }
 
-  return { joint, shell, oval, drum, box, panel, bake }
+  return { joint, shell, oval, drum, box, panel, streamer, bake }
 }
 
 // The color mesh includes tiny seams and hardware well below one shadow
@@ -262,14 +252,18 @@ function casterGeometry(model) {
     const v=point.fromBufferAttribute(position,i)
     groups[skinIndex.getX(i)].push(v.clone())
   }
+  // The smaller infected hulls need only the 12 icosahedron poles
+  // plus six axial extrema, well below a texel at the first LOD switch.
+  const samples = model.bones.length<24
+    ? directions.filter(v=>abs(v.x*v.y*v.z)<1e-5) : directions
   const positions=[], joints=[], faces=[]
   const ids=new Map()
   const hull=new ConvexHull()
   for(let j=0;j<groups.length;j++) {
     const pts=groups[j]
-    if(pts.length<4) continue
+    if(pts.length<4 || model.bones[j].name.startsWith('hem')) continue
     const extrema=new Set()
-    for(const dir of directions) {
+    for(const dir of samples) {
       let max=-Infinity, winner
       for(const v of pts) {
         const value=dir.dot(v)
@@ -305,6 +299,18 @@ function casterGeometry(model) {
   return geo
 }
 
+// The sculptor stores each vertex in joint space, so every inverse bind
+// matrix is identity. Stream the world matrices directly into Three's
+// palette, shared by the visible skin and the simplified shadow caster.
+class JointPalette extends THREE.Skeleton {
+  update() {
+    const {bones,boneMatrices,boneTexture}=this
+    for(let i=0;i<bones.length;i++)
+      bones[i].matrixWorld.toArray(boneMatrices,i*16)
+    if(boneTexture) boneTexture.needsUpdate=true
+  }
+}
+
 function rig(model) {
   const root = new THREE.SkinnedMesh(model.geo, regular)
   root.receiveShadow = true
@@ -321,7 +327,7 @@ function rig(model) {
   // Positions are already in each joint's space, so bind with identity
   // inverses. A conventional bind would subtract the rest offsets twice.
   const inverses = bones.map(() => new THREE.Matrix4())
-  root.bind(new THREE.Skeleton(bones, inverses), new THREE.Matrix4())
+  root.bind(new JointPalette(bones, inverses), new THREE.Matrix4())
   const caster = new THREE.SkinnedMesh(model.caster ??= casterGeometry(model), regular)
   caster.name = 'silhouette'
   caster.layers.set(1)
@@ -334,43 +340,49 @@ function rig(model) {
   const limbs = sides.map(s => ({
     s, thigh: j['thigh'+s], shin: j['shin'+s], foot: j['foot'+s],
     upper: j['upper'+s], lower: j['lower'+s], hand: j['hand'+s],
-    scarf: j['tail'+s+0], tip: j['tail'+s+1]
+    ribbon: j.neck && hem.map((_,i) => j['hem'+s+'_'+i])
   }))
   return { root, j, limbs, caster }
 }
 
 // Ember, a wildfire rescue pilot. The helmet has a flared neck guard,
 // inset visor, side intercoms and a high-visibility ridge along the crown.
-function pilot() {
-  const { joint, shell, oval, drum, box, panel, bake } = sculpt()
+function pilot(fast = false) {
+  const { joint, shell, oval, drum, box, panel, streamer, bake } = sculpt(fast)
   joint('pelvis', null, 0, .95, 0)
   shell(petrol,[[-.14,.128,.094],[-.101,.169,.119],[-.067,.183,.128,0,.009],
     [-.028,.184,.126,0,.008],[.021,.179,.124],[.073,.164,.116]],textile,20)
   shell(ink,[[.005,.174,.117],[.013,.192,.134],[.039,.198,.139],[.073,.191,.131],
     [.085,.178,.117]],rubber,20)
-  // Utility belt with two pressure cells and a fold-over canvas pouch.
+  // Padded webbing and a single asymmetric emergency kit keep the belt
+  // legible when the camera pulls back during sprint and slide.
   for(const s of sides) {
-    const a = [0,.93*s,.04*s]
-    box(coal,.169*s,.022,.083,.096,.119,.076,textile,a)
-    box(slate,.187*s,.056,.102,.1,.051,.066,textile,a)
-    box(ink,.212*s,.029,.12,.027,.082,.019,rubber,a)
-    drum(brass,.222*s,.023,.128,.01,.011,steel,[PI/2,s*.93,0])
-    box(coal,.133*s,.045,-.112,.058,.099,.061,rubber,[.16,-s*.71,s*.094])
-    box(slate,.16*s,.051,-.147,.036,.063,.023,steel,[.16,-s*.71,s*.094])
-    box(gold,.169*s,.058,-.159,.021,.033,.012,enamel,[.16,-s*.71,s*.094])
+    const a = [0,.91*s,.127*s]
+    box(coal,.167*s,.023,.079,.104,.109,.073,textile,a)
+    box(petrol,.187*s,.047,.096,.105,.052,.06,textile,a)
+    box(silver,.212*s,.031,.119,.027,.043,.021,steel,a)
+    box(coal,.135*s,.047,-.113,.071,.086,.061,rubber,[.16,-s*.71,s*.094])
+    box(citrus,.154*s,.054,-.142,.042,.04,.019,enamel,[.16,-s*.71,s*.094])
   }
-  box(ink,.031,.026,.134,.21,.092,.048,textile)
+  box(ink,.012,.022,.131,.241,.092,.055,textile)
   for(let i=0;i<2;i++) {
-    const x = .036+.056*i
-    drum(slate,x,.017,.162,.028,.137,steel,origin,10)
-    drum(citrus,x,.068,.162,.024,.053,enamel,origin,10)
-    drum(brass,x,.094,.162,.018,.018,steel,origin,10)
-    for(const y of [-.012,.03]) drum(ink,x,y,.162,.03,.019,rubber,origin,10)
+    const x = .053+.058*i
+    shell(petrol,[[-.049,.024],[-.027,.027],[.035,.028],[.051,.027],
+      [.055,.025,.025,0,0,citrus],[.078,.023],[.087,.014,.014,0,0,cream]],enamel,10,[x,0,.157])
   }
-  box(slate,-.062,.027,.144,.112,.11,.079,textile)
-  box(petrol,-.062,.047,.184,.116,.067,.027,textile,[.245,0,0])
-  box(ink,-.062,.026,.199,.04,.069,.014,rubber)
-  box(brass,-.062,.031,.208,.027,.024,.012,steel)
+  box(ink,.082,.021,.179,.129,.043,.025,rubber)
+  for(const s of sides) {
+    box(brass,.082+s*.042,.021,.194,.016,.047,.01,steel)
+    if(!fast) {
+      box(silver,-.052+s*.052,.021,.186,.007,.072,.011,textile)
+      box(ink,.218*s,.032,.127,.015,.021,.018,rubber,[0,.91*s,0])
+    }
+  }
+  box(slate,-.052,.021,.147,.139,.121,.076,textile)
+  panel(petrol,[[-.073,.039],[.073,.039],[.059,-.019],[0,-.057],[-.059,-.019]],
+    [-.051,.046,.185],.029,textile,[.24,0,0])
+  box(ink,-.051,.002,.199,.041,.069,.009,rubber)
+  panel(cream,[[-.029,0],[0,.018],[.029,0],[0,-.018]],[-.051,.025,.205],.01,enamel)
   const lock = [[-.062,.022],[-.044,.043],[.044,.043],[.062,.022],[.052,-.039],[-.052,-.039]]
   panel(silver,lock,[0,.045,-.148],.033,steel,[0,PI,0])
   box(ink,0,.047,-.167,.096,.053,.014)
@@ -402,35 +414,50 @@ function pilot() {
     shell(coal,[[.179,.024,.028,.124*s,-.096],[.292,.036,.031,.159*s,-.133],
       [.372,.033,.033,.176*s,-.132],[.463,.027,.029,.16*s,-.077],[.496,.03,.03,.144*s,.012]],
       textile,10,origin,origin,.36)
-    box(ink,.172*s,.329,.108,.064,.275,.046,textile,[0,s*.38,-s*.13])
+    // The harness crosses both shoulder seams and runs continuously
+    // from the chest clasp to the top bar behind the life support unit.
+    shell(coal,[[.057,.036,.034,.169*s,.134],[.113,.039,.044,.16*s,.148],
+      [.229,.038,.046,.159*s,.137],[.342,.034,.043,.171*s,.142],
+      [.426,.044,.039,.173*s,.132],[.478,.041,.043,.169*s,.095],
+      [.509,.03,.052,.146*s,.027]],textile,10,origin,origin,.59)
+    box(coal,s*.165,.424,.187,.072,.069,.161,rubber,[-.17,0,-.14*s])
+    box(silver,s*.161,.458,.185,.065,.025,.107,steel,[-.21,0,-.14*s])
+    // Adjustable flank webbing with a two-piece side release buckle.
+    box(ink,s*.184,.176,.028,.049,.078,.284,textile,[.153,.083*s,-.061*s])
+    box(slate,s*.205,.176,.031,.043,.068,.152,enamel,[.153,.083*s,-.061*s])
+    box(brass,s*.228,.171,.053,.023,.059,.049,steel,[.153,.083*s,-.061*s])
+    if(!fast) for(const r of sides)
+      box(coal,s*.239,.173+r*.012,.054,.009,.012,.027,rubber,[.153,.083*s,0])
     box(silver,.164*s,.32,-.162,.062,.053,.014,steel,[0,-s*.305,-s*.148])
     box(ink,.164*s,.32,-.17,.042,.022,.014,enamel,[0,-s*.305,-s*.148])
-    for(let i=0;i<3;i++) box(slate,.195*s,.243+.039*i,.032,.036,.026,.16,rubber,[0,.22*s,-s*.19])
-    // Curved life-support lines from the belt to the top of the pack.
-    for(const r of sides) {
-      const radius = r>0 ? .016 : .011, dx=.014*r
-      const line = [[.057,.124,.058],[.115,.192,.116],[.18,.218,.165],[.288,.207,.215],
-        [.366,.191,.224],[.446,.181,.227],[.47,.166,.222],[.478,.139,.213],[.45,.131,.2]]
-      shell(r>0 ? coal : citrus,line.map(([y,x,z]) => [y,radius,radius,(x+dx)*s,z+dx]),rubber,9)
+    // A curved saddle follows the spine. Long panels carry the same
+    // tapered white rescue stripe as the crown and the shoulder guards.
+    shell(petrol,[[.086,.016,.038,.143*s,.096],[.137,.033,.072,.169*s,.106],
+      [.215,.044,.081,.183*s,.116],[.347,.052,.089,.192*s,.109],
+      [.418,.043,.074,.174*s,.122],[.464,.025,.042,.156*s,.133]],rubber,12)
+    shell(coal,[[.098,.021,.034],[.158,.039,.066],[.358,.043,.089],[.432,.037,.061],
+      [.477,.016,.034]],rubber,12,[s*.153,0,.182],origin,.64)
+    shell(red,[[.119,.019,.038,.158*s,.187],[.173,.031,.063,.181*s,.196],
+      [.244,.036,.07,.189*s,.2],[.355,.035,.069,.186*s,.195],
+      [.419,.028,.056,.172*s,.192],[.454,.014,.028,.137*s,.196]],enamel,12,origin,origin,.71)
+    shell(cream,[[.156,.01,.018,.186*s,.229],[.189,.024,.036,.191*s,.239],
+      [.243,.022,.029,.195*s,.247],[.357,.017,.027,.19*s,.242],
+      [.405,.022,.034,.177*s,.227],[.427,.009,.016,.164*s,.225]],enamel,12)
+    panel(ink,[[-.026,-.052],[.021,-.029],[.025,.041],[-.012,.053],[-.03,.031]],
+      [.195*s,.305,.265],.021,rubber,[-.062,s*.255,0])
+    box(cyan,.198*s,.302,.278,.014,.054,.009,led,[-.062,s*.255,-s*.083])
+    for(const y of [.172,.399]) {
+      box(citrus,s*.15,y,.234,.073,.034,.083,enamel,[0,s*.135,s*.211])
+      if(!fast) drum(coal,s*.162,y,.274,.011,.01,rubber,X,8)
     }
-    box(slate,s*.139,.454,.213,.062,.051,.078,steel,[0,.3*s,-.05*s])
-    drum(brass,s*.144,.467,.221,.026,.019,steel,origin)
-    for(const [y,x,z] of [[.122,.202,.136],[.18,.23,.181],[.296,.22,.231],[.419,.2,.241]]) {
-      drum(brass,s*x,y,z,.019,.016,steel,origin,10)
-    }
-    // Lug and tank retaining clips on either side of the power pack.
-    box(coal,.148*s,.287,.177,.044,.32,.089,steel)
-    for (const y of [.172,.396]) {
-      box(brass,.153*s,y,.206,.045,.037,.124,steel)
-      drum(ink,.154*s,y,.269,.012,.009)
+    if(!fast) {
+      for(let i=-1;i<=1;i++)
+        box(ink,.214*s,.253+i*.017,.215,.017,.008,.068,rubber,[.16,s*.22,.093*s])
+      box(gold,.198*s,.366,.265,.034,.016,.008,enamel,[0,.24*s,.19*s])
     }
   }
-  box(ink,0,.28,.159,.315,.385,.104)
-  box(silver,0,.28,.21,.31,.364,.023,steel)
-  box(petrol,0,.28,.224,.28,.33,.022,steel)
-  // Pack latch and reinforcing side cheek pieces.
-  for(const s of sides) for(let i=0;i<4;i++)
-    box(slate,s*.162,.215+i*.034,.223,.022,.018,.069,steel,[.243,0,0])
+  box(ink,0,.28,.157,.306,.385,.133,rubber)
+  box(petrol,0,.28,.226,.286,.348,.024,enamel)
   joint('pack','spine',0,.28,.243)
   // Fit the indicator windows on the Bloodshot pack. Moving an inactive
   // lamp just behind the bezel keeps both strips in the main draw.
@@ -443,34 +470,16 @@ function pilot() {
 
   joint('neck','spine',0,.507,-.012)
   shell(ink,[[-.061,.11,.114],[.041,.127,.112],[.144,.097,.101,0,-.011]],rubber,18)
-  // Three overlapping, bias-cut folds over the shoulders. A torn hem
-  // continues into the two separate silk tails behind the air hoses.
-  shell(wine,[[-.069,.143,.136],[-.043,.2,.173],[-.021,.216,.18],[.014,.18,.135]],
-    silk,20,origin,[-.017,0,-.153])
-  shell(red,[[-.035,.162,.143],[-.01,.204,.175],[.019,.21,.174],[.04,.131,.114]],
-    silk,24,[0,.002,.007],[.185,.03,-.213])
-  shell(citrus,[[-.019,.178,.151],[.003,.192,.172],[.018,.185,.164],[.031,.172,.146],[.054,.127,.119]],
-    silk,24,[0,.013,.001],[.11,0,.157])
-  shell(gold,[[.022,.173,.141],[.042,.17,.148],[.049,.155,.135],[.071,.116,.114]],
-    silk,24,[0,.018,.003],[-.115,0,.099])
-  oval(citrus,-.118,.004,.119,.068,.048,.067)
-  for (const s of sides) {
-    const len = s === -1 ? .284 : .178
-    for (let i=0;i<2;i++) {
-      joint('tail'+s+i, i ? 'tail'+s+0 : 'neck', i ? 0 : -.163, i ? -len : .027, i ? 0 : .149)
-      const tint = s<0 ? citrus : red
-      shell(tint,[[-len-.007,.059,.007],[-len*.87,.061,.009,-.004,.005],
-        [-len*.53,.058,.012,.015*s,.021],[-len*.29,.049,.012,.011*s,.017],
-        [.004,i ? .061 : .033,.009]],silk,12,origin,origin,.61)
-      if (i) {
-        shell(tint,[[-len-.084,.002,.004,-.068],[-len-.027,.028,.007,-.037],[-len+.006,.053,.009,-.01]],
-          silk,8)
-        shell(tint,[[-len-.044,.002,.004,.026],[-len+.004,.027,.008,.03]],silk,8)
-        for(const y of [.028,.062])
-          box(y>.04 ? gold : cream,-.003,-len+y,.007,.124,y>.04 ? .008 : .022,.021,silk,[0,0,-.16])
-      }
-    }
-  }
+  // Scarf flares over the harness and twists under the jaw.
+  shell(wine,[[-.077,.172,.138],[-.046,.222,.182],[-.017,.224,.193,0,.012,red],[.031,.167,.139]],
+    silk,24,origin,[.027,0,-.147])
+  shell(red,[[-.038,.18,.146],[-.022,.213,.187],[.008,.217,.183,0,.009,citrus],
+    [.038,.184,.151],[.056,.144,.135]],silk,24,[0,.004,0],[.14,-.03,.124])
+  shell(citrus,[[.007,.151,.141],[.034,.186,.161],[.057,.176,.148,0,.008,gold],
+    [.084,.128,.123]],silk,24,[0,.013,.005],[-.137,0,-.064])
+  shell(red,[[-.081,.034,.051],[-.058,.074,.061],[-.004,.064,.075,0,0,citrus],[.035,.027,.057]],
+    silk,14,[-.143,.038,.139],[.11,0,.9])
+  for (const s of sides) streamer(s)
 
   // A pressure hood and mirrored wraparound face shield beneath a
   // two-piece rescue shell. Vents and seals sit on the bevel of the jaw.
@@ -496,50 +505,63 @@ function pilot() {
     for(let i=-1;i<=1;i++) box(ink,s*.143,-.097+.009*i,-.116,.005,.005,.035,rubber,[-.36,0,0])
   }
 
-  // Ceramic crown, projecting brow and a protective lower occipital skirt.
-  shell(slate,[[-.104,.08,.055,0,.081],[-.067,.125,.074,0,.083],[-.027,.13,.101,0,.058],
-    [.019,.137,.105,0,.041],[.07,.112,.092,0,.02]],rubber,20,origin,origin,.73)
-  shell(red,[[-.01,.132,.137,0,.016],[.027,.146,.153,0,.002],[.066,.15,.159,0,-.006],
-    [.114,.129,.136,0,.006],[.141,.094,.106,0,.013],[.156,.043,.069,0,.016]],enamel,24,origin,origin,.8)
-  shell(wine,[[.004,.145,.166,0,-.011],[.022,.163,.193,0,-.017],
-    [.036,.159,.185,0,-.014]],rubber,20,origin,[.04,0,0],.79)
-  shell(citrus,[[.025,.164,.196,0,-.019],[.038,.164,.196,0,-.018],
-    [.054,.149,.164,0,-.017]],enamel,24,origin,[.04,0,0],.79)
-  shell(cream,[[-.172,.024,.016,0,.034],[-.162,.028,.023,0,.078],[-.134,.031,.026,0,.12],[-.086,.033,.025,0,.146],
-    [-.039,.029,.019,0,.157],[.043,.031,.019,0,.16],[.111,.034,.024,0,.143],
-    [.163,.038,.018,0,.104],[.194,.038,.009,0,.075]],
-    enamel,12,origin,[-PI/2,0,0],.37)
-  panel(ink,[[-.093,.014],[-.066,.039],[.066,.039],[.093,.014],[.081,-.027],
-    [.04,-.042],[-.04,-.042],[-.081,-.027]], [0,-.035,.156],.018,rubber,[.21,0,0])
-  // Station number and lamp bars. The 07 is engraved on the black plate.
+  // Swept ceramic crown with a deep neck guard. The upper shell
+  // shifts aft, leaving room for the brow and the aerodynamic crest.
+  shell(ink,[[-.119,.073,.067,0,.072],[-.085,.121,.083,0,.081],[-.032,.132,.11,0,.061],
+    [.014,.145,.119,0,.041],[.07,.11,.094,0,.021]],rubber,24,origin,origin,.74)
+  shell(cream,[[-.097,.067,.046,0,.099],[-.075,.118,.072,0,.094],
+    [-.041,.139,.102,0,.077],[.012,.148,.107,0,.073],[.046,.136,.104,0,.048]],
+    enamel,24,origin,origin,.77)
+  shell(wine,[[-.002,.146,.146,0,.023],[.025,.165,.193,0,-.009],
+    [.047,.157,.187,0,-.012]],rubber,24,origin,[.071,0,0],.76)
+  shell(red,[[.006,.144,.154,0,.024],[.024,.156,.176,0,.006],
+    [.057,.159,.172,0,.003],[.092,.148,.148,0,.014],[.131,.122,.115,0,.032],
+    [.149,.084,.082,0,.033],[.159,.047,.048,0,.025]],enamel,32,origin,origin,.77)
+  shell(citrus,[[.022,.167,.196,0,-.013],[.037,.169,.198,0,-.012],
+    [.046,.156,.172,0,-.014]],enamel,24,origin,[.082,0,0],.72)
+  // Wrap a broad ivory keel from visor to crown. Its orange tip follows
+  // the radius of the helmet and rises slightly over the back.
+  shell(cream,[[-.193,.021,.009,0,.047],[-.174,.05,.021,0,.081],
+    [-.129,.059,.029,0,.128],[-.075,.054,.028,0,.149],[-.009,.045,.02,0,.156],
+    [.065,.037,.024,0,.148],[.129,.035,.022,0,.118],[.18,.044,.013,0,.07],
+    [.195,.039,.009,0,.057]],enamel,14,origin,[-PI/2,0,0],.65)
+  panel(petrol,[[-.104,.009],[-.078,.042],[.078,.042],[.104,.009],[.083,-.028],
+    [.048,-.046],[-.048,-.046],[-.083,-.028]],[0,-.035,.175],.021,rubber,[.098,0,0])
+  // The 07 remains broad enough to read in the shoulder view.
   for(const s of sides) {
-    box(cream,-.043+s*.012,-.035,.168,.007,.036,.009)
-    box(cream,-.043,-.035+s*.017,.168,.029,.007,.009)
-    box(cyan,.043,-.035+.008*s,.168,.039,.008,.008,led)
+    box(cream,-.049+s*.014,-.035,.192,.009,.039,.01)
+    box(cream,-.049,-.035+s*.018,.193,.035,.009,.009)
+    box(cyan,.051,-.035+.011*s,.191,.042,.01,.008,led)
   }
-  box(cream,-.006,-.018,.168,.031,.007,.009)
-  box(cream,-.003,-.035,.168,.008,.036,.009,enamel,[0,0,-.35])
+  box(cream,-.006,-.017,.194,.031,.011,.008)
+  box(cream,-.005,-.035,.192,.01,.041,.01,enamel,[0,0,-.35])
   for(const s of sides) {
     const hinge = [0,PI*.5*s,0]
-    drum(ink,s*.132,-.023,.017,.064,.038,rubber,Z,16)
-    panel(bone,[[-.051,.024],[-.019,.062],[.038,.053],[.058,.013],[.036,-.056],[-.027,-.059]],
-      [s*.153,-.026,.016],.026,enamel,hinge)
-    drum(coal,s*.168,-.022,.013,.041,.012,steel,Z,12)
-    drum(cyan,s*.175,-.022,.013,.03,.012,led,Z,12)
-    drum(ink,s*.18,-.022,.013,.023,.014,steel,Z,8)
-    box(brass,s*.184,-.022,.013,.01,.009,.031,steel,[-.36,0,0])
-    panel(cream,[[-.042,.038],[-.005,.074],[.035,.053],[.061,-.024],
-      [.037,-.06],[-.041,-.052]],[s*.098,-.025,.116],.022,enamel,[.15,s*.709,0])
-    const angle = [-.47,.688*s,.17*s]
-    panel(wine,[[-.043,-.013],[-.03,.035],[.034,.019],[.043,-.025]],
-      [s*.096,.078,.131],.015,rubber,angle)
-    for(let i=-1;i<=1;i++)
-      box(gold,s*(.103+i*.014),.081-.005*i,.141-.01*i,.01,.026,.009,enamel,angle)
-    drum(slate,s*.104,-.034,.135,.013,.012,steel,[PI/2,.67*s,0],6)
+    drum(ink,s*.132,-.023,.017,.067,.047,rubber,Z,16)
+    panel(cream,[[-.059,.029],[-.018,.067],[.044,.052],[.06,.009],[.044,-.063],[-.027,-.063]],
+      [s*.154,-.026,.018],.032,enamel,hinge)
+    drum(petrol,s*.171,-.022,.016,.047,.015,enamel,Z,16)
+    drum(cyan,s*.182,-.022,.016,.029,.011,led,Z,16)
+    drum(ink,s*.189,-.022,.016,.018,.01,rubber,Z,12)
+    if(!fast) {
+      const slope=[-.46,s*.494,-s*.277]
+      panel(wine,[[-.031,-.012],[-.023,.021],[.031,.012],[.027,-.013]],
+        [.064*s,.071,.153],.008,rubber,slope)
+      for(const r of sides)
+        box(gold,s*(.065+r*.011),.073-.003*r,.158-.006*r,.011,.016,.007,enamel,slope)
+      drum(slate,.113*s,-.041,.145,.012,.017,steel,[PI/2,s*.662,0],8)
+    }
+    // Low, curved fins sweep back over the temples.
+    shell(wine,[[.022,.011,.04,s*.142,.062],[.053,.032,.057,s*.126,.071],
+      [.081,.037,.047,s*.11,.09],[.107,.034,.027,s*.082,.116]],
+      rubber,12)
+    shell(citrus,[[.034,.019,.049,s*.142,.063],[.07,.032,.047,s*.134,.083],
+      [.106,.028,.036,s*.112,.102],[.129,.006,.021,s*.079,.137]],enamel,12)
+    shell(cream,[[.052,.008,.029,s*.153,.058],[.086,.019,.034,s*.132,.109],
+      [.108,.019,.018,s*.098,.136],[.121,.008,.009,s*.079,.139]],enamel,9)
   }
-  drum(ink,-.157,.078,.056,.008,.205,steel,[.294,0,.071])
-  drum(silver,-.159,.142,.076,.006,.106,steel,[.294,0,.071])
-  drum(gold,-.163,.19,.091,.008,.021,enamel,origin)
+  drum(coal,-.153,.073,.058,.01,.202,rubber,[.338,0,.071])
+  drum(cyan,-.16,.169,.092,.009,.028,led,[.338,0,.071])
   for (const s of sides) {
     joint('upper'+s,'spine',s*.256,.414,0)
     // Compression liner, bunched work shirt and an offset floating
@@ -552,28 +574,33 @@ function pilot() {
     shell(ink,[[-.194,.089,.089],[-.181,.099,.098],[-.143,.108,.105],
       [-.134,.104,.103]],rubber,16,origin,[.028,0,.093*s])
     shell(gold,[[-.172,.104,.102],[-.155,.107,.105]],enamel,16,origin,[.028,0,.093*s])
-    const lean = [-.027,0,-.208*s]
-    shell(coal,[[-.124,.111,.098],[-.092,.132,.114],[-.012,.129,.119],
-      [.062,.1,.09],[.079,.081,.071]],rubber,16,origin,lean,.76)
-    shell(citrus,[[-.105,.129,.116],[-.096,.137,.124],[-.068,.137,.121]],
-      enamel,16,origin,lean,.74)
-    shell(cream,[[-.086,.136,.12],[-.078,.14,.126],[-.022,.142,.126],
-      [.029,.134,.116],[.078,.092,.082],[.088,.073,.059]],
-      enamel,20,origin,lean,.68)
-    const flank = [0,PI*.5*s,-.208*s]
-    const shield = [[-.079,.022],[-.039,.069],[.036,.069],[.083,.022],
-      [.059,-.045],[.003,-.074],[-.055,-.045]]
-    panel(bone,shield,[s*.127,-.046,0],.038,steel,flank)
-    panel(wine,shield.map(([x,y])=>[x*.82,y*.82]),[s*.148,-.05,0],.012,enamel,flank)
-    for(const r of sides) {
-      box(cream,s*.158,-.042,r*.018,.009,.054,.016,enamel,[-r*.67,0,-.208*s])
-      box(citrus,s*.155,-.067,r*.014,.008,.037,.011,enamel,[-r*.67,0,-.208*s])
-      drum(ink,s*.116,.007,r*.075,.011,.018,steel,Z,8)
-    }
-    for (const z of [-.124,.124]) {
-      box(slate,.027*s,-.028,z,.088,.041,.012,steel,[0,0,.127*s])
-      for(let i=-1;i<=1;i++) box(ink,(.027+.023*i)*s,-.028+.003*i,z*1.05,.012,.026,.008,rubber,[0,0,-.25*s])
-    }
+    const lean = [-.017,0,-.163*s]
+    shell(coal,[[-.131,.11,.096],[-.094,.126,.117],[-.013,.123,.116],
+      [.053,.092,.086]],rubber,16,origin,lean,.81)
+    shell(citrus,[[-.101,.119,.107],[-.088,.133,.116],[-.056,.137,.116]],
+      enamel,16,origin,lean,.78)
+    shell(s===1 ? cream : red,
+      [[-.078,.131,.115],[-.064,.141,.126],[-.014,.145,.132],[.019,.141,.123],
+      [.049,.122,.104],[.072,.098,.084],[.09,.053,.052],[.096,.025,.027]],
+      enamel,24,origin,lean,.81)
+    // A gliding rescue bird is visible over either shoulder. Its wing
+    // bars are broad panels, so they stay readable when aiming on mobile.
+    const patch = [-.29,.78*s,-.17*s]
+    const guard = [[-.083,.019],[-.041,.069],[.032,.064],[.082,.025],
+      [.06,-.044],[.008,-.081],[-.056,-.047]]
+    panel(s===1 ? cream : wine,guard,[s*.104,.005,.095],.029,enamel,patch,.19)
+    const color = s===1 ? red : cream
+    panel(color,[[-.067,.036],[-.009,.024],[.012,-.019],[.004,-.047],[-.049,.002]],
+      [s*.117,.009,.109],.009,enamel,patch)
+    panel(color,[[.067,.036],[.009,.024],[-.012,-.019],[-.004,-.047],[.049,.002]],
+      [s*.117,.009,.11],.009,enamel,patch)
+    panel(gold,[[-.019,.01],[0,.032],[.019,.01],[0,-.011]],
+      [s*.122,.025,.106],.009,enamel,patch)
+    const side = [0,PI*.5*s,-.163*s]
+    panel(s===1 ? petrol : cream,[[-.042,.031],[.058,.013],[.014,-.031],[-.036,-.026]],
+      [s*.137,-.045,-.005],.018,enamel,side)
+    for(const r of sides)
+      box(s===1 ? silver : red,s*.147,-.043,r*.014,.013,.034,.012,enamel,[-.42,0,-.163*s])
 
     joint('lower'+s,'upper'+s,0,-.316,0)
     oval(ink,0,0,0,.071,.091,.067)
@@ -601,6 +628,14 @@ function pilot() {
       [-.288,.091,.099],[-.264,.089,.105],[-.202,.098,.111],[-.137,.108,.117],
       [-.082,.108,.121],[-.057,.116,.12],[-.034,.106,.116],[.046,.074,.079]],
       textile,16)
+    // Split tails of the jacket hang from the outside of the hip. Each
+    // follows its own leg through crouch, jumps and lateral movement.
+    shell(wine,[[-.168,.018,.012,.061*s,.113],[-.11,.081,.024,.027*s,.107],
+      [-.033,.108,.037,0,.09],[.02,.086,.019,0,.094]],
+      textile,14,origin,[.11,0,.26*s])
+    shell(red,[[-.13,.013,.012,.076*s,.132],[-.086,.067,.021,.046*s,.138],
+      [-.033,.104,.02,.008*s,.111],[.025,.073,.017,0,.09]],
+      textile,12,origin,[.11,0,.26*s])
     // The loaded thigh carries a hard-shell trauma case. The opposite
     // leg has one cinch strap above the knee to break up the silhouette.
     const tilt = [.083,0,.138*s]
@@ -819,7 +854,7 @@ function bladeTrail() {
 // Closed-form two-link IK. Solve in the shoulder/hip parent's coordinates,
 // then undo the parent's rotation so boots stay planted and hands stay on
 // the weapon as the torso twists. Scratch space is shared by all actors.
-const down = new V(0,-1,0)
+const down = new V(0,-1,0), ledge = new V()
 const line = new V(), bend = new V(), leg = new V(), goal = new V()
 const inv = new THREE.Quaternion(), q = new THREE.Quaternion(), orient = new THREE.Quaternion()
 const euler = new THREE.Euler(), swingPose = new THREE.Euler(0,0,0,'YXZ')
@@ -840,7 +875,7 @@ function reach(upper, lower, end, target, poleX, poleY, poleZ, rotation) {
   end.quaternion.copy(q).invert().multiply(rotation)
 }
 
-let ranger, axe
+let ranger, lightRanger, axe
 const guns = []
 
 /** Drive with the Blood player snapshot plus aim [0,1], pitch in radians,
@@ -848,6 +883,9 @@ const guns = []
  * Attach the Bloodshot backpack to pack and read muzzle in world space. */
 export function createHero() {
   const { root, j, limbs } = rig(ranger ??= pilot())
+  // Auto quality can change during an attack. Cache both resolutions
+  // before play so the change is just a pointer swap on that frame.
+  lightRanger ??= pilot(true).geo
   if (!guns.length) {
     for (let level = 0; level <= 3; level++)
       for (let id = 0; id < tips.length; id++) guns.push(weapon(id,level))
@@ -869,7 +907,8 @@ export function createHero() {
     const { forward = 0, strafe = 0, pitch = 0, sprint = 0, aim = 0,
       recoil = 0, side = 1, crouch = 0, reload = 0, air = false, vy = 0,
       weapon: id = 0, hit = 0, hp = 100, cooldown = 0, level = 0,
-      melee = 0, dash = 0 } = state
+      melee = 0, dash = 0, mantle = 0, vault = false } = state
+    root.geometry = state.fast ? lightRanger : ranger.geo
     const armed = melee > 0 && melee < 1
     mesh.geometry = armed ? axe : guns[level*tips.length+id]
     mesh.scale.x = armed ? side : 1
@@ -920,15 +959,22 @@ export function createHero() {
     const plant = wind*recover
     const rush = sin(PI*dash)
     const push = sin(PI*min(1,dash*1.85))
+    // Keep the hips below the lip until the hands press down, then
+    // lead with one knee before bringing the rear foot through.
+    const latch = smoothstep(mantle,0,.225)*(1-smoothstep(mantle,.615,.94))
+    const transfer = smoothstep(mantle,.34,.62)*(1-smoothstep(mantle,.68,.97))
+    const across = smoothstep(mantle,.55,.86)
+    const liftToEdge = state.mantleHeight ?? 1.64-1.74*smoothstep(mantle,0,.53)
+    const tuck = .752*latch*(1-smoothstep(liftToEdge,.01,1.28))
     const loadFoot = sin(PI*land)
     const duck = max(.37*crouch+.093*loadFoot+.077*plant+.096*rush+.051*push,slide*.696)
-    const pelvisY = .909-duck + .006*breath - .033*bob + .018*stride
+    const pelvisY = .909-duck-tuck + .006*breath - .033*bob + .018*stride
     const sideLean = (turnLag*.12 - bank*.16)*braced
-    pelvis.position.set(.024*swing - .09*turn - .022*shoulder + .062*slide*side + .077*dx*rush,
-      pelvisY,slide*.046 - .095*plant + .089*dz*rush + .014*coast)
+    pelvis.position.set(.024*swing - .09*turn - .022*shoulder + .062*slide*side + .077*dx*rush-.114*side*transfer,
+      pelvisY,slide*.046 - .095*plant + .089*dz*rush + .014*coast+.071*latch)
     pelvis.rotation.set(-.021*stride+.098*slide,
-      -.243*shoulder + swing*.191 - slide*.39*side - .19*dx*stride + .355*turn + .156*plant*side,
-      .069*swing-.07*turn+.183*slide*side + .098*dx*rush)
+      -.243*shoulder + swing*.191 - slide*.39*side - .19*dx*stride + .355*turn + .156*plant*side+side*transfer*(vault ? .761 : .272),
+      .069*swing-.07*turn+.183*slide*side + .098*dx*rush-.183*transfer*side)
     inv.copy(pelvis.quaternion).invert()
     for (const { s, thigh, shin, foot } of limbs) {
       const footPhase = cos(phase)*s
@@ -948,31 +994,53 @@ export function createHero() {
       x = lerp(x,(trailing ? .353 : .11)*s,slide)
       y = lerp(y,trailing ? .129 : .156,slide)
       z = lerp(z,trailing ? -.268 : -.74,slide)
+      if(mantle>0) {
+        const knee = smoothstep(mantle,trailing ? .488 : .26,trailing ? .766 : .586)
+        const plant = smoothstep(mantle,trailing ? .657 : .492,trailing ? .933 : .737)
+        const weight = max(latch,transfer)
+        x = lerp(x,s*(.192+.142*transfer)-.243*vault*transfer*side,weight)
+        y = lerp(y,lerp(pelvisY-.586,.132,plant)+.271*(knee-plant),weight)
+        z = lerp(z,.348-.591*knee+.15*trailing-.157*across,weight)
+      }
       goal.set(x,y,z).sub(pelvis.position).applyQuaternion(inv)
-      const toe = -.62*lift - .31*sprinting*lift + .16*s*swing + .18*fall
+      const toe = -.352*latch - .62*lift - .31*sprinting*lift + .16*s*swing + .18*fall
       orient.setFromEuler(euler.set(lerp(toe,trailing ? .362 : .951,slide),
         -.226*s+.239*turnLag,-s*slide*(trailing ? .71 : .12)))
       orient.premultiply(inv)
-      reach(thigh,shin,foot,goal,.19*s+slide*s*(trailing ? 1.16 : .169),slide*.8,-1,orient)
+      reach(thigh,shin,foot,goal,.19*s+slide*s*(trailing ? 1.16 : .169)+s*.61*transfer,
+        slide*.8+transfer*.57,-1,orient)
     }
 
     const lean = -.198 - .191*sprinting - .146*crouch + .483*slide + .26*pitch
-      + .307*rush*dz - .159*plant*cut - .066*loadFoot - .059*coast + .035*fall
+      - .276*latch - .492*transfer + .307*rush*dz - .159*plant*cut - .066*loadFoot - .059*coast + .035*fall
     spine.rotation.set(lean+.023*bob+recoil*.076+.012*breath,
       -.264*shoulder + slide*.614*side - swing*(.26+.151*sprinting) + .19*dx*stride
         + .377*turn - .135*turnLag + .024*sway,
-      sideLean - .052*swing + .166*turn - .286*rush*dx - .15*slide*side + .031*shoulder)
+      sideLean + (vault ? -.318 : -.169)*transfer*side - .052*swing + .166*turn - .286*rush*dx - .15*slide*side + .031*shoulder)
     j.neck.rotation.set(-lean*.69,.428*shoulder-.17*slide*side-.43*turn,
       .083*bank-.043*turnLag-.073*slide*side)
-    j.head.rotation.set(.61*pitch - .139*load + recoil*.042-.014*breath,
+    j.head.rotation.set(-.171*latch + .61*pitch - .139*load + recoil*.042-.014*breath,
       .048*swing - .055*load - .147*turn + .21*turnLag + .031*braced*sway,
       .068*load+.019*braced*breath)
-    for (const { s, scarf, tip } of limbs) {
-      const flutter = t*7.1+s*.66+.75*swing
-      scarf.rotation.set(-.942-.422*stride+.129*sin(flutter)-.372*rush-.273*slide,
-        -.187-.142*bank-.18*turnLag-.38*turn,.112*s - .801-.113*bank-.138*turnLag)
-      tip.rotation.set(.478 - .311*stride + .316*sin(flutter-1.64),
-        .183*sin(t*4.7+s)-.339*turnLag-.115,.238*sin(flutter-1.13)+.336*s-.201*bank)
+    // Propagate the turn impulse from collar to hem. The two tails
+    // follow separate arcs with increasing amplitude toward their tips.
+    const draft = min(1,.78*stride+.42*fall+.56*slide+rush)
+    for (const { s,ribbon } of limbs) {
+      const length = s<0 ? .68 : .458
+      const cycle = t*(s<0 ? 6.21 : 5.67)+1.4*s+.53*swing
+      for(let i=0;i<hem.length;i++) {
+        const a=hem[i], knot=ribbon[i], d=a*length
+        const wave = sin(cycle-6.6*a)
+        const twist = cos(cycle-6.6*a)
+        const flutter = (.064+.032*draft)*a*wave
+        const run = (.453-.57*draft)*a
+        const wind = bank*.135+turnLag*.24+turn*.21
+        knot.rotation.set(-.691+run*.69+twist*.217, -.414+wave*.181-wind,
+          -.916-.301*a+.15*s,'YXZ')
+        leg.set(0,-d,0).applyQuaternion(knot.quaternion)
+        knot.position.set(-.153-d*(.72-s*.045+wind)+.042*a*twist,
+          .037-d*(.067+run+.116*s)+flutter, .154+d*(.57+.12*s+.21*draft)-.029*a*wave).sub(leg)
+      }
     }
 
     // Stabilize weapon independently of gait. During a reload the support
@@ -997,6 +1065,17 @@ export function createHero() {
     }
     gun.quaternion.copy(inv).multiply(orient)
     gun.position.copy(goal).applyQuaternion(inv)
+    if (mantle>0) {
+      // Short vaults leave the weapon in the trigger hand. On a full
+      // climb, sling it vertically beside the air tank to free both hands.
+      orient.setFromEuler(euler.set(vault ? -.59 : -1.37,side*(vault ? -.51 : .03),-.19*side))
+      gun.quaternion.slerp(orient,latch)
+      gun.position.lerp(leg.set(side*.291,vault ? .23 : .426,vault ? -.196 : .252),latch)
+      const x = state.gripX-root.position.x, z = state.gripZ-root.position.z
+      if (Number.isFinite(x+z+state.gripY))
+        ledge.set(x,state.gripY-root.position.y,z).applyQuaternion(q.copy(root.quaternion).invert())
+      else ledge.set(0,liftToEdge,-.36+.97*across)
+    }
     for (const { s, upper, lower, hand } of limbs) {
       const support = (1-s*shoulder)*.5
       goal.set(.054*s*support,.012,-.243*support)
@@ -1008,191 +1087,182 @@ export function createHero() {
         const grab = sin(PI*min(1,reload/.64))
         goal.lerp(leg.set(s*.196,.067,-.167),grab*grab*support)
       }
-      reach(upper,lower,hand,goal,(.69+.18*sprinting-.225*support)*s,-1,.47,gun.quaternion)
+      orient.copy(gun.quaternion)
+      if (latch>0 && (!vault || s!==side)) {
+        leg.set(.222*s,.057,-.046).add(ledge).sub(pelvis.position)
+        leg.sub(bend.copy(spine.position).applyQuaternion(pelvis.quaternion))
+        goal.lerp(leg.applyQuaternion(inv),latch)
+        q.setFromEuler(euler.set(-.28,-.241*s,.87*s)).premultiply(inv)
+        orient.slerp(q,latch)
+      }
+      reach(upper,lower,hand,goal,(.69+.18*sprinting-.225*support+.23*latch)*s,
+        -1,.47+latch*.83,orient)
     }
   }
   update({},0)
-  return { root, muzzle, pack: j.pack, update }
+  return { root, muzzle, pack: j.pack, guns, update }
 }
 
 // Briar, Skitter, and Graft. The three infections share a rig but differ
 // in posture, silhouette, armor, rhythm, and the color of their spores.
 function infected(kind, coarse) {
-  const { joint, shell, oval, panel, bake } = sculpt(coarse)
-  const heavy = kind === 2, quick = kind === 1
-  const skin = [0x4c9581,0x7755a5,0x784e68][kind]
-  const bark = [0x163c49,0x3c2767,0x392c51][kind]
-  const leaf = [0x8bbb62,0xc15fee,0xd07536][kind]
-  const bloom = [0xea2540,0xfe2372,0xe5451b][kind]
-  const ember = [0xff6522,0xff1371,0xff950a][kind]
-  const eyes = [0xffd228,0xff96db,0xffed59][kind]
-  const pit = 0x1d102e
-  const w = heavy ? .318 : quick ? .205 : .218
+  const { joint, shell, oval, panel, bake } = sculpt(coarse,coarse)
+  const heavy = kind===2, quick = kind===1, worker = kind===0
+  const skin = [0x55aa84,0x9672cb,0x985968][kind]
+  const bark = [0x285965,0x63368a,0x593856][kind]
+  const leaf = [0xb0dd5e,0xe571de,0xf48229][kind]
+  const bloom = [0xf7404f,0xcf266f,0xd84431][kind]
+  const ember = [0xff7629,0xff297b,0xff980a][kind]
+  const eyes = [0xffec74,0xffb2eb,0xffeb58][kind]
+  const pit = 0x281937
+  const w = heavy ? .345 : quick ? .171 : .209
   joint('pelvis',null,0,.871,0)
-  shell(bark,[[-.13,.089,.07],[-.061,heavy ? .211 : .16,.131],
-    [.052,heavy ? .196 : .15,.132],[.127,.119,.108]],textile,10)
+  shell(bark,[[-.121,.092,.072],[-.043,heavy ? .22 : .162,.139],
+    [.061,heavy ? .208 : .15,.126],[.108,.117,.11]],textile,9)
+  if(worker) {
+    // Torn work coat. The uneven hem and tuft at one shoulder make
+    // the slowest strain visibly list even while it stands still.
+    for (const s of sides)
+      shell(petrol,[[-.167-.084*s,.006,.026,.085*s,.109],[-.084,.07,.074,.059*s,.089],
+        [.064,.084,.114,0,.047],[.126,.052,.074,0,0,skin]],textile,7,[s*.108,0,0])
+  }
   joint('spine','pelvis',0,.062,0)
-  shell(skin,[[-.064,.14,.103],[.075,w*.606,.119],[.148,w*.661,.128],[.24,w,.17],
-    [.374,w*1.17,.203],[.46,w,.164],[.5,.12,.107]],textile,10)
-  shell(bark,[[.103,w*.693,.128],[.238,w*.925,.168],[.31,w*1.15,.196],
-    [.392,w*1.2,.217],[.474,w,.184],[.534,w*.62,.143,0,.027]],rubber,12)
-  // Hunched shoulders extend under the jaw even during a head snap.
-  shell(skin,[[.392,.158,.138],[.501,.153,.148,0,-.046],[.571,.118,.139,0,-.076],
-    [.64,.08,.114,0,-.108]],textile,10)
-  shell(ember,[[.121,.006,.022,0,-.149],[.216,.042,.043,0,-.169],
-    [.31,.095,.058,0,-.187],[.38,.068,.049,0,-.19],[.428,.007,.021,0,-.175]],led,10)
-  if (!coarse) {
-    shell(eyes,[[.206,.003,.008,0,-.214],[.327,.039,.017,0,-.237],
-      [.392,.013,.013,0,-.224]],hot,7)
-    for(let i=0;i<3;i++) {
-      const z=.164+i*.02
-      shell(leaf,[[0,.069],[.093,.046,.036,0,.079],[.152,.003,.013,0,.14]],
-        enamel,7,[0,.183+i*.112,z])
-    }
-  }
-  for (const s of sides) {
-    // Claw-shaped ribs curl away from the exposed heart. The outer
-    // thorns remain readable when the far mesh drops the fine roots.
-    for(let i=coarse ? 2 : 0;i<3;i++) {
-      const x = w*s, y = .101+.075*i
-      shell(i===2 ? leaf : skin,
-        [[0,.002,.007,x*.201,-.154],[.061,.035,.024,x*.343,-.178],
-        [.101,.069,.036,x*.682,-.142],[.164,.071,.041,x*.905,-.089],
-        [.219,.009,.018,x*1.186,-.045]],rubber,7,[0,y,0],[.037*i,0,0])
-      if (!coarse && i>0)
-        shell(ember,[[.041,.003,.005,x*.253,-.183],[.095,.012,.006,x*.59,-.178],
-          [.131,.004,.005,x*.84,-.149]],led,5,[0,y,0])
-    }
-    if(!coarse) {
-      shell(bark,[[-.148,.009,.012,.081*s,-.056],[-.022,.059,.063,.032*s],
-        [.076,.049,.032],[.174,.011,.037,.063*s,-.039]],rubber,7,[w*.546*s,.05,-.049])
-      shell(skin,[[-.211,.003,.004,.077*s,-.033],[-.069,.031,.046,.034*s],
-        [.034,.041,.048],[.127,.013,.029,.013*s,-.044]],textile,6,[w*.513*s,.02,-.084])
-    }
-    if (quick) {
-      // Fins stream aft on the skitter even in the low detail silhouette.
-      shell(bloom,[[0,.067,.072],[.095,.071,.107,.048*s,.136],[.187,.012,.015,.157*s,.463]],
-        enamel,7,[s*.145,.331,.07])
-    } else if (heavy) {
-      oval(bloom,s*.28,.369,.013,.167,.159,.219)
-      shell(leaf,[[0,.121],[.094,.103,.092,.041*s],[.29,.003,.01,.161*s,.083]],
-        enamel,8,[s*.312,.399,.056])
-      shell(bark,[[0,.09,.108],[.077,.073,.127,.153*s,0],[.297,.003,.004,.206*s,.07]],
-        enamel,7,[s*.231,.352,.164])
-    } else if (!coarse) {
-      // Torn leaf mantle on the infected station workers.
-      shell(leaf,[[-.186,.033,.037,.045*s,.087],[-.083,.095,.098,.03*s,.073],
-        [.041,.089,.101]],textile,8,[s*.108,.056,.024])
-    }
-  }
-  // Hooded seed pod with a crown of curling petals and an inset, luminous
-  // split jaw. Keep all large petals in the distant silhouette.
-  joint('head','spine',0,quick ? .686 : .668,quick ? -.119 : -.114)
-  shell(bark,[[-.177,.061,.079,0,-.056],[-.137,.117,.117,0,-.041],
-    [.018,.167,.149],[.123,.149,.14],[.171,.084,.095]],rubber,12)
-  shell(pit,[[-.162,.054,.029,0,-.152],[-.077,.109,.066,0,-.135],
-    [.01,.149,.076,0,-.132],[.095,.137,.06,0,-.116],[.119,.089,.029,0,-.107]],
-    textile,10,origin,origin,.76)
+  shell(skin,[[-.052,.125,.105],[.087,w*.56,.129],[.155,w*.701,.136,0,0,bark],
+    [.275,w*1.06,.18],[.388,w*1.23,.208],[.478,w,.201,0,.032],[.534,w*.661,.169,0,.029,skin],
+    [.602,.094,.112,0,-.059],[.66,.066,.076,0,-.092]],textile,12)
+  // Heart visible through a split in the ribcage. Two broad leaves
+  // guide the eye towards the weak point even on the distant mesh.
+  shell(ember,[[.122,.005,.013,0,-.137],[.244,.059,.041,0,-.171],
+    [.311,.096,.064,0,-.189],[.382,.072,.046,0,-.189],[.426,.009,.019,0,-.186]],led,9)
+  if(!coarse) shell(eyes,[[.207,.001,.005,0,-.214],[.315,.026,.021,0,-.244],
+    [.378,.006,.018,0,-.224]],hot,6)
   for(const s of sides) {
-    const torn = kind===0 && s===1
-    // Tapered angular sockets, mirrored with the direction of growth.
-    const eye = [[-.053,.005],[-.031,.026],[.042,.025],[.074,.003],[.028,-.019],[-.019,-.02]]
-    panel(eyes,eye.map(([x,y])=>[-s*x,torn ? 1.43*y : y]),
-      [s*.074,.016,-.199],.014,hot,[0,PI-s*.31,-s*.372])
-    if(!coarse && torn) oval(pit,.072,.021,-.212,.009,.024,.008,enamel,[0,-.39,.18],7)
-    // Tension lines along the brow flare into backward-curled petals.
-    shell(leaf,[[-.043,.003,.014,.019*s,-.201],[.034,.021,.019,.036*s,-.2],
-      [.071,.055,.037,.086*s,-.172],[.119,.036,.039,.144*s,-.109],
-      [.174,.002,.007,.183*s,-.042]],rubber,7)
-    shell(bloom,[[0,.073,.076],[.069,.086,.071,.033*s,.015],
-      [.143,.057,.06,.076*s,.086],[torn ? .152 : heavy ? .193 : .239,
-        .007,.008,(quick ? .229 : torn ? .204 : .109)*s,.181]],
-        enamel,9,[s*.099,.056,-.047])
-    shell(bark,[[-.132,.004,.008,.113*s,-.139],[-.051,.063,.057,.127*s,-.11],
-      [.019,.057,.039,.153*s,-.082],[.075,.006,.012,.237*s,.032]],rubber,8)
-    shell(bloom,[[0,.061,.057],[.052,.052,.07,.081*s,.064],
-      [.111,.003,.008,.157*s,quick ? .259 : .144]],enamel,7,[s*.131,-.083,-.018])
-    if (!coarse) {
-      shell(ember,[[0,.003,.006],[.077,.023,.019,.024*s,.081],[.133,.004,.009,.087*s,.157]],
-        led,6,[s*.126,.104,-.139])
-      shell(skin,[[-.177,.004,.006,-.046*s,-.083],[-.101,.033,.023,.012*s,-.049],
-        [-.043,.041,.033],[.031,.003,.005,.084*s,.054]],rubber,7,[s*.127,0,-.119])
-      for(let i=0;i<3;i++) {
-        const x=(.015+i*.031)*s
-        const z=-.204+.004*i
-        shell(bone,[[-.042-i*.012,.002,.003,-.007*s,.014],[-.021,.013,.012],
-          [0,.018,.017]],enamel,5,[x,-.054+i*.009,z])
+    const x=w*s
+    shell(skin,[[.093,.003,.004,x*.179,-.139],[.162,.037,.041,x*.349,-.151],
+      [.232,.069,.04,x*.692,-.15],[.311,.096,.061,x*.841,-.123],
+      [.424,.026,.044,x*1.111,-.107,leaf],[.492,.006,.019,x*1.221,-.055]],rubber,7)
+    shell(leaf,[[.249,.006,.006,x*.347,-.202],[.31,.046,.031,x*.591,-.193],
+      [.354,.079,.039,x*.759,-.162],[.453,.066,.061,x*.946,-.108],
+      [.541,.005,.009,x*1.109,-.011]],rubber,7)
+    if (quick) {
+      // Paired sickle fins extend off the back in the direction of travel.
+      shell(bloom,[[0,.061,.081],[.137,.082,.152,.071*s,.121],
+        [.223,.061,.131,.166*s,.296,leaf],[.313,.004,.022,.36*s,.479]],rubber,7,[s*.123,.343,.082])
+      if(!coarse) shell(bark,[[0,.043,.083],[.139,.064,.095,.082*s,.186],
+        [.143,.009,.016,.274*s,.466,skin]],rubber,6,[s*.102,.227,.034])
+    } else if(heavy) {
+      // Woody ridges run from the spine into the raised shoulders.
+      shell(bloom,[[.297,.065,.116,.27*s],[.414,.199,.201,.308*s],
+        [.532,.175,.158,.33*s,.059],[.631,.098,.113,.406*s,.119,leaf],
+        [.751,.005,.013,.528*s,.139]],rubber,9)
+      shell(bark,[[.298,.066,.117,.186*s,.109],[.529,.14,.153,.251*s,.138],
+        [.641,.11,.122,.287*s,.137],[.826,.007,.014,.221*s,.053,bloom]],rubber,8)
+    } else if(s===-1) {
+      // A cluster of blown-out petals erupts through a single shoulder.
+      for(let i=-1;i<=1;i++) {
+        shell(bloom,[[0,.067,.079],[.113,.081,.104,-.069,.106*i],
+          [.187,.067,.079,-.141,.145*i,citrus],
+          [.31-.087*i,.005,.014,-.249-.073*i,.279*i]],rubber,7,[s*.256,.409,.035])
       }
+    } else {
+      shell(bark,[[0,.046,.066],[.092,.069,.114,.053,.081],
+        [.188,.003,.009,.166,.171,leaf]],rubber,7,[.216,.359,.041])
     }
   }
-  shell(heavy ? bark : bloom,[[0,.068,.086],[.117,.091,.09,.012,.023],
-    [heavy ? .177 : .246,.005,.015,kind ? .028 : -.079,quick ? .351 : .187]],
-    enamel,9,[0,.09,.008])
-  if(!coarse) {
-    shell(ember,[[.025,.002,.005,0,-.195],[.107,.03,.016,0,-.147],
-      [.19,.008,.005,-.021,-.079]],led,7)
+  // A worker's flower is lopsided, a runner's brow tapers to a swept
+  // crest and a brute grows a horned mask and two enormous lower tusks.
+  joint('head','spine',0,quick ? .686 : .668,quick ? -.113 : -.097)
+  shell(bark,[[-.17,.064,.083,0,-.063],[-.108,.126,.129,0,-.033],
+    [.007,.17,.171],[.113,.152,.156],[.179,.071,.107,0,.031]],rubber,12)
+  shell(pit,[[-.174,.055,.037,0,-.148],[-.074,.125,.071,0,-.132],
+    [.016,.149,.077,0,-.131],[.102,.116,.074,0,-.111]],textile,10,origin,origin,.76)
+  for(const s of sides) {
+    const split = worker && s===1
+    const eye = [[-.061,.004],[-.032,.031],[.036,.028],[.075,.013],[.032,-.027],[-.02,-.024]]
+    panel(eyes,eye.map(([x,y])=>[-s*x,split ? 1.44*y : y]),
+      [s*.074,.013,-.201],.011,hot,[0,PI-s*.31,-s*(heavy ? .42 : .32)])
+    if (!coarse && split) oval(pit,.075,.014,-.216,.009,.023,.006,rubber,[0,-.39,.18],6)
+    shell(leaf,[[-.043,.003,.014,.019*s,-.201],[.044,.023,.019,.036*s,-.2],
+      [.088,.064,.046,.091*s,-.154],[.139,.042,.047,.157*s,-.085],
+      [.194,.006,.017,.194*s,-.029]],rubber,7)
+    // Cheek spikes frame the gaping jaw and keep the face distinct
+    // from the mass of taller foliage behind it.
+    shell(skin,[[-.155,.003,.008,.091*s,-.164],[-.081,.034,.029,.127*s,-.147],
+      [-.028,.062,.05,.141*s,-.109],[.017,.053,.063,.154*s,-.036],
+      [.071,.004,.01,.281*s,.091]],rubber,7)
+    if(heavy) {
+      shell(leaf,[[0,.073,.082],[.089,.078,.075,.091*s,-.019],
+        [.169,.049,.046,.144*s,-.071],[.28,.007,.014,.108*s,-.172,gold]],
+        enamel,8,[s*.126,.048,.013])
+    } else {
+      const tip = quick ? .321 : split ? .175 : .109
+      shell(bloom,[[0,.074,.081],[.079,.091,.082,.044*s,.016],
+        [.157,.071,.073,.102*s,.069,split ? citrus : leaf],
+        [split ? .139 : quick ? .182 : .221,.006,.012,tip*s,quick ? .276 : .148]],
+        rubber,8,[s*.102,.056,-.032])
+      if(quick || split)
+        shell(bloom,[[0,.054,.043],[.077,.065,.081,.119*s,.061],
+          [.09,.006,.018,.252*s,.174,leaf]],rubber,6,[s*.133,-.061,-.006])
+    }
+    if(!coarse) for(let i=0;i<3;i++) {
+      const x=(.015+i*.031)*s
+      shell(bone,[[-.036-i*.015,.001,.003,-.009*s,.009],[0,.018,.014]],
+        enamel,5,[x,-.049+i*.009,-.208+.006*i])
+    }
   }
-  if(heavy) for(const s of sides) {
-    shell(leaf,[[0,.077,.081],[.097,.052,.063,.091*s,-.019],
-      [.2,.031,.037,.121*s,-.077],[.273,.003,.005,.089*s,-.162]],enamel,8,[s*.132,.047,.014])
-  }
-  joint('jaw','head',0,-.117,-.061)
-  shell(skin,[[-.097,.036,.026,0,-.094],[-.042,.11,.081,0,-.068],
-    [.012,.119,.089,0,-.025]],rubber,10)
-  oval(bloom,0,-.018,-.093,.067,.013,.057,led,origin,7)
-  if (!coarse || heavy) for(const s of sides) {
-    shell(cream,[[0,.023],[.047,.019,.016,s*.009,-.016],
-      [heavy ? .146 : .083,.003,.003,s*.004,-.03]],enamel,6,[s*.087,-.042,-.118])
-  }
+  shell(heavy ? bark : bloom,[[0,.068,.091],[.133,.091,.103,.012,.021],
+    [heavy ? .191 : .279,.006,.012,worker ? .094 : 0,quick ? .361 : .162,heavy ? skin : citrus]],
+    rubber,8,[0,.066,.013])
+  if(!coarse) shell(ember,[[.044,.004,.006,0,-.189],[.13,.035,.023,0,-.136],
+    [.209,.003,.011,0,-.061]],led,6)
+  joint('jaw','head',0,-.103,-.056)
+  shell(skin,[[-.103,.034,.043,0,-.084],[-.066,.104,.074,0,-.083],
+    [-.013,.122,.084,0,-.056],[.026,.077,.061,0,-.024]],rubber,9)
+  shell(ember,[[-.061,.031,.019,0,-.146],[-.029,.086,.022,0,-.139],
+    [.012,.038,.028,0,-.103]],led,7)
+  if(!coarse || heavy) for(const s of sides)
+    shell(cream,[[0,heavy ? .043 : .027],[.053,.026,.019,s*.024,-.016],
+      [heavy ? .158 : .079,.003,.004,s*.009,-.049]],enamel,6,[s*.089,-.049,-.11])
 
-  const arm = heavy ? .135 : .087
-  const length = quick ? .387 : .339
-  for (const s of sides) {
-    joint('upper'+s,'spine',s*w*1.102,.365,0)
-    shell(skin,[[-length,.067,.079],[-length*.71,arm,arm],[-.11,arm*1.23,arm*1.32],
-      [0,arm*1.31,arm*1.306],[.078,arm*.814,arm*.853]],textile,9)
-    shell(bark,[[-arm*1.49,arm*.764,arm*.86,arm*.396*s],
-      [-arm*.63,arm*1.441,arm*1.496,arm*.203*s],[-arm*.176,arm*1.621,arm*1.616],
-      [arm*.48,arm*1.332,arm*1.295],[arm*1.11,arm*.472,arm*.651,-arm*.205*s]],rubber,10)
-    if(!coarse) for(let i=0;i<2;i++) {
-      const x = (i===0 ? .623 : 1.14)*s*arm
-      shell(i ? leaf : skin,[[-.136,.003,.007,.049*s,-.056],[-.048,.043,.035,.027*s],
-        [.058,.029,.041],[.111,.003,.006,.03*s,.097]],rubber,6,[x,-.094,i ? -.084 : -.109])
-    }
-    if (heavy || s === -1) {
-      shell(bloom,[[0,arm],[.133,arm*.904,arm*.82,.053*s,.017],
-        [.239,.005,.014,.184*s,.063]],enamel,7,[s*.051,.008,0])
-      if (!coarse) for(let i=0;i<3;i++) {
-        const a = i*.437+.09
-        const size = arm*(i===1 ? .332 : .207)
-        shell(i===1 ? eyes : ember,[[-size,.004],[0,size,size*.61],
-          [size*1.93,.003,.006,size*s,.019]],led,6,
-          [s*arm*1.51*sin(a),-.018-i*.023,-arm*1.55*cos(a)])
-      }
+  const arm = heavy ? .144 : quick ? .069 : .084
+  const length = quick ? .365 : .329
+  for(const s of sides) {
+    const outer = worker && s===-1
+    const radius = arm*(outer ? 1.23 : 1)
+    joint('upper'+s,'spine',s*w*1.073,.361,0)
+    shell(skin,[[-length,radius*.67,radius*.749],[-length*.73,radius*.98,radius],
+      [-.166,radius*1.09,radius*1.161],[-.106,radius*1.241,radius*1.251,0,0,bark],
+      [-.049,radius*1.571,radius*1.467],[.044,radius*1.326,radius*1.269],
+      [.11,radius*.468,radius*.574,0,0,skin]],rubber,9)
+    if(heavy || outer) {
+      shell(bloom,[[0,radius*.697],[.113,radius*.777,radius*.709,.083*s],
+        [.196,.007,.012,.177*s,.071,leaf]],rubber,7,[s*radius*.96,-.011,.032])
+      if(!coarse) for(const r of sides)
+        shell(ember,[[-.046,.003,.009],[.008,.032,.019,.019*s],
+          [.088,.004,.011,.048*s,.044]],led,5,[s*(.068+.042*r),-.067,-radius*1.364+.017*r])
     }
     joint('lower'+s,'upper'+s,0,-length,0)
-    shell(bark,[[-.398,arm*.831,arm*.803],[-.309,arm*1.102,arm],
-      [-.232,arm*1.344,arm*1.408,arm*.184*s],[-.125,arm*1.529,arm*1.304,arm*.147*s],
-      [-.067,arm*1.194,arm*1.181],[.013,arm*.746,arm*.843]],rubber,9)
-    if (!coarse || heavy) {
-      shell(leaf,[[0,arm*.76],[.17,arm*.67,arm*.436,.073*s,.067],
-        [.268,.004,.008,.113*s,.161]],enamel,7,[s*arm*.644,-.226,.048])
-      for(const r of sides) {
-        const radius = arm*r
-        shell(r<0 ? skin : leaf,[[-.339,.004,.006,-radius*.147,-arm],
-          [-.245,arm*.477,arm*.372,radius*.444,-arm*1.18],
-          [-.149,arm*.532,arm*.523,radius*.828,-arm*.94],
-          [-.029,arm*.227,arm*.243,radius*.863,-arm*.83],
-          [.018,.004,.005,radius,-arm*.956]],rubber,7)
-      }
-      shell(ember,[[-.326,.003,.006,0,-arm],[-.242,.023,.015,0,-arm*1.45],
-        [-.126,.013,.012,.018*s,-arm*1.339],[-.082,.002,.002,0,-arm*1.09]],led,6)
-    }
-    oval(skin,0,-.38,0,arm*1.214,arm*1.311,arm*1.061,textile,origin,9)
-    for (let i = -1; i <= 1; i++) {
-      if (coarse && i===0) continue
-      shell(heavy ? gold : leaf,[[-.239,.004,.007,.031*i,-.138],[-.141,.042,.041,.024*i,-.043],
-        [-.038,.053,.057],[.016,.036,.049]],enamel,6,[i*arm*.75,-.397,-.036])
+    shell(bark,[[-.362,radius*.801,radius*.79],[-.253,radius*1.296,radius*1.271],
+      [-.159,radius*1.393,radius*1.328,.024*s],[-.061,radius*1.16,radius*1.168],
+      [.023,radius*.693,radius*.67,0,0,skin]],rubber,9)
+    if(!coarse || quick || heavy)
+      shell(leaf,[[-.337,.004,.007,.009*s,-.046],[-.226,radius*.49,radius*.41,.012*s,-radius],
+        [-.115,radius*.661,radius*.619,.03*s,-radius],
+        [.022,radius*.354,radius*.461,.064*s,-.019],[.121,.004,.016,.096*s,.112]],
+        rubber,7,[radius*.706*s,0,0])
+    if(!coarse)
+      shell(ember,[[-.319,.004,.006,0,-radius],[-.213,.022,.018,0,-radius*1.374],
+        [-.084,.005,.007,.023*s,-radius*1.14]],led,6)
+    joint('hand'+s,'lower'+s,0,-.327,0)
+    shell(skin,[[-.133,radius*.733,radius*.708,0,-.013],[-.093,radius*1.143,radius*.992],
+      [-.02,radius*.968,radius*.911],[.029,radius*.603,radius*.546]],textile,8)
+    for(let i=-1;i<=1;i++) {
+      if(coarse && !i) continue
+      const reach=quick ? .347 : heavy ? .246 : .212
+      shell(heavy ? gold : leaf,[[-reach+.023*abs(i),.004,.009,.051*i,-.127],
+        [-reach*.721,radius*.31,radius*.28,.043*i,-.067],
+        [-.062,radius*.451,radius*.472,.022*i,-.019],[.004,.023,.031]],
+        enamel,6,[i*radius*.667,-.071,0])
     }
     joint('thigh'+s,'pelvis',s*(heavy ? .148 : .101),0,0)
     shell(skin,[[-.42,.067,.067],[-.304,.084,.09],[-.184,.103,.116],[-.029,.114,.119],[.043,.086,.098]],textile,8)
@@ -1228,61 +1298,93 @@ export function createEnemy(kind = 0) {
   let t = (++serial * .618034) % 1
   const lead = t < .5 ? -1 : 1
   const rhythm = (heavy ? 2.59 : quick ? 6.45 : 3.31) * (1+t*.45)
-  let phase = tau*t, debt = t / 20, stride = 0
+  const cadence = (quick ? 3.23 : heavy ? 3.09 : 4.03)/scale
+  const limp = kind===0 ? .32*lead : 0
+  let phase = tau*t, debt = t/20, stride = 0
 
   function update(state, dt) {
     const { speed = 0, hit = 0, attack = 0, death = 0, distance = 0 } = state
-    const farAway = distance > 12*scale
+    const farAway = distance > 11*scale
     root.geometry = farAway ? far.geo : near.geo
     caster.castShadow = distance < 19*scale
     root.material = hit > .58 ? impact : attack > .28 && attack < .71 ? warn : regular
     t += dt
-    phase = (phase + dt*min(speed*3.68/scale,17)) % tau
+    phase = (phase + dt*min(speed*cadence,17)) % tau
     debt += dt
-    if (farAway && !hit && !attack && !death && debt < 1/24) return
-    stride = damp(stride,min(1,speed*1.1),15,debt)
+    if (farAway && !hit && !attack && !death && debt < 1/21) return
+    stride = damp(stride,min(1,speed*.98),15,debt)
     debt = 0
 
-    // Briars drag one foot, runners coil low and spring, and the heavy
-    // plants both feet before an overhand blow. The active claw crosses
-    // the player's line at roughly 70% of the Blood attack cycle.
-    const limp = kind === 0 ? lead*.37 : 0
-    const gait = phase + limp*cos(phase)
-    const sway = sin(gait)*stride
-    const bob = cos(gait*2)*stride
-    const wind = sin(PI*min(1,attack/.68))
-    const slash = sin(PI*clamp((attack-.51)/.38,0,1))
+    // Contacts and body counter-rotation use distance travelled. Briars
+    // hitch on the trailing foot. Runners have a short airborne interval,
+    // while the brute spends most of the step bearing weight.
+    const gait = phase + limp*sin(phase)
+    const cycle = gait/tau + (gait<0 ? 1 : 0)
+    const sway = cos(gait)*stride
+    const weight = sin(gait)*stride
+    const bob = (cos(gait*2)-.16)*stride
     const twitch = sin(t*rhythm)
     const roll = cos(t*rhythm*.61)
-    const pounce = quick ? .114*stride : 0
-    const lean = (quick ? -.419 : heavy ? -.235 : -.202) - pounce
-    const twist = lead*(.36*slash - .29*wind)
+    const breath = .014*twitch+.006*roll
+    // Pull back, snap through the Blood hit frame at .70, then stagger
+    // out of the blow. Offset the wrist and jaw so they follow the trunk.
+    const wind = sin(PI*min(1,attack/.68))
+    const slash = sin(PI*clamp((attack-.51)/.38,0,1))
+    const bite = smoothstep(attack,.31,.567)*(1-smoothstep(attack,.713,.963))
+    const lash = smoothstep(attack,.534,.704)*(1-smoothstep(attack,.736,.985))
+    const buckle = smoothstep(death,0,.44)
+    const collapse = smoothstep(death,.17,1)
+    const lean = (quick ? -.302-.079*stride : heavy ? -.214 : -.183)
+      + .093*wind - .081*slash + .14*hit
+    const twist = lead*(.42*slash - .317*wind)
     const { pelvis, spine, head, jaw } = j
-    pelvis.position.set((heavy ? .064 : .041)*sway,.871-(heavy ? .047 : .031)*bob+.008*twitch-.746*death-.033*slash,
-      death*.196 - (quick ? .164 : .089)*slash + .036*wind)
-    pelvis.rotation.set(death*1.46,.183*sway+.42*twist,.082*sway+.28*death)
-    spine.rotation.set(lean - .05*bob + .114*wind - .089*slash + .127*hit,
-      -.326*sway + .79*twist + .094*roll, .068*twitch - .168*hit + .193*limp + .25*twist)
-    head.rotation.set(-lean + .071*twitch + .129*hit,.192*sway-.68*twist+.091*roll,
-      .135*roll + .477*limp - .185*wind*lead)
-    jaw.rotation.x = -.19 - .115*twitch - .68*wind - .299*slash
+    const drop = .347*buckle+.369*collapse
+    pelvis.position.set((heavy ? .066 : .046)*weight-.067*lead*slash,
+      (quick ? .825 : .857)+(quick ? .049 : .027)*bob+breath-drop-.028*slash+.012*wind,
+      .233*collapse - .111*slash + .053*wind)
+    pelvis.rotation.set(.086*hit+1.11*collapse,-.174*sway+.31*twist,
+      .058*weight+.57*collapse*lead)
+    spine.rotation.set(lean + .041*bob + .024*twitch - .22*buckle + .31*collapse,
+      (quick ? .49 : .367)*sway+.81*twist+.067*roll,
+      -.105*weight+.042*twitch-.186*hit+.216*limp+.18*twist)
+    head.rotation.set(-lean + .084*twitch + .196*hit-.255*lash+.244*collapse,
+      -.23*sway-.69*twist+.124*roll,.123*roll+.67*limp-.17*wind*lead)
+    jaw.rotation.x = -.195-.128*twitch-.79*bite-.198*slash-.26*hit
     inv.copy(pelvis.quaternion).invert()
-    for (const { s, upper, lower, thigh, shin, foot } of limbs) {
+    for (const { s, upper, lower, hand, thigh, shin, foot } of limbs) {
       const leading = s === lead
-      const reachOut = heavy ? (leading ? .43 : -.054) : quick ? -.26 : leading ? .973 : .211
-      const ready = reachOut - s*sway*(quick ? .99 : .42) + .21*twitch
-        + (leading ? heavy ? 2.43 : 1.23 : -.56)*wind
-      const strike = leading ? quick ? 2.04 : heavy ? 1.51 : 1.71 : .18
-      upper.rotation.set(lerp(ready,strike,slash)+.52*death,
-        s*(.348*wind-.353*slash-.065),s*(.28+.51*wind+(leading ? -.25 : .48)*slash+.083*roll))
-      lower.rotation.set((leading ? .57 : .325)+.172*sway*s+.304*wind-(leading ? .46 : -.315)*slash,
-        .24*s,-.179*s)
-      const lift = max(0,cos(gait)*s)*stride
-      goal.set((heavy ? .276 : .164)*s,.107 + (quick ? .244 : .132)*(1-s*limp)*lift,
-        -.293*sway*s + .121*s + s*lead*.116*slash)
+      const sweep = -s*sway
+      // The runner sweeps both sickles out before a two-handed lunge.
+      // A brute raises a weighted fist. A worker drags its off hand low.
+      const ready = quick ? -.43+1.14*sweep : heavy ? .18+.48*sweep
+        : leading ? .894+.32*sweep : -.211+.561*sweep
+      const cock = quick ? -.46 : leading ? heavy ? 2.41 : 1.44 : -.615
+      const strike = quick ? 2.03 : leading ? heavy ? 1.47 : 1.886 : .119
+      const flare = quick ? .531 : heavy ? .397 : leading ? .24 : .327
+      const slap = leading || quick
+      upper.rotation.set(lerp(ready+.12*twitch+cock*wind,strike,slash)+.43*hit+.61*buckle,
+        s*(.42*wind-.455*lash-.069),
+        s*(flare+.63*wind+(slap ? -flare+.056 : .469)*slash+.098*roll+.38*hit))
+      lower.rotation.set((quick ? .714 : leading ? .615 : .386)+.205*weight*s
+        +.367*wind-(slap ? .487 : -.31)*slash,.21*s,-.19*s)
+      hand.rotation.set((heavy ? .019 : -.342)+.19*roll-.33*wind+.286*lash,
+        s*(.137+.291*weight-.52*lash),s*(.15*twitch+.34*wind-.33*lash))
+
+      // Traverse the planted half-stride linearly to match the ground.
+      // Lift the toe early, carry the knee through, ease into heel strike.
+      const u = (cycle+(s<0 ? .5 : 0))%1
+      const planted = (quick ? .372 : heavy ? .548 : .491)+s*limp*.097
+      const air = max(0,(u-planted)/(1-planted))
+      const step = air ? smoothstep(air,0,1)*2-1 : 1-2*u/planted
+      const lift = sin(PI*air)*stride
+      const height = quick ? .281 : heavy ? .153 : leading ? .164 : .069
+      const travel = quick ? .351 : heavy ? .378 : .31
+      goal.set((heavy ? .243 : .159)*s + s*lift*.056,
+        .108 + height*lift + collapse*.061,
+        -travel*step*stride+.111*s*lead*(1-stride)+.172*s*lead*slash-.426*buckle)
       goal.sub(pelvis.position).applyQuaternion(inv)
-      orient.setFromEuler(euler.set(-lift*.62,-.177*s,0)).premultiply(inv)
-      reach(thigh,shin,foot,goal,.219*s,0,-1,orient)
+      orient.setFromEuler(euler.set(lift*(1.19*air-1.11)+.42*collapse,-.19*s,0)).premultiply(inv)
+      reach(thigh,shin,foot,goal,.196*s+.182*lead*slash,0,-1,orient)
     }
   }
   update({},0)
