@@ -1,0 +1,14 @@
+/// What the place is made of. STUB: one mooring post, to prove the way through.
+namespace bloodshot
+priv fn place_form(f: Form, l: u32, p: V3) -> f32 {
+    match f.id {
+        100 => if l == STEEL { join(turned(p,0.0,0.16,0.42,0.12,0.02),turned(p,0.40,0.22,0.50,0.19,0.03)) } else if l == PLATE { block(p,v3(0.0,0.0,0.0),v3(0.30,0.04,0.30),0.02) } else { NONE }
+        _ => NONE
+    }
+}
+priv fn place_extent(f: Form) -> (V3, V3) {
+    match f.id {
+        100 => (v3(-0.34,-0.08,-0.34),v3(0.34,0.56,0.34))
+        _ => (v3(0.0,0.0,0.0),v3(0.1,0.1,0.1))
+    }
+}

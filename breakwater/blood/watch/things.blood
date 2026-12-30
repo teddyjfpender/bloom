@@ -1,0 +1,12 @@
+/// Whatever has left the hands: anchors, stakes, tins, balls of water. STUB: things only age.
+namespace breakwater
+@repr(C)
+@derive(Copy)
+pub struct ThingsMind { spare: [f32; 8] }
+pub fn things_step(mut w: Watch) {
+    for i in 0..96u32 {
+        if w.s.things[i].on == 0 { continue }
+        w.s.things[i].ttl = w.s.things[i].ttl-DT
+        if w.s.things[i].ttl <= 0.0 { w.s.things[i].on = 0 }
+    }
+}

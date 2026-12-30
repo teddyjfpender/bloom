@@ -1,0 +1,128 @@
+/// What salvage buys, and everything done by holding the use button: doors,
+/// guns off the wall, boards for a shutter, the power. The rest says why not.
+/// CORE'S WORKING VERSION, for the systems' owner to replace.
+namespace breakwater
+@repr(C)
+@derive(Copy)
+pub struct ShopMind { held: f32, kind: u32, id: u32, spent: u32, spare: [u32; 4] }
+
+pub fn earn(mut w: Watch, n: u32, how: u32) {
+    if n == 0 { return }
+    w.s.me.salvage += n
+    w.s.me.earned += n
+    emit(mut w,said(84,NOBODY,how,n.to_f32(),w.s.me.x,w.s.me.y,w.s.me.z))
+}
+/// Every kill goes through here. how is the Blow's.
+pub fn pay(mut w: Watch, i: u32, how: u32) {
+    let f = w.s.foes[i]
+    w.s.me.kills += 1
+    let n = w.deck.kin[f.kind].pay
+    if f.lost&16 != 0 && how == 1 {
+        n = 80
+        w.s.me.heads += 1
+    }
+    if how == 2 {
+        n = 100
+        w.s.me.gaffs += 1
+    }
+    if how == 3 || how == 4 { n = 60 }
+    if how == 5 { n = 30 }
+    if hyp2(f.x-w.s.me.x,f.z-w.s.me.z) < 2.5 { n += 20 }
+    if w.s.me.wade > 0.1 { n += 20 }
+    earn(mut w,n,how)
+}
+pub fn shop_choose(mut w: Watch, n: u32) { w.shop.spare[0] = n }
+
+priv fn offer(mut w: Watch, kind: u32, id: u32, cost: u32, why: u32) {
+    w.s.me.use_kind = kind
+    w.s.me.use_id = id
+    w.s.me.use_cost = cost
+    w.s.me.use_why = if why == 0 && cost > w.s.me.salvage { 1 } else { why }
+}
+/// The nearest thing worth using. use_kind is a Spot's kind, or 30 for a door.
+priv fn shop_look(mut w: Watch) {
+    let me = w.s.me
+    offer(mut w,0,0,0,0)
+    let fx = -std.f32.sin(me.yaw)
+    let fz = -std.f32.cos(me.yaw)
+    let best = 1.75f32
+    for i in 0..w.deck.walls_n {
+        let a = w.deck.walls[i]
+        if a.door == 0 || w.s.world.open&(1<<(a.door-1)) != 0 { continue }
+        let dx = std.f32.clamp(me.x,a.x0,a.x1)-me.x
+        let dz = std.f32.clamp(me.z,a.z0,a.z1)-me.z
+        let d = hyp2(dx,dz)
+        if d >= best || std.f32.abs(a.base-me.y) > 1.2 || dx*fx+dz*fz < 0.35*d { continue }
+        best = d
+        offer(mut w,30,a.door,w.deck.doors[a.door-1],0)
+    }
+    for i in 0..w.deck.spots_n {
+        let p = w.deck.spots[i]
+        if p.kind != 3 && p.kind < 10 { continue }
+        let dx = p.x-me.x
+        let dz = p.z-me.z
+        let d = hyp2(dx,dz)
+        if d >= best || (d > 0.7 && dx*fx+dz*fz < 0.2*d) || std.f32.abs(floor_at(w,p.x,p.z)-me.y) > 1.2 { continue }
+        if p.kind == 3 {
+            if boards_of(w,i) >= 5 { continue }
+            let busy = false
+            for k in 0..FOES { if living(w.s.foes[k]) && w.s.foes[k].state == 0 && w.s.foes[k].act == 15 && w.dead.soul[k].spot == i { busy = true } }
+            if busy { continue }
+            offer(mut w,3,i,0,0)
+        } else { if p.kind == 20 {
+            let has = false
+            for k in 0..2u32 { if w.s.arms[k].id == p.id {
+                has = true
+                offer(mut w,20,p.id,p.price/2,if w.s.arms[k].reserve >= w.deck.guns[p.id].reserve { 6 } else { 0 })
+            } }
+            if !has { offer(mut w,20,p.id,p.price,0) }
+        } else { if p.kind == 10 {
+            if w.s.world.power > 0 { continue }
+            offer(mut w,10,0,0,0)
+        } else { continue } } }
+        best = d
+    }
+}
+pub fn shop_step(mut w: Watch) {
+    shop_look(mut w)
+    let me = w.s.me
+    if me.use_kind != w.shop.kind || me.use_id != w.shop.id || !on(w,USE) || me.stance > 1 {
+        w.shop.kind = me.use_kind
+        w.shop.id = me.use_id
+        w.shop.held = 0.0
+        w.shop.spent = 0
+    }
+    let need = if me.use_kind == 3 { 0.75 } else { if me.use_kind == 10 { 1.2 } else { 0.25f32 } }
+    if me.use_kind > 0 && on(w,USE) && me.stance < 2 && w.shop.spent == 0 {
+        if me.use_why > 0 {
+            if hit_now(w,USE) { emit(mut w,said(85,NOBODY,me.use_kind,me.use_why.to_f32(),me.x,me.y,me.z)) }
+        } else { w.shop.held += DT }
+    }
+    w.s.me.use_k = clamp01(w.shop.held/need)
+    if w.shop.held < need || me.use_kind == 0 { return }
+    w.shop.held = 0.0
+    w.s.me.use_k = 0.0
+    // One thing a press, but boards go on for as long as it is held.
+    w.shop.spent = if me.use_kind == 3 { 0 } else { 1 }
+    w.s.me.salvage = me.salvage-me.use_cost
+    if me.use_kind == 30 {
+        w.s.world.open = w.s.world.open|(1<<(me.use_id-1))
+        emit(mut w,said(87,NOBODY,me.use_id,me.use_cost.to_f32(),me.x,me.y,me.z))
+    }
+    if me.use_kind == 3 {
+        boards_set(mut w,me.use_id,boards_of(w,me.use_id)+1)
+        if w.round.mended < 6 {
+            w.round.mended += 1
+            earn(mut w,10,7)
+        }
+        emit(mut w,said(86,NOBODY,3,me.use_id.to_f32(),me.x,me.y,me.z))
+    }
+    if me.use_kind == 20 {
+        if !arms_give(mut w,me.use_id) { for k in 0..2u32 { if w.s.arms[k].id == me.use_id { arms_load(mut w,k) } } }
+        emit(mut w,said(86,NOBODY,20,me.use_id.to_f32(),me.x,me.y,me.z))
+    }
+    if me.use_kind == 10 {
+        w.s.world.power = 1
+        emit(mut w,said(66,NOBODY,1,0.0,me.x,me.y,me.z))
+    }
+}

@@ -1,6 +1,6 @@
 // Explicit public allowlist shared by the development server and Caddy build.
 // No source directories or arbitrary node_modules paths are served.
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -18,6 +18,11 @@ export const vigil = new Map([
     'motion.js', 'flow.js', 'schema.js', 'play.js', 'foes.js', 'run.js', 'campaign.js', 'solids.js', 'story.js', 'squad.js', 'react.js', 'arena.js', 'aim.js', 'lookout.js', 'casting.js', 'library.js', 'clash.js', 'cast.js', 'casts.js', 'pace.js', 'forge.js', 'forge-worker.js', ...['grain', 'world', 'foes', 'suit', 'warden', 'sexton', 'vesper', 'stoker'].map(n => `casts/${n}.bin`), 'forge/forge.wasm', 'vigil.json', ...['warden', 'sexton', 'vesper', 'stoker'].map(n => `posters/${n}.jpg`)].map(path => ['/design/' + path, 'design/' + path]),
   pass('postprocessing/Pass.js'),
 ])
+// Breakwater: four people add modules and castings to it, so the folders are read.
+const shelf = (folder, kind) => existsSync(join(root, 'breakwater', folder)) ? readdirSync(join(root, 'breakwater', folder)).filter(n => kind.test(n)).sort().map(n => `breakwater/${folder}/${n}`.replace('/./', '/')) : []
+export const breakwater = new Map([
+  ...shelf('.', /^(main|abi)\.js$|^index\.html$|^light\.bin$/), ...['data', 'view', 'place', 'dead', 'arms', 'loop'].flatMap(f => shelf(f, /\.(js|css)$/)), ...shelf('wasm', /^(watch|dead|hands|spray|sea|forge)\.wasm$/), ...shelf('casts', /\.bin$/), ...shelf('stills', /\.(jpg|webp)$/)
+].map(path => ['/' + path, path]))
 export const files = new Map([
   ...classic.map(path => ['/' + path, path]),
   ...game.map(path => ['/afterglow/' + path, 'afterglow/' + path]),
@@ -26,6 +31,7 @@ export const files = new Map([
   ['/three/math/ConvexHull.js', 'node_modules/three/examples/jsm/math/ConvexHull.js'],
   ['/three/LICENSE', 'node_modules/three/LICENSE'],
   ...vigil,
+  ...breakwater,
 ])
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const [url, source] of files) {

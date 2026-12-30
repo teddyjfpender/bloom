@@ -1,0 +1,341 @@
+/// What is in the hands: sight, fire, load, swap and the gaff. Every gun in
+/// data/guns.js works through this one path; machines are still to come.
+/// CORE'S WORKING VERSION. The weapons' owner may replace everything here but the names in DESIGN.md section 8.
+namespace breakwater
+
+@repr(C)
+@derive(Copy)
+pub struct ArmsMind { cool: f32, raise: f32, step: u32, struck: u32, swing: f32, want: u32, spare: [u32; 2] }
+
+pub fn arms_boot(mut w: Watch) {
+    let _ = arms_give(mut w,1)
+}
+/// A new gun goes in the empty hand, or in place of the one held. False if it is already carried.
+pub fn arms_give(mut w: Watch, id: u32) -> bool {
+    for k in 0..2u32 { if w.s.arms[k].id == id { return false } }
+    let g = w.deck.guns[id]
+    let slot = if w.s.arms[0].id == 0 { 0u32 } else { if w.s.arms[1].id == 0 { 1 } else { w.s.me.slot } }
+    w.s.arms[slot] = Arm { id, refit: 0, mag: g.mag, reserve: g.reserve, charge: 0.0, heat: 0.0, state: 0, t: 0.0, a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
+    if slot != w.s.me.slot { arms_swap(mut w) } else { arms_do(mut w,3,0.4) }
+    true
+}
+pub fn arms_fill(mut w: Watch) {
+    for k in 0..2u32 { arms_load(mut w,k) }
+}
+pub fn arms_load(mut w: Watch, k: u32) {
+    let g = w.deck.guns[w.s.arms[k].id]
+    w.s.arms[k].reserve = std.num.max<u32>(w.s.arms[k].reserve,g.reserve)
+}
+priv fn arms_do(mut w: Watch, act: u32, len: f32) {
+    w.s.me.act = act
+    w.s.me.act_t = 0.0
+    w.s.me.act_len = len
+    w.arms.step = 0
+}
+priv fn arms_swap(mut w: Watch) {
+    arms_do(mut w,3,0.42)
+    w.arms.want = 1
+    emit(mut w,said(4,NOBODY,w.s.arms[1-w.s.me.slot].id,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+}
+/// Where the player looks from, and which way: what is in the middle of the picture.
+pub fn arms_look(w: Watch) -> (V3,V3) {
+    let i = w.s.input
+    let a = i.yaw+w.s.me.kick_x
+    let p = std.f32.clamp(i.pitch+w.s.me.kick_y,-1.54,1.54)
+    let c = std.f32.cos(p)
+    let dir = v3(-std.f32.sin(a)*c,std.f32.sin(p),-std.f32.cos(a)*c)
+    if i.view == 1 { return (v3(i.cam_x,i.cam_y,i.cam_z),dir) }
+    (v3(w.s.me.x,w.s.me.y+w.s.me.eye-w.s.me.dip,w.s.me.z),dir)
+}
+/// Where the barrel ends, for the flash and the smoke. Rounds do not care.
+pub fn arms_muzzle(w: Watch) -> V3 {
+    let a = w.s.input.yaw+w.s.me.kick_x
+    let p = w.s.input.pitch+w.s.me.kick_y
+    let c = std.f32.cos(p)
+    let far = 0.62f32
+    let side = mix(0.17,0.0,w.s.me.aim)
+    let low = mix(0.15,0.055,w.s.me.aim)
+    let h = w.s.me.y+w.s.me.eye
+    v3(w.s.me.x-std.f32.sin(a)*c*far+std.f32.cos(a)*side,h+std.f32.sin(p)*far-low,w.s.me.z-std.f32.cos(a)*c*far-std.f32.sin(a)*side)
+}
+/// The line a round flies. In first person it is the line of sight itself. In
+/// third person it runs from the shoulder to whatever the middle of the picture
+/// is on, and says so when something nearer stops it.
+priv fn arms_line(w: Watch) -> (V3,V3,f32,bool) {
+    let (eye,dir) = arms_look(w)
+    if w.s.input.view != 1 { return (eye,dir,120.0,false) }
+    // Nothing between the camera and the player's back counts.
+    let head = v3(w.s.me.x,w.s.me.y+w.s.me.eye,w.s.me.z)
+    let skip = std.f32.max(0.0,(head.x-eye.x)*dir.x+(head.y-eye.y)*dir.y+(head.z-eye.z)*dir.z)+0.35
+    let from = v3(eye.x+dir.x*skip,eye.y+dir.y*skip,eye.z+dir.z*skip)
+    let wall = ray_past(w,from,dir,120.0)
+    let body = dead_ray(w,from,dir,wall.t,0)
+    let t = std.f32.min(wall.t,body.t)+0.02
+    let to = v3(from.x+dir.x*t,from.y+dir.y*t,from.z+dir.z*t)
+    let dx = to.x-head.x
+    let dy = to.y-head.y
+    let dz = to.z-head.z
+    let l = std.f32.max(0.05,std.f32.sqrt(dx*dx+dy*dy+dz*dz))
+    let d = v3(dx/l,dy/l,dz/l)
+    let stop = ray_past(w,head,d,l)
+    (head,d,120.0,stop.t < l-0.12)
+}
+/// The place's first answer to a shot: windows let it by.
+pub fn ray_past(w: Watch, from: V3, dir: V3, far: f32) -> Hit {
+    let h = ray_place(w,from,dir,far)
+    if h.what != 1 { return h }
+    let x = from.x+dir.x*h.t
+    let y = from.y+dir.y*h.t
+    let z = from.z+dir.z*h.t
+    if !window_at(w,x,y,z) { return h }
+    // A little way past the frame is as far as anyone stands out there.
+    h.t = std.f32.min(far,h.t+4.0)
+    h.what = 0
+    h
+}
+
+priv fn arms_fire(mut w: Watch) {
+    let slot = w.s.me.slot
+    let arm = w.s.arms[slot]
+    let g = w.deck.guns[arm.id]
+    w.s.arms[slot].mag = arm.mag-1
+    w.arms.cool = 1.0/g.rate
+    arms_do(mut w,1,1.0/g.rate)
+    let (from,dir,far,_) = arms_line(w)
+    let muzzle = arms_muzzle(w)
+    // Two directions square to the line, to spread the pellets over.
+    let l = std.f32.max(0.001,hyp2(dir.x,dir.z))
+    let rx = -dir.z/l
+    let rz = dir.x/l
+    let ux = -rz*dir.y
+    let uy = l
+    let uz = rx*dir.y
+    let force = g.damage*(if arm.refit > 0 { g.refit_damage } else { 1.0f32 })
+    for p in 0..g.pellets {
+        let cone = w.s.me.spread
+        let r = std.f32.sqrt(roll(mut w))*cone
+        let a = roll(mut w)*std.f32.TAU
+        let sx = std.f32.cos(a)*r
+        let sy = std.f32.sin(a)*r
+        let d = v3(dir.x+rx*sx+ux*sy,dir.y+uy*sy,dir.z+rz*sx+uz*sy)
+        let m = std.f32.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+        d = v3(d.x/m,d.y/m,d.z/m)
+        let stop = ray_past(w,from,d,std.f32.min(far,g.range*1.6))
+        let met = 0u32
+        let end = stop.t
+        let what = if stop.what > 0 { 1u32 } else { 0 }
+        let skip = 0u32
+        for _ in 0..g.pierce {
+            let h = dead_ray(w,from,d,stop.t,skip)
+            if h.foe == NONE { break }
+            skip = skip|(1<<h.foe)
+            met += 1
+            what = 2
+            let weak = mix(1.0,0.45,clamp01((h.t-g.fall)/std.f32.max(1.0,g.range-g.fall)))
+            let near = if g.pellets > 1 && h.t < 5.0 { 1.0f32 } else { 0.0 }
+            let _ = dead_hurt(mut w,h.foe,Blow { how: 1, part: h.part, damage: force*weak*(if h.part == 1 { g.head } else { 1.0f32 }), at: h.at, dir: d, push: if near > 0.0 { 1.1 } else { 0.9*weak }, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+            if met >= g.pierce { end = h.t }
+        }
+        let e = said(1,NOBODY,arm.id,met.to_f32(),muzzle.x,muzzle.y,muzzle.z)
+        e.nx = from.x+d.x*end
+        e.ny = from.y+d.y*end
+        e.nz = from.z+d.z*end
+        e.a = p.to_f32()
+        e.b = what.to_f32()
+        emit(mut w,e)
+        if what == 1 {
+            let q = said(58,NOBODY,stop.what,stop.id.to_f32(),e.nx,e.ny,e.nz)
+            q.nx = stop.nx
+            q.ny = stop.ny
+            q.nz = stop.nz
+            emit(mut w,q)
+        }
+    }
+    // Up and a touch to the side, less with both hands and an eye behind it.
+    let k = g.kick*(if w.s.me.aim > 0.5 { 30.0f32 } else { 38.0 })*(if w.s.me.stance == 1 { 0.75f32 } else { 1.0 })
+    w.legs.kick_vy += k
+    w.legs.kick_vx += (roll(mut w)-(if arm.id == 4 { 0.25f32 } else { 0.5 }))*k*0.45
+}
+
+/// The boathook, round from the right: the nearest three within its arc.
+priv fn arms_swing(mut w: Watch) {
+    let me = w.s.me
+    let fx = -std.f32.sin(me.yaw)
+    let fz = -std.f32.cos(me.yaw)
+    let done = 0u32
+    let low = me.stance == 1
+    for _ in 0..3u32 {
+        let best = 2.25f32
+        let who = NONE
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            if !living(f) || done&(1<<i) != 0 || std.f32.abs(f.y-me.y) > 1.4 { continue }
+            let dx = f.x-me.x
+            let dz = f.z-me.z
+            let d = std.f32.max(0.01,hyp2(dx,dz))
+            if d >= best || (dx*fx+dz*fz)/d < 0.5 { continue }
+            if !clear_line(w,v3(me.x,me.y+1.2,me.z),v3(f.x,f.y+1.2,f.z)) && f.state != 0 { continue }
+            best = d
+            who = i
+        }
+        if who == NONE { break }
+        done = done|(1<<who)
+        let f = w.s.foes[who]
+        let dx = f.x-me.x
+        let dz = f.z-me.z
+        let d = std.f32.max(0.01,hyp2(dx,dz))
+        let sx = dx/d*0.8-fz*0.6
+        let sz = dz/d*0.8+fx*0.6
+        // The cut runs across the body and a little downward, the way the hook travels.
+        let _ = dead_hurt(mut w,who,Blow { how: 2, part: if low { 2 } else { 0 }, damage: 130.0, at: v3(f.x-dx/d*0.2,f.y+(if low { 0.4f32 } else { 1.25 }),f.z-dz/d*0.2), dir: v3(sx,0.1,sz), push: if low { 2.0 } else { 4.4 }, plane: v3(0.22*fz,0.96,-0.22*fx), height: if low { 0.45 } else { 1.2 }, cut: 1 })
+    }
+    w.arms.struck = 1
+    if done != 0 { w.legs.kick_vx -= 0.35
+        w.legs.kick_vy -= 0.25 }
+}
+/// Reach for whoever is just too far, so a swing that looks right lands.
+priv fn arms_lunge(mut w: Watch) {
+    let me = w.s.me
+    let best = 3.1f32
+    let gx = 0.0f32
+    let gz = 0.0f32
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.state == 0 { continue }
+        let dx = f.x-me.x
+        let dz = f.z-me.z
+        let d = std.f32.max(0.01,hyp2(dx,dz))
+        if d >= best || (-dx*std.f32.sin(me.yaw)-dz*std.f32.cos(me.yaw))/d < 0.8 { continue }
+        best = d
+        let k = std.f32.max(0.0,d-1.35)*7.5
+        gx = dx/d*k
+        gz = dz/d*k
+    }
+    w.legs.push_x += gx
+    w.legs.push_z += gz
+}
+
+pub fn arms_step(mut w: Watch) {
+    w.arms.cool = std.f32.max(0.0,w.arms.cool-DT)
+    w.s.me.gaff_cool = std.f32.max(0.0,w.s.me.gaff_cool-DT)
+    let slot = w.s.me.slot
+    let arm = w.s.arms[slot]
+    let g = w.deck.guns[arm.id]
+    let v = hyp2(w.s.me.vx,w.s.me.vz)
+    let act = w.s.me.act
+    let up = w.s.me.stance != 3 && act != 3 && act != 4 && act != 7
+    // Out of a sprint the gun has to come up first: a tenth of a second.
+    let running = v > 5.4 && w.s.me.stance != 2 && on(w,SPRINT) && w.s.me.air == 0
+    w.arms.raise = if running { 0.1 } else { std.f32.max(0.0,w.arms.raise-DT) }
+    let sight = on(w,AIM) && up && w.s.me.stance != 2 && !running
+    w.s.me.aim = toward(w.s.me.aim,if sight { 1.0 } else { 0.0 },DT/0.15)
+
+    // How wide a round may stray. The crosshair is drawn exactly this wide.
+    let loose = g.cone
+    if g.pellets == 1 {
+        loose = g.cone*(1.0-0.7*w.s.me.aim)
+        if w.s.me.aim < 0.5 && v > 4.9 { loose += 0.012 }
+        if w.s.me.air > 0 { loose += 0.018 }
+        if arm.id == 4 { loose += clamp01(w.s.arms[slot].heat)*0.012 }
+    }
+    w.s.me.spread += (loose-w.s.me.spread)*0.35
+    if loose == 0.0 && w.s.me.spread < 0.0006 { w.s.me.spread = 0.0 }
+    w.s.arms[slot].heat = std.f32.max(0.0,w.s.arms[slot].heat-DT*1.8)
+
+    if act != 0 {
+        w.s.me.act_t = w.s.me.act_t+DT
+        let t = w.s.me.act_t
+        if act == 1 && t >= w.s.me.act_len { w.s.me.act = 0 }
+        if act == 3 {
+            if w.arms.want == 1 && t > 0.18 {
+                w.s.me.slot = 1-slot
+                w.arms.want = 0
+            }
+            if t >= w.s.me.act_len { w.s.me.act = 0 }
+        }
+        if act == 4 {
+            if w.arms.struck == 0 && t > 0.19 { arms_swing(mut w) }
+            if t >= w.s.me.act_len { w.s.me.act = 0 }
+        }
+        if act == 2 { arms_reload(mut w) }
+        slot = w.s.me.slot
+        arm = w.s.arms[slot]
+        g = w.deck.guns[arm.id]
+    }
+
+    // The gaff comes before everything: it is what you reach for in trouble.
+    if w.legs.late_gaff > 0.0 && w.s.me.gaff_cool <= 0.0 && w.s.me.stance != 3 && w.s.me.down <= 0.0 && w.s.me.act != 3 {
+        w.legs.late_gaff = 0.0
+        w.s.me.gaff_cool = 0.62
+        w.arms.struck = 0
+        arms_do(mut w,4,0.56)
+        arms_lunge(mut w)
+        emit(mut w,said(5,NOBODY,0,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+    }
+    if w.legs.late_swap > 0.0 && w.s.me.act != 3 && w.s.me.act != 4 && w.s.arms[1-slot].id > 0 {
+        w.legs.late_swap = 0.0
+        arms_swap(mut w)
+    }
+    if w.legs.late_reload > 0.0 && w.s.me.act < 2 && arm.mag < full(g,arm) && arm.reserve > 0 && w.arms.cool <= 0.0 {
+        w.legs.late_reload = 0.0
+        arms_do(mut w,2,if g.single > 0 { 0.28 } else { g.reload })
+        emit(mut w,said(3,NOBODY,0,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+    }
+    let pull = w.legs.late_fire > 0.0 || (g.auto > 0 && on(w,FIRE))
+    let ready = w.arms.cool <= 0.0 && w.arms.raise <= 0.0 && w.s.me.stance != 3 && w.s.me.act != 3 && w.s.me.act != 4 && arm.id > 0
+    if pull && ready {
+        // A trigger pull cuts a load short and keeps what is already in.
+        if arm.mag > 0 && !(w.s.me.act == 2 && g.single == 0) {
+            w.legs.late_fire = 0.0
+            w.s.arms[slot].heat += 0.16
+            arms_fire(mut w)
+        } else { if arm.mag == 0 && w.s.me.act != 2 {
+            w.legs.late_fire = 0.0
+            if arm.reserve > 0 { w.legs.late_reload = 0.12 } else { if hit_now(w,FIRE) { emit(mut w,said(2,NOBODY,arm.id,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z)) } }
+        } }
+    }
+    // An empty gun loads itself once the last shot has rung out.
+    if arm.mag == 0 && arm.reserve > 0 && w.s.me.act == 0 && w.arms.cool <= 0.0 { w.legs.late_reload = 0.12 }
+
+    // What the middle of the picture is on.
+    let (from,dir,far,blocked) = arms_line(w)
+    let wall = ray_past(w,from,dir,far)
+    let h = dead_ray(w,from,dir,wall.t,0)
+    w.s.me.muzzle_blocked = if blocked { 1 } else { 0 }
+    w.s.me.target = if h.foe == NONE { if wall.what > 0 { 1 } else { 0 } } else { if h.part == 1 { 3 } else { 2 } }
+    w.s.me.target_far = std.f32.min(h.t,wall.t)
+    w.s.me.target_foe = if h.foe == NONE { NOBODY } else { h.foe }
+}
+pub fn full(g: Gun, a: Arm) -> u32 { if a.refit > 0 { g.refit_mag } else { g.mag } }
+
+/// Loading: rounds one by one for the guns that take them so, else all at once.
+priv fn arms_reload(mut w: Watch) {
+    let slot = w.s.me.slot
+    let arm = w.s.arms[slot]
+    let g = w.deck.guns[arm.id]
+    if w.s.me.act_t < w.s.me.act_len { return }
+    let room = full(g,arm)-arm.mag
+    if g.single == 0 {
+        let n = std.num.min<u32>(room,arm.reserve)
+        w.s.arms[slot].mag = arm.mag+n
+        w.s.arms[slot].reserve = arm.reserve-n
+        w.s.me.act = 0
+        emit(mut w,said(3,NOBODY,2,n.to_f32(),w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+        return
+    }
+    if w.arms.step > 0 {
+        w.s.arms[slot].mag = arm.mag+1
+        w.s.arms[slot].reserve = arm.reserve-1
+        emit(mut w,said(3,NOBODY,1,(arm.mag+1).to_f32(),w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+        room -= 1
+    }
+    if room == 0 || w.s.arms[slot].reserve == 0 {
+        w.s.me.act = 0
+        w.arms.cool = 0.16
+        emit(mut w,said(3,NOBODY,2,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+        return
+    }
+    w.arms.step += 1
+    w.s.me.act_t = 0.0
+    w.s.me.act_len = g.reload
+}

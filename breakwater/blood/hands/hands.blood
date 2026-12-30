@@ -1,0 +1,279 @@
+/// The player's own arms and what they hold, and in third person the whole body.
+/// First person: bones 0 to 23 and 46 to 59 are in the camera's space (x right,
+/// y up, -z ahead). Third person: they and the body, 24 to 45, stand on the
+/// player's feet, facing -z. Each bone is 16 words, three rows of a matrix first.
+/// CORE'S GREY-BOX VERSION, for the weapons' owner to replace; the packet stays.
+/// 0 1 2 right upper arm, forearm, hand; 3 4 5 left; 24 hips, 25 trunk, 26 head,
+/// 27 28 29 right leg and foot, 30 31 32 left; 46 the gun, 47 its part that
+/// opens, 48 its part that turns, 49 a round in the left hand, 50 the gaff.
+namespace breakwater
+
+@repr(C)
+@derive(Copy)
+pub struct V3 { x: f32, y: f32, z: f32 }
+@repr(C)
+@derive(Copy)
+priv struct Pose { x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32 }
+@inline priv fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+@inline priv fn add(a: V3, b: V3, k: f32) -> V3 { v3(a.x+b.x*k,a.y+b.y*k,a.z+b.z*k) }
+@inline priv fn sub(a: V3, b: V3) -> V3 { v3(a.x-b.x,a.y-b.y,a.z-b.z) }
+@inline priv fn dot(a: V3, b: V3) -> f32 { a.x*b.x+a.y*b.y+a.z*b.z }
+@inline priv fn cross(a: V3, b: V3) -> V3 { v3(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x) }
+priv fn unit(a: V3) -> V3 { let l = std.f32.max(0.00001,std.f32.sqrt(dot(a,a)))
+    v3(a.x/l,a.y/l,a.z/l) }
+@inline priv fn mix(a: f32, b: f32, t: f32) -> f32 { a+(b-a)*t }
+@inline priv fn clamp01(x: f32) -> f32 { std.f32.clamp(x,0.0,1.0) }
+@inline priv fn ease(t: f32) -> f32 { let k = clamp01(t)
+    k*k*(3.0-2.0*k) }
+/// Up from 0 to 1 at a, held till b, back to 0 at c.
+@inline priv fn hold(t: f32, a: f32, b: f32, c: f32) -> f32 { if t < b { ease(t/a) } else { 1.0-ease((t-b)/(c-b)) } }
+priv fn lerp(a: Pose, b: Pose, t: f32) -> Pose { Pose { x: mix(a.x,b.x,t), y: mix(a.y,b.y,t), z: mix(a.z,b.z,t), rx: mix(a.rx,b.rx,t), ry: mix(a.ry,b.ry,t), rz: mix(a.rz,b.rz,t) } }
+
+/// A place turned about y, then x, then z, as rows of a matrix.
+priv fn put(mut p: HandsPack, k: u32, a: Pose) {
+    let cx = std.f32.cos(a.rx)
+    let sx = std.f32.sin(a.rx)
+    let cy = std.f32.cos(a.ry)
+    let sy = std.f32.sin(a.ry)
+    let cz = std.f32.cos(a.rz)
+    let sz = std.f32.sin(a.rz)
+    let o = k*16
+    p.bones[o] = cy*cz+sy*sx*sz
+    p.bones[o+1] = -cy*sz+sy*sx*cz
+    p.bones[o+2] = sy*cx
+    p.bones[o+3] = a.x
+    p.bones[o+4] = cx*sz
+    p.bones[o+5] = cx*cz
+    p.bones[o+6] = -sx
+    p.bones[o+7] = a.y
+    p.bones[o+8] = -sy*cz+cy*sx*sz
+    p.bones[o+9] = sy*sz+cy*sx*cz
+    p.bones[o+10] = cy*cx
+    p.bones[o+11] = a.z
+}
+/// A point in a bone's own space, out in the open.
+priv fn at(p: HandsPack, k: u32, v: V3) -> V3 {
+    let o = k*16
+    v3(p.bones[o]*v.x+p.bones[o+1]*v.y+p.bones[o+2]*v.z+p.bones[o+3],p.bones[o+4]*v.x+p.bones[o+5]*v.y+p.bones[o+6]*v.z+p.bones[o+7],p.bones[o+8]*v.x+p.bones[o+9]*v.y+p.bones[o+10]*v.z+p.bones[o+11])
+}
+/// A part of another bone: the same way round, a little further on, turned about x by rx and z by rz.
+priv fn part(mut p: HandsPack, k: u32, of: u32, v: V3, rx: f32, rz: f32) {
+    let w = at(p,of,v)
+    let q = of*16
+    let o = k*16
+    let cx = std.f32.cos(rx)
+    let sx = std.f32.sin(rx)
+    let cz = std.f32.cos(rz)
+    let sz = std.f32.sin(rz)
+    for r in 0..3u32 {
+        let a = p.bones[q+r*4]
+        let b = p.bones[q+r*4+1]
+        let c = p.bones[q+r*4+2]
+        let y = b*cx+c*sx
+        let z = c*cx-b*sx
+        p.bones[o+r*4] = a*cz+y*sz
+        p.bones[o+r*4+1] = y*cz-a*sz
+        p.bones[o+r*4+2] = z
+    }
+    p.bones[o+3] = w.x
+    p.bones[o+7] = w.y
+    p.bones[o+11] = w.z
+}
+priv fn bone(mut p: HandsPack, k: u32, a: V3, b: V3, front: V3) {
+    let y = unit(sub(b,a))
+    let x = unit(cross(y,front))
+    let z = cross(x,y)
+    let o = k*16
+    p.bones[o] = x.x
+    p.bones[o+1] = y.x
+    p.bones[o+2] = z.x
+    p.bones[o+3] = a.x
+    p.bones[o+4] = x.y
+    p.bones[o+5] = y.y
+    p.bones[o+6] = z.y
+    p.bones[o+7] = a.y
+    p.bones[o+8] = x.z
+    p.bones[o+9] = y.z
+    p.bones[o+10] = z.z
+    p.bones[o+11] = a.z
+}
+priv fn joint(s: V3, e: V3, a: f32, b: f32, way: V3) -> (V3,V3) {
+    let d = sub(e,s)
+    let l = std.f32.sqrt(dot(d,d))
+    let far = std.f32.clamp(l,std.f32.abs(a-b)+0.01,a+b-0.004)
+    let u = unit(d)
+    let t = (a*a-b*b+far*far)/(2.0*far)
+    let h = std.f32.sqrt(std.f32.max(0.0,a*a-t*t))
+    let side = unit(add(way,u,-dot(way,u)))
+    (add(add(s,u,t),side,h),add(s,u,far))
+}
+priv fn foot(t: f32, len: f32, lift: f32) -> (f32,f32) {
+    let k = t-std.f32.floor(t)
+    if k < 0.58 { return (len*(0.5-k/0.58),0.0) }
+    let s = (k-0.58)/0.42
+    (len*(ease(s)-0.5),std.f32.sin(s*std.f32.PI)*lift)
+}
+
+/// eye: 0 1 how fast the view turns right and up, 2 seconds since the last shot, 3 the share of a sprint.
+/// parts: 0 1 the lag of the hands behind the view, 2 running 0 to 1, 3 the drop of a landing.
+@export("hands")
+pub fn hands(mut p: HandsPack) {
+    let me = p.me
+    let arm = p.arms[std.num.min<u32>(1,me.slot)]
+    let dt = std.f32.clamp(p.dt,0.0,0.1)
+    let v = std.f32.sqrt(me.vx*me.vx+me.vz*me.vz)
+    let third = p.third > 0
+    // The hands are heavy: they trail a turn of the head and catch up.
+    let quick = 1.0-std.f32.pow(0.0004,dt)
+    p.parts[0] = mix(p.parts[0],std.f32.clamp(p.eye[0]*0.012,-0.06,0.06),quick)
+    p.parts[1] = mix(p.parts[1],std.f32.clamp(p.eye[1]*0.012,-0.05,0.05),quick)
+    let runs = if v > 5.4 && me.stance != 2 && me.aim < 0.1 && me.act != 1 { 1.0f32 } else { 0.0 }
+    p.parts[2] = mix(p.parts[2],runs,1.0-std.f32.pow(0.00002,dt))
+    p.parts[3] = mix(p.parts[3],me.dip,1.0-std.f32.pow(0.000001,dt))
+    let run = p.parts[2]
+    let aim = ease(me.aim)
+    let walk = clamp01(v/4.6)*(1.0-aim*0.85)*(if me.air > 0 { 0.1f32 } else { 1.0 })
+    let turn = me.stride*std.f32.PI
+    let bob_x = std.f32.sin(turn)*0.011*walk*(1.0+run*1.6)
+    let bob_y = -std.f32.abs(std.f32.cos(turn))*0.014*walk*(1.0+run*1.4)
+    let breath = std.f32.sin(p.water*1.0+p.eye[5]*1.7)*0.0025*(1.0-aim*0.6)
+
+    // Where the gun is held: at the hip, at the eye, across the chest at a run.
+    let hip = Pose { x: 0.17, y: -0.165, z: -0.34, rx: 0.0, ry: 0.0, rz: 0.0 }
+    let eye = Pose { x: 0.0, y: -0.0735, z: -0.30, rx: 0.0, ry: 0.0, rz: 0.0 }
+    let chest = Pose { x: 0.10, y: -0.24, z: -0.30, rx: 0.55, ry: 0.75, rz: 0.25 }
+    let g = lerp(lerp(hip,eye,aim),chest,run)
+    g.x += bob_x-p.parts[0]*(1.0-aim*0.8)
+    g.y += bob_y+breath-p.parts[1]*(1.0-aim*0.8)-p.parts[3]*0.5
+    g.ry += p.parts[0]*0.9*(1.0-aim*0.8)
+    g.rx -= p.parts[1]*0.7*(1.0-aim*0.8)
+    g.rz += -me.vx*0.0+p.parts[0]*0.6*(1.0-aim)
+    // The kick: straight back and up, then home before the next.
+    let since = p.eye[2]
+    let heavy = if arm.id == 2 { 1.7f32 } else { if arm.id == 3 { 2.0 } else { if arm.id == 4 { 0.45 } else { 1.15 } } }
+    let k = std.f32.min(1.0,since/0.018)*std.f32.exp(-since*15.0)*heavy
+    g.z += 0.055*k
+    g.rx += 0.13*k*(1.0-0.55*aim)
+    g.y += 0.012*k
+    let open = 0.0f32
+    let spin = 0.0f32
+    let round = 0.0f32
+    let u = clamp01(me.act_t/std.f32.max(0.01,me.act_len))
+    let left = 0.0f32
+    if me.act == 2 {
+        // Loading. Guns that take rounds one at a time stay open while the hand goes back and forth.
+        let single = arm.id == 1 || arm.id == 3
+        let tilt = if single { 1.0f32 } else { hold(u,0.14,0.82,1.0) }
+        if single && me.act_len > 0.25 && arm.mag < 6 && me.act_t < 0.28 && me.act_len == 0.28 { tilt = ease(u) }
+        g.rx += 0.42*tilt
+        g.rz += 0.30*tilt
+        g.x -= 0.05*tilt
+        g.y += 0.02*tilt
+        open = tilt
+        left = tilt
+        round = if single { std.f32.sin(u*std.f32.PI) } else { hold(u,0.35,0.55,0.8) }
+        spin = u*1.047
+    }
+    if me.act == 3 {
+        // One goes down as the other comes up.
+        let low = std.f32.sin(u*std.f32.PI)
+        g.y -= 0.36*low
+        g.rx -= 0.9*low
+    }
+    let gaff = 0.0f32
+    if me.act == 4 {
+        gaff = 1.0
+        let away = hold(u,0.18,0.7,1.0)
+        g.y -= 0.20*away
+        g.x -= 0.16*away
+        g.rx -= 0.5*away
+    }
+    if me.stance == 3 { g.y -= 0.30*std.f32.sin(clamp01(me.mantle*2.4)*std.f32.PI)
+        left = 1.0 }
+    if me.stance == 2 { g.rz += 0.30
+        g.y += 0.02 }
+    let up = v3(0.0,1.0,0.0)
+    for i in 0..960u32 { p.bones[i] = 0.0 }
+
+    let shoulder = v3(0.21,-0.24,0.02)
+    let other = v3(-0.21,-0.24,0.02)
+    if third {
+        // On its own feet: origin at the ground, facing -z, hips and trunk from the walk.
+        let run_k = clamp01((v-1.6)/4.5)
+        let low = if me.stance == 2 { 0.62f32 } else { if me.stance == 1 { 0.34 } else { 0.03+0.05*run_k } }
+        let cy = std.f32.cos(me.yaw)
+        let sy = std.f32.sin(me.yaw)
+        let ahead = -(me.vx*sy+me.vz*cy)
+        let across = me.vx*cy-me.vz*sy
+        let lean = if me.stance == 2 { -0.55f32 } else { 0.05+0.20*run_k*(if ahead < 0.0 { -0.4f32 } else { 1.0 }) }
+        let hips = v3(0.0,0.95-low,if me.stance == 2 { 0.10 } else { 0.0 })
+        let neck = v3(0.0,hips.y+0.50-std.f32.abs(lean)*0.12,hips.z-lean*0.8)
+        let head = v3(0.0,neck.y+0.21,neck.z-0.05-lean*0.2)
+        let f = v3(0.0,0.0,-1.0)
+        bone(mut p,24,add(hips,up,-0.10),add(hips,up,0.12),f)
+        bone(mut p,25,add(hips,up,0.10),neck,f)
+        bone(mut p,26,add(head,up,-0.13),add(head,up,0.13),f)
+        let len = std.f32.min(1.5,0.5+v*0.2)*clamp01(v*2.0)
+        for i in 0..2u32 {
+            let side = if i == 0 { 1.0f32 } else { -1.0 }
+            let (a,h) = foot(me.stride*0.5+(if i == 0 { 0.0f32 } else { 0.5 }),len,0.08+0.20*run_k)
+            let mx = if v > 0.1 { across/v } else { 0.0f32 }
+            let mz = if v > 0.1 { ahead/v } else { 1.0f32 }
+            let to = v3(side*0.12+mx*a,0.06+h,-mz*a)
+            if me.stance == 2 { to = v3(side*0.14,0.08,-0.75+0.25*i.to_f32()) }
+            if me.air > 0 || me.stance == 3 { to = v3(side*0.13,0.25+0.18*i.to_f32(),0.22-0.3*i.to_f32()) }
+            let hj = v3(hips.x+side*0.10,hips.y-0.06,hips.z)
+            let (kn,an) = joint(hj,to,0.45,0.45,f)
+            bone(mut p,27+i*3,hj,kn,f)
+            bone(mut p,28+i*3,kn,an,f)
+            bone(mut p,29+i*3,an,add(an,f,0.22),up)
+        }
+        // The gun follows the eye, so it points where the round will go.
+        let pitch = std.f32.clamp(me.pitch,-1.1,1.1)
+        let y = g.y*0.9-0.10*(1.0-aim)
+        let z = g.z-0.12
+        g.y = head.y+0.02+y*std.f32.cos(pitch)-z*std.f32.sin(pitch)
+        g.z = head.z+z*std.f32.cos(pitch)+y*std.f32.sin(pitch)
+        g.rx += pitch
+        shoulder = v3(0.20,neck.y-0.05,neck.z)
+        other = v3(-0.20,neck.y-0.05,neck.z)
+    }
+    put(mut p,46,g)
+    // Long guns are held at two places; the revolver takes both hands together when aimed.
+    let long = arm.id > 1
+    let grip = at(p,46,v3(0.0,-0.065,0.035))
+    let fore = if long { at(p,46,v3(0.0,-0.035,-0.27)) } else { at(p,46,v3(-0.022,-0.075,0.022)) }
+    let breech = at(p,46,v3(-0.03,-0.02+0.02*round,0.02+0.05*(1.0-round)))
+    let pouch = if third { v3(-0.16,1.0,-0.12) } else { v3(-0.13,-0.44,-0.16) }
+    let lh = if long { fore } else { v3(mix(pouch.x,fore.x,aim),mix(pouch.y,fore.y,aim),mix(pouch.z,fore.z,aim)) }
+    if left > 0.0 { lh = v3(mix(lh.x,mix(pouch.x,breech.x,round),left),mix(lh.y,mix(pouch.y,breech.y,round),left),mix(lh.z,mix(pouch.z,breech.z,round),left)) }
+    if gaff > 0.0 {
+        // The boathook, from over the right shoulder round to the left.
+        let wind = ease(u/0.26)
+        let cut = ease((u-0.26)/0.24)
+        let home = ease((u-0.72)/0.28)
+        let a = mix(mix(-0.5,-1.15,wind),1.35,cut)
+        let y0 = if third { 1.18f32 } else { -0.20 }
+        let pose = Pose { x: 0.12-0.16*cut, y: y0-0.06*cut-0.3*home*(if third { 0.0f32 } else { 1.0 }), z: -0.30-0.12*std.f32.sin(cut*std.f32.PI), rx: mix(0.45,-0.12,cut), ry: a, rz: 0.0 }
+        put(mut p,50,pose)
+        grip = at(p,50,v3(0.0,0.0,0.10))
+        lh = at(p,50,v3(0.0,0.0,-0.22))
+    }
+    let down = v3(0.35,-1.0,0.15)
+    let ahead = v3(0.0,0.0,-1.0)
+    let (re,rh) = joint(shoulder,grip,0.30,0.30,down)
+    bone(mut p,0,shoulder,re,ahead)
+    bone(mut p,1,re,rh,ahead)
+    bone(mut p,2,rh,add(rh,unit(sub(rh,re)),0.10),up)
+    let (le,le2) = joint(other,lh,0.30,0.30,v3(-0.35,-1.0,0.15))
+    bone(mut p,3,other,le,ahead)
+    bone(mut p,4,le,le2,ahead)
+    bone(mut p,5,le2,add(le2,unit(sub(le2,le)),0.10),up)
+    part(mut p,47,46,v3(0.0,0.0,-0.05),if arm.id == 1 { -0.75*open } else { 0.0 },0.0)
+    part(mut p,48,46,v3(0.0,0.0,-0.02),if arm.id == 1 { -0.75*open } else { 0.0 },spin)
+    if left > 0.0 && round > 0.05 { part(mut p,49,5,v3(0.0,0.09,0.0),0.0,0.0) }
+    let m = at(p,46,v3(0.0,0.0185,if arm.id == 1 { -0.30 } else { -0.52 }))
+    p.muzzle[0] = m.x
+    p.muzzle[1] = m.y
+    p.muzzle[2] = m.z
+}

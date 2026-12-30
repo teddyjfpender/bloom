@@ -1,0 +1,517 @@
+/// The rules of the watch. One tick is a sixtieth of a second, always. Nothing
+/// outside this module decides anything: the page hands in what the player
+/// pressed and draws what comes out. The same deck and the same inputs give the
+/// same bytes, so nothing here may read a clock or a chance of its own.
+namespace breakwater
+
+pub const DT: f32 = 0.0166666667
+pub const NONE: u32 = 4000000000
+pub const FOES: u32 = 32
+pub const NOBODY: u32 = 255
+/// Input.held and pressed.
+pub const FIRE: u32 = 1
+pub const AIM: u32 = 2
+pub const JUMP: u32 = 4
+pub const SLIDE: u32 = 8
+pub const SPRINT: u32 = 16
+pub const RELOAD: u32 = 32
+pub const SWAP: u32 = 64
+pub const USE: u32 = 128
+pub const GAFF: u32 = 256
+pub const BELT: u32 = 512
+pub const BELT_NEXT: u32 = 1024
+pub const CALL_TIDE: u32 = 2048
+/// The player's girth, and how high a step the legs take without thinking.
+pub const ME_R: f32 = 0.32
+pub const STEP_UP: f32 = 0.36
+/// What the legs can climb with hands on the edge.
+pub const MANTLE: f32 = 1.32
+/// Water deeper than this cannot be walked into.
+pub const DEEP: f32 = 0.85
+
+@repr(C)
+@derive(Copy)
+pub struct V3 { x: f32, y: f32, z: f32 }
+
+/// Presses that came a moment too early wait here, 0.12 s at most.
+@repr(C)
+@derive(Copy)
+pub struct LegsMind {
+    late_fire: f32, late_jump: f32, late_slide: f32, late_gaff: f32
+    late_reload: f32, late_swap: f32, late_use: f32, coyote: f32
+    from_x: f32, from_y: f32, from_z: f32, to_x: f32
+    to_y: f32, to_z: f32, leap: f32, slide_x: f32
+    slide_z: f32, puff: f32, tired: u32, walked: f32
+    crouch: u32, quiet: f32, kick_vx: f32, kick_vy: f32
+    push_x: f32, push_z: f32
+}
+
+/// Everything the rules remember. The page only reads the first part.
+@repr(C)
+pub struct Watch {
+    s: State
+    deck: Deck
+    legs: LegsMind
+    nav: NavMind
+    dead: DeadMind
+    arms: ArmsMind
+    cable: CableMind
+    things: ThingsMind
+    tide: TideMind
+    traps: TrapsMind
+    round: RoundMind
+    shop: ShopMind
+    quest: QuestMind
+    seed: u32
+    ticks: u32
+}
+
+@inline pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+@inline pub fn hyp2(x: f32, z: f32) -> f32 { std.f32.sqrt(x*x+z*z) }
+@inline pub fn clamp01(x: f32) -> f32 { std.f32.clamp(x,0.0,1.0) }
+@inline pub fn mix(a: f32, b: f32, t: f32) -> f32 { a+(b-a)*t }
+@inline pub fn wrap(a: f32) -> f32 { a-std.f32.TAU*std.f32.floor(a/std.f32.TAU+0.5) }
+@inline pub fn ease(t: f32) -> f32 { let k = clamp01(t)
+    k*k*(3.0-2.0*k) }
+/// Move a towards b by at most step.
+@inline pub fn toward(a: f32, b: f32, step: f32) -> f32 { a+std.f32.clamp(b-a,-step,step) }
+@inline pub fn on(w: Watch, bit: u32) -> bool { w.s.input.held&bit != 0 }
+@inline pub fn hit_now(w: Watch, bit: u32) -> bool { w.s.input.pressed&bit != 0 }
+
+/// The one source of chance, from 0 up to 1.
+@overflow(wrap)
+pub fn roll(mut w: Watch) -> f32 {
+    w.seed = w.seed+1831565813
+    let t = w.seed
+    t = (t^(t>>15))*(1|t)
+    t = (t+((t^(t>>7))*(61|t)))^t
+    ((t^(t>>14))>>8).to_f32()/16777216.0
+}
+pub fn emit(mut w: Watch, e: Event) {
+    if w.s.event_count >= 256 { return }
+    w.s.events[w.s.event_count] = e
+    w.s.event_count += 1
+}
+pub fn said(tag: u32, who: u32, kind: u32, value: f32, x: f32, y: f32, z: f32) -> Event {
+    Event { tag, who, kind, value, x, y, z, nx: 0.0, ny: 0.0, nz: 0.0, a: 0.0, b: 0.0 }
+}
+
+/// kind: 0 a blow, 1 brine, 2 the sea, 3 a trap. from is where it came from.
+pub fn hurt_me(mut w: Watch, amount: f32, from: V3, kind: u32) {
+    if w.s.world.over > 0 || w.s.me.hp <= 0.0 { return }
+    w.s.me.hp = w.s.me.hp-amount
+    w.s.me.hurt = 1.0
+    w.legs.quiet = 0.0
+    let dx = from.x-w.s.me.x
+    let dz = from.z-w.s.me.z
+    let far = std.f32.max(0.01,hyp2(dx,dz))
+    w.s.me.hurt_yaw = std.f32.atan2(-dx,-dz)
+    // Thrown back a step, never far: a blow should be felt and not take the wheel.
+    if kind == 0 {
+        w.legs.push_x -= dx/far*2.6
+        w.legs.push_z -= dz/far*2.6
+        w.legs.kick_vy += 0.9
+        w.legs.kick_vx += if roll(mut w) < 0.5 { 0.7f32 } else { -0.7 }
+    }
+    let e = said(50,NOBODY,kind,amount,w.s.me.x,w.s.me.y+1.2,w.s.me.z)
+    e.nx = dx/far
+    e.nz = dz/far
+    emit(mut w,e)
+    if w.s.me.hp > 0.0 { return }
+    w.s.me.hp = 0.0
+    w.s.me.stance = 5
+    if w.s.me.lifelines > 0 {
+        w.s.me.down = 12.0
+        emit(mut w,said(51,NOBODY,0,12.0,w.s.me.x,w.s.me.y,w.s.me.z))
+    } else { over(mut w,1) }
+}
+/// Back on your feet, one lifeline poorer.
+pub fn get_up(mut w: Watch) {
+    w.s.me.lifelines = if w.s.me.lifelines > 0 { w.s.me.lifelines-1 } else { 0 }
+    w.s.me.down = 0.0
+    w.s.me.hp = w.s.me.hp_max
+    w.s.me.stance = 0
+    emit(mut w,said(52,NOBODY,0,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
+}
+/// how: 1 dead, 2 relieved, 3 brought home, 4 kept the watch.
+pub fn over(mut w: Watch, how: u32) {
+    if w.s.world.over > 0 { return }
+    w.s.world.over = how
+    emit(mut w,said(97,NOBODY,how,w.s.world.round.to_f32(),w.s.me.x,w.s.me.y,w.s.me.z))
+}
+
+@inline priv fn late(was: f32, now: bool) -> f32 { if now { 0.12 } else { std.f32.max(0.0,was-DT) } }
+
+/// Is anything in the way of standing at x, z? Gives the place pushed clear of it.
+priv fn me_clear(w: Watch, x: f32, z: f32, y: f32) -> (f32,f32) { place_push(w,x,z,y,ME_R,STEP_UP) }
+
+/// Look for an edge to pull up on, or go over, straight ahead.
+priv fn try_mantle(mut w: Watch, dx: f32, dz: f32) -> bool {
+    let me = w.s.me
+    for i in 0..w.deck.blocks_n {
+        let b = w.deck.blocks[i]
+        let up = b.top-me.y
+        if up < STEP_UP || up > MANTLE+0.02 { continue }
+        let (gap,_,_) = block_gap(b,me.x,me.z)
+        if gap > ME_R+0.42 { continue }
+        let (ahead,_,_) = block_gap(b,me.x+dx*0.5,me.z+dz*0.5)
+        if ahead >= gap || ahead > 0.1 { continue }
+        // Over a narrow thing and down the far side, or up on to a broad one.
+        let way = 0.62f32
+        let far = 0.0f32
+        for k in 0..5u32 {
+            let t = 1.2+k.to_f32()*0.4
+            let px = me.x+dx*t
+            let pz = me.z+dz*t
+            let (g,_,_) = block_gap(b,px,pz)
+            if g > ME_R+0.03 && open_at(w,px,pz) {
+                let (cx,cz) = place_push(w,px,pz,b.base,ME_R,STEP_UP)
+                if hyp2(cx-px,cz-pz) < 0.02 { far = t
+                    break }
+            }
+        }
+        if far > 0.0 && far < 2.9 { way = far }
+        let tx = me.x+dx*way
+        let tz = me.z+dz*way
+        let ty = if far > 0.0 { ground_at(w,tx,tz,b.base+0.1) } else { b.top }
+        w.legs.from_x = me.x
+        w.legs.from_y = me.y
+        w.legs.from_z = me.z
+        w.legs.to_x = tx
+        w.legs.to_y = ty
+        w.legs.to_z = tz
+        w.legs.leap = b.top+0.12
+        w.s.me.mantle = 0.001
+        w.s.me.stance = 3
+        w.s.me.act_len = if hyp2(me.vx,me.vz) > 5.0 { 0.34 } else { 0.46 }
+        emit(mut w,said(54,NOBODY,1,up,me.x,me.y,me.z))
+        return true
+    }
+    // Off the terrace, down to the court.
+    for i in 0..w.deck.links_n {
+        let l = w.deck.links[i]
+        if l.kind != 2 { continue }
+        if hyp2(me.x-l.ax,(me.z-l.az)) > 1.7 { continue }
+        let lx = l.bx-l.ax
+        let lz = l.bz-l.az
+        let ll = hyp2(lx,lz)
+        if (dx*lx+dz*lz)/ll < 0.6 { continue }
+        w.legs.from_x = me.x
+        w.legs.from_y = me.y
+        w.legs.from_z = me.z
+        w.legs.to_x = l.bx
+        w.legs.to_z = l.bz
+        w.legs.to_y = floor_at(w,l.bx,l.bz)
+        w.legs.leap = me.y+1.25
+        w.s.me.mantle = 0.001
+        w.s.me.stance = 3
+        w.s.me.act_len = 0.85
+        emit(mut w,said(54,NOBODY,2,1.0,me.x,me.y,me.z))
+        return true
+    }
+    false
+}
+
+/// The player's legs.
+priv fn body_move(mut w: Watch) {
+    let i = w.s.input
+    w.s.me.yaw = i.yaw
+    w.s.me.pitch = std.f32.clamp(i.pitch,-1.5,1.5)
+    w.legs.late_fire = late(w.legs.late_fire,hit_now(w,FIRE))
+    w.legs.late_jump = late(w.legs.late_jump,hit_now(w,JUMP))
+    w.legs.late_slide = late(w.legs.late_slide,hit_now(w,SLIDE))
+    w.legs.late_gaff = late(w.legs.late_gaff,hit_now(w,GAFF))
+    w.legs.late_reload = late(w.legs.late_reload,hit_now(w,RELOAD))
+    w.legs.late_swap = late(w.legs.late_swap,hit_now(w,SWAP))
+    // Mending: four seconds without a scratch, then quickly.
+    w.legs.quiet += DT
+    w.s.me.hurt = std.f32.max(0.0,w.s.me.hurt-DT*1.6)
+    if w.legs.quiet > 4.0 && w.s.me.down <= 0.0 { w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+45.0*DT) }
+    // The view's kick is a stiff spring: up at once, home in a third of a second.
+    w.legs.kick_vx += (-190.0*w.s.me.kick_x-23.0*w.legs.kick_vx)*DT
+    w.legs.kick_vy += (-190.0*w.s.me.kick_y-23.0*w.legs.kick_vy)*DT
+    w.s.me.kick_x += w.legs.kick_vx*DT
+    w.s.me.kick_y += w.legs.kick_vy*DT
+    w.s.me.dip = w.s.me.dip*0.86
+
+    let sy = std.f32.sin(i.yaw)
+    let cy = std.f32.cos(i.yaw)
+    let mx = std.f32.clamp(i.move_x,-1.0,1.0)
+    let my = std.f32.clamp(i.move_y,-1.0,1.0)
+    let push = std.f32.min(1.0,hyp2(mx,my))
+    // Yaw 0 looks along -z, and turning left is positive.
+    let wx = cy*mx-sy*my
+    let wz = -sy*mx-cy*my
+
+    if w.s.me.down > 0.0 {
+        w.s.me.down = w.s.me.down-DT
+        if w.s.me.down <= 0.0 { over(mut w,1) }
+    }
+
+    // Going up, over or down: the hands have it, the legs wait.
+    if w.s.me.stance == 3 {
+        w.s.me.mantle = w.s.me.mantle+DT
+        let t = clamp01(w.s.me.mantle/w.s.me.act_len)
+        let k = ease(t)
+        let up = std.f32.sin(clamp01(t*1.25)*std.f32.PI*0.5)
+        let y = if t < 0.6 { mix(w.legs.from_y,w.legs.leap,up) } else { mix(w.legs.leap,w.legs.to_y,ease((t-0.6)/0.4)) }
+        w.s.me.x = mix(w.legs.from_x,w.legs.to_x,k)
+        w.s.me.z = mix(w.legs.from_z,w.legs.to_z,k)
+        w.s.me.y = y
+        if t >= 1.0 {
+            w.s.me.stance = 0
+            w.s.me.mantle = 0.0
+            w.s.me.y = w.legs.to_y
+            w.s.me.vy = 0.0
+            // Carry the run through, so going over a thing never costs the chase.
+            let v = std.f32.max(3.2,hyp2(w.s.me.vx,w.s.me.vz))*push
+            w.s.me.vx = wx*v
+            w.s.me.vz = wz*v
+            w.s.me.dip = 0.05
+        }
+        return
+    }
+
+    let ground = ground_at(w,w.s.me.x,w.s.me.z,w.s.me.y)
+    let grounded = w.s.me.air == 0
+    let depth = std.f32.max(0.0,w.s.world.water-w.s.me.y)
+    w.s.me.wade = depth
+    let drag = if depth > 0.05 { mix(0.94,0.5,clamp01((depth-0.05)/0.75)) } else { 1.0f32 }
+    let speed = hyp2(w.s.me.vx,w.s.me.vz)
+    let aiming = w.s.me.aim > 0.5
+
+    // Sprint: five seconds, back in three. It breaks for aim, for backing off and when spent.
+    let wants = on(w,SPRINT) && my > 0.35 && w.s.me.down <= 0.0 && !on(w,AIM) && w.s.me.act != 1
+    if w.s.me.sprint <= 0.0 { w.legs.tired = 1 }
+    if w.s.me.sprint > 0.35 { w.legs.tired = 0 }
+    let sprinting = wants && w.legs.tired == 0 && w.s.me.stance != 2
+    if sprinting && w.legs.crouch > 0 { w.legs.crouch = 0 }
+    if sprinting && speed > 4.0 { w.s.me.sprint = std.f32.max(0.0,w.s.me.sprint-DT/5.0) } else { w.s.me.sprint = std.f32.min(1.0,w.s.me.sprint+DT/3.0) }
+
+    // Slide out of a run, crouch out of a walk.
+    if w.legs.late_slide > 0.0 && w.s.me.stance != 2 && w.s.me.down <= 0.0 {
+        if speed > 4.4 && grounded && depth < 0.5 && w.legs.puff <= 0.0 {
+            w.s.me.stance = 2
+            w.s.me.slide = 0.55
+            w.legs.slide_x = w.s.me.vx/speed
+            w.legs.slide_z = w.s.me.vz/speed
+            w.legs.puff = 0.95
+            w.legs.crouch = 0
+            emit(mut w,said(56,NOBODY,0,speed,w.s.me.x,w.s.me.y,w.s.me.z))
+        } else { if grounded && speed <= 4.4 { w.legs.crouch = 1-w.legs.crouch } }
+        w.legs.late_slide = 0.0
+    }
+    w.legs.puff = std.f32.max(0.0,w.legs.puff-DT)
+
+    let pace = 4.6f32
+    if my < -0.2 { pace = mix(4.6,3.4,clamp01(-my)) } else { if std.f32.abs(mx) > 0.6 { pace = 4.3 } }
+    if sprinting { pace = 6.4 }
+    if w.s.me.aim > 0.0 { pace = mix(pace,2.9,w.s.me.aim) }
+    if w.legs.crouch > 0 { pace = 2.2 }
+    if w.s.me.down > 0.0 { pace = 1.0 }
+    pace = pace*drag*push
+    let tx = wx/std.f32.max(0.001,push)*pace
+    let tz = wz/std.f32.max(0.001,push)*pace
+    if push < 0.05 { tx = 0.0
+        tz = 0.0 }
+
+    if w.s.me.stance == 2 {
+        w.s.me.slide = w.s.me.slide-DT
+        let k = clamp01(w.s.me.slide/0.55)
+        let v = mix(4.9,8.2,k*(2.0-k))*drag
+        // A little steering, so a slide can be bent round a body.
+        w.legs.slide_x += wx*DT*1.6
+        w.legs.slide_z += wz*DT*1.6
+        let l = std.f32.max(0.01,hyp2(w.legs.slide_x,w.legs.slide_z))
+        w.legs.slide_x = w.legs.slide_x/l
+        w.legs.slide_z = w.legs.slide_z/l
+        w.s.me.vx = w.legs.slide_x*v
+        w.s.me.vz = w.legs.slide_z*v
+        if w.s.me.slide <= 0.0 || depth > 0.6 {
+            w.s.me.stance = 0
+            w.s.me.slide = 0.0
+        }
+    } else {
+        // Off at once, and a beat longer to stop: that beat is the weight.
+        let slow = hyp2(tx,tz) < speed-0.05
+        let grip = if grounded { if slow { 26.0f32 } else { 44.0 } } else { 9.0 }
+        let ex = tx-w.s.me.vx
+        let ez = tz-w.s.me.vz
+        let e = hyp2(ex,ez)
+        let step = std.f32.min(e,grip*DT)
+        if e > 0.0001 {
+            w.s.me.vx += ex/e*step
+            w.s.me.vz += ez/e*step
+        }
+        w.s.me.stance = if w.s.me.down > 0.0 { 5 } else { w.legs.crouch }
+    }
+
+    // Jump, or pull up on what is ahead. A jump just past an edge still counts.
+    w.legs.coyote = if grounded { 0.1 } else { std.f32.max(0.0,w.legs.coyote-DT) }
+    if w.legs.late_jump > 0.0 && w.s.me.down <= 0.0 {
+        let fx = if push > 0.2 { wx/push } else { -sy }
+        let fz = if push > 0.2 { wz/push } else { -cy }
+        if try_mantle(mut w,fx,fz) {
+            w.legs.late_jump = 0.0
+            return
+        }
+        if w.legs.coyote > 0.0 {
+            w.s.me.vy = if depth > 0.4 { 3.6 } else { 4.9 }
+            w.s.me.air = 1
+            w.legs.coyote = 0.0
+            w.legs.late_jump = 0.0
+            w.legs.crouch = 0
+            if w.s.me.stance == 2 { w.s.me.stance = 0
+                w.s.me.slide = 0.0 }
+            emit(mut w,said(54,NOBODY,0,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
+        }
+    }
+
+    // A shove from a blow or a wave dies away in a fifth of a second.
+    let px = w.legs.push_x
+    let pz = w.legs.push_z
+    w.legs.push_x = px*0.84
+    w.legs.push_z = pz*0.84
+    let ox = w.s.me.x
+    let oz = w.s.me.z
+    let nx = ox+(w.s.me.vx+px)*DT
+    let nz = oz+(w.s.me.vz+pz)*DT
+    let (ax,az) = dead_shoulder(mut w,nx,nz)
+    let (bx,bz) = me_clear(w,ax,az,w.s.me.y)
+    // The dead have been moved off; whoever could not be leaves the player where he was.
+    let (cx,cz) = dead_block(w,bx,bz)
+    let (fx,fz) = me_clear(w,cx,cz,w.s.me.y)
+    // Not into water over the hip, unless already in it and wading out.
+    let here = water_at(w,ox,oz)
+    let there = water_at(w,fx,fz)
+    if there > DEEP && there > here+0.0005 {
+        w.s.me.vx = w.s.me.vx*0.5
+        w.s.me.vz = w.s.me.vz*0.5
+        fx = ox
+        fz = oz
+    }
+    // What the wall took off the way is taken off the speed, so nobody runs on the spot.
+    let gx = (fx-ox)/DT-px
+    let gz = (fz-oz)/DT-pz
+    if hyp2(gx,gz) < hyp2(w.s.me.vx,w.s.me.vz)-0.05 {
+        w.s.me.vx = gx
+        w.s.me.vz = gz
+    }
+    w.s.me.x = fx
+    w.s.me.z = fz
+
+    let under = ground_at(w,fx,fz,w.s.me.y)
+    w.s.me.ground = under
+    if w.s.me.air > 0 {
+        w.s.me.vy = w.s.me.vy-14.5*DT
+        w.s.me.y = w.s.me.y+w.s.me.vy*DT
+        if w.s.me.y <= under && w.s.me.vy <= 0.0 {
+            w.s.me.dip = std.f32.min(0.16,-w.s.me.vy*0.018)
+            emit(mut w,said(55,NOBODY,0,-w.s.me.vy,fx,under,fz))
+            w.s.me.y = under
+            w.s.me.vy = 0.0
+            w.s.me.air = 0
+        }
+    } else {
+        if w.s.me.y-under > STEP_UP {
+            w.s.me.air = 1
+            w.s.me.vy = 0.0
+        } else { w.s.me.y = toward(w.s.me.y,under,4.5*DT) }
+    }
+
+    // Footfalls: a sound each, and the hands and the view keep step with them.
+    let v = hyp2(w.s.me.vx,w.s.me.vz)
+    if w.s.me.air == 0 && w.s.me.stance < 2 {
+        let was = w.legs.walked
+        let stride = if v > 5.2 { 2.05f32 } else { 1.55 }
+        w.legs.walked = was+v*DT/stride
+        if std.f32.floor(w.legs.walked) > std.f32.floor(was) {
+            let wet = w.s.me.wade > 0.04
+            emit(mut w,said(if wet { 57 } else { 53 },NOBODY,0,v,fx,under,fz))
+        }
+        w.s.me.stride = w.legs.walked
+    }
+    let tall = if w.s.me.stance == 2 { 0.86f32 } else { if w.s.me.stance == 5 { 0.5 } else { if w.s.me.stance == 1 { 1.08 } else { 1.68 } } }
+    w.s.me.eye = w.s.me.eye+(tall-w.s.me.eye)*0.24
+    let _ = ground
+    let _ = aiming
+}
+
+@export("watch_words")
+pub fn watch_words() -> u32 { std.mem.size_of<Watch>().to_u32()/4+4 }
+
+/// The memory must be zeroed before this is called.
+@export("boot")
+pub fn boot(mut w: Watch, deck: Deck) {
+    w.deck.seed = deck.seed
+    w.deck.floors_n = deck.floors_n
+    w.deck.walls_n = deck.walls_n
+    w.deck.blocks_n = deck.blocks_n
+    w.deck.spots_n = deck.spots_n
+    w.deck.links_n = deck.links_n
+    w.deck.tide = deck.tide
+    w.deck.start = deck.start
+    w.deck.floors = deck.floors
+    w.deck.walls = deck.walls
+    w.deck.blocks = deck.blocks
+    w.deck.spots = deck.spots
+    w.deck.links = deck.links
+    w.deck.guns = deck.guns
+    w.deck.kin = deck.kin
+    w.deck.tally = deck.tally
+    w.deck.doors = deck.doors
+    w.deck.inks = deck.inks
+    w.seed = deck.seed
+    w.s.me.x = deck.start[0]
+    w.s.me.z = deck.start[1]
+    w.s.me.yaw = deck.start[2]
+    w.s.input.yaw = deck.start[2]
+    w.s.me.y = floor_at(w,w.s.me.x,w.s.me.z)
+    w.s.me.eye = 1.68
+    w.s.me.hp = 100.0
+    w.s.me.hp_max = 100.0
+    w.s.me.sprint = 1.0
+    w.s.me.salvage = 500
+    w.s.me.target_foe = NOBODY
+    w.legs.quiet = 9.0
+    tide_boot(mut w)
+    nav_boot(mut w)
+    dead_boot(mut w)
+    arms_boot(mut w)
+    round_boot(mut w)
+}
+
+@export("tick")
+pub fn tick(mut w: Watch) {
+    w.s.event_count = 0
+    if w.s.world.over > 0 {
+        // The run is over: the dead stand where they are and the sea goes on.
+        w.s.world.clock += DT
+        tide_step(mut w)
+        return
+    }
+    w.s.world.clock += DT
+    body_move(mut w)
+    arms_step(mut w)
+    things_step(mut w)
+    cable_step(mut w)
+    nav_step(mut w)
+    dead_step(mut w)
+    tide_step(mut w)
+    traps_step(mut w)
+    shop_step(mut w)
+    quest_step(mut w)
+    round_step(mut w)
+    w.ticks += 1
+}
+
+/// what: 1 answers a choice with Input.choice, 2 sets the quest step, 3 begins
+/// round Input.choice at once, 4 gives Input.choice salvage. 2 to 4 are for tests.
+@export("ask")
+pub fn ask(mut w: Watch, what: u32) {
+    let n = w.s.input.choice
+    if what == 1 { shop_choose(mut w,n) }
+    if what == 2 { w.s.world.quest = n }
+    if what == 3 { round_begin(mut w,std.num.max<u32>(1,n)) }
+    if what == 4 { w.s.me.salvage += n }
+}

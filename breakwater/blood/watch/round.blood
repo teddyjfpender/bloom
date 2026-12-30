@@ -1,0 +1,143 @@
+/// Rounds: slack water, then the dead in two halves with a breath between, and
+/// from which side they come.
+/// CORE'S WORKING VERSION, for the systems' owner to replace.
+namespace breakwater
+@repr(C)
+@derive(Copy)
+pub struct RoundMind { gap: f32, sent: u32, turned: u32, mended: u32, side_x: f32, side_z: f32, call: f32, last: u32 }
+
+/// Which row of the table a round uses: after 20 the ten tides from 11 come round again.
+pub fn round_row(r: u32) -> u32 {
+    if r == 0 { return 0 }
+    if r <= 20 { return r-1 }
+    10+(r-21)%10
+}
+pub fn round_health(w: Watch, r: u32) -> f32 {
+    let hp = w.deck.tally[round_row(r)].hp
+    if r > 20 { hp = w.deck.tally[19].hp*std.f32.pow(1.05,(r-20).to_f32()) }
+    hp
+}
+priv fn round_next(mut w: Watch) {
+    for i in 0..3u32 { w.s.world.next[i] = w.deck.tally[round_row(w.s.world.round+1+i)].tide }
+}
+pub fn round_boot(mut w: Watch) {
+    w.s.world.phase = 0
+    w.s.world.phase_t = 4.0
+    w.round.last = NONE
+    round_next(mut w)
+}
+pub fn round_begin(mut w: Watch, r: u32) {
+    let row = w.deck.tally[round_row(r)]
+    w.s.world.round = r
+    w.s.world.phase = 1
+    w.s.world.phase_t = 0.0
+    w.s.world.left = row.count
+    w.s.world.special = row.special
+    w.round.sent = 0
+    w.round.turned = 0
+    w.round.mended = 0
+    w.round.gap = 0.6
+    round_side(mut w)
+    round_next(mut w)
+    if w.s.world.tide != row.tide { tide_turn(mut w,row.tide) }
+    emit(mut w,said(80,NOBODY,row.tide,r.to_f32(),0.0,0.0,0.0))
+}
+/// A new side for them to come from, well away from the last.
+priv fn round_side(mut w: Watch) {
+    let a = std.f32.atan2(w.round.side_x,w.round.side_z)+1.9+2.4*roll(mut w)
+    w.round.side_x = std.f32.sin(a)
+    w.round.side_z = std.f32.cos(a)
+    w.s.world.turn_x = w.round.side_x
+    w.s.world.turn_z = w.round.side_z
+}
+/// Which way in to use next: one the player can be reached from, not on top of
+/// him, not in plain sight unless its climb can be seen from the start.
+pub fn round_spot(mut w: Watch) -> u32 {
+    let me = w.s.me
+    let best = NONE
+    let top = -999.0f32
+    // First by the rules, then with less room if that leaves nothing.
+    for pass in 0..2u32 {
+        if best != NONE { break }
+        for i in 0..w.deck.spots_n {
+            let p = w.deck.spots[i]
+            if p.kind > 5 { continue }
+            let dx = p.x-me.x
+            let dz = p.z-me.z
+            let d = std.f32.max(0.1,hyp2(dx,dz))
+            let way = nav_far(w,1,cell_of(p.x,p.z))
+            if way > 75.0 || d < (if pass == 0 { 9.0f32 } else { 6.0 }) || d > 42.0 { continue }
+            if w.s.world.clock-w.dead.used[i] < 1.5 { continue }
+            let taken = false
+            for k in 0..FOES {
+                let f = w.s.foes[k]
+                if living(f) && ((f.state == 0 && w.dead.soul[k].spot == i) || hyp2(f.x-p.x,f.z-p.z) < 0.8) { taken = true }
+            }
+            if taken { continue }
+            let sees = (-dx*std.f32.sin(me.yaw)-dz*std.f32.cos(me.yaw))/d > 0.6
+            if sees && pass == 0 && (p.kind == 2 || p.kind == 4) && clear_line(w,v3(me.x,me.y+1.6,me.z),v3(p.x,floor_at(w,p.x,p.z)+1.0,p.z)) { continue }
+            let score = -0.05*std.f32.abs(way-16.0)+0.9*(dx*w.round.side_x+dz*w.round.side_z)/d+0.8*roll(mut w)
+            if i == w.round.last { score -= 1.3 }
+            if score > top {
+                top = score
+                best = i
+            }
+        }
+    }
+    best
+}
+pub fn round_step(mut w: Watch) {
+    w.s.world.alive = dead_alive(w)
+    if w.s.world.phase == 0 {
+        w.s.world.phase_t = w.s.world.phase_t-DT
+        // Call the tide early: every five seconds given up are worth 40.
+        w.round.call = if on(w,CALL_TIDE) { w.round.call+DT } else { 0.0 }
+        if w.round.call > 0.6 {
+            w.round.call = 0.0
+            if w.s.world.round > 0 { earn(mut w,(w.s.world.phase_t/5.0).to_u32()*40,9) }
+            w.s.world.phase_t = 0.0
+        }
+        if w.s.world.phase_t <= 0.0 { round_begin(mut w,w.s.world.round+1) }
+        return
+    }
+    let row = w.deck.tally[round_row(w.s.world.round)]
+    if w.s.world.phase == 2 {
+        w.s.world.phase_t = w.s.world.phase_t-DT
+        if w.s.world.phase_t <= 0.0 { w.s.world.phase = 1 }
+        return
+    }
+    if w.s.world.left > 0 {
+        w.round.gap = w.round.gap-DT
+        if w.round.gap <= 0.0 && w.s.world.alive < row.alive {
+            // The very first comes over the rocks, straight ahead of where you start.
+            let spot = if w.s.world.round == 1 && w.round.sent == 0 && hyp2(w.s.me.x-9.2,w.s.me.z-9.5) > 9.0 { 3u32 } else { round_spot(mut w) }
+            if spot != NONE && dead_enter(mut w,0,spot) != NONE {
+                w.s.world.left -= 1
+                w.round.sent += 1
+                w.round.last = spot
+                w.round.gap = row.gap*(0.75+0.5*roll(mut w))
+                if w.round.turned == 0 && w.s.world.round > 2 && w.round.sent*2 >= row.count {
+                    w.round.turned = 1
+                    w.s.world.phase = 2
+                    w.s.world.phase_t = 4.0
+                    round_side(mut w)
+                    let e = said(82,NOBODY,0,0.0,w.s.me.x+w.round.side_x*20.0,0.0,w.s.me.z+w.round.side_z*20.0)
+                    emit(mut w,e)
+                }
+            } else { w.round.gap = 0.25 }
+        }
+        return
+    }
+    if w.s.world.alive == 0 {
+        let r = w.s.world.round
+        emit(mut w,said(81,NOBODY,0,r.to_f32(),0.0,0.0,0.0))
+        earn(mut w,100+20*r,8)
+        w.s.world.phase = 0
+        w.s.world.phase_t = if r == 1 { 14.0 } else { 24.0 }
+        // The water moves now, while there is time to get out of its way.
+        let t = w.deck.tally[round_row(r+1)].tide
+        if t != w.s.world.tide { tide_turn(mut w,t) }
+        // A box of cartridges washes up each slack, so the revolver is never truly out.
+        for k in 0..2u32 { if w.s.arms[k].id == 1 { w.s.arms[k].reserve = std.num.min<u32>(48,w.s.arms[k].reserve+18) } }
+    }
+}
