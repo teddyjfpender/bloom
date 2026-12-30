@@ -119,7 +119,7 @@ function frame(now) {
   if (playing() && upgrade) hud.pad(pad.edge)
   if (dark) return; stage.tick(dt); const p = stage.play.state
   if (mode() === 'intro') { stage.view.clip = 'idle'; stage.view.time = (stage.view.time + dt) % stage.duration() }
-  sound.mute(!playing()); sound.score(p, dt); sound.whine(p, dt); if (playing()) hud.show(p, { left: stage.play.left(), keys, aim: stage.input.aim, project: stage.project })
+  sound.mute(!playing()); sound.score(p, dt); sound.whine(p, dt); if (playing()) hud.show(p, { left: stage.play.left(), keys, aim: stage.input.aim, project: stage.project, calm: stage.view.calm })
   // Let the last blow land and the dead settle before the result comes up.
   if (playing() && p.over && (over += dt) > (p.over === 'won' ? 3 : .8)) { stage.view.playing = false; setMode('end') }
   if (ready || playing()) { stage.draw(); if (posed) unveil() }
@@ -136,7 +136,7 @@ el('full').hidden = !document.fullscreenEnabled; el('full').onclick = () => (doc
 el('world').addEventListener('click', () => { if (playing() && !controls.aiming()) controls.grab() })
 addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat) pause() }); addEventListener('blur', pause); document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
 const shakes = { charged: [40, .1, .5], onbeat: [35, .15, .5], vented: [160, .8, .5], loaded: [40, .3, .2], knock: [60, .25, 0], lamp: [160, .3, .2], doorshut: [400, 1, .4], pound: [600, .9, .3], tombcrack: [200, .8, .4], crash: [300, 1, .5], toll: [350, .5, .3], breach: [200, .6, .3], turned: [260, .2, .5], swept: [120, .8, .4], maimed: [70, .4, .5], kneel: [200, .3, .1], slab: [900, .3, .1], landed: [70, .55, .3], parried: [90, .9, .9], execute: [120, .5, .5], severed: [160, 1, .6], rammed: [80, .8, .3], wallhit: [60, .5, .3], guard: [80, .7, .4], blocked: [50, .2, .6], evaded: [70, .1, .6], howl: [200, .15, .3], won: [500, .6, .6], wounded: [130, .8, .5], burst: [260, 1, .8], charge: [60, .3, .3], slam: [120, .5, .2], locked: [90, .1, .6] }
-function feel(events, doc) { for (const e of events) { const s = e.type === 'landed' && e.heavy ? [130, 1, .6] : e.type === 'shot' ? [45, doc.combat.slug > 2 ? .7 : .12, .35] : shakes[e.type]; if (s) controls.rumble(...s) } }
+function feel(events, doc) { for (const e of events) { const s = e.type === 'landed' && e.heavy ? [130, 1, .6] : e.type === 'shot' ? [45, doc.combat.slug > 2 ? .7 : .12, .35] : e.type === 'impact' && e.hold ? [70, 1, .8] : e.type === 'release' ? { medium: [120, .7, .5], big: [260, 1, .8], final: [500, 1, 1] }[e.size] : shakes[e.type]; if (s) controls.rumble(...s) } }
 el('crest').setAttribute('d', vigil.emblem)
 for (const t of [...themes, vigil]) { const card = worldCard(t, () => { if (t === vigil) return; cfg.theme = t.id; book.save(); location.assign('/') }); card.setAttribute('aria-pressed', String(t === vigil)); el('themes').append(card) }
 // A picture of the class in the menu, taken by tools/poster.cjs, stands in for

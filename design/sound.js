@@ -118,6 +118,12 @@ export function createSound(bench) {
     2(o, t) { growl(o, t, 74, 34, 1.8, 1); clang(o, t, 147, .34, 1.8); v.air(o, t, 5200, 300, .7, .5, .9); thud(o, t, 34, 1.1, .8); v.metal(o, t + .05, 65, .45, 4, toll); for (let i = 0; i < 5; i++) v.air(o, t + .10 + i * .07, 2400 - i * 320, 600, 2, .07, .5) },
     3(o, t) { growl(o, t, 92, 28, 2.6, 1.1); for (const k of [1, 1.006, 1.5]) v.tone(dirty, t + .15, 87 * k, 82 * k, 2, .3, 'sawtooth', .12); v.metal(o, t, 55, .55, 5, toll); thud(o, t, 30, 1.2, 1); for (let i = 1; i < 4; i++) thud(o, t + i * .34, 38, .8 - i * .15, .4); v.air(o, t, 3000, 80, .4, 1.8, 1, 'lowpass') }
   }
+  const inked = {
+    cut(o, t, k) { v.air(o, t, 9500, 2200, 1.4, .16, .7 * k); v.metal(o, t, 1480, .16 * k, .7, [1, 1.51, 2.76]) }, sweep(o, t, k) { whoosh(o, t, 500, 3200, .30, 1.1 * k); v.metal(o, t + .04, 1108, .13 * k, .7, [1, 1.51, 2.76]) },
+    slam(o, t, k) { v.tone(o, t, 52, 24, .5, .8 * k); v.air(o, t, 1300, 160, .6, .22, .7 * k, 'lowpass') }, parry(o, t, k) { v.metal(o, t, 2093, .16 * k, 1.5, [1, 1.5, 2.41]); v.metal(o, t + .01, 1046, .12 * k, 1.3) },
+    execute(o, t, k) { v.metal(o, t, 185, .30 * k, 1.1, [1, 1.41, 2.1, 3.3]); v.air(o, t, 6500, 900, 1, .16, .6 * k) }, boss(o, t, k) { v.metal(o, t, 73, .5 * k, 3, toll); v.tone(o, t, 48, 27, .8, .7 * k) },
+    burst(o, t, k) { v.air(o, t, 2600, 300, .5, .4, .8 * k, 'lowpass'); v.tone(dirty, t, 80, 46, .4, .3 * k, 'sawtooth') }, ring(o, t, k) { v.metal(o, t, 392, .22 * k, 1.4, [1, 1.19, 1.5, 2]); v.tone(o, t, 98, 65, .5, .4 * k, 'triangle') }, thrust(o, t, k) { whoosh(o, t, 900, 5200, .22, 1.1 * k); v.metal(o, t, 740, .14 * k, .5) }
+  }
   const play = {
     // Each gun has a voice, and says how it is doing: spun up, hot, or carrying a full charge.
     shot(o, t, e, d) {
@@ -168,7 +174,14 @@ export function createSound(bench) {
     floored(o, t) { thud(o, t, 62, .55, .22); v.metal(o, t + .03, 330, .06, .25) }, maimed(o, t) { v.air(o, t, 5200, 900, 1.2, .09, .5); wet(o, t + .01, .5); thud(o, t + .22, 80, .3, .14) },
     kneel(o, t) { thud(o, t + 1.35, 46, .6, .4); v.metal(o, t + 1.4, 220, .08, .8) },
     lesson(o, t) { v.metal(o, t, 185, .16, 1.1, [1, 1.41, 2.1]); growl(o, t, 80, 60, .5, .22) }, won(o, t) { if (!dawn) for (const [d, f] of [[0, 165], [.24, 247], [.48, 330], [.72, 415]]) { v.metal(o, t + d, f, .20, 3.4); v.tone(o, t + d, f, f, 2.4, .08, 'triangle', .05) } }, lost(o, t) { v.metal(o, t, 82, .5, 4.5, [1, 1.19, 1.5, 2.7]); v.tone(dirty, t, 110, 41, 2.4, .35, 'sawtooth', .1) },
-    impact(o, t, e) { v.tone(o, t, 66, 30, .55, .4 + .5 * (e.power ?? .6)); v.air(o, t + .03, 1800, 120, .5, .5, .35, 'lowpass'); v.air(o, t, 9000, 5000, .7, .05, .4); giveWay(t, .25, .24) }
+    // A staged blow. The hit itself, a mark of its own for each kind, then the score
+    // drops out and one low breath is held for as long as the picture is.
+    impact(o, t, e) {
+      const k = e.power ?? .5; v.tone(o, t, 66, 30, .55, .4 + .5 * k); v.air(o, t, 9000, 5000, .7, .05, .4); if (!e.hold) { v.air(o, t + .03, 1800, 120, .5, .5, .35, 'lowpass'); giveWay(t, .25, .24); return }
+      const at = t + e.gather, long = e.hold; giveWay(t, .05, e.gather + long); inked[e.kind]?.(o, at, k); v.tone(dry, at, 41, 38, long, .30 * k, 'sine', long * .5); v.air(dry, at, 180, 420 + 500 * k, 1.4, long, .26 * k, 'bandpass', long * .85)
+    },
+    // And everything held back lands at once.
+    release(o, t, e) { const k = { medium: .55, big: 1, final: 1.35 }[e.size] ?? .5; v.tone(o, t, 98, 24, .35 + .55 * k, .55 + .5 * k); v.air(o, t, 5200, 200, .5, .16 + .34 * k, .6 * k + .2, 'lowpass'); v.air(o, t, 700, 3400, 1.1, .22 * k, .5 * k, 'bandpass', .03); if (k > .9) v.air(o, t + .05, 900, 70, .4, .9 * k, .6, 'lowpass') }
   }
   // The same sound twice within a few milliseconds only makes noise.
   const gaps = { felled: .07, landed: .05, blocked: .06, boot: .12, windup: .09, howl: .3, rammed: .05, wallhit: .08, boltHit: .05, bolt: .06, impact: .1, blast: .06, floored: .09, clink: .07, shellhop: .06, momentum: .08, struck: .05, maimed: .07, scorch: .3, chip: .08, omen: .4, flare: .4, shatter: .1, sweep: .3 }

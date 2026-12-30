@@ -36,9 +36,9 @@ const inPage = calm => {
     window.REEL = null; G.lens.soft = soft; for (const [o, m] of hidden) o.layers.mask = m; stage.view.playing = true; return bare
   }
   window.measure = async (n, secs) => {
-    if (!hand) { document.getElementById('start').click(); hand = true; await new Promise(r => setTimeout(r, 100)); now = performance.now() }
+    if (!hand) { document.getElementById('start').click(); while (document.body.dataset.view !== 'play') await new Promise(r => setTimeout(r, 50)); hand = true; await new Promise(r => setTimeout(r, 100)); now = performance.now() }
     stage.view.calm = calm; const s = stage.play.state, world = document.getElementById('world'), rows = [], reel = [], marks = [], shots = []; stage.play.begin(n); const step = stage.play.step; let events = []
-    stage.play.step = (...a) => { const r = step(...a); for (const e of s.events) if (!e.seen) { e.seen = 1; events.push(e.type + (e.lite ? ':lite' : '')) } return r }
+    stage.play.step = (...a) => { const r = step(...a); for (const e of s.events) if (!e.seen) { e.seen = 1; events.push(e.type + (e.type === 'impact' ? ':' + e.size : '')) } return r }
     for (let i = 0; i < secs * 60; i++) {
       if (s.offer || s.over) stage.play.begin(n); play(s, i); now += 1000 / 60; for (const f of queue.splice(0)) f(now); marks.push(events); events = []
       const l = look(world); rows.push(l); if (calm) reel.push({ ...window.SHOT, x: s.x, z: s.z })
@@ -55,7 +55,7 @@ const inPage = calm => {
     const whole = follow(rows), bare = calm ? await empty(n, reel, world) : null, { changes, told } = bare ? follow(rows.map((l, i) => l.map((x, c) => x - bare[i][c])), rows) : whole, { spots } = whole
     const busiest = list => { list.sort((a, b) => a - b); let most = 0; list.forEach((a, k) => { let m = 0; for (let j = k; j < list.length && list[j] - a < 60; j++) m++; most = Math.max(most, m) }); return most }, most = busiest(changes)
     // The stricter question, with nothing netted off: how much of the picture has any one spot turn more than three times in a second.
-    const busy = new Float32Array(rows.length); spots.forEach(at => { const hit = new Uint8Array(rows.length); for (let k = 3; k < at.length; k++) if (at[k] - at[k - 3] < 60) hit.fill(1, at[k], Math.min(rows.length, at[k - 3] + 60)); hit.forEach((h, i) => { busy[i] += h / cells }) }); const restless = +Math.max(...busy).toFixed(2); return { stage: n, changes: changes.length, most, ...bare && { own: whole.changes.length, drift: +(bare.reduce((a, l, i) => a + l.reduce((b, x, c) => b + Math.abs(x - rows[i][c]), 0) / cells, 0) / bare.length).toFixed(3) }, restless, told: told.sort((a, b) => parseInt(a) - parseInt(b)).join(' '), felled: s.felled, inked: marks.flat().filter(e => e === 'impact').length, shots }
+    const busy = new Float32Array(rows.length); spots.forEach(at => { const hit = new Uint8Array(rows.length); for (let k = 3; k < at.length; k++) if (at[k] - at[k - 3] < 60) hit.fill(1, at[k], Math.min(rows.length, at[k - 3] + 60)); hit.forEach((h, i) => { busy[i] += h / cells }) }); const restless = +Math.max(...busy).toFixed(2); return { stage: n, changes: changes.length, most, ...bare && { own: whole.changes.length, drift: +(bare.reduce((a, l, i) => a + l.reduce((b, x, c) => b + Math.abs(x - rows[i][c]), 0) / cells, 0) / bare.length).toFixed(3) }, restless, told: told.sort((a, b) => parseInt(a) - parseInt(b)).join(' '), felled: s.felled, inked: marks.flat().filter(e => /^impact:(medium|big|final)$/.test(e)).length, shots }
   }
 }
 ;(async () => {

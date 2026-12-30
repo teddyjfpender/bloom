@@ -113,7 +113,7 @@ export function duel(name, act, { seed = 1, stage = 1, limit = 1200, night, log,
     if (s.offer) { times.push(s.clock - last); last = s.clock; p.choose(Math.floor(rnd() * 3)) }
     let n = null; for (const f of s.foes) if (!f.out) { const d = Math.hypot(f.x - s.x, f.z - s.z), w = d + (clear({ stones: [], walls: s.arena.walls }, s.x, s.z, f.x, f.z) ? 0 : 6) - (f.kind === 'cantor' ? 2 : 0) + (f.kind === 'warder' && !f.bare ? 1 : 0); if (!n || w < n.w) n = { f, d, w } }
     if (n) aim = wrap(aim + wrap(Math.atan2(s.x - n.f.x, s.z - n.f.z) - aim) * .10)
-    const a = { ...base, aim, ...bot(s, n, t, room) }; if (['walk', 'lamp'].includes(s.goal?.type)) { const g = s.goal, d = Math.hypot(g.x - s.x, g.z - s.z), w = Math.atan2(s.x - g.x, s.z - g.z) - aim, go = d > g.r * .6; Object.assign(a, { x: go ? -Math.sin(w) : 0, y: go ? Math.cos(w) : 0, slash: g.type === 'lamp' && t % 20 < 3, fire: false, charge: false }) } steer(s, n, a, room); p.step(1 / 60, a, doc); if (log) for (const e of s.events) log(e, s); s.events.length = 0; low = Math.min(low, s.health / s.full)
+    const a = { ...base, aim, ...bot(s, n, t, room) }; if (['walk', 'lamp'].includes(s.goal?.type)) { const g = s.goal, d = Math.hypot(g.x - s.x, g.z - s.z), w = Math.atan2(s.x - g.x, s.z - g.z) - aim, go = d > g.r * .6; Object.assign(a, { x: go ? -Math.sin(w) : 0, y: go ? Math.cos(w) : 0, slash: g.type === 'lamp' && t % 20 < 3, fire: false, charge: false }) } steer(s, n, a, room); p.step(1 / 60, a, doc); if (log) for (const e of s.events) log(e, s, t / 60); s.events.length = 0; low = Math.min(low, s.health / s.full)
   }
   if (!s.over || s.over === 'lost' || times.length < 7) times.push(s.clock - last); return { won: s.over === 'won', falls, stage: s.stage, clock: s.clock, times, s }
 }

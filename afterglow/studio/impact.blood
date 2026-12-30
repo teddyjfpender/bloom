@@ -1,15 +1,20 @@
-/// Impact frames and broken paving. On a great blow the picture turns to ink
-/// for a few frames. Blood decides the beat, the punch and every stroke, with
-/// Bloodshot's easing and seeded random numbers; the lens only draws them.
+/// Impact frames and broken paving. A great blow is staged: the fight all but
+/// stops as it lands and the lines draw in (the gather), the picture turns to ink
+/// and runs on for a moment to its strongest pose, and there it stands still (the
+/// hold). Then it lets go and everything flies. Blood decides that beat, how fast
+/// the world turns at each point of it, the punch and every stroke, with
+/// Bloodshot's easing and seeded random numbers. The rules ask it for the beat and
+/// the lens for the drawing, so the two never part.
 /// It also breaks the ground: a jagged web of cracks and the slabs it heaves up.
 ///
 /// The limits here are for people who are sensitive to flashing light. One flash
-/// is two changes of the whole picture, in and out. Flashes start at least
-/// REST apart, so no second can hold more than three changes.
+/// is two changes of the whole picture, in and out. A new one starts no sooner than
+/// REST after the last one ended, so no second can hold more than three changes.
+/// Within a drawing nothing changes but the ragged edges of its strokes.
 namespace bloodshot
 
 priv const RAYS: u32 = 128
-priv const REST: f32 = 1.05
+priv const REST: f32 = 0.80
 priv const TAIL: f32 = 0.42
 priv const QUADS: u32 = 360
 priv const SLABS: u32 = 14
@@ -18,9 +23,17 @@ priv const SLABS: u32 = 14
 pub struct ImpactPacket {
     calm: f32, since: f32, age: f32, live: f32
     x: f32, y: f32, z: f32, power: f32
-    // kind: 0 cut, 1 slam, 2 parry, 3 execute, 4 boss.
+    // kind: 0 cut, 1 slam, 2 parry, 3 execute, 4 boss, 5 sweep, 6 burst, 7 ring, 8 thrust.
     kind: f32, seed: f32, dt: f32, full: f32
-    hold: f32, beat: f32, fresh: f32, spare: f32
+    // In seconds: the gather, how long the ink stands, and how much of that the
+    // world still moves for.
+    hold: f32, beat: f32, fresh: f32, gather: f32
+    // size: 0 small, 1 medium, 2 big, 3 final. pace: how fast the world turns now.
+    // stage: 0 nothing, 1 gather, 2 ink, 3 let go.
+    size: f32, settle: f32, pace: f32, stage: f32
+    // out: how far the strokes have flown. shear: how far a cut picture has slid
+    // apart. sink: how far the light has drawn back to the blow. drawn: 0 to 1 over the hold.
+    out: f32, shear: f32, sink: f32, drawn: f32
     // What the lens needs this frame.
     mode: f32, amount: f32, zoom: f32, lines: f32
     radius: f32, strength: f32, flat: f32, slash: f32
@@ -43,11 +56,38 @@ pub struct ImpactPacket {
     s.ray[i*4+3] = jag
 }
 
-/// Lay the strokes for one drawing. Every second frame is drawn again: thrown
-/// strokes reach further and every edge is ragged anew, but no stroke moves, for
-/// a picture that jumped about would be a second flash. Angle nought runs along the blow, so a cut can
-/// throw its strokes down the blade's path. A stroke that runs three screens is a
-/// speed line coming in from the edge; a short one is thrown out from the hit.
+/// How long each blow is staged for at its biggest: the gather, the ink, and how
+/// much of the ink the world still moves for. Bodies that part or fly need longer
+/// to get clear of each other; steel on steel is at its strongest as it meets.
+priv fn ink_times(mut s: ImpactPacket) {
+    let gather = 0.066f32
+    let hold = 0.36f32
+    let settle = 0.12f32
+    match s.kind.to_u32() {
+        0 => { hold = 0.38; settle = 0.13 }
+        1 => { gather = 0.050; hold = 0.33; settle = 0.09 }
+        2 => { gather = 0.033; hold = 0.30; settle = 0.05 }
+        3 => { gather = 0.083; hold = 0.42; settle = 0.13 }
+        4 => { gather = 0.083; hold = 0.45; settle = 0.08 }
+        5 => { gather = 0.050; hold = 0.40; settle = 0.14 }
+        6 => { hold = 0.43; settle = 0.15 }
+        7 => { gather = 0.050; hold = 0.36; settle = 0.12 }
+        _ => { gather = 0.050; hold = 0.36; settle = 0.10 }
+    }
+    if s.size > 2.5 { gather = 0.117; hold = 0.95; settle = 0.16 } else if s.size < 0.5 { gather = 0.0; hold = 0.060; settle = 0.0 } else if s.size < 1.5 { gather = 0.033; hold = 0.060+0.25*hold; settle = 0.05 }
+    // Great blows stand long enough to be read and enjoyed.
+    if s.size > 1.5 && s.size < 2.5 { hold *= 1.4 }
+    s.gather = gather
+    s.hold = hold
+    s.settle = settle
+}
+
+/// Lay the strokes for one drawing. Ten times a second it is drawn again: thrown
+/// strokes reach a little further and every edge is ragged anew, but no stroke
+/// moves, for a picture that jumped about would be a second flash. Angle nought runs
+/// along the blow, so a cut can throw its strokes down the blade's path. A stroke
+/// that runs three screens is a speed line coming in from the edge; a short one is
+/// thrown out from the hit.
 priv fn ink_strokes(mut s: ImpactPacket) {
     let p = s.power
     let i = 0u32
@@ -64,86 +104,174 @@ priv fn ink_strokes(mut s: ImpactPacket) {
         let near = 9.0f32
         let far = 0.0f32
         let wide = 0.0f32
-        if s.kind < 0.5 {
-            if along > 0.93 && r < 0.55 { near = 0.05+0.10*q; far = 0.35+(0.35+0.45*p)*clump; wide = 0.35+0.8*w } else if cross > 0.30 && clump < 0.62 && r < 0.75 {
-                near = 0.62-0.20*p*cross+0.30*q
-                far = 3.0
-                wide = 0.5+1.7*w*w
+        match s.kind.to_u32() {
+            // Cut: down the blade's path, and in from the sides.
+            0 => {
+                if along > 0.93 && r < 0.55 { near = 0.05+0.10*q; far = 0.35+(0.35+0.45*p)*clump; wide = 0.35+0.8*w } else if cross > 0.30 && clump < 0.62 && r < 0.75 {
+                    near = 0.70-0.18*p*cross+0.30*q
+                    far = 3.0
+                    wide = 0.5+1.7*w*w
+                }
             }
-        } else if s.kind < 1.5 {
-            if clump < 0.66 && r < 0.72 { near = 0.12+0.12*q; far = 0.40+(0.30+0.75*p)*clump*(0.5+w); wide = 0.7+1.5*w } else if r > 0.80 {
-                near = 1.15+0.5*q
-                far = 3.0
-                wide = 0.5+1.1*w
+            // Slam: thrown out along the floor.
+            1 => {
+                if clump < 0.66 && r < 0.72 { near = 0.12+0.12*q; far = 0.40+(0.30+0.75*p)*clump*(0.5+w); wide = 0.7+1.5*w } else if r > 0.80 {
+                    near = 1.15+0.5*q
+                    far = 3.0
+                    wide = 0.5+1.1*w
+                }
             }
-        } else if s.kind < 2.5 {
-            let point = std.f32.pow(std.f32.abs(std.f32.cos(2.0*a+0.35)),6.0)
-            if r < 0.30+0.5*point { near = 0.04+0.10*q; far = 0.14+0.34*clump*w+0.55*point*q; wide = 0.25+0.55*w } else if clump < 0.30 {
-                near = 0.66+0.3*q
-                far = 3.0
-                wide = 0.3+0.7*w
+            // Parry: needles, longest on the four points of the star.
+            2 => {
+                let point = std.f32.pow(std.f32.abs(std.f32.cos(2.0*a+0.35)),6.0)
+                if r < 0.30+0.5*point { near = 0.04+0.10*q; far = 0.14+0.34*clump*w+0.55*point*q; wide = 0.25+0.55*w } else if clump < 0.30 {
+                    near = 0.66+0.3*q
+                    far = 3.0
+                    wide = 0.3+0.7*w
+                }
             }
-        } else if s.kind < 3.5 {
-            if clump < 0.42 && r < 0.85 { near = 0.07+0.10*q; far = 0.35+(0.35+0.75*p)*w*(0.4+clump); wide = 0.6+1.5*w } else if clump > 0.64 && r < 0.80 {
-                near = 0.44-0.06*p+0.36*q
-                far = 3.0
-                wide = 0.7+2.0*w*w
+            // Execute: great blades of light from behind the two of them.
+            3 => {
+                if clump < 0.42 && r < 0.85 { near = 0.10+0.10*q; far = 0.35+(0.35+0.75*p)*w*(0.4+clump); wide = 0.6+1.5*w } else if clump > 0.64 && r < 0.80 {
+                    near = 0.50-0.06*p+0.36*q
+                    far = 3.0
+                    wide = 0.7+2.0*w*w
+                }
             }
-        } else {
-            if r < 0.70 { near = 0.44-0.06*p+(0.10+0.24*clump)*q; far = 3.0; wide = 0.5+1.7*w*w } else if clump < 0.4 {
-                near = 0.08
-                far = 0.20+0.45*w
-                wide = 0.5+0.8*w
+            // The Prior: everything leans in on him.
+            4 => {
+                if r < 0.66 { near = 0.56-0.08*p+(0.10+0.24*clump)*q; far = 3.0; wide = 0.5+1.7*w*w } else if clump < 0.4 {
+                    near = 0.16
+                    far = 0.20+0.40*w
+                    wide = 0.4+0.7*w
+                }
+            }
+            // Sweep: flat out to both sides, the way the blade went round.
+            5 => {
+                if along > 0.55 && clump < 0.70 && r < 0.62 { near = 0.46+0.22*q; far = 0.30+0.55*p*w; wide = 0.35+1.1*w } else if cross > 0.75 && clump > 0.45 && r < 0.5 {
+                    near = 0.80+0.25*q
+                    far = 3.0
+                    wide = 0.5+1.2*w*w
+                }
+            }
+            // Burst: a whole wheel of them.
+            6 => {
+                if clump < 0.78 && r < 0.80 { near = 0.30+0.12*q; far = 0.26+(0.30+0.70*p)*w*(0.3+clump); wide = 0.5+1.4*w } else if r > 0.90 {
+                    near = 0.9+0.4*q
+                    far = 3.0
+                    wide = 0.4+w
+                }
+            }
+            // Ring: short spikes all round its edge.
+            7 => {
+                if r < 0.62 { near = 0.34+0.05*q; far = 0.10+0.30*clump*w; wide = 0.4+0.8*w }
+            }
+            // Thrust: only what trails behind it and what it throws on ahead.
+            _ => {
+                if along > 0.965 { near = 0.10+0.2*q; far = 0.5+0.8*w; wide = 0.3+0.6*w }
             }
         }
-        if far < 2.9 { far *= 1.0+0.10*s.beat }
+        if far < 2.9 { far *= 1.0+0.05*std.f32.min(4.0,s.beat) }
         ink_ray(mut s,i,near,far,wide,jag)
         i += 1
     }
 }
 
-priv fn ink_step(mut s: ImpactPacket) {
+/// The beat alone, without the drawing: where the blow is, and how fast the world
+/// turns. The rules run on this.
+priv fn ink_beat(mut s: ImpactPacket) {
     let dt = std.f32.max(0.0,s.dt)
-    s.since = std.f32.min(99.0,s.since+dt)
+    // Rest is counted from the first frame shown without the ink, however late that is.
+    s.since = if s.stage == 2.0 && s.full > 0.5 { 0.0f32 } else { std.f32.min(99.0,s.since+dt) }
+    s.pace = 1.0
+    s.stage = 0.0
+    if s.live < 0.5 { return }
+    // The frame of the blow is always drawn, however late it comes.
+    if s.fresh > 0.5 { s.fresh = 0.0 } else {
+        let was = s.age
+        s.age += dt
+        // However long a frame took, it never swallows the drawing itself.
+        if s.full > 0.5 && was < s.gather-0.0005 && s.age >= s.gather+s.hold { s.age = s.gather }
+    }
+    // A hair's breadth of slack, so that sixty frames a second land where they are meant to.
+    let t = s.age+0.0005
+    let done = s.gather+s.hold
+    if t >= done+TAIL { s.live = 0.0; return }
+    if s.full < 0.5 { s.stage = if t < done { 2.0f32 } else { 3.0 }; return }
+    if t < s.gather { s.stage = 1.0; s.pace = 0.14 } else if t < done {
+        s.stage = 2.0
+        let u = (t-s.gather)/s.settle
+        s.pace = if u >= 1.0 { 0.0f32 } else { 1.0-u*u }
+    } else { s.stage = 3.0 }
+}
+
+priv fn ink_step(mut s: ImpactPacket) {
+    ink_beat(mut s)
     s.mode = 0.0
     s.amount = 0.0
     s.zoom = 1.0
     s.lines = 0.0
     s.strength = 0.0
+    s.out = 0.0
+    s.shear = 0.0
+    s.sink = 0.0
+    s.drawn = 0.0
     if s.live < 0.5 { return }
-    // The frame of the blow is always drawn, however late it comes.
-    if s.fresh > 0.5 { s.fresh = 0.0; if s.full > 0.5 { s.since = 0.0 } } else { s.age += dt }
-    if s.age >= TAIL { s.live = 0.0; return }
-    let inked = s.age < s.hold
-    let beat = std.f32.floor(std.f32.min(s.age,s.hold)*30.0+0.01)
+    let calm = s.calm > 0.5
+    let inked = s.stage < 2.5
+    let into = std.f32.max(0.0,s.age-s.gather)
+    let beat = std.f32.floor(std.f32.min(into,s.hold)*10.0+0.01)
     if s.beat != beat { s.beat = beat; ink_strokes(mut s) }
-    let soft = if s.calm > 0.5 { 0.40f32 } else if s.full < 0.5 { 0.70 } else { 1.0 }
-    let u = clamp01((s.age-s.hold)/(TAIL-s.hold))
+    let soft = if calm { 0.40f32 } else if s.full < 0.5 { 0.70 } else { 1.0 }
+    let u = clamp01((s.age-s.gather-s.hold)/TAIL)
     s.mode = s.kind+1.0
-    s.amount = if inked && s.full > 0.5 { 1.0 } else { 0.0 }
-    // The strokes outlive the ink by a moment and fly out of the picture.
-    s.lines = if inked { soft } else { soft*0.75*(1.0-ease_at(.CircOut,clamp01(u*2.4))) }
-    let punch = if s.calm > 0.5 { 0.0f32 } else { (0.030+0.050*s.power)*soft }
-    s.zoom = 1.0+punch*(1.0-ease_at(.QuintOut,clamp01(s.age/(s.hold+0.16))))
-    s.radius = (1.6+3.6*s.power)*(0.10+0.90*ease_at(.CubicOut,clamp01(s.age/TAIL)))
-    s.strength = soft*(0.45+0.55*s.power)*(1.0-smoother(s.age/TAIL))
+    let full = s.full > 0.5
+    s.amount = if s.stage == 2.0 && full && !calm { 1.0 } else { 0.0 }
+    s.drawn = clamp01(into/s.hold)
+    let punch = if calm { 0.0f32 } else { (0.030+0.050*s.power)*soft }
+    if s.stage == 1.0 {
+        // The lines run in to the blow, and the light draws back with them.
+        let g = ease_at(.CubicOut,clamp01((s.age+0.016)/s.gather))
+        s.out = 0.55*(1.0-g)
+        s.lines = soft*(0.25+0.35*g)
+        s.sink = if calm { 0.0 } else { g }
+        s.zoom = 1.0+0.5*punch*g
+    } else if s.stage == 2.0 {
+        s.lines = soft
+        // In at once, then slowly closer: a held drawing must not look like a stuck one.
+        s.zoom = 1.0+punch*(0.5+0.5*ease_at(.QuintOut,clamp01(into/0.10)))+punch*0.55*s.drawn
+        s.shear = ease_at(.QuintOut,clamp01(into/0.16))+0.35*s.drawn
+    } else {
+        // The strokes outlive the ink by a moment and fly out of the picture.
+        let v = clamp01(u*2.4)
+        s.out = 1.7*ease_at(.CubicIn,v)
+        s.lines = soft*0.75*(1.0-ease_at(.CircOut,v))
+        s.zoom = 1.0+punch*1.55*(1.0-ease_at(.QuintOut,clamp01(u*2.6)))
+    }
+    if !full { s.zoom = 1.0+punch*(1.0-ease_at(.QuintOut,clamp01(s.age/(s.hold+0.16)))) }
+    let run = if full { u } else { clamp01(s.age/(s.hold+TAIL)) }
+    let on = if full && inked { 0.0f32 } else { 1.0 }
+    s.radius = (1.6+3.6*s.power)*(0.10+0.90*ease_at(.CubicOut,run))
+    s.strength = on*soft*(0.45+0.55*s.power)*(1.0-smoother(run))
 }
 
 priv fn ink_hit(mut s: ImpactPacket) {
-    // A picture already in ink is never inked again.
-    if s.live > 0.5 && s.full > 0.5 && (s.age < s.hold || s.fresh > 0.5) { return }
-    s.full = if s.calm < 0.5 && s.since >= REST { 1.0 } else { 0.0 }
-    if s.full > 0.5 { s.since = 0.0 }
+    // A picture already in ink is never inked again,
+    // and a small blow never cuts a great one's flight short.
+    if s.live > 0.5 && s.full > 0.5 && (s.age < s.gather+s.hold || s.size < 0.5) { return }
+    ink_times(mut s)
+    // One of the greatest, landing a hair too soon, draws its breath for longer.
+    let short = REST-s.since
+    if s.size > 1.5 && short > s.gather && short < 0.30 { s.gather = short }
+    s.full = if s.size > 0.5 && s.since+s.gather >= REST-0.0005 { 1.0 } else { 0.0 }
+    if s.full < 0.5 { s.gather = 0.0; s.hold = 0.060 }
     s.live = 1.0
     s.fresh = 1.0
     s.age = 0.0
     s.beat = -1.0
     s.power = clamp01(s.power)
-    // Two to four frames at sixty a second, longer for a greater blow.
-    let least = if s.kind > 2.5 { 0.060f32 } else { 0.040 }
-    s.hold = std.f32.min(0.065,least+0.025*s.power)
-    s.flat = if s.kind > 0.5 && s.kind < 1.5 { 0.36 } else { 1.0 }
-    s.slash = if s.kind < 0.5 { 0.55+0.45*s.power } else if s.kind > 2.5 && s.kind < 3.5 { 1.0 } else { 0.0 }
+    s.flat = if s.kind == 1.0 || s.kind == 7.0 { 0.36 } else { 1.0 }
+    s.slash = if s.kind == 0.0 { 0.55+0.45*s.power } else if s.kind == 3.0 { 0.9 } else { 0.0 }
 }
 
 // ---- Broken paving.
@@ -253,7 +381,8 @@ priv fn crack_web(mut s: ImpactPacket) {
     }
 }
 
-/// task: 0 one frame on, 1 a blow has landed, 2 break the paving, 3 forget everything.
+/// task: 0 one frame on, 1 a blow has landed, 2 break the paving, 3 forget everything,
+/// 4 one frame on without the drawing.
 @export("impact")
 pub fn impact(mut s: ImpactPacket, task: u32) {
     match task {
@@ -262,7 +391,9 @@ pub fn impact(mut s: ImpactPacket, task: u32) {
         3 => {
             s.since = 99.0
             s.live = 0.0
+            s.pace = 1.0
         }
+        4 => ink_beat(mut s)
         _ => ink_step(mut s)
     }
 }
