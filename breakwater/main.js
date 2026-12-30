@@ -33,7 +33,7 @@ import { profiles } from '../afterglow/preferences.js'
 
 const TICK = 1 / 60, canvas = document.getElementById('world'), ask = new URLSearchParams(location.search); let storage; try { storage = localStorage } catch { }
 const book = profiles(storage, matchMedia('(prefers-reduced-motion: reduce)').matches), cfg = () => book.active.settings, mode = () => document.body.dataset.view, live = () => mode() === 'play', calm = () => cfg().steady
-const keep = createKeep(storage), night = createNight(keep), sound = createSound(), hud = createHud(document.getElementById('hud'), { keep }), log = createLog(document.getElementById('log'), { keep, sound })
+const keep = createKeep(storage), night = createNight(keep), sound = createSound(), hud = createHud(document.getElementById('hud'), { keep }), log = createLog(document.getElementById('log'), { keep, sound, known: () => parts?.world.marks.known })
 const menu = createMenu(document.getElementById('menu'), { book, keep, sound, onStart: go, onRestart: () => { begin(); go() }, onLobby: () => location.assign('/'), onChange: () => listen(), onLog: () => read('menu'), onChoose: n => { state.input.choice = n; watch.ask(state.ptr, 1); go() } })
 const listen = () => { sound.volume(cfg().audio ? cfg().volume / 100 : 0); document.body.dataset.words = keep.settings.words; document.body.dataset.blood = keep.settings.blood }; listen()
 const controls = takeControls(canvas, { live, settings: cfg, onLost: () => pause(), onPage: name => { if (name === 'pause') pause(); else if (name === 'view') menu.setView(1 - menu.view); else if (mode() === 'log') shut(); else read('play') } })
@@ -66,7 +66,7 @@ function advance(dt, input) {
   }
   if (n === 3) carry = Math.min(carry, TICK); return events
 }
-const buzz = { 1: [40, .15, .45], 5: [50, .1, .3], 31: [55, .3, .3], 50: [170, .8, .4], 55: [30, .1, .2], 87: [260, .4, .2] }
+const buzz = { 1: [40, .15, .45], 5: [50, .1, .3], 31: [55, .3, .3], 50: [170, .8, .4], 55: [30, .1, .2], 85: [70, .1, .35], 87: [420, .75, .3] }
 
 function frame(now) {
   requestAnimationFrame(frame); const raw = Math.min(.25, (now - last) / 1000); last = now; if (ready) draw(raw)

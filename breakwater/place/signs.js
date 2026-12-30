@@ -1,5 +1,5 @@
-// Writing: the tide board, chalked fresh when the tide turns, and small enamel
-// plates over the doors and by what can be used. Drawn on one canvas.
+// Writing: the tide board, chalked fresh when the tide turns, and two
+// old notices. Whatever can be used is signed in marks.js. Drawn on one canvas.
 import * as T from 'three'
 import { heightAt, spots } from '../data/map.js'
 import { layout } from './kit.js'
@@ -9,7 +9,7 @@ export function createSigns({ state }) {
   const face = new T.MeshStandardMaterial({ map, transparent: true, roughness: .8, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }); face.userData.lift = 1.4
   const plate = (x, y, z, yaw, w, h, u0, v0, u1, v1) => { const g = new T.PlaneGeometry(w, h), uv = g.attributes.uv; for (let i = 0; i < 4; i++) uv.setXY(i, u0 + (u1 - u0) * uv.getX(i), 1 - (v0 + (v1 - v0) * (1 - uv.getY(i)))); const m = new T.Mesh(g, face); m.position.set(x, y, z); m.rotation.y = yaw; m.receiveShadow = true; root.add(m) }
   const board = layout.find(o => o.name === 'tideboard'); if (board) plate(board.at[0] + .034 * Math.sin(board.turn[1]), board.at[1] + 1.5, board.at[2] + .034 * Math.cos(board.turn[1]), board.turn[1], 1.16, 1.24, 0, 0, 1, .535)
-  const plates = [['MESS', -22.3, 2.62, -7.94, 0], ['NO LIGHT TO BE SHOWN', 22.62, 2.95, 3, -Math.PI / 2], ['WIRELESS', 20.75, 5.62, -13.30, 0], ['BOATS', -9.94, 2.7, 9.6, Math.PI / 2], ['ICE', 9.94, 2.7, 12.95, -Math.PI / 2], ['ENGINES', 0, 3.25, .06, 0], ['MOLE', 0, 3.25, 16.94, Math.PI]]
+  const plates = [['NO LIGHT TO BE SHOWN', 22.62, 2.95, 3, -Math.PI / 2], ['WIRELESS', 20.75, 5.62, -13.30, 0]]
   plates.forEach(([, x, y, z, yaw], i) => plate(x, y, z, yaw, 1.05, .20, 0, .56 + i * .0625, .65, .56 + (i + 1) * .0625 - .006))
   function chalk(w) {
     c.clearRect(0, 0, 512, 1024); c.textBaseline = 'middle'; const hand = 'Chalkboard, "Bradley Hand", "Segoe Print", cursive'; c.fillStyle = '#dcd8c8'; c.globalAlpha = .86; c.font = `44px ${hand}`; c.fillText('Tide', 30, 46); c.fillRect(28, 78, 300, 2)
