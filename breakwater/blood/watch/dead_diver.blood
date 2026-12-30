@@ -64,7 +64,7 @@ pub fn hose_step(mut w: Watch) {
     let whole = c.state == 0
     let last = LINKS-1
     for k in 0..LINKS {
-        if k == last || (k == 0 && whole) { continue }
+        if k == 0 && whole { continue }
         let x = c.node[k*3]
         let y = c.node[k*3+1]
         let z = c.node[k*3+2]
@@ -101,16 +101,17 @@ pub fn hose_step(mut w: Watch) {
             let fixed_a = k == 0 && whole
             let fixed_b = k+1 == last
             let e = (d-LINK)/d
-            let m = if fixed_a { 0.0f32 } else { if fixed_b { 1.0 } else { 0.5 } }
+            // The far end comes in out of the sea only when it must.
+            let m = if fixed_a { 0.0f32 } else { if fixed_b { 0.9 } else { 0.5 } }
             c.node[k*3] = ax+dx*e*m
             c.node[k*3+1] = ay+dy*e*m
             c.node[k*3+2] = az+dz*e*m
-            let q = if fixed_b { 0.0f32 } else { 1.0-m }
+            let q = 1.0-m
             c.node[k*3+3] -= dx*e*q
             c.node[k*3+4] -= dy*e*q
             c.node[k*3+5] -= dz*e*q
         }
-        for k in 1..last {
+        for k in 1..LINKS {
             let g = floor_at(w,c.node[k*3],c.node[k*3+2])+0.06
             if g > -30.0 && c.node[k*3+1] < g {
                 c.node[k*3+1] = g
@@ -119,6 +120,14 @@ pub fn hose_step(mut w: Watch) {
                 c.node[k*3+2] = mix(c.node[k*3+2],w.dead.hose_was[k*3+2],0.04)
             }
         }
+    }
+    // It goes round walls and blocks and not through them.
+    for k in 1..LINKS {
+        let y = c.node[k*3+1]
+        if floor_at(w,c.node[k*3],c.node[k*3+2]) < -30.0 { continue }
+        let (x,z) = place_push(w,c.node[k*3],c.node[k*3+2],y-0.05,0.09,0.12)
+        c.node[k*3] = x
+        c.node[k*3+2] = z
     }
     w.s.cables[1] = c
 }
@@ -288,6 +297,8 @@ pub fn diver_think(mut w: Watch, i: u32) -> bool {
         }
         if d > 7.0 { s.cool = 0.6 }
     }
+    // She strides while she is far off, and slows to her own weight when near.
+    s.pace = (if w.s.world.boss_phase > 2 { 2.3f32 } else { if w.s.world.boss_phase > 1 { 1.9 } else { 1.7 } })+1.4*clamp01((d-10.0)/6.0)
     w.s.foes[i] = f
     w.dead.soul[i] = s
     false

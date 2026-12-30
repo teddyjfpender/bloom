@@ -96,7 +96,9 @@ priv fn live_aim(k: KinFoe, mut l: KinLife, mut p: KinPose, aim: V3) {
     let far = off.length()
     l.miss = far*k.scale
     if far <= SWAY || k.down > 0.0 { return }
-    p.hip = p.hip.add(off.mul(std.f32.min(0.42,far-SWAY)/far))
+    let by = std.f32.min(0.42,far-SWAY)
+    l.miss = (far-by)*k.scale
+    p.hip = p.hip.add(off.mul(by/far))
 }
 
 /// One living body through one frame.

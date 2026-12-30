@@ -27,6 +27,8 @@ pub struct DeadMind {
     in_x: [f32; 96]
     in_z: [f32; 96]
     over: [f32; 96]
+    /// How far from each spot the middle of that wall is.
+    gap: [f32; 96]
     used: [f32; 96]
     /// Each spot's place among the shutters, from 1.
     boards: [u32; 96]
@@ -77,6 +79,7 @@ pub fn dead_boot(mut w: Watch) {
             w.dead.in_x[i] = a.nx
             w.dead.in_z[i] = a.nz
             w.dead.over[i] = a.top
+            w.dead.gap[i] = d+0.15
         }
         w.dead.used[i] = -9.0
         if p.kind == 3 && windows < 10 {
@@ -153,11 +156,11 @@ pub fn dead_enter(mut w: Watch, kind: u32, spot: u32) -> u32 {
     s.len = 1.25
     // Over the wall or the rail, up out of a drain, down from the roof, out of the water, or in at a window.
     if p.kind == 1 || p.kind == 3 {
-        s.from_x = p.x-nx*1.35
-        s.from_z = p.z-nz*1.35
-        s.top = if p.kind == 3 { floor+0.95 } else { std.f32.max(floor+0.6,w.dead.over[spot]) }
+        s.from_x = p.x-nx*(w.dead.gap[spot]+0.66)
+        s.from_z = p.z-nz*(w.dead.gap[spot]+0.66)
+        s.top = if p.kind == 3 { floor+0.75 } else { std.f32.max(floor+0.6,w.dead.over[spot]) }
         s.from_y = if p.kind == 3 { floor } else { s.top-2.3 }
-        s.len = if s.top-floor > 2.0 { 1.7 } else { 1.35 }
+        s.len = if s.top-floor > 2.0 { 1.9 } else { 1.55 }
     }
     if p.kind == 4 {
         let k = floor_of(w,p.x,p.z)
@@ -538,7 +541,7 @@ priv fn dead_in(mut w: Watch, i: u32) {
             if f.u >= 1.0 {
                 f.u = 0.0
                 boards_set(mut w,s.spot,boards_of(w,s.spot)-1)
-                emit(mut w,said(42,i,s.spot,boards_of(w,s.spot).to_f32(),s.to_x-w.dead.in_x[s.spot]*0.6,s.to_y+1.3,s.to_z-w.dead.in_z[s.spot]*0.6))
+                emit(mut w,said(42,i,s.spot,boards_of(w,s.spot).to_f32(),s.to_x-w.dead.in_x[s.spot]*w.dead.gap[s.spot],s.to_y+1.3,s.to_z-w.dead.in_z[s.spot]*w.dead.gap[s.spot]))
             }
         }
         w.s.foes[i] = f
@@ -548,12 +551,17 @@ priv fn dead_in(mut w: Watch, i: u32) {
     f.u += DT/s.len
     let u = clamp01(f.u)
     if f.way == 1 || f.way == 3 {
-        let up = ease(clamp01(u/0.55))
-        let down = clamp01((u-0.6)/0.28)
-        f.y = if u < 0.6 { mix(s.from_y,s.top,up) } else { mix(s.top,s.to_y,down*down) }
-        let k = ease(clamp01((u-0.35)/0.5))
-        f.x = mix(s.from_x,s.to_x,k)
-        f.z = mix(s.from_z,s.to_z,k)
+        // Up to the wall, over it on its belly with a leg at a time, and down.
+        // nx says how far ahead the middle of the wall is, for the body to use.
+        let gap = w.dead.gap[s.spot]
+        let hold = 0.30+0.40*girth_of(w,f)
+        let low = std.f32.max(s.to_y,s.top-(if f.kind == 1 { 0.10f32 } else { 0.50*f.size*stature(f.kind) }))
+        let down = clamp01((u-0.72)/0.20)
+        f.y = if u < 0.72 { mix(s.from_y,low,ease(clamp01(u/0.42))) } else { mix(low,s.to_y,down*down) }
+        let d = if u < 0.32 { mix(0.66,hold+0.08,ease(u/0.32)) } else { if u < 0.70 { mix(hold+0.08,-0.46,ease((u-0.32)/0.38)) } else { mix(-0.46,-gap,ease((u-0.70)/0.30)) } }
+        f.nx = d
+        f.x = s.to_x-w.dead.in_x[s.spot]*(gap+d)
+        f.z = s.to_z-w.dead.in_z[s.spot]*(gap+d)
     } else { if f.way == 4 {
         let k = clamp01(u/0.6)
         f.y = mix(s.from_y,s.to_y,k*k)
@@ -563,6 +571,7 @@ priv fn dead_in(mut w: Watch, i: u32) {
         f.act = if f.kind == 6 && w.s.world.special == 1 { 9 } else { 0 }
         f.u = 0.0
         f.y = s.to_y
+        f.nx = 0.0
         s.was_x = f.x
         s.was_z = f.z
     }
@@ -745,7 +754,9 @@ priv fn dead_think(mut w: Watch, i: u32) {
             let ahead = nav_far(w,2,cell_of(f.x,f.z))
             if f.role > 0 && d > 5.0 && ahead < AWAY && (ahead > 1.5 || f.role == 2) { field = 2 }
             s.direct = 0
-            if d < 16.0 && field == 1 && nav_line(w,f.x,f.z,me.x,me.z) {
+            // A corner is too tight for the grid, so close by only a wall between counts.
+            let by = d < 2.4 && level && clear_line(w,v3(f.x,f.y+1.0,f.z),v3(me.x,me.y+0.9,me.z))
+            if d < 16.0 && field == 1 && (by || nav_line(w,f.x,f.z,me.x,me.z)) {
                 s.direct = 1
                 s.aim_x = me.x
                 s.aim_z = me.z

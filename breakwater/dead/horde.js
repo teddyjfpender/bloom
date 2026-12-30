@@ -2,12 +2,12 @@
 // with every piece of its wardrobe in it, drawn once for each distance and once
 // for shadows; looks.js says which pieces each body has on.
 import * as T from 'three'
-import { structs } from '../abi.js'
+import { layMap } from './morgue.js'
 import { bit, grainOf, groups, layerNames, wears } from './castings.js'
 import { lookOf } from './looks.js'
 import { createSkin, WIDE } from './skin.js'
 import { createTackle } from './tackle.js'
-const ROWS = 72, ROW = 368, BONES = 22, names = Object.keys(groups), small = new Set([211, 212]), nearest = 3.4, middle = 8.5, band = .7
+const ROWS = 72, ROW = 368, BONES = 22, names = Object.keys(groups), small = new Set([211, 212]), nearest = 3.4, middle = 8.5, band = .35
 // One suit: three lists of triangles over one set of points.
 function sew(foundry, pieces) { // the last list, for shadows, leaves out what is small
   const parts = [], lists = ['index', 'lean', 'far', 'far']; let v = 0
@@ -41,7 +41,7 @@ export function createHorde({ scene, dead, foundry, deck }) {
     const key = rows[o + 353], list = wounds.get(key) ?? wounds.set(key, []).get(key); if (list.length > 3) list.shift(); list.push({ p, bone, age: 0 })
   }
   // The map, so that whoever falls lies on stairs, blocks and slipway, and not in walls.
-  let laid = false; const lay = () => { laid = deck.floors_n > 0; pack.floors_n = deck.floors_n; pack.blocks_n = deck.blocks_n; for (const [k, name] of [['floors', 'Floor'], ['blocks', 'Block']]) pack.u.set(deck.u.subarray(deck.at[k], deck.at[k] + structs[name].reduce((n, [, , c]) => n + c, 0) * pack[k].length), pack.at[k]) }
+  let laid = false; const lay = () => { laid = deck.floors_n > 0; layMap(pack, deck) }
   let near = nearest; const offs = [];
   let sun = null; scene.traverse(o => { if (o.isDirectionalLight) sun ??= o }); let sky = null
   const horde = {

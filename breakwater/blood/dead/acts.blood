@@ -440,6 +440,7 @@ priv fn act_climb(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
     let beast = k.build > 5.5
     let on = 1.0-kin_soft(u,0.80,0.98)
     if on <= 0.0 { return roam }
+    if k.way == 1.0 || k.way == 3.0 { return act_vault(k,roam) }
     let post = frame_post(k.build,k.kind.to_u32(),k.seed,0.0)
     if !beast {
         let t = frame_soft(u/0.5)
@@ -466,6 +467,57 @@ priv fn act_climb(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
     p.fa = v3(0.16,0.20+0.10*scrab,0.05).lerp(v3(0.24,std.f32.min(0.62,lip+0.10),0.26),over*(1.0-kin_soft(u,0.66,0.86)))
     p.fb = v3(-0.14,0.12-0.10*scrab,-0.02).lerp(v3(-0.16,0.20,-0.36),over*(1.0-kin_soft(u,0.72,0.92)))
     p.toe = v3(0.9,1.0,0.0).mul(1.0-kin_soft(u,0.66,0.86))
+    p.air = 1.0
+    p.jaw = 0.6
+    kin_blend(roam,p,on)
+}
+/// A foot carried over the wall from behind it to before it, t from 0 to 1.
+priv fn vault_foot(x: f32, y: f32, d: f32, lip: f32, t: f32, end: f32) -> V3 {
+    let z = d-0.27+(0.27+end)*t
+    let clear = 1.0-kin_soft(std.f32.abs(z-d),0.17,0.40)
+    v3(x,y+(std.f32.max(y,lip+0.12)-y)*clear,z)
+}
+/// Over a wall or a sill, whose middle is k.nx ahead: hands on top, belly
+/// across it, one leg and then the other, and the hands down first inside.
+priv fn act_vault(k: KinFoe, roam: KinPose) -> KinPose {
+    let u = k.u
+    let beast = k.build > 5.5
+    let on = kin_soft(u,0.0,0.12)*(1.0-kin_soft(u,0.88,1.0))
+    let d = k.nx/k.scale
+    let lip = k.edge
+    let p = roam
+    let post = frame_post(k.build,k.kind.to_u32(),k.seed,0.0)
+    if !beast {
+        let over = frame_soft(u/0.42)*(1.0-frame_soft((u-0.76)/0.22))
+        p = act_on(roam,post_mix(post,post_of(post.y-0.08,0.02,0.50,0.55,0.0,-0.20),over))
+    }
+    let work = 1.0-kin_soft(u,0.28,0.38)
+    let pull = std.f32.sin(u*21.0+k.seed)
+    let top = std.f32.clamp(lip,-0.4,if beast { 1.2 } else { 1.72 })+0.04
+    let hold = v3(0.25,top,d+0.03)
+    // One hand goes ahead for the floor before the other lets go.
+    let a = kin_soft(u,0.52,0.70)
+    let b = kin_soft(u,0.62,0.78)
+    let floor = std.f32.max(0.08,0.30-0.22*kin_soft(u,0.74,0.92))
+    p.four = 1.0
+    p.ga = hold.add(v3(0.0,0.15*std.f32.max(0.0,pull)*work,0.0)).lerp(v3(0.24,floor,0.52),a)
+    p.gb = v3(-hold.x,hold.y+0.15*std.f32.max(0.0,-pull)*work,hold.z).lerp(v3(-0.27,floor+0.04,0.42),b)
+    p.ga.y += 0.16*a*(1.0-a)*4.0
+    p.gb.y += 0.16*b*(1.0-b)*4.0
+    p.wa = v3(-0.9,0.0,0.0)
+    p.wb = p.wa
+    p.hipr.z += 0.16*kin_soft(u,0.34,0.46)*(1.0-kin_soft(u,0.50,0.62))-0.14*kin_soft(u,0.52,0.62)*(1.0-kin_soft(u,0.66,0.78))
+    p.hipr.y += 0.20*kin_soft(u,0.34,0.46)*(1.0-kin_soft(u,0.56,0.70))
+    p.neck.x -= 0.20
+    let scrab = 0.07*std.f32.sin(u*33.0+k.seed)*work*kin_soft(u,0.10,0.18)
+    let one = vault_foot(0.17+0.16*kin_soft(u,0.24,0.34)*(1.0-kin_soft(u,0.44,0.56)),0.14+scrab,d,lip,kin_soft(u,0.27,0.52),0.34)
+    let two = vault_foot(-0.16,0.12-scrab,d,lip,kin_soft(u,0.54,0.76),0.30)
+    // The feet never trail further than the legs are long.
+    one.z = std.f32.clamp(one.z,-0.52,0.50)
+    two.z = std.f32.clamp(two.z,-0.58,0.50)
+    p.fa = one
+    p.fb = two
+    p.toe = v3(0.8*(1.0-kin_soft(u,0.40,0.56)),0.9*(1.0-kin_soft(u,0.62,0.78)),0.0)
     p.air = 1.0
     p.jaw = 0.6
     kin_blend(roam,p,on)
