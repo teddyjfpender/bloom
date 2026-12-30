@@ -41,11 +41,12 @@ drawing; `state` is the last tick. `events` are this frame's, as plain objects, 
 | `place/light.js` | `key` (direction to the main light), `step` | one sun or moon, 5 room lamps, harbour lamp |
 | `place/water.js`, `weather.js` | `step` | swell on a grid; a sky and no rain |
 | `dead/horde.js` | `step({ foes, hits })`, `gore()`, `marks` | one box a bone, one draw |
-| `arms/hands.js`, `weapons.js` | `step`, `muzzle` | boxes on the bones |
-| `arms/sparks.js`, `gore.js`, `impact.js` | `step`, `clear` (gore), `active` and `render` (impact) | flash, tracers, blood; impact draws nothing |
+| `arms/hands.js`, `weapons.js`, `skin.js` | `step`, `muzzle`, `port`, `ready`, `rest` | done: 80 bones from `blood/hands`, eleven weapons and refits |
+| `arms/sparks.js`, `gore.js`, `impact.js` | `step`, `clear` (gore), `active` and `render` (impact) | done; `gear.js` draws cables, beams, water balls and stakes, `noise.js` makes every weapon's sound (events 1 to 20) |
 | `loop/hud.js`, `menu.js`, `log.js`, `sound.js` | as called in `main.js` | plain, working |
 | `loop/voice.js`, `tale.js`, `data/{shop,ink,lines}.js` | `step`, `stop`, `over(how)` | empty |
-| `blood/watch/{cable,things,traps,quest}.blood` | the functions `core.blood` calls | empty |
+| `blood/watch/{arms,cable,things}.blood` | the functions `core.blood` calls | done, with tests |
+| `blood/watch/{traps,quest}.blood` | the functions `core.blood` calls | empty |
 | `blood/forge/{place,dead,arms}.blood` | `x_form`, `x_extent` | one small casting each |
 
 Rules worth knowing. Make every real light at the start: adding one later rebuilds
