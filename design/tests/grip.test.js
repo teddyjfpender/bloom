@@ -14,12 +14,12 @@ import { resolve } from '../schema.js'
 const read = path => readFileSync(new URL(path, import.meta.url)), file = JSON.parse(read('../vigil.json')), code = new WebAssembly.Module(read('../../afterglow/studio/studio.wasm'))
 const sample = await createWardenMotion(code), cast = await openForge(await WebAssembly.compile(read('../forge/forge.wasm'))), foundry = createFoundry(cast)
 // Plays one execution as the stage does: enemies first, then the hand, then the rig.
-async function play(name, clip, kind, each) {
+async function play(name, clip, kind, each, after) {
   const doc = resolve(file, name); await foundry.prepare(castings(doc, 3)); const rig = createWarden(doc, foundry, 3), kin = createKin(code), grip = createGrip(), scale = doc.body.height / 2.34, m = moments(doc)[clip], at = { x: 2, z: -1, yaw: .7 }, far = suitRadius(doc) + kinds[kind].body + .3
   const f = { kind, x: at.x - Math.sin(at.yaw) * far, z: at.z - Math.cos(at.yaw) * far, yaw: at.yaw, seed: 3, act: 'gripped', u: 0, fresh: true, blow: [0, 0, 0], fell: null, rise: 0 }
-  for (let t = 0; t < m[1]; t += 1 / 60) {
+  for (let t = 0; t < m[1] * (after ?? 1); t += 1 / 60) {
     f.u = t < m[0] ? .25 * t / m[0] : Math.min(1, .25 + .75 * (t - m[0]) / (m[1] - m[0])); kin.step(1 / 60, [f]); const neck = [...kin.neck(0)]
-    const p = grip.hold(sample(doc, clip, t), { clip, time: t, dt: 1 / 60, doc, scale, at, foe: f, neck }); rig.root.position.set(at.x, 0, at.z); rig.pose(p); rig.root.rotation.y = at.yaw; rig.root.updateMatrixWorld(true); each({ t, m, p, f, rig, neck, kin, scale })
+    const p = grip.hold(sample(doc, clip, t), { clip, time: t, dt: 1 / 60, doc, scale, at, foe: t < m[1] ? f : null, neck }); rig.root.position.set(at.x, 0, at.z); rig.pose(p); rig.root.rotation.y = at.yaw; rig.root.updateMatrixWorld(true); each({ t, m, p, f, rig, neck, kin, scale })
   }
   rig.dispose()
 }
@@ -37,7 +37,10 @@ test('great ones are held where they stand, by a hand that reaches them', async 
 // The limit is the deepest the studio allows any suit (kits.test.js), which is a
 // centimetre more than most clips keep: the skewer's forearms still graze the chest.
 for (const name of Object.keys(file.classes)) test(`${name}: the gun swung aside stays out of the armour`, async () => {
-  for (const [clip, kind] of [['skewer', 'pilgrim'], ['rend', 'bearer']]) { let clash; await play(name, clip, kind, ({ t, rig }) => { clash ??= createClash(rig, cast.feel, Infinity); const [h] = clash(); assert.ok(!(h?.depth > .067), `${clip} at ${t.toFixed(2)} s: ${h?.part} is ${(h?.depth * 100).toFixed(1)} cm into ${h?.into}`) }) }
+  for (const [clip, kind] of [['skewer', 'pilgrim'], ['rend', 'bearer']]) { let clash; await play(name, clip, kind, ({ t, rig }) => { clash ??= createClash(rig, cast.feel, Infinity); const [h] = clash(); assert.ok(!(h?.depth > .067), `${clip} at ${t.toFixed(2)} s: ${h?.part} is ${(h?.depth * 100).toFixed(1)} cm into ${h?.into}`) }, 1.6) }
+})
+test('the gun waits for the body to fall before it comes back up', async () => {
+  let waited = 0; await play('warden', 'skewer', 'pilgrim', ({ t, m, p }) => { if (t > m[1] && t < m[1] + .25) { waited++; assert.ok(p.sling > .9, `back at ${t.toFixed(2)} s`) } if (t > m[1] + .6) assert.ok(!(p.sling > 0), 'it never came back') }, 2.2); assert.ok(waited > 8)
 })
 test('a shield that is broken falls and stays on the floor', () => {
   const kin = createKin(code), f = { kind: 'warder', x: 0, z: 0, yaw: 0, seed: 2, act: 'roam', u: 0, fresh: true, blow: [0, 0, 0], fell: null, rise: 0 }; for (let i = 0; i < 20; i++) kin.step(1 / 60, [f]); assert.equal(kin.many(2), 1)

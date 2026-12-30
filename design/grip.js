@@ -24,13 +24,19 @@ function shoulder(p, bulk, out) {
 }
 export function createGrip() {
   const root = new T.Vector3(), goal = new T.Vector3()
-  let who = null
-  const reset = () => { if (who) who.pull = null; who = null }
+  let who = null, slung = 0, last = null
+  const reset = () => { if (who) who.pull = null; who = null; slung = 0; last = null }
+  // The gun stays aside after the hand lets go, or it would swing up through the
+  // one just dropped. It comes back as the clip ends, at once if another begins.
+  function stow(pose, t, h, dt) {
+    if (!last) return pose; slung = h && t < h.off[1] + .34 ? slung : slung - dt / .12; if (slung <= 0) { slung = 0; last = null; return pose }
+    return { ...pose, palm: last, grasp: 0, sling: slung }
+  }
   // at: where the suit stands { x, z, yaw }. neck: that of the one held, in the world.
   function hold(pose, { clip, time, dt, doc, scale, at, foe, neck }) {
     const h = holds[clip]; if (who && who !== foe) { if (!who.out) who.pull = null; who = null }
-    if (!h || !foe || !neck) return pose
-    const t = time * h.mark / moments(doc)[clip][0], k = soft(t, ...h.on) * (1 - soft(t, ...h.off)); who = foe; if (!(k > 0)) return pose
+    const t = h ? time * h.mark / moments(doc)[clip][0] : 0; if (!h || !foe || !neck) return stow(pose, t, h, dt)
+    const k = soft(t, ...h.on) * (1 - soft(t, ...h.off)); who = foe; if (!(k > 0)) return stow(pose, t, h, dt)
     const c = Math.cos(at.yaw), s = Math.sin(at.yaw), pull = foe.pull ??= [0, 0, 0], up = light(foe), p = { ...pose }
     // Square to it, so the shoulder does not carry the hand away.
     p.pyaw *= 1 - h.square * k; p.syaw *= 1 - h.square * k
@@ -47,7 +53,7 @@ export function createGrip() {
     goal.set(put(0), put(1), put(2)).sub(root); if (goal.length() < NEAR) goal.setLength(NEAR); goal.add(root)
     // On its way there the forearm swings round the breastplate, not through it.
     p.gz -= .3 * Math.sin(Math.PI * k);
-    p.gx += (goal.x - p.gx) * k; p.gy += (goal.y - p.gy) * k; p.gz += (goal.z - p.gz) * k; p.palm = a; p.grasp = k
+    p.gx += (goal.x - p.gx) * k; p.gy += (goal.y - p.gy) * k; p.gz += (goal.z - p.gz) * k; p.palm = last = a; p.grasp = k; p.sling = slung = Math.max(slung, k)
     return p
   }
   return { hold, reset }

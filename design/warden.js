@@ -125,9 +125,9 @@ export function createWarden(doc, foundry, level = 1) {
   // and the open hand closes on whatever p.palm points along.
   const palm = new T.Quaternion(), slung = new T.Quaternion().setFromUnitVectors(new V(0, 0, -1), new V(-.55, -.82, .12).normalize()), aside = new V()
   function seize(p) {
-    const k = p.grasp ?? 0, open = k > .5; j.grasp.scale.setScalar(open ? 1 : .001); j.handL.scale.setScalar(open ? .001 : 1); if (!(k > 0)) return
+    const k = p.sling ?? p.grasp ?? 0, open = k > .5; j.grasp.scale.setScalar(open ? 1 : .001); j.handL.scale.setScalar(open ? .001 : 1); if (!(k > 0)) return
     Y.fromArray(p.palm).negate(); Z.set(0, -1, 0).addScaledVector(Y, Y.y).normalize(); X.crossVectors(Y, Z); palm.setFromRotationMatrix(basis.makeBasis(X, Y, Z))
-    j.grasp.position.copy(j.handL.position); j.grasp.quaternion.copy(j.gun.quaternion).slerp(palm, Math.min(1, k * 1.5)); j.handL.quaternion.copy(j.grasp.quaternion)
+    j.grasp.position.copy(j.handL.position); j.grasp.quaternion.copy(j.gun.quaternion).slerp(palm, Math.min(1, (p.grasp ?? 0) * 1.5)); j.handL.quaternion.copy(j.grasp.quaternion)
     j.gun.quaternion.slerp(slung, k); j.gun.position.add(aside.copy(X).multiplyScalar(-.42).addScaledVector(Y, .22).addScaledVector(up, -.34).multiplyScalar(k))
   }
   function pose(p) {
