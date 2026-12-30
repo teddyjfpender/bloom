@@ -1,0 +1,488 @@
+/// The shell of the place: walls, piers, roofs, the rock and the lighthouse.
+namespace bloodshot
+
+priv fn pl_speck(x: f32, y: f32, z: f32) -> f32 {
+    let s = std.f32.sin(x*127.1+y*311.7+z*74.7)*4375.85
+    s-std.f32.floor(s)
+}
+priv fn pl_ease(t: f32) -> f32 { t*t*(3.0-2.0*t) }
+/// Smooth noise from -0.5 to 0.5, one lump a metre.
+priv fn pl_lump(p: V3) -> f32 {
+    let x = std.f32.floor(p.x)
+    let y = std.f32.floor(p.y)
+    let z = std.f32.floor(p.z)
+    let u = pl_ease(p.x-x)
+    let v = pl_ease(p.y-y)
+    let w = pl_ease(p.z-z)
+    let a = std.f32.lerp(std.f32.lerp(pl_speck(x,y,z),pl_speck(x+1.0,y,z),u),std.f32.lerp(pl_speck(x,y+1.0,z),pl_speck(x+1.0,y+1.0,z),u),v)
+    let b = std.f32.lerp(std.f32.lerp(pl_speck(x,y,z+1.0),pl_speck(x+1.0,y,z+1.0),u),std.f32.lerp(pl_speck(x,y+1.0,z+1.0),pl_speck(x+1.0,y+1.0,z+1.0),u),v)
+    std.f32.lerp(a,b,w)-0.5
+}
+priv fn pl_worn(d: f32, p: V3, amount: f32) -> f32 {
+    if ab(d) > 0.4 { return d }
+    d+amount*(pl_lump(p.mul(1.7))+0.5*pl_lump(p.mul(4.3)))
+}
+/// How far x is from the nearest of a row of lines, gap apart.
+priv fn pl_row(x: f32, gap: f32) -> f32 { x-gap*std.f32.floor(x/gap+0.5) }
+/// The same, but only for lines numbered from lo to hi.
+priv fn pl_few(x: f32, gap: f32, lo: f32, hi: f32) -> f32 { x-gap*std.f32.clamp(std.f32.floor(x/gap+0.5),lo,hi) }
+priv fn pl_box(p: V3, lo: V3, hi: V3, r: f32) -> f32 { sdf_round_box(p.sub(lo.add(hi).mul(0.5)),hi.sub(lo).mul(0.5),r) }
+/// Squared blocks: level beds, staggered joints.
+priv fn pl_blocks(d: f32, u: f32, h: f32, tall: f32, long: f32, w: f32) -> f32 {
+    if ab(d) > 0.3 { return d }
+    let row = std.f32.floor(h/tall)
+    let shift = u+long*0.5*(row-2.0*std.f32.floor(row*0.5))+long*0.21*std.f32.sin(row*4.7)
+    groove(groove(d,pl_row(h,tall),w,1.3*w),pl_row(shift,long),0.85*w,1.1*w)
+}
+/// Each block stands a little in or out of the face.
+priv fn pl_uneven(u: f32, h: f32, tall: f32, long: f32) -> f32 {
+    let row = std.f32.floor(h/tall)
+    let shift = u+long*0.5*(row-2.0*std.f32.floor(row*0.5))+long*0.21*std.f32.sin(row*4.7)
+    pl_speck(std.f32.floor(shift/long+0.5),row,3.0)-0.5
+}
+/// A strut of square timber or bar between two points in the xy plane.
+priv fn pl_strut(p: V3, ax: f32, ay: f32, bx: f32, by: f32, w: f32, z: f32) -> f32 {
+    let dx = bx-ax
+    let dy = by-ay
+    let l = hyp(dx,dy)
+    let u = ((p.x-ax)*dx+(p.y-ay)*dy)/l
+    let v = ((p.y-ay)*dx-(p.x-ax)*dy)/l
+    sdf_round_box(v3(u-0.5*l,v,p.z),v3(0.5*l,w,z),0.012)
+}
+priv fn pl_ring(p: V3, c: V3, r: f32, t: f32) -> f32 { hyp(hyp(p.x-c.x,p.y-c.y)-r,p.z-c.z)-t }
+
+priv fn pl_bollard(l: u32, p: V3) -> f32 {
+    match l {
+        3 => join(turned(p,0.0,0.16,0.42,0.12,0.02),turned(p,0.40,0.22,0.50,0.19,0.03))
+        0 => pl_worn(block(p,v3(0.0,-0.02,0.0),v3(0.30,0.05,0.30),0.02),p.mul(3.0),0.02)
+        _ => NONE
+    }
+}
+
+/// Shuttered concrete: the boards it was poured against still show. The
+/// coping overhangs, the foot is thicker, and iron has burst it in places.
+priv fn pl_wall_concrete(l: u32, p: V3, w: f32, h: f32, seed: f32) -> f32 {
+    let end = ab(p.x)-0.5*w
+    let s = v3(p.x+seed*7.3,p.y,p.z)
+    let foot = 0.10*clamp01(1.0-p.y/0.30)
+    // Where the face has come away the bars are left bare.
+    let burst = egg(p,v3(0.42*std.f32.sin(seed*2.1),0.42*h+0.5*std.f32.sin(seed*5.0),0.02),v3(0.40+0.12*seed,0.46,0.13))+0.16*pl_lump(p.mul(7.0))
+    match l {
+        0 => {
+            let wall = pl_box(v3(0.0,p.y,p.z),v3(-1.0,-1.3,-0.50-foot),v3(1.0,h-0.13,0.0),0.02)-foot*clamp01(p.z*20.0+1.0)*0.4
+            let board = pl_row(p.y+0.02*std.f32.sin(p.x*1.3+seed),0.235)
+            let step = 0.007*(pl_speck(std.f32.floor(p.y/0.235+0.5),seed,1.0)-0.5)
+            let body = groove(wall+step,board,0.006,0.012)
+            let cope = pl_box(v3(0.0,p.y,p.z),v3(-1.0,h-0.16,-0.58),v3(1.0,h,0.055),0.035)
+            // A lift line each metre and a half, where one day's pour met the next.
+            let lift = groove(join(body,cope),pl_row(p.y-0.2,1.5),0.013,0.022)
+            let bite = egg(p,v3(0.9*std.f32.sin(seed*3.7),h+0.02,0.03),v3(0.34,0.17,0.20))+0.13*pl_lump(p.mul(6.0))
+            let d = pl_worn(carve(lift,bite,0.02),s.mul(1.4),0.022)
+            both(if seed > 1.5 { carve(d,burst,0.012) } else { d },end,0.002)
+        }
+        3 => if seed > 1.5 {
+            let bars = join(hyp(pl_row(p.x,0.17),p.z+0.055)-0.008,hyp(pl_row(p.y,0.20),p.z+0.072)-0.008)
+            both(sdf_max(bars,burst-0.03),end,0.002)
+        } else {
+            // A drain spout with a stain under it.
+            if seed < 0.5 { return NONE }
+            let q = v3(p.x-0.3,p.y-0.62*h,p.z)
+            both(ab(hyp(q.x,q.y)-0.055)-0.010,ab(q.z-0.03)-0.09,0.004)
+        }
+        _ => NONE
+    }
+}
+
+priv fn pl_pier(l: u32, p: V3, h: f32) -> f32 {
+    if l != 0 { return NONE }
+    let rake = 0.30*(1.0-0.45*clamp01(p.y/h))
+    let body = both(both(ab(p.x)-0.24-0.05*(1.0-clamp01(p.y/h)),ab(p.z-0.5*rake+0.05)-0.5*rake-0.05,0.02),p.y-h+0.34+0.55*sdf_max(p.z-0.02,0.0),0.02)
+    let foot = pl_box(p,v3(-0.36,-0.5,-0.05),v3(0.36,0.20,0.38),0.03)
+    pl_worn(groove(join(body,foot),pl_row(p.y,0.235),0.006,0.010),p.mul(1.5),0.022)
+}
+
+/// Tarred boards on a frame, some shrunk, some gone.
+priv fn pl_wall_timber(l: u32, p: V3, w: f32, h: f32, seed: f32) -> f32 {
+    let gap = 0.205
+    let i = std.f32.floor(p.x/gap)
+    let k = pl_speck(i,seed,2.0)
+    let u = p.x-(i+0.5)*gap
+    let end = ab(p.x)-0.5*w
+    match l {
+        2 => {
+            let q = v3(u+0.004*std.f32.sin(p.y*3.0+i),p.y,p.z+0.075+0.016*(k-0.5)+0.012*std.f32.sin(p.y*1.1+i*2.0))
+            let short_ = if k > 0.86 { 0.16+0.5*(k-0.86) } else { 0.0 }
+            let plank = sdf_round_box(v3(q.x,q.y-0.5*(h+short_-0.3),q.z),v3(0.5*gap-0.006-0.004*k,0.5*(h-short_+0.3),0.028),0.004)
+            let back = sdf_round_box(v3(u,p.y-0.5*(h-0.3),p.z+0.29),v3(0.5*gap+0.004,0.5*(h+0.3),0.026),0.003)
+            let post = join(pl_box(v3(ab(p.x)-0.5*w,p.y,p.z),v3(-0.085,-0.5,-0.24),v3(0.085,h,0.045),0.012),pl_box(p,v3(-0.06,-0.5,-0.24),v3(0.06,h,-0.02),0.012))
+            let rail = join(pl_box(v3(0.0,p.y-0.16,p.z),v3(-1.0,-0.10,-0.10),v3(1.0,0.10,0.03),0.012),join(pl_box(v3(0.0,p.y-0.52*h,p.z),v3(-1.0,-0.075,-0.10),v3(1.0,0.075,0.02),0.012),pl_box(v3(0.0,p.y-h+0.10,p.z),v3(-1.0,-0.11,-0.24),v3(1.0,0.11,0.05),0.012)))
+            let brace = pl_strut(v3(ab(p.x),p.y,p.z+0.03),0.5*w-0.05,0.52*h-0.75,0.10,0.52*h-0.08,0.050,0.030)
+            let frame = join(join(post,both(rail,end,0.004)),if seed > 0.5 { brace } else { NONE })
+            pl_worn(join(both(join(plank,back),end,0.002),frame),p.mul(4.0),0.008)
+        }
+        3 => {
+            let e = v3(ab(p.x)-0.5*w,pl_few(p.y,0.52*h,0.0,1.0)-0.02,p.z-0.05)
+            sdf_max(sdf_max(ab(e.x)-0.10,ab(e.y)-0.024),ab(e.z)-0.007)
+        }
+        _ => NONE
+    }
+}
+
+/// Limewash over plaster over rubble, with boards to the height of a chair.
+priv fn pl_wall_plaster(l: u32, p: V3, w: f32, h: f32, seed: f32) -> f32 {
+    let end = ab(p.x)-0.5*w
+    let gone = egg(p,v3(0.5*std.f32.sin(seed*4.0+1.0),0.62*h+0.3*std.f32.sin(seed*2.0),0.0),v3(0.46,0.40,0.075))+0.16*pl_lump(p.add(v3(seed*5.0,0.0,0.0)).mul(5.0))
+    match l {
+        0 => {
+            let face = both(ab(p.z+0.20)-0.20,p.y-h,0.01)
+            let bare = pl_blocks(face+0.035-0.018*pl_uneven(p.x,p.y,0.24,0.42),p.x,p.y,0.24,0.42,0.018)
+            let coat = pl_worn(face,v3(p.x+seed*3.0,p.y,p.z).mul(1.1),0.018)
+            both(join(pl_worn(bare,p.mul(3.0),0.02),carve(coat,sdf_max(gone,-0.06-p.z),0.008)),end,0.002)
+        }
+        2 => if h < 1.6 { NONE } else {
+            let i = std.f32.floor(p.x/0.142)
+            let u = p.x-(i+0.5)*0.142
+            let board = sdf_round_box(v3(u,p.y-0.52,p.z-0.012+0.005*pl_speck(i,seed,4.0)),v3(0.068,0.54,0.013),0.004)
+            let bead = hyp(ab(u)-0.060,p.z-0.024)-0.006
+            let rail = pl_box(v3(0.0,p.y,p.z),v3(-1.0,1.05,-0.02),v3(1.0,1.15,0.062),0.014)
+            let skirt = pl_box(v3(0.0,p.y,p.z),v3(-1.0,-0.1,-0.02),v3(1.0,0.17,0.045),0.010)
+            let cap = pl_box(v3(0.0,p.y,p.z),v3(-1.0,h-0.17,-0.02),v3(1.0,h,0.07),0.016)
+            both(pl_worn(join(join(board,sdf_max(bead,p.y-1.05)),join(join(rail,skirt),cap)),p.mul(4.0),0.005),end,0.002)
+        }
+        _ => NONE
+    }
+}
+
+/// The generator hall: pressed brick between iron columns, a tiled dado, pipes.
+priv fn pl_wall_hall(l: u32, p: V3, w: f32, h: f32, seed: f32) -> f32 {
+    let end = ab(p.x)-0.5*w
+    let c = v3(ab(p.x)-0.5*w,p.y,p.z)
+    match l {
+        0 => {
+            let lower = p.y < 1.42
+            let set = if lower { 0.035 } else { 0.0 }
+            let face = both(ab(p.z+0.22)-0.22-0.5*set,p.y-h,0.01)
+            let brick = if lower { pl_blocks(face,p.x,p.y,0.158,0.158,0.0065) } else { pl_blocks(face-0.012*pl_uneven(p.x,p.y,0.105,0.30),p.x,p.y,0.105,0.30,0.010) }
+            let band = pl_box(v3(0.0,p.y,p.z),v3(-1.0,1.40,-0.03),v3(1.0,1.49,0.060),0.014)
+            let chip = egg(p,v3(0.6*std.f32.sin(seed*3.0),0.5+seed*0.3,0.03),v3(0.30,0.24,0.05))+0.14*pl_lump(p.mul(8.0))
+            both(pl_worn(join(if seed > 0.5 { carve(brick,chip,0.004) } else { brick },band),p.mul(3.0),0.007),end,0.002)
+        }
+        1 => {
+            let flange = join(pl_box(c,v3(-0.11,-0.3,0.13),v3(0.11,h,0.150),0.004),pl_box(c,v3(-0.013,-0.3,-0.05),v3(0.013,h,0.14),0.003))
+            let foot = join(pl_box(c,v3(-0.15,-0.1,-0.02),v3(0.15,0.045,0.22),0.006),pl_box(c,v3(-0.12,0.0,0.10),v3(0.12,0.34,0.168),0.006))
+            let head = pl_box(c,v3(-0.14,h-0.30,-0.02),v3(0.14,h-0.02,0.185),0.008)
+            let rivet = studs(ab(c.x)-0.080,c.z-0.152,p.y,0.17,0.013)
+            let run = if seed > 1.5 { NONE } else { both(join(hyp(p.y-2.72,p.z-0.115)-0.055,hyp(p.y-2.90,p.z-0.095)-0.034),end,0.002) }
+            let clip = if seed > 1.5 { NONE } else { join(both(hyp(p.y-2.72,p.z-0.115)-0.075,ab(p.x-0.35)-0.045,0.006),pl_box(p,v3(0.33,2.60,-0.02),v3(0.37,3.00,0.10),0.004)) }
+            join(join(join(flange,foot),join(head,sdf_max(rivet,-p.y+0.36))),join(run,clip))
+        }
+        _ => NONE
+    }
+}
+
+/// The cellar: rock cut and rough blocks, with ice grown over the foot.
+priv fn pl_wall_cellar(l: u32, p: V3, w: f32, h: f32, seed: f32) -> f32 {
+    let end = ab(p.x)-0.5*w
+    let s = v3(p.x+seed*4.1,p.y,p.z)
+    match l {
+        6 => {
+            let face = both(ab(p.z+0.25)-0.25,p.y-h,0.01)
+            let d = pl_blocks(face-0.075*pl_uneven(p.x,p.y,0.44,0.80)-0.02,p.x,p.y,0.44,0.80,0.026)
+            both(pl_worn(d,s.mul(2.2),0.055),end,0.002)
+        }
+        7 => {
+            let crust = p.z-0.03-0.13*pl_lump(s.mul(1.3))-0.05*pl_lump(s.mul(4.0))+0.24*clamp01(p.y/(0.55+0.5*pl_speck(seed,2.0,1.0)))
+            let i = std.f32.floor(p.x/0.19)
+            let u = p.x-(i+0.5)*0.19
+            let k = pl_speck(i,seed,6.0)
+            let drip = 0.8*(hyp(u,p.z-0.06)-0.034*clamp01((p.y-h+0.10+0.75*k)/0.6))
+            both(join(sdf_max(crust,p.y-1.1),sdf_max(drip,h-0.10-0.75*k-p.y)),end,0.002)
+        }
+        _ => NONE
+    }
+}
+
+/// The sea wall round the open floors: great blocks, a rounded top, iron pins.
+priv fn pl_parapet(l: u32, p: V3, w: f32, h: f32, seed: f32) -> f32 {
+    let end = ab(p.x)-0.5*w
+    let s = v3(p.x+seed*9.1,p.y,p.z)
+    match l {
+        0 => {
+            let rake = 0.10*clamp01(-p.y/1.6)
+            let body = pl_box(v3(0.0,p.y,p.z),v3(-1.0,-1.8,-0.50-rake),v3(1.0,h-0.20,0.0),0.02)
+            let d = pl_blocks(body-0.020*pl_uneven(p.x,p.y,0.46,1.02),p.x,p.y,0.46,1.02,0.018)
+            let cope = both(pl_box(v3(0.0,p.y,p.z),v3(-1.0,h-0.24,-0.58),v3(1.0,h,0.07),0.06),hyp((p.z+0.255)*0.62,p.y-h+0.42)-0.43,0.05)
+            let joint = groove(cope,pl_row(p.x-0.3*seed,1.0),0.014,0.022)
+            let bite = egg(p,v3(0.55*std.f32.sin(seed*2.3),h+0.01,0.06),v3(0.42,0.16,0.26))+0.18*pl_lump(p.mul(5.0))
+            both(pl_worn(if seed > 0.5 { carve(join(d,joint),bite,0.02) } else { join(d,joint) },s.mul(1.8),0.034),end,0.002)
+        }
+        3 => {
+            if seed > 0.5 { return NONE }
+            let q = v3(p.x-0.35,p.y-h+0.42,p.z-0.06)
+            join(pl_ring(v3(q.x,q.y+0.09,q.z),v3(0.0,0.0,0.0),0.085,0.014),both(hyp(q.x,q.y)-0.034,ab(q.z+0.02)-0.045,0.006))
+        }
+        6 => {
+            // Weed hangs where the spray never lets it dry.
+            let out = v3(p.x,p.y,-p.z-0.50)
+            if out.z < -0.1 { return 0.4 }
+            let i = std.f32.floor(p.x/0.13)
+            let u = p.x-(i+0.5)*0.13
+            let k = pl_speck(i,seed,9.0)
+            both(0.8*(hyp(u*0.6,out.z-0.06)-0.05*(0.4+k)),ab(p.y+0.75+0.4*k)-0.45-0.3*k,0.03)
+        }
+        _ => NONE
+    }
+}
+
+/// The frame of a shuttered window: 1.24 wide, from 0.75 to 2.10.
+priv fn pl_window(l: u32, p: V3) -> f32 {
+    let x = ab(p.x)
+    match l {
+        2 => {
+            let hole = sdf_max(x-0.56,ab(p.y-1.425)-0.62)
+            let frame = both(both(sdf_max(x-0.70,ab(p.y-1.44)-0.80),-hole,0.006),ab(p.z+0.12)-0.20,0.010)
+            let sill = pl_box(p,v3(-0.78,0.66,-0.36),v3(0.78,0.75,0.15),0.012)
+            let lintel = pl_box(p,v3(-0.80,2.08,-0.34),v3(0.80,2.30,0.11),0.014)
+            pl_worn(join(join(frame,sill),lintel),p.mul(5.0),0.008)
+        }
+        3 => {
+            let q = v3(x-0.66,pl_few(p.y-1.05,0.72,0.0,1.0),p.z-0.09)
+            join(pl_box(q,v3(-0.05,-0.028,-0.02),v3(0.05,0.028,0.012),0.004),pl_box(q,v3(-0.012,-0.02,0.0),v3(0.012,0.02,0.085),0.005))
+        }
+        _ => NONE
+    }
+}
+
+/// Two metres of roof, running down from the ridge along +z: ribbed sheet on
+/// rafters. b: 0 sound, 1 a sheet has lifted, 2 one is gone.
+priv fn pl_roof(l: u32, p: V3, long: f32, kind: f32) -> f32 {
+    let end = sdf_max(ab(p.x)-1.0,ab(p.z-0.5*long)-0.5*long)
+    match l {
+        3 => {
+            let lap = 0.022*(1.0-(p.z/1.55-std.f32.floor(p.z/1.55)))
+            let bow = if kind > 0.5 && kind < 1.5 { 0.10*clamp01((p.x-0.15)*2.0)*clamp01((p.z-0.55*long)*1.4) } else { 0.0 }
+            let rib = 0.028*std.f32.cos(p.x*std.f32.TAU/0.20)
+            let sheet = 0.72*(ab(p.y-0.035-lap-bow-rib)-0.030)
+            let hole = if kind > 1.5 { sdf_max(ab(p.x+0.30)-0.42,ab(p.z-0.62*long)-0.72)+0.22*pl_lump(p.mul(3.0)) } else { NONE }
+            both(carve(sheet,hole,0.01),end-0.05,0.004)
+        }
+        2 => {
+            let rafter = pl_box(v3(ab(p.x)-0.5,p.y,p.z),v3(-0.045,-0.20,0.0),v3(0.045,-0.055,long),0.008)
+            let batten = both(sdf_max(ab(pl_row(p.z-0.2,0.775))-0.035,ab(p.y+0.04)-0.026),end,0.004)
+            pl_worn(join(rafter,batten),p.mul(4.0),0.008)
+        }
+        _ => NONE
+    }
+}
+
+/// A roof truss: span a, rise b, its tie at y = 0.
+priv fn pl_truss(l: u32, p: V3, span: f32, rise: f32) -> f32 {
+    let h = 0.5*span
+    let q = v3(ab(p.x),p.y,p.z)
+    let slope = rise/h
+    match l {
+        2 => {
+            let tie = pl_box(p,v3(-h-0.1,-0.14,-0.10),v3(h+0.1,0.14,0.10),0.014)
+            let rafter = pl_strut(q,h,0.02,0.0,rise,0.105,0.085)
+            let king = pl_box(p,v3(-0.10,0.0,-0.095),v3(0.10,rise,0.095),0.014)
+            let strut = join(pl_strut(q,0.06,0.18,0.48*h,rise*0.52,0.065,0.065),pl_strut(q,h-0.12,-0.45,h-0.85,-0.02,0.070,0.070))
+            let mid = pl_box(q,v3(0.5*h-0.07,0.0,-0.075),v3(0.5*h+0.07,rise*0.5,0.075),0.012)
+            pl_worn(join(join(tie,rafter),join(join(king,strut),mid)),p.mul(3.0),0.012)
+        }
+        3 => {
+            let strap = join(pl_box(p,v3(-0.125,-0.16,-0.115),v3(0.125,0.42,0.115),0.006),pl_box(q,v3(h-0.40,-0.16,-0.115),v3(h-0.28,0.40-0.2*slope,0.115),0.006))
+            let bolt = join(hyp(q.x,p.y-0.28)-0.03,hyp(q.x-h+0.34,p.y)-0.03)
+            join(both(strap,-ab(p.z)+0.099,0.002),both(bolt,ab(p.z)-0.14,0.004))
+        }
+        _ => NONE
+    }
+}
+
+/// Boards on joists, seen from below: y = 0 is the underside of the boards.
+priv fn pl_ceiling(l: u32, p: V3, a: f32, b: f32) -> f32 {
+    if l != 2 { return NONE }
+    let end = sdf_max(ab(p.x)-0.5*a,ab(p.z)-0.5*b)
+    let i = std.f32.floor(p.z/0.19)
+    let v = p.z-(i+0.5)*0.19
+    let board = sdf_round_box(v3(0.0,p.y-0.03-0.010*pl_speck(i,1.0,8.0),v),v3(0.1,0.028,0.090),0.004)
+    let joist = both(sdf_round_box(v3(pl_row(p.x-0.33,0.667),p.y+0.095,0.0),v3(0.040,0.10,0.1),0.010),end,0.002)
+    pl_worn(join(both(board,end,0.002),joist),p.mul(3.0),0.008)
+}
+
+/// Pit props: two legs and a head, to fit a passage a wide and b high.
+priv fn pl_prop(l: u32, p: V3, a: f32, b: f32) -> f32 {
+    let q = v3(ab(p.x),p.y,p.z)
+    let h = 0.5*a
+    match l {
+        2 => {
+            let leg = pl_strut(q,h-0.02,-0.2,h-0.10,b-0.05,0.095,0.095)
+            let head = pl_box(p,v3(-h-0.05,b-0.12,-0.11),v3(h+0.05,b+0.10,0.11),0.018)
+            let knee = pl_strut(q,h-0.10,b-0.62,h-0.58,b-0.12,0.055,0.06)
+            pl_worn(join(join(leg,head),knee),p.mul(3.0),0.018)
+        }
+        3 => both(join(hyp(q.x-h+0.10,p.y-b+0.0)-0.028,hyp(q.x-h+0.36,p.y-b+0.36)-0.022),ab(p.z)-0.13,0.004)
+        _ => NONE
+    }
+}
+
+/// Black basalt in standing columns: radius a, height b. The tops are broken
+/// off at every height and lean a little, as cooled lava does.
+priv fn pl_crag(l: u32, p: V3, a: f32, b: f32, seed: f32) -> f32 {
+    if l != 6 { return NONE }
+    let sx = 0.62f32
+    let sz = 0.716f32
+    let w = v3(p.x+0.10*(p.y-0.3*b)*std.f32.sin(seed*2.0)*0.5,p.y,p.z+0.05*p.y*std.f32.cos(seed*3.0))
+    let cx = std.f32.floor(w.x/sx+0.5)
+    let d = NONE
+    for i in 0..9u32 {
+        let gx = cx+(i%3).to_f32()-1.0
+        let off = if (gx+40.0)*0.5-std.f32.floor((gx+40.0)*0.5) > 0.25 { 0.5*sz } else { 0.0 }
+        let gz = std.f32.floor((w.z-off)/sz+0.5)+(i/3).to_f32()-1.0
+        let x = gx*sx
+        let z = gz*sz+off
+        let far = hyp(x,z)/a+0.22*(pl_speck(gx,gz,seed+11.0)-0.5)
+        if far > 1.0 { continue }
+        let tall = b*(1.0-0.80*far*far)+0.9*(pl_speck(gx,gz,seed)-0.5)-0.35*std.f32.floor(3.0*pl_speck(gz,gx,seed))*far
+        let u = ab(w.x-x)
+        let v = ab(w.z-z)
+        let hex = sdf_max(v,0.866*u+0.5*v)-0.351
+        let cap = 0.95*(w.y-tall+0.35*((w.x-x)*(pl_speck(gx,gz,seed+3.0)-0.5)+(w.z-z)*(pl_speck(gx,gz,seed+5.0)-0.5)))
+        // Each column is jointed across, as if stacked from drums.
+        let joint = pl_row(w.y+3.0*pl_speck(gx,gz,seed+7.0),0.85+0.4*pl_speck(gx,gz,seed+8.0))
+        d = join(d,groove(both(hex,cap,0.035),joint,0.012,0.020))
+    }
+    if d > 0.35 { return d-0.04 }
+    d+0.050*pl_lump(p.mul(1.9))+0.030*pl_lump(p.mul(5.1))
+}
+priv fn pl_boulders(l: u32, p: V3, seed: f32) -> f32 {
+    if l != 6 { return NONE }
+    let d = NONE
+    for i in 0..9u32 {
+        let k = i.to_f32()+seed*13.0
+        let r = 1.05*std.f32.sqrt(i.to_f32()/9.0)
+        let s = 0.42*(1.0-0.065*i.to_f32())
+        let q = lean(tilt(swing(p.sub(v3(r*std.f32.cos(k*2.4),0.35*s,r*std.f32.sin(k*2.4))),k*1.7),0.5*std.f32.sin(k*3.1)),0.5*std.f32.sin(k*5.3))
+        let e = v3(s*(1.0+0.35*std.f32.sin(k*7.0)),s*0.74,s*0.86)
+        let cut = sdf_max(0.6*q.x+0.7*q.y+0.4*q.z-0.72*s,-0.5*q.x+0.6*q.y-0.62*q.z-0.70*s)
+        d = join(d,both(both(egg(q,v3(0.0,0.0,0.0),e.mul(1.12)),sdf_round_box(q,e.mul(0.92),0.05),0.05),cut,0.03))
+    }
+    pl_worn(d,p.mul(2.4),0.045)
+}
+
+/// The lighthouse. a = 0 up to 8.6 m, 1 above it. Limewashed blocks on a black
+/// foot; the door looks west and the windows climb with the stair.
+priv fn pl_tower_r(y: f32) -> f32 { let t = clamp01(y/17.0); 3.92-0.95*std.f32.pow(t,0.72) }
+priv fn pl_tower(l: u32, p: V3, part: f32) -> f32 {
+    let y = p.y
+    let r = hyp(p.x,p.z)
+    let a = std.f32.atan2(p.z,-p.x)
+    let wall = 0.97*(r-pl_tower_r(y))
+    let cutoff = if part < 0.5 { sdf_max(y-8.60,-0.5-y) } else { sdf_max(8.60-y,y-16.3) }
+    // Windows: one every third of a turn, 3.6 m apart, never over the door.
+    let n = std.f32.clamp(std.f32.floor((y-4.9)/3.4+0.5),0.0,3.0)
+    let turn = wrap_pi(a-1.9-2.1*n)
+    let u = turn*r
+    let v = y-4.55-3.4*n
+    let win = arch(u,v,0.32,0.72)
+    let door = arch(a*r,y,0.62,1.55)
+    match l {
+        0 => {
+            let au = a*3.6
+            let body = pl_blocks(wall-0.014*pl_uneven(au,y,0.52,1.13),au,y,0.52,1.13,0.016)
+            let band = both(wall-0.10,ab(y-8.35)-0.16,0.05)
+            let hood = both(slab(win-0.17,wall,0.10,0.03),-win,0.02)
+            let porch = both(slab(door-0.30,wall-0.06,0.26,0.04),-door,0.02)
+            let d = join(join(body,band),join(hood,porch))
+            let open = join(slab(win,wall,0.42,0.02),slab(door,wall-0.1,0.60,0.02))
+            both(pl_worn(carve(d,open,0.015),p.mul(1.3),0.030),cutoff,0.002)
+        }
+        6 => {
+            if part > 0.5 { return NONE }
+            let foot = both(wall-0.24-0.06*clamp01(1.0-y),y-1.05,0.06)
+            let step = both(both(ab(a*r)-0.95,sdf_max(r-4.75+0.0*y,3.4-r),0.02),y-0.16,0.02)
+            join(pl_worn(carve(pl_blocks(foot,a*3.9,y,0.52,0.98,0.022),slab(door,wall-0.1,0.60,0.02),0.015),p.mul(1.6),0.05),step)
+        }
+        2 => {
+            if part > 0.5 { return NONE }
+            let leaf = slab(door+0.02,wall+0.24,0.035,0.004)
+            groove(leaf,pl_row(a*r,0.155),0.006,0.012)
+        }
+        3 => {
+            let sash = sdf_max(sdf_max(join(ab(win)-0.030,sdf_min(ab(u)-0.016,ab(pl_row(v-0.2,0.36))-0.014)),win-0.01),ab(wall+0.22)-0.022)
+            let strap = if part > 0.5 { NONE } else { sdf_max(sdf_max(ab(pl_few(y-0.45,0.62,0.0,2.0))-0.030,ab(a*r+0.08)-0.46),ab(wall+0.195)-0.012) }
+            // The bar across the door, and its lock.
+            let bar = if part > 0.5 { NONE } else { join(sdf_max(sdf_max(ab(y-1.18)-0.045,ab(a*r)-0.74),ab(wall+0.13)-0.030),sdf_max(sdf_max(ab(y-1.10)-0.085,ab(a*r-0.30)-0.065),ab(wall+0.07)-0.035)) }
+            both(join(sash,join(strap,bar)),cutoff,0.002)
+        }
+        7 => both(slab(win+0.01,wall+0.23,0.008,0.002),cutoff,0.002)
+        _ => NONE
+    }
+}
+priv fn wrap_pi(a: f32) -> f32 { a-std.f32.TAU*std.f32.floor(a/std.f32.TAU+0.5) }
+
+/// Deck, rail, lantern and dome. The deck a body walks on is 16.8 above the foot.
+priv fn pl_gallery(l: u32, p: V3) -> f32 {
+    let y = p.y
+    let r = hyp(p.x,p.z)
+    let a = std.f32.atan2(p.x,p.z)
+    let s = spin(p,24.0)
+    let t = spin(p,12.0)
+    let e = spin(p,10.0)
+    match l {
+        0 => {
+            let neck = both(r-3.0,ab(y-15.8)-0.85,0.04)
+            let deck = both(r-4.22,ab(y-16.68)-0.12,0.04)
+            let lip = both(r-4.32,ab(y-16.62)-0.05,0.03)
+            // Corbels carry the deck out past the wall.
+            let bracket = both(both(ab(t.x)-0.13,sdf_max(r-4.10,2.8-r),0.03),sdf_max(y-16.60,15.35-y+1.05*clamp01((r-3.0)/1.1)*clamp01((r-3.0)/1.1)),0.04)
+            let base = both(ab(r-1.46)-0.12,ab(y-17.15)-0.42,0.03)
+            pl_worn(join(join(neck,join(deck,lip)),join(bracket,base)),p.mul(1.5),0.02)
+        }
+        1 => {
+            let post = both(hyp(s.x,s.z-4.12)-0.026,ab(y-17.32)-0.55,0.004)
+            let rail = join(hyp(r-4.12,y-17.86)-0.034,join(hyp(r-4.12,y-17.50)-0.017,hyp(r-4.12,y-17.16)-0.017))
+            let mullion = both(both(ab(e.x)-0.034,ab(e.z-1.46)-0.045,0.006),ab(y-18.95)-1.45,0.004)
+            let hoop_ = join(hoop(p,17.55,1.46,0.055,0.06),join(hoop(p,18.95,1.46,0.028,0.045),hoop(p,20.36,1.48,0.075,0.09)))
+            // Dome in twelve gores with a ball and a vane.
+            let dome = 0.9*(ab(hyp(r,(y-20.35)*0.95)-1.62)-0.03)
+            let gore = 0.9*both(hyp(r,(y-20.35)*0.95)-1.665,ab(t.x)-0.035,0.01)
+            let cap = both(join(dome,gore),20.35-y,0.01)
+            let ball = join(sdf_sphere(p.sub(v3(0.0,22.28,0.0)),0.24),join(turned(p,21.9,0.42,22.12,0.18,0.03),tube(p,v3(0.0,22.2,0.0),v3(0.0,25.8,0.0),0.028)))
+            let vane = join(pl_strut(v3(p.x,y,p.z),-0.75,23.9,0.75,23.9,0.022,0.022),join(sdf_max(sdf_max(ab(p.z)-0.012,ab(y-23.9)-0.30*clamp01((-0.25-p.x)*2.0)),sdf_max(p.x+0.25,-0.80-p.x)),sdf_max(ab(p.z)-0.012,sdf_max(p.x-1.0,ab(y-23.9)-0.35*(1.0-p.x))+sdf_max(0.0,0.72-p.x))))
+            join(join(join(post,rail),join(mullion,hoop_)),join(join(cap,ball),vane))
+        }
+        7 => both(both(ab(e.z-1.46)-0.007,ab(y-18.95)-1.38,0.002),ab(e.x)-0.46,0.002)
+        3 => {
+            let grate = both(ab(r-3.3)-0.75,ab(y-16.815)-0.010,0.003)
+            let bars = sdf_max(grate,-sdf_max(ab(pl_row(a*3.3,0.115))-0.030,ab(pl_row(r,0.17))-0.055))
+            bars
+        }
+        _ => NONE
+    }
+}
+/// The great lens, 2.4 m tall: rings of prism round a bull's eye on each of
+/// six faces. a = 1 has lost three panels, as it is until they are carried up.
+priv fn pl_lens(l: u32, p: V3, broken: f32) -> f32 {
+    let y = p.y-1.35
+    let six = spin(p,6.0)
+    let r = hyp(p.x,p.z)
+    let a = std.f32.atan2(p.x,p.z)
+    let gone = broken > 0.5 && (a > 0.55 && a < 1.55 || a < -1.6 && a > -2.6)
+    match l {
+        7 => {
+            if gone { return 0.3 }
+            let rr = hyp(six.x,y)
+            let belly = six.z-0.66+0.22*y*y
+            let ring = 0.030*std.f32.cos(rr*std.f32.TAU/0.135)
+            both(both(0.8*(ab(belly+ring)-0.045),ab(y)-1.10,0.02),ab(six.x)-0.345,0.008)
+        }
+        1 => {
+            let rib = both(both(ab(ab(six.x)-0.365)-0.022,ab(six.z-0.66+0.22*y*y)-0.075,0.006),ab(y)-1.16,0.004)
+            let hoops = join(both(ab(r-0.50)-0.10,ab(ab(y)-1.14)-0.035,0.008),turned(p,0.0,0.50,0.16,0.42,0.02))
+            join(rib,hoops)
+        }
+        5 => join(egg(p,v3(0.0,1.30,0.0),v3(0.10,0.17,0.10)),sdf_sphere(p.sub(v3(0.0,1.42,0.0)),0.07))
+        3 => join(turned(p,0.1,0.07,1.16,0.05,0.01),turned(p,1.02,0.16,1.12,0.18,0.02))
+        _ => NONE
+    }
+}

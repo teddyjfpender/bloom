@@ -1,0 +1,375 @@
+/// Rounds: slack water, then the dead in two halves with a breath between, from
+/// which side they come and who comes with them. Also the relief boat, and the
+/// oaths of the later nights. A round is a tide: the table is data/tally.js.
+namespace breakwater
+@repr(C)
+@derive(Copy)
+pub struct RoundMind {
+    gap: f32, sent: u32, turned: u32, mended: u32
+    side_x: f32, side_z: f32, call: f32, last: u32
+    /// Those with a trade of their own still to come, by kind; when the next may; how many are owed.
+    due: [u32; 8]
+    trade: f32, owed: u32, boss_in: u32, boss_hp: f32
+    dull: f32, swift: u32, kills: u32, spare: u32
+}
+
+/// Which row of the table a round uses: after 20 the ten tides from 11 come round again.
+pub fn round_row(r: u32) -> u32 {
+    if r == 0 { return 0 }
+    if r <= 20 { return r-1 }
+    10+(r-21)%10
+}
+pub fn round_health(w: Watch, r: u32) -> f32 {
+    let hp = w.deck.tally[round_row(r)].hp
+    if r > 20 { hp = w.deck.tally[19].hp*std.f32.pow(1.05,(r-20).to_f32()) }
+    hp
+}
+priv fn round_next(mut w: Watch) {
+    for i in 0..3u32 { w.s.world.next[i] = w.deck.tally[round_row(w.s.world.round+1+i)].tide }
+}
+pub fn round_boot(mut w: Watch) {
+    w.s.world.phase = 0
+    w.s.world.phase_t = 4.0
+    w.round.last = NONE
+    round_next(mut w)
+    shop_boot(mut w)
+    quest_boot(mut w)
+}
+/// Is this kind of dead in the game yet? Its row in data/kin.js says so.
+@inline pub fn known(w: Watch, kind: u32) -> bool { kind == 0 || (kind < 8 && w.deck.kin[kind].walk > 0.0) }
+
+pub fn round_begin(mut w: Watch, r: u32) {
+    let row = w.deck.tally[round_row(r)]
+    w.s.world.round = r
+    w.s.world.phase = 1
+    w.s.world.phase_t = 0.0
+    w.s.world.left = row.count
+    w.s.world.special = row.special
+    w.round.sent = 0
+    w.round.turned = 0
+    w.round.mended = 0
+    w.round.gap = 0.6
+    w.round.trade = 5.0
+    w.round.boss_in = 0
+    w.round.dull = 0.0
+    w.shop.dropped = 0
+    w.shop.given = 0
+    // Past twenty, one more of each trade every ten rounds.
+    let more = if r > 20 { 1+(r-21)/10 } else { 0u32 }
+    w.round.due = [0,row.slip,row.crier,row.plater,row.netter,row.buoy,row.lantern,0]
+    w.round.owed = 0
+    for k in 1..7u32 {
+        if w.round.due[k] > 0 { w.round.due[k] += more }
+        // Nobody of that trade in the game: a Hand comes in his place.
+        if !known(w,k) {
+            w.s.world.left += w.round.due[k]
+            w.round.due[k] = 0
+        }
+        w.round.owed += w.round.due[k]
+    }
+    if row.special == 4 { w.round.owed += 1 }
+    round_side(mut w)
+    round_next(mut w)
+    if w.s.world.tide != row.tide { tide_turn(mut w,row.tide) }
+    emit(mut w,said(80,NOBODY,row.tide,r.to_f32(),0.0,0.0,0.0))
+    if row.special > 0 { emit(mut w,said(83,NOBODY,row.special,r.to_f32(),0.0,0.0,0.0)) }
+}
+/// A new side for them to come from, well away from the last.
+priv fn round_side(mut w: Watch) {
+    let a = std.f32.atan2(w.round.side_x,w.round.side_z)+1.9+2.4*roll(mut w)
+    w.round.side_x = std.f32.sin(a)
+    w.round.side_z = std.f32.cos(a)
+    w.s.world.turn_x = w.round.side_x
+    w.s.world.turn_z = w.round.side_z
+}
+/// Which way in to use next: one the player can be reached from, not on top of
+/// him, not in plain sight unless its climb can be seen from the start.
+pub fn round_spot(mut w: Watch) -> u32 { round_spot_for(mut w,0) }
+/// The same for a kind that is particular: 1 comes by water only, 7 out of the
+/// sea or over its edge, 3 and 4 and 7 not through a window or a pipe, 6 far off.
+pub fn round_spot_for(mut w: Watch, kind: u32) -> u32 {
+    let me = w.s.me
+    let best = NONE
+    let top = -999.0f32
+    // First by the rules, then with less room if that leaves nothing.
+    for pass in 0..2u32 {
+        if best != NONE { break }
+        for i in 0..w.deck.spots_n {
+            let p = w.deck.spots[i]
+            if p.kind > 5 { continue }
+            if kind == 1 && (p.kind != 5 || water_at(w,p.x,p.z) < 0.05) { continue }
+            if (kind == 3 || kind == 4 || kind == 7) && (p.kind == 3 || p.kind == 2) { continue }
+            if kind == 7 && p.kind == 4 { continue }
+            let dx = p.x-me.x
+            let dz = p.z-me.z
+            let d = std.f32.max(0.1,hyp2(dx,dz))
+            let way = nav_far(w,1,cell_of(p.x,p.z))
+            let near = if kind == 6 || kind == 7 { 14.0f32 } else { 9.0 }
+            if way > 75.0 || d < (if pass == 0 { near } else { 6.0 }) || d > 42.0 { continue }
+            if w.s.world.clock-w.dead.used[i] < 1.5 { continue }
+            let taken = false
+            for k in 0..FOES {
+                let f = w.s.foes[k]
+                if living(f) && ((f.state == 0 && w.dead.soul[k].spot == i) || hyp2(f.x-p.x,f.z-p.z) < 0.8) { taken = true }
+            }
+            if taken { continue }
+            let sees = (-dx*std.f32.sin(me.yaw)-dz*std.f32.cos(me.yaw))/d > 0.6
+            if sees && pass == 0 && (p.kind == 2 || p.kind == 4) && clear_line(w,v3(me.x,me.y+1.6,me.z),v3(p.x,floor_at(w,p.x,p.z)+1.0,p.z)) { continue }
+            let score = -0.05*std.f32.abs(way-16.0)+0.9*(dx*w.round.side_x+dz*w.round.side_z)/d+0.8*roll(mut w)
+            // The Diver and the Buoys come out of the sea: her hose has to lie where it can be cut.
+            if kind == 7 || kind == 5 {
+                if p.kind == 5 { score += 3.0 }
+                if water_at(w,p.x,p.z) > 0.15 { score += 2.0 }
+            }
+            if i == w.round.last { score -= 1.3 }
+            if score > top {
+                top = score
+                best = i
+            }
+        }
+    }
+    best
+}
+
+/// The next of those with a trade, or 0 when none is due. Never two new kinds
+/// inside six seconds, and none but Slips before the turn.
+priv fn round_trade(mut w: Watch) -> bool {
+    if w.round.owed == 0 || w.round.trade > 0.0 { return false }
+    let special = w.s.world.special == 4
+    if special && w.round.boss_in == 0 && w.round.turned == 1 {
+        if boss_enter(mut w) {
+            w.round.owed -= 1
+            w.round.trade = 12.0
+            return true
+        }
+        w.round.trade = 0.5
+        return false
+    }
+    let out = 0u32
+    for i in 0..FOES { if living(w.s.foes[i]) && w.s.foes[i].kind > 0 && w.s.foes[i].kind < 7 { out += 1 } }
+    if out >= 4 { return false }
+    let start = (roll(mut w)*6.0).to_u32()
+    for n in 0..6u32 {
+        let k = 1+(start+n)%6
+        if w.round.due[k] == 0 { continue }
+        if k != 1 && w.round.turned == 0 && w.s.world.round > 2 { continue }
+        let spot = round_spot_for(mut w,k)
+        // No water to come out of tonight, after all: a Hand instead, sooner than never.
+        if spot == NONE && k == 1 && w.round.turned == 1 && w.s.world.left == 0 {
+            w.round.due[k] -= 1
+            w.round.owed -= 1
+            w.s.world.left += 1
+            return true
+        }
+        if spot == NONE || dead_enter(mut w,k,spot) == NONE { continue }
+        w.round.due[k] -= 1
+        w.round.owed -= 1
+        w.round.last = spot
+        w.round.trade = 6.0
+        return true
+    }
+    w.round.trade = 0.6
+    false
+}
+/// The Diver comes. 5,200 health the first time, 12,000 the second, and a fifth
+/// more each time after. Until her own row is in data/kin.js, one great Hand stands in.
+pub fn boss_enter(mut w: Watch) -> bool {
+    let spot = round_spot_for(mut w,7)
+    if spot == NONE { return false }
+    let real = known(w,7)
+    let i = dead_enter(mut w,if real { 7 } else { 0 },spot)
+    if i == NONE { return false }
+    let r = w.s.world.round
+    let hp = if r < 20 { 5200.0f32 } else { 12000.0*std.f32.pow(1.2,((r-20)/10).to_f32()) }
+    hp = hp*w.deck.tally[0].hp/100.0
+    if real { diver_begin(mut w,i) }
+    w.s.foes[i].hp_max = hp
+    w.s.foes[i].hp = hp
+    if !real {
+        w.s.foes[i].size = 1.45
+        w.dead.soul[i].pace = 2.2
+    }
+    // One more than her place among the foes, so that 0 is nobody.
+    w.s.world.boss = i+1
+    if w.s.world.boss_phase == 0 { w.s.world.boss_phase = 1 }
+    w.round.boss_in = 1
+    w.round.boss_hp = hp
+    emit(mut w,said(83,i,14,hp,w.s.foes[i].x,w.s.foes[i].y,w.s.foes[i].z))
+    true
+}
+/// What her fall gives: the key and the slate the first time, and always enough
+/// to change your plans with.
+priv fn boss_step(mut w: Watch) {
+    let b = w.s.world.boss
+    if b == 0 { return }
+    let f = w.s.foes[b-1]
+    if living(f) { return }
+    w.s.world.boss = 0
+    w.s.world.boss_phase = 0
+    if w.s.world.phase == 3 { return }
+    earn(mut w,1000,11)
+    arms_fill(mut w)
+    quest_diver(mut w,f.x,f.z)
+    deed(mut w,14)
+}
+
+/// Send the next of them, by a gap that shortens. Used by the rounds, the boat and the long tide.
+priv fn round_send(mut w: Watch, cap: u32, gap: f32) -> bool {
+    w.round.gap = w.round.gap-DT
+    if w.round.gap > 0.0 || w.s.world.alive >= cap { return false }
+    // The very first comes over the rocks, straight ahead of where you start.
+    let first = w.s.world.round == 1 && w.round.sent == 0 && hyp2(w.s.me.x-9.2,w.s.me.z-9.5) > 9.0
+    let spot = if first { 3u32 } else { round_spot(mut w) }
+    if spot == NONE || dead_enter(mut w,0,spot) == NONE {
+        w.round.gap = 0.25
+        return false
+    }
+    w.round.sent += 1
+    w.round.last = spot
+    // Nobody waits about for the next one when the ground is clear.
+    let quick = if w.s.world.alive < 3 && w.s.world.round > 1 { 0.45f32 } else { 1.0 }
+    w.round.gap = gap*quick*(0.75+0.5*roll(mut w))
+    true
+}
+
+/// 0 nothing to say, 9 the flare, 10 the boat itself.
+pub fn boat_says(w: Watch) -> u32 {
+    let r = w.s.world.round
+    if w.s.world.boat == 3 { return 10 }
+    if w.s.world.boat == 1 && r >= 10 { return 9 }
+    0
+}
+pub fn boat_call(mut w: Watch) {
+    w.s.world.boat = 2
+    w.s.world.boat_t = 75.0
+    w.s.world.phase = 4
+    w.s.world.phase_t = 0.0
+    w.round.gap = 1.0
+    round_side(mut w)
+    emit(mut w,said(96,NOBODY,2,75.0,w.s.me.x,w.s.me.y,w.s.me.z))
+}
+priv fn boat_step(mut w: Watch) {
+    // The boat waits off the landing until it is held; walk away and it waits too.
+    let near = hyp2(w.s.me.x+33.0,w.s.me.z-28.5) < 20.0
+    if w.s.world.boat == 2 && near {
+        w.s.world.boat_t = w.s.world.boat_t-DT
+        if w.s.world.boat_t <= 0.0 {
+            w.s.world.boat_t = 0.0
+            w.s.world.boat = 3
+            emit(mut w,said(96,NOBODY,3,0.0,-33.0,0.6,28.5))
+        }
+    }
+    let row = w.deck.tally[round_row(w.s.world.round+1)]
+    let _ = round_send(mut w,std.num.min<u32>(20,row.alive),std.f32.max(0.8,row.gap))
+}
+
+priv fn round_clear(mut w: Watch) {
+    let r = w.s.world.round
+    emit(mut w,said(81,NOBODY,0,r.to_f32(),0.0,0.0,0.0))
+    earn(mut w,(100+20*r)*(if sworn(w,3) || sworn(w,5) { 2 } else { 1u32 }),8)
+    deeds_round(mut w,r)
+    w.s.world.phase = 0
+    w.s.world.phase_t = if r == 1 { 14.0 } else { 24.0 }
+    if sworn(w,0) { w.s.world.phase_t = 14.0 }
+    w.s.world.special = 0
+    // The storm fills the plating tank: a charge for every round come through with the power on.
+    if w.s.world.power > 0 && r >= 3 { w.s.world.tank = std.f32.min(2.0,w.s.world.tank+1.0) }
+    if r >= 10 && r%5 == 0 {
+        if w.s.world.boat == 0 { emit(mut w,said(96,NOBODY,1,0.0,-33.0,0.6,28.5)) }
+        w.s.world.boat = 1
+    } else { w.s.world.boat = 0 }
+    // From twenty on, every fifth round asks for an oath.
+    if r >= 20 && r%5 == 0 { oath_ask(mut w) }
+    // The water moves now, while there is time to get out of its way.
+    let t = w.deck.tally[round_row(r+1)].tide
+    if t != w.s.world.tide && !quest_holds_tide(w) { tide_turn(mut w,t) }
+    // Something washes up each slack, so nobody is ever left with nothing to fire:
+    // eighteen for the revolver, one magazine for a gun off the wall.
+    for k in 0..2u32 {
+        let a = w.s.arms[k]
+        if a.id == 0 || a.id > 4 { continue }
+        let g = w.deck.guns[a.id]
+        let more = a.reserve+(if a.id == 1 { 18 } else { g.mag })
+        if a.reserve < g.reserve { w.s.arms[k].reserve = std.num.min<u32>(g.reserve,more) }
+    }
+}
+/// Three oaths of six that have not been sworn.
+priv fn oath_ask(mut w: Watch) {
+    let got = 0u32
+    let answers = 0u32
+    let start = (roll(mut w)*6.0).to_u32()
+    for n in 0..6u32 {
+        let o = (start+n)%6
+        if got >= 3 || sworn(w,o) { continue }
+        answers = answers|(o<<(got*8))
+        got += 1
+    }
+    if got < 3 { return }
+    w.s.world.spare[ANSWERS] = answers
+    w.s.world.spare[CHOICE] = 1
+}
+
+pub fn round_step(mut w: Watch) {
+    w.s.world.alive = dead_alive(w)
+    deeds_step(mut w)
+    boss_step(mut w)
+    // Sworn not to mend: only blood closes a wound.
+    if sworn(w,2) && w.legs.quiet > 4.0 && w.s.me.down <= 0.0 { w.legs.quiet = 3.5 }
+    w.round.trade = std.f32.max(0.0,w.round.trade-DT)
+    if w.s.world.phase == 0 {
+        // Nobody is hurried while a choice is up; the page stops the clock too.
+        if w.s.world.spare[CHOICE] > 0 { return }
+        w.s.world.phase_t = w.s.world.phase_t-DT
+        // Call the tide early: every five seconds given up are worth 40.
+        w.round.call = if on(w,CALL_TIDE) { w.round.call+DT } else { 0.0 }
+        if w.round.call > 0.6 {
+            w.round.call = 0.0
+            if w.s.world.round > 0 { earn(mut w,(w.s.world.phase_t/5.0).to_u32()*40,9) }
+            w.s.world.phase_t = 0.0
+        }
+        if w.s.world.phase_t <= 0.0 {
+            if w.s.world.boat == 1 { w.s.world.boat = 0 }
+            round_begin(mut w,w.s.world.round+1)
+        }
+        return
+    }
+    if w.s.world.phase == 4 {
+        boat_step(mut w)
+        return
+    }
+    if w.s.world.phase == 3 {
+        let cap = quest_long(w)
+        if cap > 0 { let _ = round_send(mut w,cap,0.8) }
+        return
+    }
+    let row = w.deck.tally[round_row(w.s.world.round)]
+    if w.s.world.phase == 2 {
+        w.s.world.phase_t = w.s.world.phase_t-DT
+        if w.s.world.phase_t <= 0.0 { w.s.world.phase = 1 }
+        return
+    }
+    if w.s.world.left+w.round.owed > 0 {
+        if round_trade(mut w) { return }
+        if w.s.world.left == 0 { return }
+        if !round_send(mut w,row.alive+(if sworn(w,3) { 4 } else { 0 }),row.gap*(if sworn(w,3) { 0.7f32 } else { 1.0 })) { return }
+        w.s.world.left -= 1
+        if w.round.turned == 0 && w.round.sent*2 >= row.count {
+            w.round.turned = 1
+            w.round.trade = std.f32.min(w.round.trade,1.5)
+            if w.s.world.round <= 2 { return }
+            w.s.world.phase = 2
+            w.s.world.phase_t = 4.0
+            round_side(mut w)
+            emit(mut w,said(82,NOBODY,0,0.0,w.s.me.x+w.round.side_x*20.0,0.0,w.s.me.z+w.round.side_z*20.0))
+        }
+        return
+    }
+    if w.s.world.alive == 0 { round_clear(mut w) }
+}
+
+/// Where a head is, for the tests and the bots, who cannot see the picture: 0 to 2 for x, y and z.
+@export("head_at")
+pub fn head_at(w: Watch, who: u32, n: u32) -> f32 {
+    let b = frame_of(w.s.foes[who])
+    match n { 0 => b.hx, 1 => b.hy, _ => b.hz }
+}

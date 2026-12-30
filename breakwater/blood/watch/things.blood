@@ -1,0 +1,800 @@
+/// Whatever has left the hands: stakes, leads, tins, gas, flares, echoes, and the
+/// scrap that the Lodestone lives on; and the hands of the three machines that
+/// throw. Kinds are in DESIGN.md. A thing of a kind not handled here only ages.
+namespace breakwater
+
+@repr(C)
+@derive(Copy)
+pub struct ThingsMind {
+    arc: f32, crumbs: f32, kills: u32, bolt: f32
+    grind: f32, volley: f32, burn: f32, thrown: u32
+    /// Which of the fallen have already given up their buckles and knives.
+    robbed: [u32; 32]
+}
+
+/// A new thing in the world: its slot, or NONE when every slot holds something better than scrap.
+pub fn thing_new(mut w: Watch, kind: u32, at: V3, v: V3, ttl: f32) -> u32 {
+    let k = NONE
+    let old = 999.0f32
+    let worst = NONE
+    for i in 0..96u32 {
+        let t = w.s.things[i]
+        if t.on == 0 {
+            k = i
+            break
+        }
+        if t.kind == 11 && t.ttl < old {
+            old = t.ttl
+            worst = i
+        }
+    }
+    if k == NONE { k = worst }
+    if k == NONE { return NONE }
+    w.s.things[k] = Thing { on: 1, kind, state: 0, owner: NOBODY, ttl, x: at.x, y: at.y, z: at.z, vx: v.x, vy: v.y, vz: v.z, a: 0.0, b: 0.0, c: 0.0, d: 0.0, link: 0 }
+    k
+}
+/// Move one through the air. Tells what it ran into, if anything, and leaves it there.
+priv fn thing_fly(mut w: Watch, k: u32, heavy: f32) -> Hit {
+    let t = w.s.things[k]
+    t.vy = t.vy-heavy*DT
+    let v = std.f32.sqrt(t.vx*t.vx+t.vy*t.vy+t.vz*t.vz)
+    let far = v*DT
+    let none = Hit { t: far, what: 0, id: 0, nx: 0.0, ny: 1.0, nz: 0.0 }
+    if v < 0.001 { return none }
+    let d = v3(t.vx/v,t.vy/v,t.vz/v)
+    let h = ray_place(w,v3(t.x,t.y,t.z),d,far+0.04)
+    let go = if h.what > 0 { std.f32.max(0.0,h.t-0.03) } else { far }
+    t.x = t.x+d.x*go
+    t.y = t.y+d.y*go
+    t.z = t.z+d.z*go
+    w.s.things[k] = t
+    if h.what == 0 { return none }
+    h
+}
+
+/// Loose metal: n pieces at a place, added to what already lies there.
+pub fn scrap_drop(mut w: Watch, x: f32, z: f32, n: u32) {
+    let y = floor_at(w,x,z)
+    if y < -40.0 { return }
+    for i in 0..96u32 {
+        let t = w.s.things[i]
+        if t.on == 0 || t.kind != 11 || t.state != 0 || t.b > 0.0 || hyp2(t.x-x,t.z-z) > 1.3 { continue }
+        w.s.things[i].a = std.f32.min(24.0,t.a+n.to_f32())
+        w.s.things[i].ttl = 50.0
+        return
+    }
+    let k = thing_new(mut w,11,v3(x,y+0.05,z),v3(0.0,0.0,0.0),50.0)
+    if k != NONE { w.s.things[k].a = n.to_f32() }
+}
+/// The Lodestone. mag is pieces hanging, b whole plates, c how hard it pulls.
+pub fn lodestone_hand(mut w: Watch, slot: u32, hold: bool, aim: bool) {
+    let arm = w.s.arms[slot]
+    let me = w.s.me
+    let fx = -std.f32.sin(me.yaw)
+    let fz = -std.f32.cos(me.yaw)
+    arm.c = toward(arm.c,if aim { 1.0 } else { 0.0 },DT*5.0)
+    let near = 0u32
+    for i in 0..96u32 {
+        let t = w.s.things[i]
+        if t.on == 0 { continue }
+        // Net weights and whatever else is iron come too.
+        if t.kind == 8 && aim && hyp2(t.x-me.x,t.z-me.z) < 9.0 {
+            w.s.things[i].kind = 11
+            w.s.things[i].state = 1
+            w.s.things[i].a = 6.0
+            w.s.things[i].ttl = 9.0
+        }
+        if t.kind != 11 { continue }
+        if !aim || arm.mag >= 40 { if t.state == 1 { w.s.things[i].state = 2 }
+            continue }
+        if hyp2(t.x-me.x,t.z-me.z) > 12.0 || std.f32.abs(t.y-me.y) > 4.0 { continue }
+        near += 1
+        w.s.things[i].state = 1
+    }
+    if aim {
+        arm.t = arm.t+DT
+        w.things.crumbs += DT
+        // An old station: there are nails and rivets in every floor. Slow, but never nothing.
+        if near == 0 && arm.mag < 16 && w.things.crumbs > 0.34 {
+            w.things.crumbs = 0.0
+            arm.mag += 1
+            let a = roll(mut w)*std.f32.TAU
+            emit(mut w,said(8,NOBODY,1,1.0,me.x+fx*2.6+std.f32.cos(a),me.y,me.z+fz*2.6+std.f32.sin(a)))
+        }
+        // Whatever iron has grown into a body is asked to leave it.
+        let (from,dir,_,_) = arms_line(w)
+        let h = dead_ray(w,from,dir,ray_past(w,from,dir,12.0).t,0)
+        if h.foe != NONE {
+            let f = w.s.foes[h.foe]
+            if f.kind == 7 { w.s.foes[h.foe].slow = 0.4 }
+            if f.kind == 3 && f.plate > 0.0 {
+                w.s.foes[h.foe].plate = f.plate-DT*1.1
+                w.s.foes[h.foe].slow = 0.4
+                if f.plate-DT*1.1 <= 0.0 {
+                    w.s.foes[h.foe].plate = 0.0
+                    w.s.foes[h.foe].lost = f.lost|32
+                    let k = thing_new(mut w,11,v3(f.x,f.y+1.2,f.z),v3(0.0,2.0,0.0),20.0)
+                    if k != NONE {
+                        w.s.things[k].a = 4.0
+                        w.s.things[k].b = 1.0
+                        w.s.things[k].state = 1
+                    }
+                    arms_hold(mut w,h.foe,1.2)
+                    emit(mut w,said(8,h.foe,3,1.0,f.x,f.y+1.2,f.z))
+                }
+            }
+        }
+    }
+    w.things.volley -= DT
+    if hold && w.things.volley <= 0.0 && !(aim && arm.mag == 0) {
+        if arm.b > 0.0 {
+            // His own plate back.
+            arm.b = arm.b-1.0
+            w.things.volley = 0.6
+            w.s.arms[slot] = arm
+            let (from,dir,_,_) = arms_line(w)
+            let wall = ray_past(w,from,dir,40.0)
+            let skip = 0u32
+            for _ in 0..4u32 {
+                let h = dead_ray(w,from,dir,wall.t,skip)
+                if h.foe == NONE { break }
+                skip = skip|(1<<h.foe)
+                let _ = dead_hurt(mut w,h.foe,Blow { how: 3, part: h.part, damage: 900.0, at: h.at, dir, push: 5.0, plane: v3(dir.z*0.3,0.95,-dir.x*0.3), height: std.f32.clamp(h.at.y-w.s.foes[h.foe].y,0.5,1.45), cut: 1 })
+            }
+            let m = arms_muzzle(w)
+            let e = said(9,NOBODY,12,1.0,m.x,m.y,m.z)
+            e.nx = from.x+dir.x*wall.t
+            e.ny = from.y+dir.y*wall.t
+            e.nz = from.z+dir.z*wall.t
+            emit(mut w,e)
+            arms_do(mut w,1,0.42)
+            w.legs.kick_vy += 2.4
+            arm = w.s.arms[slot]
+        } else { if arm.mag > 0 {
+            w.things.volley = 0.30
+            let n = std.num.min<u32>(arm.mag,10)
+            arm.mag -= n
+            w.s.arms[slot] = arm
+            lodestone_throw(mut w,n,if arm.refit > 0 { 72.0 } else { 45.0 })
+            arms_do(mut w,1,0.26)
+            w.legs.kick_vy += 1.1
+        } else { if w.arms.spent == 0 {
+            w.arms.spent = 1
+            emit(mut w,said(2,NOBODY,arm.id,0.0,me.x,me.y+1.3,me.z))
+        } } }
+    }
+    // North: what hangs there goes round, and grinds whoever leans in.
+    if arm.refit > 0 && arm.mag > 5 {
+        w.things.grind -= DT
+        if w.things.grind <= 0.0 {
+            w.things.grind = 0.25
+            for i in 0..FOES {
+                let f = w.s.foes[i]
+                if !living(f) || f.state == 0 || std.f32.abs(f.y-me.y) > 1.4 { continue }
+                let dx = f.x-me.x
+                let dz = f.z-me.z
+                let d = std.f32.max(0.05,hyp2(dx,dz))
+                if d > 1.9 { continue }
+                let _ = arms_smite(mut w,i,48.0,v3(-dz/d,0.0,dx/d),1.4)
+                if arm.mag > 0 && roll(mut w) < 0.35 { arm.mag -= 1 }
+            }
+        }
+    }
+    arm.charge = arm.mag.to_f32()/40.0
+    w.s.arms[slot] = arm
+}
+priv fn lodestone_throw(mut w: Watch, n: u32, force: f32) {
+    let (from,dir,_,_) = arms_line(w)
+    let l = std.f32.max(0.001,hyp2(dir.x,dir.z))
+    let rx = -dir.z/l
+    let rz = dir.x/l
+    let m = arms_muzzle(w)
+    emit(mut w,said(9,NOBODY,11,n.to_f32(),m.x,m.y,m.z))
+    for p in 0..n {
+        let r = std.f32.sqrt(roll(mut w))*0.10
+        let a = roll(mut w)*std.f32.TAU
+        let sx = std.f32.cos(a)*r
+        let sy = std.f32.sin(a)*r
+        let d = v3(dir.x+rx*sx-rz*dir.y*sy,dir.y+l*sy,dir.z+rz*sx+rx*dir.y*sy)
+        let q = std.f32.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+        d = v3(d.x/q,d.y/q,d.z/q)
+        let wall = ray_past(w,from,d,26.0)
+        let h = dead_ray(w,from,d,wall.t,0)
+        let t = std.f32.min(wall.t,h.t)
+        if h.foe != NONE { let _ = dead_hurt(mut w,h.foe,Blow { how: 3, part: h.part, damage: force*(if h.part == 1 { 1.6f32 } else { 1.0 })*mix(1.0,0.5,clamp01((h.t-8.0)/14.0)), at: h.at, dir: d, push: 1.0, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 }) }
+        let e = said(1,NOBODY,LODESTONE,if h.foe != NONE { 1.0 } else { 0.0 },m.x,m.y,m.z)
+        e.nx = from.x+d.x*t
+        e.ny = from.y+d.y*t
+        e.nz = from.z+d.z*t
+        e.a = (p+1).to_f32()
+        e.b = if h.foe != NONE { 2.0 } else { if wall.what > 0 { 1.0 } else { 0.0 } }
+        emit(mut w,e)
+        // Most of it can be picked up again where it lies.
+        if roll(mut w) < 0.72 { scrap_drop(mut w,e.nx-d.x*0.4,e.nz-d.z*0.4,1) }
+    }
+}
+
+/// Fire. A flame, a shot or a spark along this line sets off any gas it goes through.
+pub fn gas_line(mut w: Watch, a: V3, b: V3) {
+    for k in 0..96u32 {
+        let t = w.s.things[k]
+        if t.on == 0 || t.kind != 6 || t.state != 0 || t.a < 0.7 { continue }
+        let dx = b.x-a.x
+        let dy = b.y-a.y
+        let dz = b.z-a.z
+        let q = dx*dx+dy*dy+dz*dz
+        let u = if q > 0.0001 { clamp01(((t.x-a.x)*dx+(t.y-a.y)*dy+(t.z-a.z)*dz)/q) } else { 0.0f32 }
+        let ox = a.x+dx*u-t.x
+        let oy = a.y+dy*u-t.y
+        let oz = a.z+dz*u-t.z
+        if ox*ox+oy*oy+oz*oz < t.a*t.a { w.s.things[k].state = 1
+            w.s.things[k].ttl = 0.05 }
+    }
+}
+/// Everything within r is hurt, and thrown outward.
+pub fn blast(mut w: Watch, at: V3, r: f32, damage: f32, throws: f32, mine: f32) {
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || std.f32.abs(f.y-at.y) > r+0.8 { continue }
+        let dx = f.x-at.x
+        let dz = f.z-at.z
+        let d = std.f32.max(0.05,hyp2(dx,dz))
+        if d > r || !clear_line(w,v3(at.x,at.y+0.5,at.z),v3(f.x,f.y+1.1,f.z)) { continue }
+        let k = 1.0-0.55*d/r
+        if !dead_hurt(mut w,i,Blow { how: 6, part: 0, damage: damage*k, at: v3(f.x-dx/d*0.2,f.y+0.9,f.z-dz/d*0.2), dir: v3(dx/d,0.4,dz/d), push: 5.0*k, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 }) { arms_fling(mut w,i,dx/d,dz/d,throws*k) }
+    }
+    let d = hyp2(w.s.me.x-at.x,w.s.me.z-at.z)
+    if mine > 0.0 && d < r*0.75 && std.f32.abs(w.s.me.y-at.y) < 2.0 { hurt_me(mut w,mine*(1.0-d/r),at,0) }
+}
+
+/// The Fathom. mag is leads.
+pub fn fathom_hand(mut w: Watch, slot: u32, press: bool) {
+    // One comes back for every six put down.
+    let arm = w.s.arms[slot]
+    let g = w.deck.guns[FATHOM]
+    let gone = w.s.me.kills-w.things.kills
+    let six = if arms_ink(w,7) { 3u32 } else { 6 }
+    if gone >= six {
+        w.things.kills = w.s.me.kills
+        if arm.mag < g.mag { arm.mag += 1 }
+        gone = 0
+    }
+    arm.a = gone.to_f32()/six.to_f32()
+    arm.charge = arm.mag.to_f32()/g.mag.to_f32()
+    if press {
+        let wet = w.s.me.wade > 0.1
+        if arm.mag == 0 && !wet {
+            emit(mut w,said(2,NOBODY,arm.id,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+            w.arms.cool = 0.3
+        } else {
+            if !wet { arm.mag -= 1 }
+            let (from,dir,_,_) = arms_line(w)
+            let m = arms_muzzle(w)
+            // From the muzzle, bent on to the line of sight 9 m out.
+            let ax = from.x+dir.x*9.0-m.x
+            let ay = from.y+dir.y*9.0-m.y
+            let az = from.z+dir.z*9.0-m.z
+            let l = std.f32.sqrt(ax*ax+ay*ay+az*az)
+            let k = thing_new(mut w,3,m,v3(ax/l*17.0+w.s.me.vx*0.4,ay/l*17.0+2.0,az/l*17.0+w.s.me.vz*0.4),4.0)
+            if k != NONE {
+                w.s.things[k].a = if arm.refit > 0 { 1.0 } else { 0.0 }
+                w.s.things[k].c = w.s.me.vx
+                w.s.things[k].d = w.s.me.vz
+            }
+            let e = said(9,NOBODY,3,if wet { 1.0 } else { 0.0 },m.x,m.y,m.z)
+            e.nx = dir.x
+            e.ny = dir.y
+            e.nz = dir.z
+            emit(mut w,e)
+            w.arms.cool = 0.7
+            arms_do(mut w,1,0.62)
+            w.legs.kick_vy += 2.0
+        }
+    }
+    w.s.arms[slot] = arm
+}
+priv fn ball_open(mut w: Watch, k: u32, h: Hit) {
+    let t = w.s.things[k]
+    let f = floor_at(w,t.x,t.z)
+    if f < -40.0 {
+        w.s.things[k].on = 0
+        return
+    }
+    t.kind = 4
+    t.state = 0
+    t.ttl = 2.6
+    t.x = t.x+h.nx*0.5
+    t.z = t.z+h.nz*0.5
+    let (px,pz) = place_push(w,t.x,t.z,f,0.6,0.4)
+    t.x = px
+    t.z = pz
+    t.y = std.f32.max(f+1.25,std.f32.min(t.y,f+2.2))
+    // Moonpull: it rolls the way you were running, or downhill.
+    let v = hyp2(t.c,t.d)
+    t.vx = 0.0
+    t.vy = 0.0
+    t.vz = 0.0
+    if t.a > 0.0 && v > 1.0 {
+        t.vx = t.c/v*2.4
+        t.vz = t.d/v*2.4
+    }
+    t.b = 0.0
+    w.s.things[k] = t
+    emit(mut w,said(14,NOBODY,0,t.a,t.x,t.y,t.z))
+}
+priv fn ball_hold(mut w: Watch, k: u32) {
+    let t = w.s.things[k]
+    if t.a > 0.0 {
+        let i = floor_of(w,t.x,t.z)
+        if i != NONE {
+            let f = w.deck.floors[i]
+            if f.axis == 1 { t.vx = t.vx-(f.h1-f.h0)/(f.x1-f.x0)*9.0*DT }
+            if f.axis == 2 { t.vz = t.vz-(f.h1-f.h0)/(f.z1-f.z0)*9.0*DT }
+        }
+        let (px,pz) = place_push(w,t.x+t.vx*DT,t.z+t.vz*DT,floor_at(w,t.x,t.z),0.7,0.4)
+        t.x = px
+        t.z = pz
+        t.y = toward(t.y,floor_at(w,px,pz)+1.25,DT*3.0)
+    }
+    let shut = t.ttl <= DT
+    let n = 0u32
+    let near = [0u32; 32]
+    let m = dead_near(w,t.x,t.z,5.4,mut near)
+    for q in 0..m {
+        let i = near[q]
+        let f = w.s.foes[i]
+        // The Slip is at home in it, and only so many fit.
+        if f.kind == 1 || f.state == 0 || std.f32.abs(f.y+1.0-t.y) > 2.6 || n >= 12 { continue }
+        let dx = t.x-f.x
+        let dz = t.z-f.z
+        let d = std.f32.max(0.05,hyp2(dx,dz))
+        if shut {
+            if d < 2.3 {
+                n += 1
+                let _ = dead_hurt(mut w,i,Blow { how: 6, part: 0, damage: if t.a > 0.0 { 700.0 } else { 420.0 }, at: v3(f.x,f.y+1.0,f.z), dir: v3(dx/d,0.5,dz/d), push: 1.2, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 })
+            }
+            continue
+        }
+        if !clear_line(w,v3(t.x,t.y,t.z),v3(f.x,f.y+1.0,f.z)) { continue }
+        n += 1
+        let heavy = f.kind == 3 || f.kind == 7
+        if !heavy { arms_hold(mut w,i,0.10) }
+        // Round and in, faster as it nears, and off the floor at the last.
+        let v = std.f32.min((d-0.35)*4.0,mix(7.5,2.6,clamp01(d/5.4)))*(if heavy { 0.35f32 } else { 1.0 })
+        let s = if d > 0.8 { 1.6f32 } else { 0.5 }
+        w.s.foes[i].vx = dx/d*v-dz/d*s
+        w.s.foes[i].vz = dz/d*v+dx/d*s
+        w.s.foes[i].wet = 1.0
+        w.arms.burn[i] = 0.0
+        if d < 1.9 && !heavy { w.s.foes[i].y = f.y+5.0*DT+std.f32.max(0.0,t.y-0.75-f.y)*0.10 }
+    }
+    t.b = n.to_f32()
+    // Step into your own and it throws you up.
+    let me = w.s.me
+    if t.state == 0 && hyp2(me.x-t.x,me.z-t.z) < 1.35 && me.stance != 3 && !shut {
+        t.state = 1
+        w.s.me.vy = 8.2
+        w.s.me.air = 1
+        w.s.me.vx = me.vx*1.35
+        w.s.me.vz = me.vz*1.35
+        emit(mut w,said(54,NOBODY,3,1.0,me.x,me.y,me.z))
+    }
+    if shut {
+        t.on = 0
+        emit(mut w,said(15,NOBODY,0,n.to_f32(),t.x,t.y,t.z))
+    }
+    w.s.things[k] = t
+}
+
+/// The Storm Jar. mag is stakes in the hand; a: stakes out, b: a line is standing.
+pub fn jar_hand(mut w: Watch, slot: u32, press: bool, recall: bool, aim: bool, quick: f32) {
+    let arm = w.s.arms[slot]
+    let most = full(w.deck.guns[STORMJAR],arm)
+    let me = w.s.me
+    // Sockets: by the switchboard, or a lamp room with the power on.
+    let was = arm.charge
+    let fill = 0.012f32
+    if w.s.world.power > 0 && (w.s.world.special != 1 || w.s.world.phase == 0) { for i in 0..w.deck.spots_n {
+        let p = w.deck.spots[i]
+        if (p.kind == 10 || (p.kind == 21 && p.id == STORMJAR) || p.kind == 12) && hyp2(p.x-me.x,p.z-me.z) < 3.6 { fill = 0.34 }
+    } }
+    arm.charge = std.f32.min(1.0,arm.charge+fill*quick*DT)
+    // Held up to the sky when the bolt comes.
+    let k = floor_of(w,me.x,me.z)
+    let sky = k != NONE && w.deck.floors[k].roof == 0.0
+    if w.things.bolt > 0.0 && w.s.world.bolt_t <= 0.0 && aim && sky && (w.s.input.pitch > 0.5 || hyp2(w.s.world.bolt_x-me.x,w.s.world.bolt_z-me.z) < 9.0) {
+        arm.charge = 1.0
+        was = 0.0
+        emit(mut w,said(12,NOBODY,2,1.0,me.x,me.y+2.2,me.z))
+    }
+    if arm.charge >= 1.0 && was < 1.0 { emit(mut w,said(20,NOBODY,STORMJAR,1.0,me.x,me.y+1.3,me.z)) }
+    let out = 0u32
+    for i in 0..96u32 { if w.s.things[i].on > 0 && w.s.things[i].kind == 2 {
+        out += 1
+        if recall && w.s.things[i].state < 2 { w.s.things[i].state = 2 }
+    } }
+    arm.mag = if most > out { most-out } else { 0 }
+    arm.a = out.to_f32()
+    if press {
+        w.arms.cool = 0.32
+        if arm.mag == 0 || arm.charge < 0.02 { emit(mut w,said(2,NOBODY,arm.id,0.0,me.x,me.y+1.3,me.z)) } else {
+            let (from,dir,_,_) = arms_line(w)
+            let head = if w.s.input.view == 1 { v3(me.x,me.y+me.eye,me.z) } else { from }
+            let q = thing_new(mut w,2,v3(head.x+dir.x*0.5,head.y+dir.y*0.5-0.08,head.z+dir.z*0.5),v3(dir.x*19.0,dir.y*19.0+1.6,dir.z*19.0),600.0)
+            if q != NONE {
+                w.things.thrown += 1
+                w.s.things[q].link = w.things.thrown
+                arm.mag -= 1
+                emit(mut w,said(9,NOBODY,2,0.0,head.x+dir.x*0.6,head.y+dir.y*0.6-0.1,head.z+dir.z*0.6))
+                w.s.arms[slot] = arm
+                arms_do(mut w,1,0.34)
+            }
+        }
+    }
+    arm.state = if arm.charge >= 1.0 { 3 } else { if out > 1 { 1 } else { 0 } }
+    w.s.arms[slot] = arm
+}
+/// The lightning itself: between stakes that stand 3 to 10 m apart, for as long as the jar has any.
+priv fn jar_step(mut w: Watch) {
+    let slot = NONE
+    for k in 0..2u32 { if w.s.arms[k].id == STORMJAR { slot = k } }
+    let at = [0u32; 4]
+    let n = 0u32
+    for i in 0..96u32 {
+        let t = w.s.things[i]
+        if t.on == 0 || t.kind != 2 { continue }
+        if slot == NONE { w.s.things[i].on = 0
+            continue }
+        if t.state != 1 || n >= 4 { continue }
+        // In the order they were thrown, so four make a ring and not a knot.
+        let p = n
+        for q in 0..n { if w.s.things[at[q]].link > t.link { p = q
+            break } }
+        let q = n
+        while q > p {
+            at[q] = at[q-1]
+            q -= 1
+        }
+        at[p] = i
+        n += 1
+    }
+    if slot == NONE { return }
+    let arm = w.s.arms[slot]
+    if n < 2 || arm.charge <= 0.0 {
+        w.s.arms[slot].b = 0.0
+        w.things.arc = 0.0
+        return
+    }
+    w.things.arc += DT
+    let beat = w.things.arc >= 0.25
+    if beat { w.things.arc = 0.0 }
+    let force = if arm.refit > 0 { 150.0f32 } else { 90.0 }
+    let good = 0u32
+    let wet = NONE
+    let pairs = if n > 2 { n } else { 1u32 }
+    for p in 0..pairs {
+        let a = w.s.things[at[p]]
+        let b = w.s.things[at[(p+1)%n]]
+        let d = hyp2(b.x-a.x,b.z-a.z)
+        if d < 2.6 || d > 10.5 || !clear_line(w,v3(a.x,a.y+0.55,a.z),v3(b.x,b.y+0.55,b.z)) { continue }
+        good += 1
+        if water_at(w,a.x,a.z) > 0.04 { wet = at[p] }
+        if water_at(w,b.x,b.z) > 0.04 { wet = at[(p+1)%n] }
+        gas_line(mut w,v3(a.x,a.y+0.8,a.z),v3(b.x,b.y+0.8,b.z))
+        let hits = 0u32
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            if !living(f) || f.state == 0 || std.f32.abs(f.y-0.5*(a.y+b.y)) > 1.8 { continue }
+            if off_line(f.x,f.z,a.x,a.z,b.x,b.z) > 0.55 { continue }
+            hits += 1
+            if f.kind != 3 && f.kind != 7 { arms_hold(mut w,i,0.18) }
+            w.s.foes[i].shock = 0.4
+            if beat { let _ = arms_smite(mut w,i,force,v3(0.0,0.2,0.0),0.0) }
+        }
+        if beat {
+            arm.charge = std.f32.max(0.0,arm.charge-0.010-0.010*hits.to_f32())
+            let e = said(12,NOBODY,0,hits.to_f32(),a.x,a.y+0.8,a.z)
+            e.nx = b.x
+            e.ny = b.y+0.8
+            e.nz = b.z
+            emit(mut w,e)
+        }
+    }
+    if wet != NONE && beat {
+        // All the water within 8 m is live, and it does not care who is standing in it.
+        let t = w.s.things[wet]
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            if !living(f) || hyp2(f.x-t.x,f.z-t.z) > 8.0 || w.s.world.water-f.y < 0.06 { continue }
+            w.s.foes[i].shock = 0.4
+            if f.kind != 3 && f.kind != 7 { arms_hold(mut w,i,0.2) }
+            let _ = arms_smite(mut w,i,force*(if f.kind == 1 { 2.0f32 } else { 1.0 }),v3(0.0,0.3,0.0),0.0)
+        }
+        if w.s.me.wade > 0.06 && w.s.me.air == 0 && hyp2(w.s.me.x-t.x,w.s.me.z-t.z) < 8.0 { hurt_me(mut w,9.0,v3(t.x,t.y,t.z),3) }
+        emit(mut w,said(12,NOBODY,1,8.0,t.x,w.s.world.water,t.z))
+        arm.charge = std.f32.max(0.0,arm.charge-0.012)
+    }
+    arm.b = if good > 0 { 1.0 } else { 0.0 }
+    w.s.arms[slot] = arm
+}
+
+pub fn things_step(mut w: Watch) {
+    // The fallen leave a little iron behind.
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if f.on > 0 && f.state == 8 {
+            if w.things.robbed[i] == 0 { scrap_drop(mut w,f.x,f.z,2) }
+            w.things.robbed[i] = 1
+        } else { w.things.robbed[i] = 0 }
+    }
+    jar_step(mut w)
+    w.things.bolt = w.s.world.bolt_t
+    w.things.burn -= DT
+    let tenth = w.things.burn <= 0.0
+    if tenth { w.things.burn = 0.2 }
+    let me = w.s.me
+    for k in 0..96u32 {
+        let t = w.s.things[k]
+        if t.on == 0 { continue }
+        w.s.things[k].ttl = t.ttl-DT
+        if t.kind == 4 {
+            ball_hold(mut w,k)
+            continue
+        }
+        if t.kind == 5 {
+            tin_step(mut w,k)
+            continue
+        }
+        if t.kind == 6 {
+            gas_step(mut w,k)
+            continue
+        }
+        if t.ttl-DT <= 0.0 {
+            w.s.things[k].on = 0
+            continue
+        }
+        if t.kind == 2 { stake_step(mut w,k) }
+        if t.kind == 3 {
+            let v = std.f32.sqrt(t.vx*t.vx+t.vy*t.vy+t.vz*t.vz)
+            let b = dead_ray(w,v3(t.x,t.y,t.z),v3(t.vx/v,t.vy/v,t.vz/v),v*DT+0.1,0)
+            let h = thing_fly(mut w,k,12.0)
+            if h.what > 0 || b.foe != NONE { ball_open(mut w,k,h) }
+        }
+        if t.kind == 7 {
+            let h = floor_at(w,t.x,t.z)+0.06
+            w.s.things[k].y = std.f32.max(h,t.y-6.0*DT)
+            if tenth {
+                gas_line(mut w,v3(t.x,t.y,t.z),v3(t.x,t.y+0.6,t.z))
+                for i in 0..FOES {
+                    let f = w.s.foes[i]
+                    if !living(f) || std.f32.abs(f.y-t.y) > 2.0 { continue }
+                    let d = hyp2(f.x-t.x,f.z-t.z)
+                    if d < 2.2 { arms_alight(mut w,i,2.5) }
+                    if d < 8.0 { w.s.foes[i].slow = 0.3 }
+                }
+            }
+        }
+        if t.kind == 10 {
+            // They go to where it came back from, and stand about there wondering.
+            for i in 0..FOES {
+                let f = w.s.foes[i]
+                if !living(f) || f.state == 0 || f.state == 6 || f.kind == 3 || f.kind == 7 { continue }
+                let dx = t.x-f.x
+                let dz = t.z-f.z
+                let d = std.f32.max(0.05,hyp2(dx,dz))
+                if d > 15.0 || std.f32.abs(f.y-t.y) > 5.0 || (f.state == 4 && f.reel > 0.1) || hyp2(f.x-me.x,f.z-me.z) < 1.2 { continue }
+                arms_hold(mut w,i,0.05)
+                let v = if d > 1.6 { std.f32.max(2.6,w.dead.soul[i].pace) } else { 0.4f32 }
+                w.s.foes[i].vx = mix(f.vx,dx/d*v,0.2)
+                w.s.foes[i].vz = mix(f.vz,dz/d*v,0.2)
+                w.s.foes[i].yaw = f.yaw+std.f32.clamp(wrap(std.f32.atan2(dx,dz)-f.yaw),-0.1,0.1)
+            }
+        }
+        if t.kind == 11 { scrap_step(mut w,k) }
+        if t.kind == 15 && tenth {
+            let ax = std.f32.cos(t.a)
+            let az = -std.f32.sin(t.a)
+            for i in 0..FOES {
+                let f = w.s.foes[i]
+                if !living(f) || f.state == 0 || std.f32.abs(f.y+1.2-t.y) > 1.6 { continue }
+                if off_line(f.x,f.z,t.x-ax*2.1,t.z-az*2.1,t.x+ax*2.1,t.z+az*2.1) > 0.75 { continue }
+                let s = if (f.x-t.x)*std.f32.sin(t.a)+(f.z-t.z)*std.f32.cos(t.a) > 0.0 { 1.0f32 } else { -1.0 }
+                let _ = arms_smite(mut w,i,70.0,v3(std.f32.sin(t.a)*s,0.1,std.f32.cos(t.a)*s),0.5)
+                arms_fling(mut w,i,std.f32.sin(t.a)*s,std.f32.cos(t.a)*s,4.0)
+            }
+        }
+        if t.kind == 16 {
+            for i in 0..FOES {
+                let f = w.s.foes[i]
+                if !living(f) || f.state == 0 || f.state == 4 { continue }
+                let d = off_line(f.x,f.z,t.x,t.z,t.a,t.c)
+                if d > 1.5 { continue }
+                // Away from the line, to whichever side it is already on.
+                let nx = -(t.c-t.z)
+                let nz = t.a-t.x
+                let l = std.f32.max(0.01,hyp2(nx,nz))
+                let s = if (f.x-t.x)*nx+(f.z-t.z)*nz > 0.0 { 1.0f32 } else { -1.0 }
+                w.s.foes[i].vx = f.vx+nx/l*s*22.0*DT
+                w.s.foes[i].vz = f.vz+nz/l*s*22.0*DT
+                w.s.foes[i].slow = 0.3
+            }
+        }
+    }
+}
+priv fn stake_step(mut w: Watch, k: u32) {
+    let t = w.s.things[k]
+    let me = w.s.me
+    if t.state == 0 {
+        let v = std.f32.sqrt(t.vx*t.vx+t.vy*t.vy+t.vz*t.vz)
+        // Through a body on the way, and it feels it.
+        let b = dead_ray(w,v3(t.x,t.y,t.z),v3(t.vx/v,t.vy/v,t.vz/v),v*DT,0)
+        if b.foe != NONE && t.owner != b.foe {
+            w.s.things[k].owner = b.foe
+            let _ = dead_hurt(mut w,b.foe,Blow { how: 3, part: b.part, damage: 85.0, at: b.at, dir: v3(t.vx/v,t.vy/v,t.vz/v), push: 2.0, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+        }
+        let h = thing_fly(mut w,k,11.0)
+        let far = floor_of(w,w.s.things[k].x,w.s.things[k].z) == NONE
+        if h.what > 0 {
+            let q = w.s.things[k]
+            q.state = 1
+            // Out of a wall it drops to the floor at its foot and stands there.
+            if h.ny < 0.5 {
+                q.x = q.x+h.nx*0.25
+                q.z = q.z+h.nz*0.25
+            }
+            let y = floor_at(w,q.x,q.z)
+            q.y = if y < -40.0 { q.y } else { ground_at(w,q.x,q.z,q.y) }
+            q.a = std.f32.atan2(t.vx,t.vz)
+            w.s.things[k] = q
+            let e = said(11,NOBODY,h.what,if water_at(w,q.x,q.z) > 0.04 { 1.0 } else { 0.0 },q.x,q.y,q.z)
+            emit(mut w,e)
+        } else { if far && w.s.things[k].y < -8.0 { w.s.things[k].state = 2 } }
+        return
+    }
+    if t.state == 2 {
+        let dx = me.x-t.x
+        let dy = me.y+1.2-t.y
+        let dz = me.z-t.z
+        let d = std.f32.sqrt(dx*dx+dy*dy+dz*dz)
+        if d < 0.9 {
+            w.s.things[k].on = 0
+            emit(mut w,said(11,NOBODY,20,0.0,t.x,t.y,t.z))
+            return
+        }
+        let v = 26.0*DT
+        w.s.things[k].x = t.x+dx/d*v
+        w.s.things[k].y = t.y+dy/d*v
+        w.s.things[k].z = t.z+dz/d*v
+        w.s.things[k].b = t.b+DT*20.0
+        // It cuts on the way home too.
+        let b = dead_ray(w,v3(t.x,t.y,t.z),v3(dx/d,dy/d,dz/d),v,0)
+        if b.foe != NONE && t.owner != b.foe {
+            w.s.things[k].owner = b.foe
+            let _ = dead_hurt(mut w,b.foe,Blow { how: 3, part: b.part, damage: 85.0, at: b.at, dir: v3(dx/d,dy/d,dz/d), push: 2.0, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+        }
+    }
+}
+priv fn tin_step(mut w: Watch, k: u32) {
+    let h = thing_fly(mut w,k,13.0)
+    let t = w.s.things[k]
+    if h.what > 0 {
+        let into = t.vx*h.nx+t.vy*h.ny+t.vz*h.nz
+        t.vx = (t.vx-h.nx*into*1.4)*0.62
+        t.vy = (t.vy-h.ny*into*1.4)*0.62
+        t.vz = (t.vz-h.nz*into*1.4)*0.62
+        w.s.things[k] = t
+        if into < -1.5 { emit(mut w,said(9,NOBODY,55,-into,t.x,t.y,t.z)) }
+    }
+    let y = floor_at(w,t.x,t.z)
+    if y < -40.0 && t.y < w.s.world.water-1.0 {
+        w.s.things[k].on = 0
+        return
+    }
+    if y > -40.0 && w.s.world.water-y > 0.05 && t.y < w.s.world.water+0.05 {
+        // Carbide in water: it fizzes, and the gas hangs over it.
+        let g = thing_new(mut w,6,v3(t.x,w.s.world.water+0.8,t.z),v3(0.0,0.0,0.0),11.0)
+        if g != NONE { w.s.things[g].a = 0.4 }
+        w.s.things[k].on = 0
+        emit(mut w,said(16,NOBODY,1,0.0,t.x,w.s.world.water,t.z))
+        return
+    }
+    if t.ttl > 0.0 { return }
+    w.s.things[k].on = 0
+    emit(mut w,said(16,NOBODY,0,2.5,t.x,t.y,t.z))
+    blast(mut w,v3(t.x,t.y,t.z),2.9,300.0,8.0,28.0)
+    gas_line(mut w,v3(t.x,t.y,t.z),v3(t.x,t.y+0.5,t.z))
+}
+priv fn gas_step(mut w: Watch, k: u32) {
+    let t = w.s.things[k]
+    if t.state == 1 {
+        if t.ttl > 0.0 { return }
+        w.s.things[k].on = 0
+        emit(mut w,said(17,NOBODY,0,t.a,t.x,t.y,t.z))
+        blast(mut w,v3(t.x,t.y,t.z),t.a+0.9,380.0,9.5,34.0)
+        for i in 0..FOES { if living(w.s.foes[i]) && hyp2(w.s.foes[i].x-t.x,w.s.foes[i].z-t.z) < t.a+0.4 {
+            w.s.foes[i].wet = std.f32.min(w.s.foes[i].wet,0.5)
+            arms_alight(mut w,i,2.0)
+        } }
+        // One cloud lights the next.
+        for q in 0..96u32 {
+            let o = w.s.things[q]
+            if q != k && o.on > 0 && o.kind == 6 && o.state == 0 && hyp2(o.x-t.x,o.z-t.z) < o.a+t.a+0.8 {
+                w.s.things[q].state = 1
+                w.s.things[q].ttl = 0.09
+            }
+        }
+        return
+    }
+    if t.ttl <= 0.0 {
+        w.s.things[k].on = 0
+        return
+    }
+    t.a = std.f32.min(2.7,t.a+DT*0.95)
+    // The wind has it, but not far.
+    t.vx = t.vx*0.985+w.s.world.wind_x*0.5*DT
+    t.vz = t.vz*0.985+w.s.world.wind_z*0.5*DT
+    let (px,pz) = place_push(w,t.x+t.vx*DT,t.z+t.vz*DT,floor_at(w,t.x,t.z),0.6,0.6)
+    if floor_of(w,px,pz) != NONE {
+        t.x = px
+        t.z = pz
+    }
+    w.s.things[k] = t
+}
+priv fn scrap_step(mut w: Watch, k: u32) {
+    let t = w.s.things[k]
+    let me = w.s.me
+    if t.state == 0 { return }
+    if t.state == 2 {
+        // Let go of in the air.
+        let y = floor_at(w,t.x,t.z)+0.05
+        t.vy = t.vy-9.8*DT
+        t.y = t.y+t.vy*DT
+        t.x = t.x+t.vx*DT
+        t.z = t.z+t.vz*DT
+        if t.y <= y || y < -40.0 {
+            t.y = y
+            t.state = 0
+            t.vx = 0.0
+            t.vy = 0.0
+            t.vz = 0.0
+            if y < -40.0 { t.on = 0 }
+        }
+        w.s.things[k] = t
+        return
+    }
+    let slot = me.slot
+    let arm = w.s.arms[slot]
+    if arm.id != LODESTONE {
+        w.s.things[k].state = 2
+        return
+    }
+    let hx = me.x-std.f32.sin(me.yaw)*0.9
+    let hz = me.z-std.f32.cos(me.yaw)*0.9
+    let dx = hx-t.x
+    let dy = me.y+1.25-t.y
+    let dz = hz-t.z
+    let d = std.f32.max(0.05,std.f32.sqrt(dx*dx+dy*dy+dz*dz))
+    if d < 0.7 {
+        let n = std.num.min<u32>(t.a.to_u32(),40-std.num.min<u32>(40,arm.mag))
+        w.s.arms[slot].mag = arm.mag+n
+        w.s.arms[slot].b = arm.b+t.b
+        w.s.things[k].on = 0
+        emit(mut w,said(8,NOBODY,0,n.to_f32(),t.x,t.y,t.z))
+        return
+    }
+    let v = std.f32.min(17.0,hyp2(hyp2(t.vx,t.vz),t.vy)+34.0*DT)
+    t.vx = dx/d*v
+    t.vy = dy/d*v
+    t.vz = dz/d*v
+    // What it passes through on the way, it cuts.
+    let b = dead_ray(w,v3(t.x,t.y,t.z),v3(dx/d,dy/d,dz/d),v*DT,0)
+    if b.foe != NONE && t.owner != b.foe {
+        t.owner = b.foe
+        w.s.things[k] = t
+        let _ = dead_hurt(mut w,b.foe,Blow { how: 3, part: b.part, damage: 16.0+4.0*std.f32.min(10.0,t.a), at: b.at, dir: v3(dx/d,dy/d,dz/d), push: 0.8, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+    }
+    t.x = t.x+t.vx*DT
+    t.y = t.y+t.vy*DT
+    t.z = t.z+t.vz*DT
+    w.s.things[k] = t
+}
