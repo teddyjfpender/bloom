@@ -23,7 +23,7 @@ pub const BELT_NEXT: u32 = 1024
 pub const CALL_TIDE: u32 = 2048
 /// The player's girth, and how high a step the legs take without thinking.
 pub const ME_R: f32 = 0.32
-pub const STEP_UP: f32 = 0.36
+pub const STEP_UP: f32 = 0.40
 /// What the legs can climb with hands on the edge.
 pub const MANTLE: f32 = 1.32
 /// Water deeper than this cannot be walked into.
@@ -44,6 +44,8 @@ pub struct LegsMind {
     slide_z: f32, puff: f32, tired: u32, walked: f32
     crouch: u32, quiet: f32, mercy: f32, kick_vx: f32, kick_vy: f32
     push_x: f32, push_z: f32
+    /// Which way the wall being run along faces, or 0, 0; and how long the dead have held him in.
+    wall_x: f32, wall_z: f32, wedge: f32
 }
 
 /// Everything the rules remember. The page only reads the first part.
@@ -153,13 +155,81 @@ pub fn over(mut w: Watch, how: u32) {
 /// Is anything in the way of standing at x, z? Gives the place pushed clear of it.
 priv fn me_clear(w: Watch, x: f32, z: f32, y: f32) -> (f32,f32) { place_push(w,x,z,y,ME_R,STEP_UP) }
 
+/// Running along a wall, the legs turn to run along it: at a slant nothing of
+/// the pace is lost, and only square on to it does a body come to a stop.
+priv fn me_along(w: Watch, x: f32, z: f32) -> (f32,f32) {
+    let into = x*w.legs.wall_x+z*w.legs.wall_z
+    let all = hyp2(x,z)
+    if into >= 0.0 || all < 0.05 { return (x,z) }
+    let ax = x-w.legs.wall_x*into
+    let az = z-w.legs.wall_z*into
+    let c = hyp2(ax,az)/all
+    if c < 0.2 { return (x,z) }
+    let k = mix(c,1.0,ease((c-0.2)/0.4))/c
+    // Still leaning on it a little, so as to follow it round.
+    (ax*k+w.legs.wall_x*into*0.12,az*k+w.legs.wall_z*into*0.12)
+}
+/// Square on to a post, a jamb or the end of a bench with open floor just beside
+/// it: which way to step round, or 0, 0.
+priv fn me_round(w: Watch, x: f32, z: f32, dx: f32, dz: f32, y: f32) -> (f32,f32) {
+    for i in 1..6u32 {
+        for s in 0..2u32 {
+            let far = i.to_f32()*0.1
+            let sx = if s == 0 { -dz } else { dz }
+            let sz = if s == 0 { dx } else { -dx }
+            let px = x+sx*far
+            let pz = z+sz*far
+            let (ax,az) = me_clear(w,px,pz,y)
+            if hyp2(ax-px,az-pz) > 0.01 { continue }
+            let (bx,bz) = me_clear(w,px+dx*0.3,pz+dz*0.3,y)
+            if hyp2(bx-px-dx*0.3,bz-pz-dz*0.3) > 0.02 || !open_at(w,bx,bz) { continue }
+            return (sx,sz)
+        }
+    }
+    (0.0,0.0)
+}
+/// Held in by bodies and pushing: after most of a second a shoulder goes through.
+/// It costs breath, and does them no harm to speak of.
+priv fn me_wedged(mut w: Watch, dx: f32, dz: f32) {
+    w.legs.wedge += DT
+    if w.legs.wedge < 0.7 { return }
+    let best = 0.25f32
+    let who = NONE
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || std.f32.abs(f.y-w.s.me.y) > 1.2 { continue }
+        let x = f.x-w.s.me.x
+        let z = f.z-w.s.me.z
+        let d = std.f32.max(0.01,hyp2(x,z))
+        if d > ME_R+girth_of(w,f)+0.12 { continue }
+        let toward_it = (x*dx+z*dz)/d
+        if toward_it > best {
+            best = toward_it
+            who = i
+        }
+    }
+    if who == NONE { return }
+    let f = w.s.foes[who]
+    if w.deck.kin[f.kind].mass > 150.0 || f.state == 0 || w.legs.wedge > 1.6 {
+        // Too heavy to throw: lean him out of the way, to the side he is already on.
+        let side = if (f.x-w.s.me.x)*dz-(f.z-w.s.me.z)*dx > 0.0 { 1.0f32 } else { -1.0 }
+        let (px,pz) = place_push(w,f.x+(dx*0.5+dz*side)*1.7*DT,f.z+(dz*0.5-dx*side)*1.7*DT,f.y,girth_of(w,f),MANTLE)
+        w.s.foes[who].x = px
+        w.s.foes[who].z = pz
+        return
+    }
+    w.legs.wedge = 0.35
+    w.s.me.sprint = std.f32.max(0.0,w.s.me.sprint-0.12)
+    let _ = dead_hurt(mut w,who,Blow { how: 7, part: 0, damage: 2.0, at: v3(f.x,f.y+1.2,f.z), dir: v3(dx,0.0,dz), push: 3.9, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+}
 /// Look for an edge to pull up on, or go over, straight ahead.
 priv fn try_mantle(mut w: Watch, dx: f32, dz: f32) -> bool {
     let me = w.s.me
     for i in 0..w.deck.blocks_n {
         let b = w.deck.blocks[i]
         let up = b.top-me.y
-        if up < STEP_UP || up > MANTLE+0.02 { continue }
+        // Nor by way of a cask on to what the dead cannot climb.
+        if up < STEP_UP || up > MANTLE+0.02 || b.top-b.base > MANTLE || !block_near(b,me.x,me.z,1.0) || !block_on(w,b) { continue }
         let (gap,_,_) = block_gap(b,me.x,me.z)
         if gap > ME_R+0.42 { continue }
         let (ahead,_,_) = block_gap(b,me.x+dx*0.5,me.z+dz*0.5)
@@ -325,6 +395,9 @@ priv fn body_move(mut w: Watch) {
     let tz = wz/std.f32.max(0.001,push)*pace
     if push < 0.05 { tx = 0.0
         tz = 0.0 }
+    let (lx,lz) = me_along(w,tx,tz)
+    tx = lx
+    tz = lz
 
     if w.s.me.stance == 2 {
         w.s.me.slide = w.s.me.slide-DT
@@ -333,6 +406,9 @@ priv fn body_move(mut w: Watch) {
         // A little steering, so a slide can be bent round a body.
         w.legs.slide_x += wx*DT*1.6
         w.legs.slide_z += wz*DT*1.6
+        let (lx2,lz2) = me_along(w,w.legs.slide_x,w.legs.slide_z)
+        w.legs.slide_x = lx2
+        w.legs.slide_z = lz2
         let l = std.f32.max(0.01,hyp2(w.legs.slide_x,w.legs.slide_z))
         w.legs.slide_x = w.legs.slide_x/l
         w.legs.slide_z = w.legs.slide_z/l
@@ -389,6 +465,20 @@ priv fn body_move(mut w: Watch) {
     let nz = oz+(w.s.me.vz+pz)*DT
     let (ax,az) = dead_shoulder(mut w,nx,nz)
     let (bx,bz) = me_clear(w,ax,az,w.s.me.y)
+    let turn_x = bx-ax
+    let turn_z = bz-az
+    let turned_by = hyp2(turn_x,turn_z)
+    w.legs.wall_x = if turned_by > 0.0002 { turn_x/turned_by } else { 0.0 }
+    w.legs.wall_z = if turned_by > 0.0002 { turn_z/turned_by } else { 0.0 }
+    let whole = hyp2(tx,tz)*DT
+    if push > 0.3 && w.s.me.stance != 2 && turned_by > 0.0002 && hyp2(bx-ox,bz-oz) < whole*0.35 {
+        let (sx,sz) = me_round(w,ox,oz,wx/push,wz/push,w.s.me.y)
+        if sx != 0.0 || sz != 0.0 {
+            let (rx,rz) = me_clear(w,ox+sx*whole*0.8,oz+sz*whole*0.8,w.s.me.y)
+            bx = rx
+            bz = rz
+        }
+    }
     // The dead have been moved off; whoever could not be leaves the player where he was.
     let (cx,cz) = dead_block(w,bx,bz)
     let (fx,fz) = me_clear(w,cx,cz,w.s.me.y)
@@ -396,11 +486,16 @@ priv fn body_move(mut w: Watch) {
     let here = water_at(w,ox,oz)
     let there = water_at(w,fx,fz)
     if there > DEEP && there > here+0.0005 {
-        w.s.me.vx = w.s.me.vx*0.5
-        w.s.me.vz = w.s.me.vz*0.5
-        fx = ox
-        fz = oz
+        // Along the edge of it, if that is open.
+        let over_x = water_at(w,fx,oz)
+        let over_z = water_at(w,ox,fz)
+        if over_x <= std.f32.max(DEEP,here) { fz = oz } else { if over_z <= std.f32.max(DEEP,here) { fx = ox } else {
+            fx = ox
+            fz = oz
+        } }
     }
+    // Held by the dead, and by nothing else?
+    if push > 0.5 && whole > 0.005 && hyp2(fx-ox,fz-oz) < 0.25*whole && hyp2(bx-ox,bz-oz) > 0.5*whole { me_wedged(mut w,wx/push,wz/push) } else { w.legs.wedge = std.f32.max(0.0,w.legs.wedge-DT*2.0) }
     // What the wall took off the way is taken off the speed, so nobody runs on the spot.
     let gx = (fx-ox)/DT-px
     let gz = (fz-oz)/DT-pz

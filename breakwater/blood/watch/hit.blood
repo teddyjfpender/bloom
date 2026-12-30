@@ -38,13 +38,31 @@ pub fn open_at(w: Watch, x: f32, z: f32) -> bool {
     if i == NONE { return false }
     !door_shut(w,w.deck.floors[i].door)
 }
+/// Is block i there now? The one thing that comes and goes is the wireless pole,
+/// which lies on the terrace once the storm has had it.
+@inline pub fn block_on(w: Watch, b: Block) -> bool { b.part != 2 || w.tide.broken > 2 }
+/// Nobody within r of x, z need look at a block further off than this.
+@inline pub fn block_near(b: Block, x: f32, z: f32, r: f32) -> bool { x > b.x0-r && x < b.x1+r && z > b.z0-r && z < b.z1+r }
+/// The line down the middle of a pill, from a to b, and how wide the pill is about it.
+@inline priv fn pill_core(b: Block) -> (f32,f32,f32,f32,f32) {
+    let r = 0.5*std.f32.min(b.x1-b.x0,b.z1-b.z0)
+    if b.x1-b.x0 > b.z1-b.z0 {
+        let z = 0.5*(b.z0+b.z1)
+        return (b.x0+r,z,b.x1-r,z,r)
+    }
+    let x = 0.5*(b.x0+b.x1)
+    (x,b.z0+r,x,b.z1-r,r)
+}
 /// How far a point is outside a block, less than nothing inside, and which way is out.
 pub fn block_gap(b: Block, x: f32, z: f32) -> (f32,f32,f32) {
     if b.round > 0 {
-        let dx = x-0.5*(b.x0+b.x1)
-        let dz = z-0.5*(b.z0+b.z1)
-        let d = std.f32.max(0.001,hyp2(dx,dz))
-        return (d-0.5*(b.x1-b.x0),dx/d,dz/d)
+        // A disc is a pill with no length.
+        let (ax,az,bx,bz,r) = pill_core(b)
+        let dx = x-std.f32.clamp(x,ax,bx)
+        let dz = z-std.f32.clamp(z,az,bz)
+        let d = hyp2(dx,dz)
+        if d < 0.001 { return if bx-ax > bz-az { (-r,0.0,1.0) } else { (-r,1.0,0.0) } }
+        return (d-r,dx/d,dz/d)
     }
     let cx = std.f32.clamp(x,b.x0,b.x1)
     let cz = std.f32.clamp(z,b.z0,b.z1)
@@ -68,21 +86,24 @@ pub fn ground_at(w: Watch, x: f32, z: f32, y: f32) -> f32 {
     let h = floor_at(w,x,z)
     for i in 0..w.deck.blocks_n {
         let b = w.deck.blocks[i]
-        if b.top > y+STEP_UP || b.top < h { continue }
+        if b.top > y+STEP_UP || b.top < h || !block_near(b,x,z,0.06) || !block_on(w,b) { continue }
         let (gap,_,_) = block_gap(b,x,z)
         if gap < 0.06 { h = b.top }
     }
     h
 }
-/// The lowest block within reach of climbing that a point is over, or nothing.
-pub fn low_block(w: Watch, x: f32, z: f32) -> f32 {
+/// The highest block within reach of climbing that a point is over, or nothing.
+pub fn low_block(w: Watch, x: f32, z: f32) -> f32 { low_near(w,x,z,0.02) }
+/// The same, for whoever comes within r of it.
+pub fn low_near(w: Watch, x: f32, z: f32, r: f32) -> f32 {
+    let top = -50.0f32
     for i in 0..w.deck.blocks_n {
         let b = w.deck.blocks[i]
-        if b.top-b.base > MANTLE { continue }
+        if b.top-b.base > MANTLE || b.top <= top || !block_near(b,x,z,r) || !block_on(w,b) { continue }
         let (gap,_,_) = block_gap(b,x,z)
-        if gap < 0.02 { return b.top }
+        if gap < r { top = b.top }
     }
-    -50.0
+    top
 }
 /// Move a body of girth r clear of walls, shut doors and any block higher than
 /// it can step. Walls are taken last, twice, so that nothing ends up in one.
@@ -93,7 +114,8 @@ pub fn place_push(w: Watch, x0: f32, z0: f32, y: f32, r: f32, climb: f32) -> (f3
         let moved = false
         for i in 0..w.deck.blocks_n {
             let b = w.deck.blocks[i]
-            if b.top <= y+climb || b.base > y+1.6 { continue }
+            // What is too high to climb is not to be got on to by way of something lower either.
+            if (b.top <= y+climb && b.top-b.base <= MANTLE) || b.base > y+1.6 || b.top <= y || !block_near(b,x,z,r) || !block_on(w,b) { continue }
             let (gap,nx,nz) = block_gap(b,x,z)
             if gap >= r { continue }
             x += nx*(r-gap)
@@ -138,7 +160,7 @@ pub fn solid(w: Watch, p: V3, r: f32) -> bool {
     if p.y-r < floor_height(f,p.x,p.z) || (f.roof > 0.0 && p.y+r > floor_height(f,p.x,p.z)+f.roof) { return true }
     for k in 0..w.deck.blocks_n {
         let b = w.deck.blocks[k]
-        if p.y-r > b.top || p.y+r < b.base { continue }
+        if p.y-r > b.top || p.y+r < b.base || !block_near(b,p.x,p.z,r) || !block_on(w,b) { continue }
         let (gap,_,_) = block_gap(b,p.x,p.z)
         if gap < r { return true }
     }
@@ -198,6 +220,7 @@ pub fn ray_place(w: Watch, from: V3, dir: V3, far: f32) -> Hit {
     }
     for i in 0..w.deck.blocks_n {
         let b = w.deck.blocks[i]
+        if !block_on(w,b) { continue }
         let e = ray_block(b,from,dir,h.t)
         if e.what > 0 {
             h = e
@@ -222,26 +245,56 @@ priv fn ray_block(b: Block, from: V3, dir: V3, far: f32) -> Hit {
         hi = std.f32.min(hi,std.f32.max(p,q))
     }
     if b.round > 0 {
-        let cx = 0.5*(b.x0+b.x1)
-        let cz = 0.5*(b.z0+b.z1)
-        let r = 0.5*(b.x1-b.x0)
-        let ox = from.x-cx
-        let oz = from.z-cz
+        // A pill: the first way into either round end or the box between them, and the last way out.
+        let (ax,az,bx,bz,r) = pill_core(b)
+        let into = far+1.0
+        let out = -1.0f32
+        let ix = 0.0f32
+        let iz = 0.0f32
         let a = dir.x*dir.x+dir.z*dir.z
-        let c = ox*ox+oz*oz-r*r
-        if a < 0.0000001 { if c > 0.0 { return no } } else {
-            let k = ox*dir.x+oz*dir.z
-            let d = k*k-a*c
-            if d <= 0.0 { return no }
-            let s = std.f32.sqrt(d)
-            let t = (-k-s)/a
-            if t > lo {
-                lo = t
-                nx = (ox+dir.x*t)/r
-                nz = (oz+dir.z*t)/r
+        if a < 0.0000001 {
+            if hyp2(from.x-std.f32.clamp(from.x,ax,bx),from.z-std.f32.clamp(from.z,az,bz)) > r { return no }
+        } else {
+            for k in 0..2u32 {
+                let ox = from.x-(if k == 0 { ax } else { bx })
+                let oz = from.z-(if k == 0 { az } else { bz })
+                let m = ox*dir.x+oz*dir.z
+                let d = m*m-a*(ox*ox+oz*oz-r*r)
+                if d <= 0.0 { continue }
+                let q = std.f32.sqrt(d)
+                let t = (-m-q)/a
+                if t < into {
+                    into = t
+                    ix = (ox+dir.x*t)/r
+                    iz = (oz+dir.z*t)/r
+                }
+                out = std.f32.max(out,(-m+q)/a)
+            }
+            // The two long sides.
+            let wide = bx-ax > bz-az
+            let v = if wide { dir.z } else { dir.x }
+            if std.f32.abs(v) > 0.00001 && bx-ax+bz-az > 0.001 {
+                for k in 0..2u32 {
+                    let side = if k == 0 { -1.0f32 } else { 1.0 }
+                    let t = if wide { (az+side*r-from.z)/v } else { (ax+side*r-from.x)/v }
+                    let on = if wide { from.x+dir.x*t } else { from.z+dir.z*t }
+                    if on < (if wide { ax } else { az }) || on > (if wide { bx } else { bz }) { continue }
+                    if t < into {
+                        into = t
+                        ix = if wide { 0.0 } else { side }
+                        iz = if wide { side } else { 0.0 }
+                    }
+                    out = std.f32.max(out,t)
+                }
+            }
+            if out < into { return no }
+            if into > lo {
+                lo = into
+                nx = ix
+                nz = iz
                 ny = 0.0
             }
-            hi = std.f32.min(hi,(-k+s)/a)
+            hi = std.f32.min(hi,out)
         }
     } else {
         if std.f32.abs(dir.x) < 0.00001 { if from.x < b.x0 || from.x > b.x1 { return no } } else {

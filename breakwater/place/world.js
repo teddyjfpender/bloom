@@ -19,10 +19,10 @@ export function matrixOf(o, out = new T.Matrix4()) { at.position.set(...o.at); a
 export function sew(foundry, o, how) {
   const [form, layersOf, grainOf] = pieces[o.name], parts = Object.keys(layersOf).map(l => [+l, foundry.get(form, +l, o.size)]).filter(([, m]) => m).map(([l, m]) => { const from = m[how] ?? m.index, name = new Int32Array(m.position.length / 3).fill(-1), used = [], index = new Uint32Array(from.length); for (let i = 0; i < from.length; i++) { const v = from[i]; if (name[v] < 0) { name[v] = used.length; used.push(v) } index[i] = name[v] } return [l, m, index, used] }); if (!parts.length) return null
   const n = parts.reduce((a, p) => a + p[3].length, 0), k = parts.reduce((a, p) => a + p[2].length, 0), position = new Float32Array(n * 3), normal = new Int8Array(n * 4), wear = new Uint8Array(n * 4), index = new (n < 65536 ? Uint16Array : Uint32Array)(k); let v = 0, i = 0
-  for (const [layer, m, list, used] of parts) { for (const u of used) { const x = m.position[u * 3], y = m.position[u * 3 + 1], z = m.position[u * 3 + 2]; position[v * 3] = x; position[v * 3 + 1] = y; position[v * 3 + 2] = z; for (let c = 0; c < 4; c++) normal[v * 4 + c] = m.normal[u * 4 + c]; wear[v * 4] = m.wear[u * 2]; wear[v * 4 + 1] = m.wear[u * 2 + 1]; wear[v * 4 + 2] = layer; wear[v * 4 + 3] = layer === 2 ? 255 * (grainOf ? grainOf(x, y, z, o.size) : .5) : 0; v++ } const at = v - used.length; for (let j = 0; j < list.length; j++) index[i + j] = list[j] + at; i += list.length }
+  for (const [layer, m, list, used] of parts) { for (const u of used) { const x = m.position[u * 3], y = m.position[u * 3 + 1], z = m.position[u * 3 + 2]; position[v * 3] = x; position[v * 3 + 1] = o.flat ? Math.max(0, y) : y; position[v * 3 + 2] = z; for (let c = 0; c < 4; c++) normal[v * 4 + c] = m.normal[u * 4 + c]; wear[v * 4] = m.wear[u * 2]; wear[v * 4 + 1] = m.wear[u * 2 + 1]; wear[v * 4 + 2] = layer; wear[v * 4 + 3] = layer === 2 ? 255 * (grainOf ? grainOf(x, y, z, o.size) : .5) : 0; v++ } const at = v - used.length; for (let j = 0; j < list.length; j++) index[i + j] = list[j] + at; i += list.length }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(position, 3)); g.setAttribute('normal', new T.BufferAttribute(normal, 4, true)); g.setAttribute('wear', new T.BufferAttribute(wear, 4, true)); g.setIndex(new T.BufferAttribute(index, 1)); return g
 }
-const grades = ['index', 'lean', 'far']
+const keyOf = o => nameOf(o) + (o.flat ? ' flat ' : ' '), grades = ['index', 'lean', 'far']
 export function createWorld(ctx) {
   const { scene, renderer, foundry, camera } = ctx, root = new T.Group(), kit = sculpted(); scene.add(root)
   const land = groundMaterial(), floor = new T.Mesh(floorMesh(), land), rock = new T.Mesh(rockMesh(), land); for (const m of [floor, rock]) { m.receiveShadow = true; m.castShadow = m === rock; m.frustumCulled = false; root.add(m) } floor.name = 'floor'; rock.name = 'rock'
@@ -30,10 +30,10 @@ export function createWorld(ctx) {
   // One pack of castings, laid out.
   function lay(list, name) {
     const shapes = new Map(); let vs = 0, is = 0
-    for (const o of list) for (const how of grades) { const id = nameOf(o) + how; if (shapes.has(id)) continue; const g = sew(foundry, o, how); shapes.set(id, { g }); if (g) { vs += g.attributes.position.count; is += g.index.count } }
+    for (const o of list) for (const how of grades) { const id = keyOf(o) + how; if (shapes.has(id)) continue; const g = sew(foundry, o, how); shapes.set(id, { g }); if (g) { vs += g.attributes.position.count; is += g.index.count } }
     if (!vs) return null; const b = new T.BatchedMesh(list.length, vs, is, kit); b.name = name; b.castShadow = b.receiveShadow = true; b.sortObjects = true
     for (const s of shapes.values()) if (s.g) { s.id = b.addGeometry(s.g); s.g.dispose() }
-    const kept = []; for (const o of list) { const ids = grades.map(how => shapes.get(nameOf(o) + how).id); if (ids[0] === undefined) continue; const id = b.addInstance(ids[0]); b.setMatrixAt(id, matrixOf(o)); hue.set(o.tint); b.setColorAt(id, tone.set(hue.r, hue.g, hue.b, o.code)); const x = o.at[0], y = o.at[1], z = o.at[2]; kept.push({ o, id, ids, now: 0, x, y, z }); if (o.id) bits[o.id] = { batch: b, id, o } }
+    const kept = []; for (const o of list) { const ids = grades.map(how => shapes.get(keyOf(o) + how).id); if (ids[0] === undefined) continue; const id = b.addInstance(ids[0]); b.setMatrixAt(id, matrixOf(o)); hue.set(o.tint); b.setColorAt(id, tone.set(hue.r, hue.g, hue.b, o.code)); const x = o.at[0], y = o.at[1], z = o.at[2]; kept.push({ o, id, ids, now: 0, x, y, z }); if (o.id) bits[o.id] = { batch: b, id, o } }
     b.computeBoundingSphere(); b.computeBoundingBox(); root.add(b); batches.push({ b, kept, turn: 0 }); return b
   }
   const own = packs.map(p => layout.filter(o => o.pack === p && !o.id)), first = ['yard'], later = packs.filter(p => p !== 'yard')

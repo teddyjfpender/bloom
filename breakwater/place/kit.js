@@ -4,7 +4,7 @@
 // are in blood/forge/{place,walls,works,props}.blood.
 import { lamps } from './lamps.js'
 import { rise } from './land.js'
-import { blocks, edges, floorAt, floors, heightAt, map, shutters } from '../data/map.js'
+import { edges, floorAt, floors, heightAt, map, shutters, stands } from '../data/map.js'
 // Which stone and which timber a piece is made of; see surface.js.
 export const stone = { concrete: 0, lime: 1, brick: 2, plaster: 3, ice: 4 }, wood = { tar: 0, grey: 1, paint: 2, oiled: 3 }
 export const codeOf = ({ lamp = 0, stone: s = 0, wood: w = 0 }) => lamp + 32 * s + 256 * w
@@ -23,12 +23,13 @@ export const pieces = {
   fitting: [156, { 1: .012, 3: .008, 5: .014 }], pipes: [157, { 1: .018, 3: .013 }], steps: [158, { 3: .013 }], shelf: [159, { 2: .016, 1: .015, 3: .009, 4: .009, 7: .014 }, (x) => Math.abs(x) > .6 ? .5 : 0]
 }
 const list = [], goes = [], unit = [1, 1, 1]
+// flat: over an opening, so what it was sculpted with below its foot is pressed flat.
 // size: the numbers the sculptor is given. s: a stretch. lamp: which light shines through its glass.
-export function put(name, x, y, z, { yaw = 0, pitch = 0, roll = 0, s = unit, size = [0, 0, 0], tint = 0x808080, pack = 'yard', far = 1, id, ...finish } = {}) {
-  const o = { name, form: pieces[name][0], at: [x, y, z], turn: [pitch, yaw, roll], s: typeof s === 'number' ? [s, s, s] : s, size, tint, code: codeOf(finish), pack, far }; if (id) { o.id = id; goes.push(o) } else list.push(o); return o
+export function put(name, x, y, z, { yaw = 0, pitch = 0, roll = 0, s = unit, size = [0, 0, 0], tint = 0x808080, pack = 'yard', far = 1, id, flat, ...finish } = {}) {
+  const o = { name, form: pieces[name][0], at: [x, y, z], turn: [pitch, yaw, roll], s: typeof s === 'number' ? [s, s, s] : s, size, tint, code: codeOf(finish), pack, far }; if (flat) o.flat = true; if (id) { o.id = id; goes.push(o) } else list.push(o); return o
 }
 let n = 7; const dice = () => (n = n * 16807 % 2147483647) / 2147483647, pick = l => l[Math.floor(dice() * l.length)], span = (a, b) => a + (b - a) * dice()
-export const at = id => blocks.find(k => k.id === id), mid = k => [(k.box[0] + k.box[2]) / 2, (k.box[1] + k.box[3]) / 2]
+export const at = id => stands.find(k => k.id === id), mid = k => [(k.box[0] + k.box[2]) / 2, (k.box[1] + k.box[3]) / 2]
 const packOf = { yard: 'yard', boathouse: 'west', mess: 'north', generator: 'north', terrace: 'east', court: 'east', cellar: 'south', mole: 'south', reef: 'west', netSteps: 'yard', hallPassage: 'yard', bunkSteps: 'west', pipeRun: 'north', courtSteps: 'yard', cellarRamp: 'yard', aerialStairs: 'north', terraceSteps: 'east', iceStairs: 'east', moleStairs: 'south', seaGate: 'yard', slip: 'west', wreckRamp: 'west' }
 // What each room's walls are built of, and the height that piece was sculpted at.
 const styles = { yard: ['concrete', 3.6], courtSteps: ['concrete', 3.6], seaGate: ['concrete', 3.6], terraceSteps: ['concrete', 3.6], aerialStairs: ['hall', 5.5], pipeRun: ['hall', 3.3], hallPassage: ['hall', 3.3], generator: ['hall', 5.5], boathouse: ['timber', 5], netSteps: ['timber', 5], bunkSteps: ['timber', 5], mess: ['plaster', 3.4], terrace: ['parapet', 1.1], court: ['parapet', 1.1], mole: ['parapet', 1.1], cellar: ['cellar', 3], cellarRamp: ['cellar', 3], iceStairs: ['cellar', 3], moleStairs: ['cellar', 3] }
@@ -41,14 +42,14 @@ edges.forEach((e, i) => {
   const f = floors[e.floor], style = styles[f.id], [x0, z0, x1, z1] = e.box, yaw = Math.atan2(e.nx, e.nz), along = e.nx ? [z0, z1] : [x0, x1], line = e.nx ? x0 : z0, spot = (m, off = 0) => e.nx ? [line + e.nx * off, m] : [m, line + e.nz * off], pack = packOf[f.id]
   if (e.door) { // The leaf, and wall over it where the wall goes higher.
     const wide = along[1] - along[0], [x, z] = spot((along[0] + along[1]) / 2, -.12); if (f.door) put('door', x, e.base, z, { yaw, size: [+wide.toFixed(2), 2.98, 0], tint: paint[['ochre', 'green', 'blue'][e.door % 3]], id: 'door' + i, pack })
-    if (style && f.wall > 3.3) { const [name, tall] = style, own = finishes[f.id] ?? {}, many = Math.round(wide / 2); for (let k = 0; k < many; k++) { const [x, z] = spot(along[0] + wide * (k + .5) / many); put(name, x, e.base + 2.98, z, { yaw, size: [2, .75, 0], s: [wide / many / 2, (f.wall - 2.98) / .75, 1], pack, ...own }) } } return }
+    if (style && f.wall > 3.3) { const [name, tall] = style, own = finishes[f.id] ?? {}, many = Math.round(wide / 2); for (let k = 0; k < many; k++) { const [x, z] = spot(along[0] + wide * (k + .5) / many); put(name, x, e.base + 2.98, z, { flat: true, yaw, size: [2, .75, 0], s: [wide / many / 2, (f.wall - 2.98) / .75, 1], pack, ...own }) } } return }
   if (!style) { // The reef and the slip are walled by the rock itself.
     const long = along[1] - along[0], many = Math.max(1, Math.round(long / 1.35)); for (let i = 0; i < many; i++) { const [x, z] = spot(along[0] + long * (i + .5) / many, -.72), tall = e.top - e.base; put('crag', x, Math.min(heightAt(...spot(along[0] + long * (i + .5) / many, .02)), e.base + 9) - .25, z, { yaw: Math.floor(dice() * 6) * Math.PI / 3, size: [.95, 1.75, i % 3], s: [1, span(.92, 1.12) * tall / 1.6, 1], pack, far: 1 }) } return }
   const [name, tall] = style, own = finishes[f.id] ?? {}, high = e.top - e.base
   const run = (from, to, y, h) => { const long = to - from; if (long < .05) return; const many = Math.max(1, Math.round(long / 2)); for (let i = 0; i < many; i++) { const [x, z] = spot(from + long * (i + .5) / many); put(name, x, y, z, { yaw, size: [2, h, Math.floor(dice() * 3)], s: [long / many / 2, 1, 1], pack, ...own }) } }
   const sized = (from, to, y, h, cast) => { const at = list.length; run(from, to, y, cast); for (const o of list.slice(at)) o.s = [o.s[0], h / cast, o.s[2]] }
   let from = along[0]; for (const p of panes.filter(p => p.e === e).sort((a, b) => e.nx ? a.z - b.z : a.x - b.x)) { const m = e.nx ? p.z : p.x, [x, z] = spot(m); sized(from, m - .62, e.base, high, tall)
-    put(name, x, p.h, z, { yaw, size: [1.24, .75, 0], pack, ...own }); put(name, x, p.h + 2.1, z, { yaw, size: [1.24, 1.5, 0], s: [1, (e.top - p.h - 2.1) / 1.5, 1], pack, ...own }); put('window', x, p.h, z, { yaw, pack, wood: wood.grey }); from = m + .62 }
+    put(name, x, p.h, z, { yaw, size: [1.24, .75, 0], pack, ...own }); put(name, x, p.h + 2.1, z, { flat: true, yaw, size: [1.24, 1.5, 0], s: [1, (e.top - p.h - 2.1) / 1.5, 1], pack, ...own }); put('window', x, p.h, z, { yaw, pack, wood: wood.grey }); from = m + .62 }
   sized(from, along[1], e.base, high, tall)
   if (name === 'concrete' && high > 3.3) for (let m = along[0] + 2; m < along[1] - 1; m += 4) { const [x, z] = spot(m); if (panes.some(p => p.e === e && Math.abs((e.nx ? p.z : p.x) - m) < 1.2)) continue; put('pier', x, e.base, z, { yaw, size: [0, 3.6, 0], pack }) }
 })
@@ -108,7 +109,7 @@ cask(-9.6, 15.9, 1); cask(-9.55, 16.55, 1, 1); cask(-8.95, 16.6, 0, .4); cask(9.
 // Boathouse.
 wall('net', -20.5, 1.1, { up: .5 }); wall('net', -26.6, 14.9, { up: .4 }); wall('anchor', -28.6, 14.8, { off: .30 }); wall('ringbuoy', -29.9, 10.9, { up: 2, tint: 0x9c3d22 }); wall('ringbuoy', -29.9, 5.0, { up: 2, tint: 0x9c3d22 }); wall('shelf', -18.6, 14.9, { tint: 0x7a6a48, wood: wood.oiled }); cask(-29.55, 3.6, 0); cask(-29.55, 4.35, 0, 1); cask(-14.5, 1.5, 2, .05); cask(-14.5, 1.5, 2, -.12, { up: .59 }); cask(-15.4, 1.45, 3); cask(-14.4, 10.4, 1); cask(-14.4, 11.1, 1, 1); set('coil', -18.9, 11.6, 1, { tint: 0x7f6a42 }); set('coil', -29.4, 9.4, 1, { tint: 0x7f6a42 }); wall('bench', -28.0, 1.1, { wood: wood.oiled, size: [1, 0, 0] })
 // Mess: five beds, one stripped; six hooks and five coats.
-for (const x of [-16.0, -21.6, -24.0]) wall('bunk', x, -8.1, { tint: 0x5b5e52, wood: wood.oiled }); wall('bunk', -14.1, -18.0, { tint: 0x5b5e52, wood: wood.oiled }); wall('coats', -23.5 + .2, -19.9, { off: .05, dx: 0, tint: 0x7d6a2c, wood: wood.oiled }); wall('shelf', -26.4, -19.9, { tint: 0x7a6a48, wood: wood.oiled }); wall('shelf', -29.9, -15.6, { tint: 0x7a6a48, wood: wood.oiled }); wall('shelf', -14.1, -11.4 + .3, { size: [1, 0, 0], tint: paint.green }); wall('shelf', -14.1, -9.6, { size: [2, 0, 0], tint: 0x9b8f70, wood: wood.oiled }); cask(-29.5, -9.0, 0); cask(-20.8, -19.5, 2, .1)
+for (const x of [-16.0, -21.4, -27.6]) wall('bunk', x, -8.1, { tint: 0x5b5e52, wood: wood.oiled }); wall('bunk', -14.1, -18.0, { tint: 0x5b5e52, wood: wood.oiled }); wall('coats', -23.5 + .2, -19.9, { off: .05, dx: 0, tint: 0x7d6a2c, wood: wood.oiled }); wall('shelf', -26.4, -19.9, { tint: 0x7a6a48, wood: wood.oiled }); wall('shelf', -29.9, -15.6, { tint: 0x7a6a48, wood: wood.oiled }); wall('shelf', -14.1, -11.4 + .3, { size: [1, 0, 0], tint: paint.green }); wall('shelf', -14.1, -9.6, { size: [2, 0, 0], tint: 0x9b8f70, wood: wood.oiled }); cask(-29.5, -9.0, 0); cask(-20.8, -19.5, 2, .1)
 // Hall.
 wall('pipes', -7.9, -10.2, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', 7.9, -11.2, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', -4.4, -20.9, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', 4.4, -20.9, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('shelf', -7.9, -17.6, { size: [1, 0, 0], tint: paint.green }); wall('shelf', 7.9, -11.6, { tint: 0x7a6a48, wood: wood.oiled }); cask(7.6, -7.45, 1); cask(-3.4, -20.5, 1); cask(-7.55, -7.5, 1, 2)
 // Terrace, court, cellar and mole.

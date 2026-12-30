@@ -248,8 +248,8 @@ pub fn ground_under(p: DeadPack, x: f32, z: f32, y: f32) -> f32 {
     if h < -40.0 { return h }
     for i in 0..p.blocks_n {
         let b = p.blocks[i]
-        if x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1 { continue }
-        if b.round > 0 && hyp2(x-0.5*(b.x0+b.x1),z-0.5*(b.z0+b.z1)) > 0.5*(b.x1-b.x0) { continue }
+        if x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1 || b.part > 1 { continue }
+        if b.round == 1 && hyp2(x-0.5*(b.x0+b.x1),z-0.5*(b.z0+b.z1)) > 0.5*(b.x1-b.x0) { continue }
         if y > b.top-0.35 { h = std.f32.max(h,b.top) } else if y > b.base { return WALL }
     }
     h

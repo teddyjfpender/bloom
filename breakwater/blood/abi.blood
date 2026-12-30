@@ -290,6 +290,7 @@ pub struct Block {
     base: f32
     top: f32
     round: u32
+    part: u32
 }
 
 @repr(C)
@@ -462,7 +463,7 @@ pub struct Deck {
     start: [f32; 3]
     floors: [Floor; 32]
     walls: [Wall; 160]
-    blocks: [Block; 48]
+    blocks: [Block; 192]
     spots: [Spot; 96]
     links: [Link; 16]
     guns: [Gun; 16]
@@ -485,7 +486,7 @@ pub struct DeadPack {
     floors_n: u32
     blocks_n: u32
     floors: [Floor; 32]
-    blocks: [Block; 48]
+    blocks: [Block; 192]
     first: [u32; 8]
     many: [u32; 8]
     gore_n: u32

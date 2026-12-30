@@ -1,5 +1,6 @@
 // The place, in metres: +x is east, +z is south. This is the only copy the game
 // reads. The rules, the wayfinding, the blockout and the tests all use it.
+import { solids } from './solids.js'
 export const map = {
  cell: 0.5, x: [-36, 36], z: [-24, 34], start: [-8, 5.4, -1.571],
  tide: { ebb: -2.4, half: -1.6, flood: -0.8, surge: -0.4 },
@@ -123,7 +124,10 @@ export const wallsOf = (list = floors) => {
   return out
 }
 export const edges = wallsOf()
-export const blocks = map.blocks.map(b => { const box = b.box ?? [b.disc[0] - b.disc[2], b.disc[1] - b.disc[2], b.disc[0] + b.disc[2], b.disc[1] + b.disc[2]], base = heightAt((box[0] + box[2]) / 2, (box[1] + box[3]) / 2); return { id: b.id, box, base, top: base + b.h, round: b.disc ? 1 : 0 } })
+// Where the big things are put. What of them is solid is worked out from their
+// shapes, with everything else that stands about, by tools/solids.mjs.
+export const stands = map.blocks.map(b => { const box = b.box ?? [b.disc[0] - b.disc[2], b.disc[1] - b.disc[2], b.disc[0] + b.disc[2], b.disc[1] + b.disc[2]], base = heightAt((box[0] + box[2]) / 2, (box[1] + box[3]) / 2); return { id: b.id, box, base, top: base + b.h, round: b.disc ? 1 : 0 } })
+export const blocks = solids
 
 // Ways in first, in the order of map.spawns, so a spot's number is its place in that list.
 export const spots = [...map.spawns.map((s, i) => ({ name: s.id, kind: kinds[s.kind], id: i, at: s.at, price: 0 })),

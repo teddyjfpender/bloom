@@ -60,10 +60,11 @@ pub fn nav_boot(mut w: Watch) {
             if a.door > 0 { continue }
             d = std.f32.min(d,hyp2(x-std.f32.clamp(x,a.x0,a.x1),z-std.f32.clamp(z,a.z0,a.z1)))
         }
-        let low = low_block(w,x,z)
+        // A hand's width more than its foot, so that they go round a cask sooner than over it.
+        let low = low_near(w,x,z,0.22)
         for k in 0..w.deck.blocks_n {
             let b = w.deck.blocks[k]
-            if b.top-b.base <= MANTLE { continue }
+            if b.top-b.base <= MANTLE || b.part == 2 || !block_near(b,x,z,4.0) { continue }
             let (gap,_,_) = block_gap(b,x,z)
             d = std.f32.min(d,gap)
         }

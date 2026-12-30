@@ -37,8 +37,10 @@ export function rockMesh() {
   for (const z of zs) for (const x of xs) { const near = Math.max(0, Math.abs(x - 1) - 40, Math.abs(z - 6) - 33), h = Math.max(inside(x, z) ? heightAt(x, z) - .35 : rise(x, z), outcrop(x, z)); pos.push(x, near > 30 ? SEA - 6 : h, z); zone.push(8) }
   for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, q = [a, a + 1, a + nx, a + nx + 1]; if (q.every(k => pos[k * 3 + 1] < SEA + .2) || q.every(k => inside(pos[k * 3], pos[k * 3 + 2]))) continue; idx.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1) }
   // Over the cellar and the ways into it the rock closes again.
-  for (const [x0, z0, x1, z1, y] of [[9.7, 13.0, 31.2, 23.7, 2.15], [22.2, 23.2, 27.3, 26.7, 3.45]]) { const step = .5, w = Math.round((x1 - x0) / step), d = Math.round((z1 - z0) / step), at = pos.length / 3
-    for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) { const x = mixed(x0, x1, i / w), z = mixed(z0, z1, j / d), rim = Math.min(x - x0, x1 - x, z - z0, z1 - z), high = x < 14.4 && z < 17.6 ? 3.3 : y, open = x > 20.6 && x < 24.9 && z < 13.55; pos.push(x, open ? y - 1.6 : rim < .05 ? high - 2.6 : high + .55 * ease(0, 2.6, rim) + .5 * rough(x, z) * ease(.2, 2, rim), z); zone.push(8) }
+  // Never lower than the ceilings under it, or it hangs in the doorways like a curtain.
+  const lid = (x, z) => { let y = -9; for (const f of ground) { const [a, b, c, d] = f.box; if (x < a - .6 || x > c + .6 || z < b - .6 || z > d + .6) continue; y = Math.max(y, heightAt(Math.min(c, Math.max(a, x)), Math.min(d, Math.max(b, z))) + (f.roof || 2.9) + .06) } return y }
+  for (const [x0, z0, x1, z1, y] of [[10.45, 13.5, 31.2, 23.7, 2.15], [22.2, 23.2, 27.3, 26.7, 3.45]]) { const step = .5, w = Math.round((x1 - x0) / step), d = Math.round((z1 - z0) / step), at = pos.length / 3
+    for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) { const x = mixed(x0, x1, i / w), z = mixed(z0, z1, j / d), rim = Math.min(x - x0, x1 - x, z - z0, z1 - z), high = x < 14.4 && z < 17.6 ? 3.3 : y; pos.push(x, Math.max(lid(x, z), rim < .05 ? high - 2.6 : high + .55 * ease(0, 2.6, rim) + .5 * rough(x, z) * ease(.2, 2, rim)), z); zone.push(8) }
     for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) { const a = at + j * (w + 1) + i; idx.push(a, a + w + 1, a + 1, a + 1, a + w + 1, a + w + 2) } }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('zone', new T.Float32BufferAttribute(zone, 1)); g.setIndex(idx); g.computeVertexNormals(); return g
 }

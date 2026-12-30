@@ -531,8 +531,8 @@ Floor (12 words)
   x0:f@0 z0:f@1 x1:f@2 z1:f@3 h0:f@4 h1:f@5 axis:u@6 door:u@7 zone:u@8 roof:f@9 hole:f@10 reach:f@11
 Wall (10 words)
   x0:f@0 z0:f@1 x1:f@2 z1:f@3 base:f@4 top:f@5 door:u@6 floor:u@7 nx:f@8 nz:f@9
-Block (7 words)
-  x0:f@0 z0:f@1 x1:f@2 z1:f@3 base:f@4 top:f@5 round:u@6
+Block (8 words)
+  x0:f@0 z0:f@1 x1:f@2 z1:f@3 base:f@4 top:f@5 round:u@6 part:u@7
 Spot (6 words)
   kind:u@0 id:u@1 x:f@2 z:f@3 zone:u@4 price:u@5
 Link (6 words)
@@ -566,7 +566,7 @@ State (6262 words)
   @3127 world: World
   @3189 event_count: u32
   @3190 events: [Event; 256]
-Deck (3921 words)
+Deck (5121 words)
   @0 seed: u32
   @1 floors_n: u32
   @2 walls_n: u32
@@ -577,15 +577,15 @@ Deck (3921 words)
   @10 start: [f32; 3]
   @13 floors: [Floor; 32]
   @397 walls: [Wall; 160]
-  @1997 blocks: [Block; 48]
-  @2333 spots: [Spot; 96]
-  @2909 links: [Link; 16]
-  @3005 guns: [Gun; 16]
-  @3293 kin: [Kin; 8]
-  @3389 tally: [Tally; 32]
-  @3901 doors: [u32; 12]
-  @3913 inks: [u32; 8]
-DeadPack (30380 words)
+  @1997 blocks: [Block; 192]
+  @3533 spots: [Spot; 96]
+  @4109 links: [Link; 16]
+  @4205 guns: [Gun; 16]
+  @4493 kin: [Kin; 8]
+  @4589 tally: [Tally; 32]
+  @5101 doors: [u32; 12]
+  @5113 inks: [u32; 8]
+DeadPack (31580 words)
   @0 count: u32
   @1 dt: f32
   @2 water: f32
@@ -597,13 +597,13 @@ DeadPack (30380 words)
   @2057 floors_n: u32
   @2058 blocks_n: u32
   @2059 floors: [Floor; 32]
-  @2443 blocks: [Block; 48]
-  @2779 first: [u32; 8]
-  @2787 many: [u32; 8]
-  @2795 gore_n: u32
-  @2796 gore: [Gore; 64]
-  @3564 marks: [Mark; 32]
-  @3884 rows: [f32; 26496]
+  @2443 blocks: [Block; 192]
+  @3979 first: [u32; 8]
+  @3987 many: [u32; 8]
+  @3995 gore_n: u32
+  @3996 gore: [Gore; 64]
+  @4764 marks: [Mark; 32]
+  @5084 rows: [f32; 26496]
 HandsPack (1529 words)
   @0 dt: f32
   @1 third: u32

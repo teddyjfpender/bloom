@@ -5,7 +5,9 @@
 namespace breakwater
 @repr(C)
 @derive(Copy)
-pub struct TrapsMind { was: [u32; 6], beat: [f32; 6], x: f32, z: f32, struck: [u32; 4] }
+pub struct TrapsMind { was: [u32; 6], beat: [f32; 6], x: f32, z: f32, struck: [u32; 4]
+    /// How far down its run the lifeboat's hull now is, as the blocks have it.
+    ran: f32 }
 const TRAP_RUN: f32 = 30.0
 const TRAP_REST: f32 = 45.0
 
@@ -170,6 +172,16 @@ pub fn traps_step(mut w: Watch) {
             w.s.world.trap_t[i] = 0.0
         }
         w.traps.was[i] = w.s.world.trap[i]
+    }
+    // The hull is as solid on the slip as in its cradle.
+    let out = if w.s.world.trap[2] == 1 { boat_run(TRAP_RUN-w.s.world.trap_t[2]) } else { 0.0f32 }
+    if out != w.traps.ran {
+        for i in 0..w.deck.blocks_n {
+            if w.deck.blocks[i].part != 1 { continue }
+            w.deck.blocks[i].z0 += out-w.traps.ran
+            w.deck.blocks[i].z1 += out-w.traps.ran
+        }
+        w.traps.ran = out
     }
     // The jib goes where it is asked when nobody is swinging it.
     if w.s.world.trap[4] != 1 {
