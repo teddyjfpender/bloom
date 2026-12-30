@@ -1,27 +1,41 @@
-// Where the camera can hang without entering stone or losing the fighter. Pure
-// sums on the plan in afterglow/maps.js, so it costs almost nothing a frame and
-// tests can walk it everywhere without a screen.
+// The camera in play: where it may hang, where it would see best a moment from
+// now, and how it gets there. Pure sums on the plan in afterglow/maps.js, so it
+// costs little and tests can walk it everywhere without a screen.
 //
 //   const lookout = createLookout(map)
 //   lookout.cast(state, from, way, far)   metres along unit `way` before stone, or far
-//   lookout.seat(state, { body, pivot, eye, dt, snap })
+//   lookout.ride(state, { play, view, tall, run, aspect, dt, snap, still })
 //
-// state is createArena().state: what stands now. body is the fighter's [x, z],
-// pivot what the camera looks at, eye where it would like to be, both [x, y, z].
-// seat answers { pivot, eye, look, posts }: look is what to aim at, which differs
-// from the pivot only when there is no room behind and the camera has to climb.
-// posts are the pillars, [x, z, k], where k is how much of one to thin away: a
-// lone pillar never stops the camera or pushes it in, it stands aside instead.
-// lens is the radius of the ball the camera must fit in.
-const CLOSING = 10, RUSH = 34, lens = .30, roomy = 1.9, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), always = 99
+// state is createArena().state: what stands now. play is createPlay().state and
+// view the player's own { azimuth, elevation, distance, shoulder, calm }. ride
+// answers { eye, look, close, fov, posts, sides, hidden }: where to stand, what to
+// aim at, how far into an execution it is, how much wider to open the view, how
+// much of each pillar and each great block to thin away, and which attackers the
+// suit still covers.
+//
+// It works in three steps. A planner tries several hundred places in turn, a few
+// each frame, where the fighter will be in a moment: round to either side, higher,
+// nearer, further, over the other shoulder. It marks each for stone, for attackers
+// the suit would hide or the edge would cut off, and for straying from the view
+// the player chose. Then critically damped springs carry the camera to the best,
+// so it never overshoots. Last, no frame may move it faster than LIMIT, whatever
+// the plan says. It never has to leap out of a block: a block that would fill the
+// picture thins away down to its foot instead, and the camera passes through.
+//
+// The player's own turn is added untouched. While a thumb turns the view the
+// camera's own swing may help a little or give back under half of it, no more, so the
+// picture always turns the way the thumb does.
+import { heavy, kinds } from './foes.js'
+const rad = Math.PI / 180, lens = .30, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), always = 99
 // How tall each thing stands, in metres, as sculpted in design/forge/land.blood.
 export const tall = { tomb: 1.45, altar: 1.9, foot: .85, keystone: 1.5, drum: 1.55, screen: 2.2, rim: 2.1 }
 export const brazier = 5.2
 export function createLookout(map) {
   const [half, near, far] = map.hall, props = map.props ?? [], shut = new Set(props.filter(p => p.kind === 'screens').flatMap(p => p.walls))
+  const blocks = (map.walls ?? []).filter((_, i) => !shut.has(i))
   // The outer wall and the yard beyond it. Nothing past the bounds is the
   // camera's business: the aisles stand there.
-  const rim = [[-half - 1.5, (near + far) / 2, .65, (far - near) / 2 + 2, 0, tall.rim], [half + 1.5, (near + far) / 2, .65, (far - near) / 2 + 2, 0, tall.rim], [0, near - 1.5, half + 2, .65, 0, tall.rim], [0, far + 1.5, half + 2, .65, 0, tall.rim]], bounds = [half + 4.4, near - 5, far + 5]
+  const rim = [[-half - 1.5, (near + far) / 2, .65, (far - near) / 2 + 2, 0, tall.rim], [half + 1.5, (near + far) / 2, .65, (far - near) / 2 + 2, 0, tall.rim], [0, near - 1.5, half + 2, .65, 0, tall.rim], [0, far + 1.5, half + 2, .65, 0, tall.rim]], bounds = [half + 5, near - 5.5, far + 5.5]
   // Hung out of reach: braziers on the walls and the bell in its niche. The last
   // number is how high their undersides are.
   const hung = [...(map.braziers ?? []).filter(([x]) => Math.abs(x) > 1).map(([x, z]) => [x + (x < 0 ? .62 : -.62), z, .55, brazier + .9, false, brazier - 1]), ...props.filter(p => p.kind === 'bell').map(p => [p.x, p.z - .68, 1, 4.7, false, 2.5])]
@@ -54,59 +68,163 @@ export function createLookout(map) {
   const list = v => Array.isArray(v) ? v : [v.x, v.y, v.z]
   // shafts: whether lone pillars stop the line.
   function cast(state, o, way, far, pad = lens, shafts = true) { lay(state); return meet(list(o), list(way), far, pad, shafts) }
-  // How far a point stands from the nearest wall tall enough to fill the picture.
-  function gap(x, y, z) { let g = roomy; for (const [a, b, w, d, yaw, top] of boxes) { if (top < y) continue; const c = Math.cos(yaw), e = Math.sin(yaw), u = Math.abs(c * (x - a) - e * (z - b)) - w, v = Math.abs(e * (x - a) + c * (z - b)) - d; g = Math.min(g, Math.hypot(Math.max(0, u), Math.max(0, v))) } return g }
+  const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k) }, degrees = a => a - 360 * Math.round(a / 360)
+  // How far a point on the plan stands from a box, less than nothing inside it.
+  function gap([x, z, w, d, yaw], px, pz) { const c = Math.cos(yaw), e = Math.sin(yaw), u = Math.abs(c * (px - x) - e * (pz - z)) - w, v = Math.abs(e * (px - x) + c * (pz - z)) - d; return u > 0 || v > 0 ? Math.hypot(Math.max(0, u), Math.max(0, v)) : Math.max(u, v) }
   // Pillars in front of the fighter, or so near the lens that they would fill a
   // side of the picture. It follows from where things stand, so it cannot pop.
-  const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k) }, posts = props.filter(p => p.kind === 'pillar').map(p => [p.x, p.z, 0])
-  function part([ex, , ez], bx, bz, ease) {
+  const posts = props.filter(p => p.kind === 'pillar').map(p => [p.x, p.z, 0]), sides = blocks.map(() => 0)
+  function part(ex, ez, bx, bz, ease) {
     const dx = bx - ex, dz = bz - ez, l = Math.hypot(dx, dz) || 1
     for (const o of posts) { let k = 0; if (discs.some(s => s[4] && s[0] === o[0] && s[1] === o[1])) { const x = o[0] - ex, z = o[1] - ez, along = (x * dx + z * dz) / l, off = Math.abs(x * dz - z * dx) / l; k = Math.max(smooth(1.9, 1.2, off), smooth(4.4, 3.1, Math.hypot(x, z))) * smooth(l + .5, l - .4, along) } o[2] += (k - o[2]) * ease }
-    return posts
   }
-  // The camera's own memory: how much of its reach it is using.
-  let reach = 1, side = 1, chosen = 1, was = null, pace = [0, 0], faced = 0, swing = 0
-  function seat(state, { body: [bx, bz], pivot, eye, dt = 1 / 60, snap = false }) {
-    lay(state); const ease = rate => snap ? 1 : 1 - Math.exp(-dt * rate), back = eye.map((v, i) => v - pivot[i])
-    // How far back from a point the walls and the bounds let it go, lone pillars aside.
-    const long = Math.hypot(...back) || 1, way = back.map(v => v / long), level = Math.hypot(way[0], way[2])
-    const behind = (p, way_ = way) => { let d = meet(p, way_, long, lens, false); for (let i = 0; i < 3; i++) { const o = p[i], v = way_[i], [lo, hi] = i ? i === 1 ? [.2, 99] : [bounds[1], bounds[2]] : [-bounds[0], bounds[0]]; if (v > 1e-6) d = Math.min(d, (hi - o) / v); if (v < -1e-6) d = Math.min(d, (lo - o) / v) } return Math.max(0, d) }
-    // First out to the shoulder, which may be up against a wall. Where that side
-    // has no room behind it either, or a wall would fill that side of the picture,
-    // the camera comes in over the head instead.
-    const out = [pivot[0] - bx, pivot[2] - bz], wide = Math.hypot(...out), over = k => [bx + out[0] * k, pivot[1], bz + out[1] * k], room = wide > 1e-4 ? Math.min(1, meet(over(0), [out[0] / wide, 0, out[1] / wide], wide, lens) / wide) : 1
-    let most = -1, pick = 1; for (const k of [1, .8, .6, .4, .2, 0]) { const q = over(room * k), d = behind(q), e = q.map((v, i) => v + way[i] * Math.min(d, long)), worth = Math.min(d * level, 3.2) + 2.6 * Math.min(gap(...e), gap(...q.map((v, i) => (v + e[i]) / 2))) + .5 * k + (k === chosen ? .15 : 0); if (worth > most + 1e-6) { most = worth; pick = k } }
-    chosen = pick; const lean = room * pick
-    side += (lean - side) * ease(lean < side ? 12 : 4); side = Math.min(side, room)
-    // Where the shoulder grazes a corner, slide it in just far enough at once: a
-    // hand's width sideways is far less of a jolt than losing the whole distance.
-    const from = side, free = behind(over(lean)); for (let i = 1; i <= 10 && behind(over(side)) < free - .6; i++) side = from + (lean - from) * i / 10
-    const p = over(side), hard = behind(p)
-    // The fighter stands beside that line, so ask that it is seen as well.
-    const seen = r => { const to = p.map((v, i) => v + way[i] * r - [bx, p[1] - .5, bz][i]), l = Math.hypot(...to) || 1; return meet([bx, p[1] - .5, bz], to.map(v => v / l), l, .06, false) >= l - 1e-6 }
-    const open = r => { for (let i = 0; i < 14 && !seen(r); i++) r *= .8; return r }
-    let want = open(hard) / long
-    // Look half a second ahead along the way the fighter is going and the way
-    // the view is turning, so the camera is already coming in when a corner cuts
-    // across behind it. It starts just early enough to come in at a steady pace.
-    const facing = Math.atan2(way[0], way[2]); if (snap || !was) { pace = [0, 0]; swing = 0 } else { const by = Math.atan2(Math.sin(facing - faced), Math.cos(facing - faced)); swing += (clamp(by / dt, -8, 8) - swing) * (1 - Math.exp(-dt * 18)); const k = 1 - Math.exp(-dt * 12), cap = v => clamp(v / dt, -9, 9); pace = [pace[0] + (cap(bx - was[0]) - pace[0]) * k, pace[1] + (cap(bz - was[1]) - pace[1]) * k] }
-    was = [bx, bz]; faced = facing; const fast = Math.hypot(...pace)
-    if (fast > .5 || Math.abs(swing) > .4) for (const t of [.09, .18, .27, .36, .46, .56]) {
-      const go = fast > .5 ? [pace[0] / fast, 0, pace[1] / fast] : [0, 0, 0], d = fast > .5 ? Math.min(fast * t, meet(over(0), go, fast * t, lens)) : 0, c = Math.cos(swing * t), e = Math.sin(swing * t), about = (x, z) => [x * c + z * e, z * c - x * e]
-      const [ox, oz] = about(out[0] * side, out[1] * side), [wx, wz] = about(way[0], way[2]), q = [bx + ox + go[0] * d, pivot[1], bz + oz + go[2] * d]; want = Math.min(want, Math.max(.12, (behind(q, [wx, way[1], wz]) + CLOSING * t) / long)) }
-    const before = reach; reach = want < reach ? reach + (want - reach) * ease(16) : reach + (want - reach) * ease(5);
-    // Where a corner cuts across too late to see coming, the camera still comes in
-    // at a pace the eye can follow. It may be inside the block for a few frames, and
-    // the great blocks thin away near the lens, so what is seen is the fight.
-    const least = hard / long; if (reach > least) reach = snap ? least : Math.max(least, Math.min(reach, before - RUSH * dt / long))
-    // No room behind? Climb, and look down past the shoulder at what is ahead.
-    const flat = reach * long * level, k = clamp((2.5 - flat) / 1.9, 0, 1), lift = k * k * (3 - 2 * k), l = Math.hypot(back[0], back[2]) || 1, at = p.map((v, i) => v + way[i] * reach * long)
-    at[1] = Math.max(at[1], .2); at[1] += lift * clamp(3.9 - at[1], 0, 1.35)
-    // Whatever else, the fighter's head stays in the picture. The view should open
-    // by 16 degrees as tight goes to 1, which is what lets it look further ahead.
-    const look = [p[0] - back[0] / l * .9 * lift, p[1] - .35 * lift, p[2] - back[2] / l * .9 * lift], unit = q => { const v = q.map((c, i) => c - at[i]), n = Math.hypot(...v) || 1; return v.map(c => c / n) }
-    if (lift > 0) { const a = unit(look), b = unit([bx, p[1] - .35, bz]), turn = Math.acos(clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1)), most = .35 + .14 * lift, k = turn > most ? 1 - most / turn : 0; if (k) { const m = Math.sin(turn) || 1, u = Math.sin((1 - k) * turn) / m, w = Math.sin(k * turn) / m; for (let i = 0; i < 3; i++) look[i] = at[i] + a[i] * u + b[i] * w } }
-    return { pivot: p, eye: at, look, tight: lift, posts: part(at, bx, bz, ease(12)) }
+
+  // Where a set of the camera's own numbers puts it, for a view of az, el degrees.
+  // sw and up turn it round and over the fighter, side is metres to the right of
+  // him, far metres back, and x, y, z what it turns about.
+  const seat = { ex: 0, ey: 0, ez: 0, px: 0, py: 0, pz: 0, s: 0, c: 0, se: 0, ce: 0 }
+  function place(q, az, el, o = seat) {
+    const a = (az + q.sw) * rad, e = clamp(el + q.up, -14, 52) * rad; o.s = Math.sin(a); o.c = Math.cos(a); o.se = Math.sin(e); o.ce = Math.cos(e)
+    o.px = q.x - o.c * q.side; o.py = q.y; o.pz = q.z - o.s * q.side; o.ex = o.px + o.s * o.ce * q.far; o.ey = Math.max(.2, o.py + o.se * q.far); o.ez = o.pz - o.c * o.ce * q.far; return o
   }
-  return { cast, seat, reset() { reach = side = chosen = 1; laid = -1; was = null } }
+  // The share of the picture's width one block fills in front of the fighter,
+  // whose middle is `deep` metres in front of the lens.
+  const RAYS = 13
+  function filled(box, o, deep) {
+    if (gap(box, o.ex, o.ez) > deep) return 0; let n = 0; for (let i = 0; i < RAYS; i++) { const u = ((i + .5) / RAYS * 2 - 1) * wide, span = across(box, true, o.ex, o.ez, -o.s - o.c * u, o.c - o.s * u, 0); if (span && span[1] > 0 && span[0] < deep) n++ } return n / RAYS
+  }
+  // How deep the camera stands in things it cannot pass: low stone, and the edge
+  // of the ruin. Lone pillars and the great blocks thin away, so they only count
+  // a little; see worth().
+  function stuck(o) {
+    let n = Math.max(0, Math.abs(o.ex) - bounds[0], bounds[1] - o.ez, o.ez - bounds[2]) * 2
+    for (const b of boxes) if (b[5] < always && o.ey < b[5] + .3) n += Math.max(0, .4 - gap(b, o.ex, o.ez)) * 2
+    for (const d of discs) if (!d[4] && o.ey < d[3] + .3 && o.ey > (d[5] ?? -9) - .3) n += Math.max(0, d[2] + .35 - Math.hypot(o.ex - d[0], o.ez - d[1])) * 2
+    return n
+  }
+  // How much of a body cannot be seen past the suit, or is off the picture.
+  let wide = .8, high = .51, girth = .8, stature = 2.5
+  function lost(o, bx, bz, f) {
+    const rx = bx - o.ex, rz = bz - o.ez, sh = -rx * o.s + rz * o.c, ss = -(rx * o.c + rz * o.s), sz = sh * o.ce + (o.ey - stature * .5) * o.se, top = ((stature - o.ey) * o.ce + sh * o.se) / Math.max(.4, sh * o.ce - (stature - o.ey) * o.se)
+    const x = f.x - o.ex, z = f.z - o.ez, dh = -x * o.s + z * o.c, ds = -(x * o.c + z * o.s); let n = 0
+    for (let i = 0; i < 5; i++) { const y = f.h * [.3, .6, .92, .7, .7][i] - o.ey, u = ds + (i === 3 ? -.8 : i === 4 ? .8 : 0) * f.r, w = dh * o.ce - y * o.se, v = (y * o.ce + dh * o.se) / w; if (w < .5) { n++; continue }
+      n += Math.max(smooth(.88, 1, Math.abs(u) / w / wide), smooth(.90, 1, Math.abs(v) / high), w > sz ? smooth(1.2, .9, Math.abs(u / w - ss / sz) * sz / girth) * smooth(.06, -.03, v - top) : 0) }
+    return n / 5
+  }
+
+  // What the planner may ask for: places along one arc round the fighter, from far
+  // out over one shoulder to far out over the other, [degrees round, times the
+  // shoulder], each at several heights and distances. cost is what straying that
+  // far from the player's own view counts for.
+  const arc = [[0, 1], [0, 1.4], [0, 1.8], [-12, 1.8], [-25, 1.8], [-38, 1.8], [-54, 1.8], [0, .45], [0, -1], [0, -1.5], [12, -1.6], [26, -1.7], [40, -1.7], [54, -1.7]], tries = []
+  for (const up of [0, 8, 16, 25]) for (const far of [1, 1.25, 1.55, 1.9, .76, .56]) for (const [sw, side] of arc) tries.push({ sw, side, up, far, cost: sw * sw * .0004 + (side < 0 ? .4 - side * .3 : Math.abs(side - 1) * .3) + up * up * .0014 + (far > 1 ? (far - 1) * 1.3 : (1 - far) * 1.7) })
+  const SHARE = 168, AHEAD = [[.1, .3], [.3, .8], [.6, 1]], LIMIT = 22
+  let q = null, v = null, plan = tries[0], turnAt = 0, was = null, faced = 0, tilt = 0, spin = 0, pace = [0, 0], gun = 0, wider = 0, close = 0, kill = null, chair = null
+  const watched = [], goal = { x: 0, y: 0, z: 0, sw: 0, up: 0, side: 0, far: 0 }, trial = { ...goal }, aimed = { ...goal }, there = { ...seat }, keys = Object.keys(goal)
+  // Turns a try into the camera's own numbers, on top of what the moment calls for.
+  function wish(c, base, out) { out.x = base.x; out.y = base.y; out.z = base.z; out.sw = c.sw; out.up = base.up + c.up; out.side = base.side * c.side; out.far = base.far * c.far; return out }
+  // How fast, in degrees a second, the camera's own swing may go while the thumb
+  // turns the view at `thumb`: under half of that against it, more along with it.
+  const SLOW = 20, give = (thumb, mine) => mine * thumb > 0 ? 70 + Math.abs(thumb) * .5 : Math.abs(thumb) * .45
+  // Low is good. ahead: where the fighter and the view will be, at each moment.
+  function judge(c, base, ahead) {
+    let sum = c.cost; wish(c, base, aimed)
+    for (const m of ahead) {
+      // Where the camera will have got to by then, not where it is bound for.
+      for (const k of ['sw', 'up', 'side', 'far', 'y']) trial[k] = q ? q[k] + (aimed[k] - q[k]) * m.k : aimed[k]; if (q && Math.abs(spin) > SLOW) { const d = aimed.sw - q.sw; trial.sw = q.sw + clamp(trial.sw - q.sw, -give(spin, d) * m.t, give(spin, d) * m.t) } trial.x = m.x; trial.z = m.z; const o = place(trial, m.az, m.el, there), deep = Math.hypot(m.x - o.ex, m.z - o.ez); let bad = stuck(o); if (bad > 0) bad = 3 + 6 * bad
+      for (const b of blocks) { const g = gap(b, o.ex, o.ez); if (g > deep) continue; if (g < .3) bad += .9 + .5 * (.3 - g); bad += 5 * Math.max(0, filled(b, o, deep - .8) - .06); const cut = across(b, true, o.ex, o.ez, m.x - o.ex, m.z - o.ez, .1); if (cut && cut[1] > 0 && cut[0] < 1) bad += .8 }
+      for (const f of watched) {
+        // Whoever is striking comes close to do it.
+        let g = f; if (f.weight > 3) { const x = f.x - p_.x, z = f.z - p_.z, d = Math.hypot(x, z) || 1, to = Math.max(Math.min(d, 1.35), d - 1.6 * m.t) / d; near_.x = m.x + x * to; near_.z = m.z + z * to; near_.h = f.h; near_.r = f.r; g = near_ }
+        const n = lost(o, m.x, m.z, g); bad += f.weight * (n + smooth(.35, .6, n) * .5) }
+      // A great body in front of the suit is as bad as a wall.
+      for (const f of watched) if (f.great) { const dx = f.x - m.x, dz = f.z - m.z, d = dx * o.s - dz * o.c; if (d > .8 && d < deep && Math.abs(dx * o.c + dz * o.s) < 1.5 && o.ey < f.h + 2) bad += .3 }
+      sum += bad / ahead.length
+    }
+    return sum
+  }
+  // An execution is watched from one seat, picked as it starts and kept: side on
+  // to the two of them where there is clear air, by the shorter way round.
+  function sit(p, f, az) {
+    const axis = Math.atan2(f.x - p.x, p.z - f.z) / rad, x = (p.x + f.x) / 2, z = (p.z + f.z) / 2; let best = null, most = -1e9
+    for (const side of [1, -1]) for (const off of [98, 82, 114, 66, 130, 52]) { const at = axis + side * off, a = at * rad, depth = meet([x, 1.6, z], [Math.sin(a) * .995, .10, -Math.cos(a) * .995], 6.5, lens, false), worth = (depth < 4.4 ? depth - 8 : 0) - Math.abs(off - 92) * .012 - Math.abs(degrees(at - az)) * .022; if (worth > most) { most = worth; best = { az: at, rise: depth < 4.2 ? 30 : 0 } } }
+    return best
+  }
+  // One critically damped step towards `to`, never faster than `cap` a second.
+  function spring(k, to, rate, cap, dt) { const most = 2 * cap / rate, x = clamp(q[k] - to, -most, most), at = q[k] - x, j = v[k] + rate * x, e = Math.exp(-rate * dt); q[k] = at + (x + j * dt) * e; v[k] = (v[k] - rate * j * dt) * e }
+
+  function ride(state, { play: p, view, tall: height, run = 5.4, bulk = 1.2, aspect = 1.54, dt = 1 / 60, snap = false, still = false, clip = p.clip, kills = [] }) {
+    lay(state); const az = view.azimuth, el = view.elevation; dt = Math.max(1e-4, dt)
+    // Moved by the story and not on foot: that is a cut, not a flight.
+    if (!q || was && Math.hypot(p.x - was[0], p.z - was[1]) > 4) snap = true; if (snap) { q = null; plan = tries[0] }
+    wide = Math.tan(27 * rad) * aspect; high = Math.tan(27 * rad); stature = height; girth = .50 * bulk * height / 2.5 + .22
+    const ease = rate => snap ? 1 : 1 - Math.exp(-dt * rate), near = f => Math.hypot(f.x - p.x, f.z - p.z)
+    const killing = kills.includes(clip) && !p.over, prey = killing && p.foes.find(f => f.act === 'gripped' && !f.out) || null, alive = p.foes.reduce((n, f) => n + !f.out, 0), boss = p.boss && !p.boss.out ? p.boss : null
+    gun += ((clip === 'fire' ? 1 : 0) - gun) * ease(clip === 'fire' ? 5 : 2.2); close += ((killing ? 1 : 0) - close) * ease(killing ? 12 : 3.2); wider += ((boss ? 1 : alive > 9 ? .4 : 0) - wider) * ease(1.6)
+    // How the fighter is going and how the thumb is turning.
+    const turned = snap ? 0 : degrees(az - faced), tipped = snap ? 0 : el - tilt, k = ease(12); if (snap) { pace = [0, 0]; spin = 0 } else { const cap = d => clamp(d / dt, -16, 16); pace = [pace[0] + (cap(p.x - was[0]) - pace[0]) * k, pace[1] + (cap(p.z - was[1]) - pace[1]) * k]; spin += (clamp(turned / dt, -260, 260) - spin) * ease(16) }
+    p_.x = p.x; p_.z = p.z; faced = az; tilt = el; was = [p.x, p.z]
+
+    // Who has to be seen: whoever is winding up, then the one about to be struck,
+    // then anybody near enough to be next.
+    watched.length = 0; const due = killing ? [] : p.foes.filter(f => !f.out && f.move && !f.landed && !f.move.far && !f.move.call && near(f) < 6.5 && f.move.wind * f.pace + (f.move.air ?? 0) - f.t < .95).sort((a, b) => near(a) - near(b)).slice(0, 2)
+    const first = p.foes.reduce((a, f) => !f.out && !(f.rise > .7) && near(f) < (a ? near(a) : 4.5) ? f : a, null)
+    if (!killing && !still) for (const f of p.foes) {
+      if (f.out || f.rise > .7) continue; const d = near(f); if (d > 9) continue; const cue = p.cues.some(c => p.foes[c.i] === f), kind = kinds[f.kind] ?? { tall: 1, body: .4 }
+      const soon = d < 3.2 && f.wait < .4 && f.act === 'roam', weight = cue ? 20 : f.move && !f.landed ? 3.5 : f === p.mark || f === p.prey || f === boss || f === first || soon ? 2.4 : d < 5.5 ? .9 : .1
+      watched.push({ x: f.x, z: f.z, h: kind.tall * 1.6, r: kind.body, great: heavy(f), weight })
+    }
+
+    // What this moment calls for before anything stands in the way.
+    const shoulder = view.shoulder, base = goal_, aiming = p.aiming ?? 0; base.x = p.x; base.z = p.z; base.up = 0
+    base.side = shoulder * (1 + .45 * gun); const beside = base.side > 0; base.y = height * .78 + (beside ? .85 + .25 * wider + .30 * gun : 0); base.far = view.distance * (1 - .36 * aiming) * (1 + .30 * wider)
+    if (!still && alive && p.tale?.phase === 'fight') base.up = view.calm ? 1.5 : 3
+    // As the last lamp catches, the picture is of the slab as much as the suit.
+    if (p.tale?.phase === 'dawn' && clip !== 'kneel' && !view.calm) { base.z -= 1.7; base.y -= .45 }
+
+    if (killing) {
+      if (prey && prey !== kill) { kill = prey; chair = view.calm ? null : sit(p, prey, az + (q?.sw ?? 0)) }
+      if (prey) { goal.dx = (prey.x - p.x) * .45; goal.dz = (prey.z - p.z) * .45 }
+      goal.x = p.x + (goal.dx ?? 0); goal.z = p.z + (goal.dz ?? 0); goal.y = height * .62 + .1; goal.side = shoulder * .08; goal.far = 5.1; goal.up = ((chair?.rise || 7) - el) * .9; goal.sw = chair ? degrees(chair.az - az) : 0
+    } else {
+      kill = chair = null; goal.dx = goal.dz = 0
+      const fast = Math.hypot(...pace), go = fast > .5 ? [pace[0] / fast, 0, pace[1] / fast] : null
+      // A player who turns quickly is turning to face somebody, and will stop there.
+      const to = watched.reduce((a, f) => { if (f.weight < 2) return a; const d = degrees(180 - Math.atan2(p.x - f.x, p.z - f.z) / rad - az); return d * spin > 0 && Math.abs(d) < 150 && f.weight - Math.abs(d) * .02 > a.w ? { d, w: f.weight - Math.abs(d) * .02 } : a }, { d: 0, w: -9 }).d, turn = t => to ? Math.sign(spin) * Math.min(Math.abs(to), Math.abs(spin) * t) : spin * t * .3
+      const ahead = AHEAD.map(([t, k]) => { const d = go ? meet([p.x, 1, p.z], go, Math.min(fast, 9) * t, lens) : 0; return { x: base.x + (go ? go[0] * d : 0), z: base.z + (go ? go[2] * d : 0), az: az + turn(t), el, k, t } })
+      const may = c => still ? !c.sw && !c.up && c.side > 0 && c.side <= 1 && c.far <= 1 : aiming > .2 ? !c.sw && c.side > 0 && c.far <= 1 : !view.calm || Math.abs(c.sw) <= 12 && c.side > 0
+      let best = may(plan) ? judge(plan, base, ahead) - .35 : Infinity; for (let i = 0; i < (snap ? tries.length : SHARE); i++) { const c = tries[turnAt = (turnAt + 1) % tries.length]; if (c.cost >= best || !may(c)) continue; const n = judge(c, base, ahead); if (n < best) { best = n; plan = c } }
+      wish(plan, base, goal)
+    }
+    if (snap) { q = { ...goal }; v = Object.fromEntries(keys.map(k => [k, 0])) }
+    else {
+      const old = { ...q }, urgent = due.length > 0;
+      spring('x', goal.x, 20, 24, dt); spring('z', goal.z, 20, 24, dt); spring('y', goal.y, 9, 5, dt); spring('side', goal.side, urgent ? 14 : 7, 14, dt); spring('far', goal.far, urgent ? 9 : 6, urgent ? 14 : 8, dt); spring('up', goal.up, urgent ? 10 : 7, 90, dt)
+      spring('sw', goal.sw, killing ? 13 : urgent ? 14 : 7, killing ? 200 : urgent ? 200 : 110, dt)
+      // The thumb is never fought, and never overtaken by much.
+      const mine = q.sw - old.sw; if (Math.abs(turned) > SLOW * dt && mine) { const most = give(turned / dt, mine) * dt; if (Math.abs(mine) > most) { q.sw = old.sw + Math.sign(mine) * most; v.sw = Math.sign(mine) * most / dt } }
+      // Whatever was asked, this is as far as one frame may carry it. The player's
+      // own turn is not counted: it goes round at exactly the pace of the thumb.
+      const a = place(old, az, el, there), ax = a.ex, ay = a.ey, az_ = a.ez, b = place(q, az, el), step = Math.hypot(b.ex - ax, b.ey - ay, b.ez - az_), most = LIMIT * dt
+      if (step > most) { const s = most / step; for (const k of keys) { q[k] = old[k] + (q[k] - old[k]) * s; v[k] *= s } }
+    }
+    const o = place(q, az, el), eye = [o.ex, o.ey, o.ez]
+
+    // Thin away what is in the way, starting a moment before it is.
+    part(o.ex, o.ez, p.x, p.z, ease(12)); const next = { ...q }; for (const k of keys) next[k] += clamp(v[k], -60, 60) * .22
+    const soon = place(next, az + spin * .15, el, there); blocks.forEach((b, i) => {
+      let k = 0; for (const e of [o, soon]) { const x = p.x + (e === o ? 0 : pace[0] * .22), z = p.z + (e === o ? 0 : pace[1] * .22), deep = Math.hypot(x - e.ex, z - e.ez), cut = across(b, true, e.ex, e.ez, x - e.ex, z - e.ez, .15); k = Math.max(k, smooth(sides[i] > .5 ? .06 : .10, .17, filled(b, e, deep - .8)), smooth(1.1, .5, gap(b, e.ex, e.ez)), cut && cut[1] > 0 && cut[0] < 1 ? 1 : 0) }
+      sides[i] = snap ? k : sides[i] + clamp(k - sides[i], -dt / .5, dt / .2) })
+
+    // Whatever still cannot be seen is drawn through the suit.
+    const hidden = []; if (prey && !chair) hidden.push({ i: prey.i, k: .5, red: false }); for (const f of due) { const cue = p.cues.find(c => c.i === f.i); hidden.push({ i: f.i, k: cue ? .6 + .6 * cue.k : .28, red: !!f.move.red }) }
+    return { eye, look: [o.px, o.py, o.pz], close, rise: !!chair?.rise, near: smooth(4.4, 2.8, q.far) * (1 - close), swing: q.sw, posts, sides, hidden, check }
+  }
+  // For tests and tools: how much of a body is lost from where the camera is now,
+  // and how much of the picture's width solid blocks fill.
+  const check = { lost(f) { const o = place(q, faced, tilt), kind = kinds[f.kind], g = { x: f.x, z: f.z, h: kind.tall * 1.6, r: kind.body }, n = lost(o, was[0], was[1], g), kept = girth; girth = 1e-6; const edge = lost(o, was[0], was[1], g) > .5; girth = kept; return { n, edge } },
+    plan: () => ({ ...plan }), q: () => q, goal(f) { const kind = kinds[f.kind]; return lost(place(goal, faced, tilt), was[0], was[1], { x: f.x, z: f.z, h: kind.tall * 1.6, r: kind.body }) },
+    stone() { const o = place(q, faced, tilt), deep = Math.hypot(was[0] - o.ex, was[1] - o.ez) - .8; return blocks.reduce((n, b, i) => n + filled(b, o, deep) * (1 - sides[i]), 0) } }
+  const p_ = { x: 0, z: 0 }, near_ = { x: 0, z: 0, h: 0, r: 0 }, goal_ = { x: 0, y: 0, z: 0, up: 0, side: 0, far: 0 }
+  return { cast, ride, blocks, reset() { q = null; laid = -1; was = null; plan = tries[0]; kill = chair = null; sides.fill(0) } }
 }

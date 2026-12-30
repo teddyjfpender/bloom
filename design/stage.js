@@ -54,7 +54,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   let worn, lens, warden, ghost, world, fx, skeleton, clock = 0, horde, selection = null, width = 1280, height = 720
   // The rig and its effects ride one carrier, so play can move them together.
   const carrier = new T.Group(); scene.add(carrier)
-  const spot = new V(), input = { x: 0, y: 0, aim: 0, hold: false, sprint: false, fire: false, slash: false, charge: false, burst: false, parry: false }, eye = new V(), heard = []; let cinders, armfx, dazzle = 0, lastStep = 1 / 60, moved = 0, eyeSet = false
+  const spot = new V(), input = { x: 0, y: 0, aim: 0, hold: false, sprint: false, fire: false, slash: false, charge: false, burst: false, parry: false }, heard = []; let cinders, armfx, dazzle = 0, lastStep = 1 / 60, moved = 0, eyeSet = false
   const play = createPlay({ code, night: () => ({ class: doc.class, ...view.night }), timing: () => Object.fromEntries(clips.map(c => [c, sample(doc, c, 0).duration])), contact: clip => contactTime(doc, clip), moments: () => moments(doc), travel: (d, clip, t) => -sample(d, clip, t).rootZ * scale() })
   // A fresh run must not inherit the last one's dead.
   const impact = createImpact(code), renew = play.reset; let frame = null, ended = 0
@@ -269,67 +269,8 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     if (inCast()) plinth.position.z = library.ready.pose(view.who, view.clip, view.time).root.position.z
   }
   // Metres from a point to the first stone along a unit direction, or `far`.
-  const clearance = (from, way, far) => world.reach(from, way, far, view.subject !== 'play')
-  // What the camera does about the fight: close and low for an execution, wide
-  // for a boss or a crowd. A hand on the camera calls the swing off.
-  const shot = { aside: 0, seat: null, prey: null, rise: 0, dawn: 0, gun: 0, near: 1, close: 0, wide: 0, turn: 0, turned: 0, lift: 0, hidden: [] }, ease = rate => 1 - Math.exp(-lastStep * rate)
-  // How far to one side of the suit a body shows on the glass, in radians, seen
-  // with the view turned by `turn` degrees; and whether it is the further of the two.
-  function apart(p, f, turn, side, dist) {
-    const a = (view.azimuth + turn) * rad, sn = Math.sin(a), cs = Math.cos(a), x = sn * dist - cs * side, z = -cs * dist - sn * side, gx = f.x - p.x - x, gz = f.z - p.z - z
-    return { off: Math.abs(Math.atan2(gx * -z + gz * x, gx * -x + gz * -z)), behind: Math.hypot(gx, gz) > Math.hypot(x, z) - .1 }
-  }
-  // The smallest turn of the view that brings every body in the list out from
-  // behind the suit, starting from the one already chosen so it never dithers.
-  function clearer(p, list, { room, limit, step, side }) {
-    const dist = view.distance * Math.cos(view.elevation * rad) * shot.near, wide = Math.atan(room * scale() / dist), good = turn => list.every(f => { const { off, behind } = apart(p, f, turn, side, dist); return off > wide || !behind })
-    const sign = shot.turned < 0 ? -1 : 1, all = [shot.turned, 0]; for (let t = step; t <= limit; t += step) all.push(t * sign, -t * sign)
-    return all.find(t => Math.abs(t) <= limit && good(t)) ?? null
-  }
-  // An execution is watched from one seat, picked as it starts and kept: side on
-  // to the two of them, with clear air all the way back, and the shorter way round
-  // where there is a choice. In the tightest corners it looks down from higher.
+  const clearance = (from, way, far) => world.reach(from, way, far)
   const degrees = a => a - 360 * Math.round(a / 360)
-  function sit(p, f) {
-    const axis = Math.atan2(f.x - p.x, p.z - f.z) / rad, x = (p.x + f.x) / 2, z = (p.z + f.z) / 2, now = view.azimuth + shot.turn; let best = null, most = -1e9
-    for (const side of [1, -1]) for (const off of [98, 82, 114, 66, 130, 148]) {
-      const az = axis + side * off, a = az * rad, depth = clearance(new V(x, 1.6, z), new V(Math.sin(a), .10, -Math.cos(a)).normalize(), 6.5), worth = (depth < 4.4 ? depth * 4 - 26 : 0) + depth * .35 - Math.abs(off - 96) * .035 - Math.abs(degrees(az - now)) * .012
-      if (worth > most) { most = worth; best = { az, depth } }
-    }
-    shot.rise = best.depth < 4.2 ? 30 : 0; return best.az
-  }
-  function direct(p, c) {
-    const killing = executions.includes(p.clip) && !p.over, prey = killing && p.foes.find(f => f.act === 'gripped' && !f.out) || null, near = f => Math.hypot(f.x - p.x, f.z - p.z)
-    shot.gun += ((p.clip === 'fire' ? 1 : 0) - shot.gun) * ease(p.clip === 'fire' ? 5 : 2.2); shot.close += ((killing ? 1 : 0) - shot.close) * ease(killing ? 12 : 3.2)
-    const alive = p.foes.reduce((n, f) => n + !f.out, 0); shot.wide += ((p.boss && !p.boss.out ? 1 : alive > 9 ? .4 : 0) - shot.wide) * ease(1.6)
-    // Who the player has to see: whoever is winding up, else whoever a great blow is falling on.
-    const due = killing ? [] : p.foes.filter(f => !f.out && f.move && !f.landed && !f.move.far && !f.move.call && near(f) < 6.5 && f.move.wind * f.pace + (f.move.air ?? 0) - f.t < .95).sort((a, b) => near(a) - near(b)).slice(0, 2)
-    // The Prior's great calls are worth standing out of the way of.
-    const herald = !killing && p.boss && !p.boss.out && (p.boss.rise > 0 || p.boss.move?.show && !p.boss.landed)
-    const watch = due.length ? due : herald ? [p.boss] : !killing && p.clip === 'cleave' && p.mark && !p.mark.out ? [p.mark] : []
-    let lift = 0; const flat = { room: 1.12, limit: view.calm ? 12 : 40, step: 5, side: view.shoulder }
-    // Side on for an execution, on whichever side is the shorter way round and has room.
-    if (killing) { if (prey && prey !== shot.prey) { shot.prey = prey; shot.seat = view.calm ? null : sit(p, prey) } shot.turned = shot.seat === null ? 0 : degrees(shot.seat - view.azimuth) }
-    else if (watch.length) { const t = clearer(p, watch, herald && !due.length ? { ...flat, limit: view.calm ? 12 : 75 } : flat) ?? clearer(p, watch.slice(0, 1), flat); if (t === null) lift = 8; else { shot.turned = t; if (t) lift = 4 } }
-    else shot.turned = 0
-    if (!killing) { shot.prey = shot.seat = null }
-    // Whoever is locked on, or next to be struck, is kept clear of the suit's shoulder.
-    const beside = !killing && (p.boss && !p.boss.out && near(p.boss) < 7 ? p.boss : p.prey ?? due[0] ?? p.mark); shot.aside += ((beside && !beside.out && near(beside) < 7 ? .45 : 0) - shot.aside) * ease(2.4)
-    // Fast, but never a jump: past seven degrees a frame the eye loses the room.
-    const most = 420 * lastStep; shot.turn += T.MathUtils.clamp((shot.turned - shot.turn) * ease(killing ? 30 : watch.length ? 8 : 2.4), -most, most)
-    // Two great bodies in front of the lens: look over them.
-    const a = view.azimuth * rad, wall = p.foes.reduce((n, f) => { if (f.out || !heavy(f)) return n; const dx = f.x - p.x, dz = f.z - p.z, d = dx * Math.sin(a) - dz * Math.cos(a); return n + (d > .8 && d < view.distance + 1 && Math.abs(dx * Math.cos(a) + dz * Math.sin(a)) < 1.7) }, 0); if (!killing && wall > 1) lift = 14
-    if (!killing && alive && p.tale?.phase === 'fight') lift = Math.max(lift, 3)
-    shot.lift += ((view.calm ? lift * .5 : lift) - shot.lift) * ease(3.5)
-    // Whatever still cannot be seen is drawn through the suit.
-    shot.hidden.length = 0; if (prey && shot.seat === null) shot.hidden.push({ i: prey.i, k: .5, red: false })
-    for (const f of due) { const cue = p.cues.find(q => q.i === f.i); shot.hidden.push({ i: f.i, k: cue ? .6 + .6 * cue.k : .28, red: !!f.move.red }) }
-    // An execution frames both of them.
-    if (prey) Object.assign(shot, { px: (prey.x - p.x) * .45, pz: (prey.z - p.z) * .45 })
-    c.x += (shot.px ?? 0) * shot.close; c.z += (shot.pz ?? 0) * shot.close; c.y -= doc.body.height * .16 * shot.close
-    // As the last lamp catches, the picture is of the slab as much as the suit.
-    shot.dawn += ((p.tale?.phase === 'dawn' && !knelt && !view.calm ? 1 : 0) - shot.dawn) * ease(1.4); c.z -= 1.7 * shot.dawn; c.y -= .45 * shot.dawn
-  }
   // Each stage has its own film: moonlight at the great door, candles in the choir,
   // ash for the ringers. When the Prior puts lamps out the colour goes with them,
   // and red is the last to leave. It turns over a few seconds, on the walk there.
@@ -340,44 +281,34 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   }
   function aimCamera() {
     if (!inCast()) plinth.position.z = 0
-    const c = focusPoint(), playing = view.subject === 'play', p = play.state; if (playing) direct(p, c)
-    // The shot swings and drops round the player's own view, which it never changes.
-    const az = (view.azimuth - (playing ? -shot.turn : 0)) * rad, el = (view.elevation + (playing ? ((shot.rise || 7) - view.elevation) * .9 * shot.close + shot.lift * (1 - shot.close) : 0)) * rad
-    // Aiming brings the camera in over the shoulder.
-    const distance = view.distance * (playing ? (1 - .36 * p.aiming * (1 - shot.close)) * (1 + .30 * shot.wide * (1 - shot.close)) : 1) * (1 - shot.close) + (playing ? 5.1 * shot.close : 0)
-    camera.position.set(c.x + Math.sin(az) * Math.cos(el) * distance, Math.max(.12, c.y + Math.sin(el) * distance), c.z - Math.cos(az) * Math.cos(el) * distance)
-    const snap = !eyeSet
-    // In play the camera rides behind the right shoulder (view.shoulder metres across), and takes the blows.
-    if (playing) { const side = (view.shoulder + Math.sign(view.shoulder) * shot.aside) * (1 - .92 * shot.close) * (1 + .45 * shot.gun), lift = side > 0 ? .85 - .75 * shot.close + .25 * shot.wide + .30 * shot.gun : 0; c.x -= Math.cos(az) * side; c.z -= Math.sin(az) * side; c.y += lift; camera.position.x -= Math.cos(az) * side; camera.position.z -= Math.sin(az) * side; camera.position.y += lift
-      if (!eyeSet) { eye.copy(c); eyeSet = true } const lag = new V().subVectors(eye.lerp(c, 1 - Math.exp(-lastStep * 11)), c); c.add(lag); camera.position.add(lag) }
-    // The camera stays out of the stone and keeps the fighter in the picture; see
-    // design/lookout.js. Combat also keeps the ground either side in view.
-    let gaze = c, tight = 0, posts
-    if (playing) { const s = world.seat({ body: [p.x, p.z], pivot: [c.x, c.y, c.z], eye: [camera.position.x, camera.position.y, camera.position.z], dt: lastStep, snap }); c.set(...s.pivot); camera.position.set(...s.eye); gaze = new V(...s.look); tight = s.tight; posts = s.posts }
-    else if (inWorld()) {
-      const back = new V().subVectors(camera.position, c); let near = 1
-      for (const side of view.subject === 'combat' ? [0, -2.4, -1.2, 1.2, 2.4] : [0]) {
-        const from = new V(c.x + Math.cos(az) * side, c.y, c.z + Math.sin(az) * side), way = new V().subVectors(camera.position, from), far = way.length()
-        const open = clearance(from, way.normalize(), far); if (open < far) near = Math.min(near, open / far)
+    const c = focusPoint(), playing = view.subject === 'play', p = play.state, snap = !eyeSet; let gaze = c, ride = null
+    // In play design/lookout.js flies the camera: behind the shoulder, out of the
+    // stone and where whoever is about to strike can be seen.
+    if (playing) {
+      eyeSet = true; ride = world.ride({ play: p, view, tall: doc.body.height, run: doc.gait.run, bulk: doc.body.bulk, aspect: width / height, dt: lastStep, snap, still: !view.playing || !!p.over || p.tale?.phase === 'dawn', clip: view.clip, kills: executions })
+      camera.position.set(...ride.eye); gaze = c.set(...ride.look)
+    } else {
+      const az = view.azimuth * rad, el = view.elevation * rad, distance = view.distance
+      camera.position.set(c.x + Math.sin(az) * Math.cos(el) * distance, Math.max(.12, c.y + Math.sin(el) * distance), c.z - Math.cos(az) * Math.cos(el) * distance)
+      if (inWorld()) {
+        // Combat also keeps the ground either side in view.
+        const back = new V().subVectors(camera.position, c); let near = 1
+        for (const side of view.subject === 'combat' ? [0, -2.4, -1.2, 1.2, 2.4] : [0]) {
+          const from = new V(c.x + Math.cos(az) * side, c.y, c.z + Math.sin(az) * side), way = new V().subVectors(camera.position, from), far = way.length()
+          const open = clearance(from, way.normalize(), far); if (open < far) near = Math.min(near, open / far)
+        }
+        if (near < 1) camera.position.copy(c).addScaledVector(back, near)
       }
-      if (near < 1) camera.position.copy(c).addScaledVector(back, near)
     }
-    camera.fov += ((playing ? p.clip === 'charge' ? 62 : 54 + Math.max(0, p.speed - doc.gait.run) * 3 - 12 * p.aiming * (1 - shot.close) - (shot.rise ? 0 : 5) * shot.close + 16 * tight - (view.calm ? 0 : 5 * punch) : 34) - camera.fov) * (playing && !snap ? 1 - Math.exp(-lastStep * 9) : 1); camera.aspect = width / height; camera.updateProjectionMatrix(); camera.lookAt(gaze)
+    camera.fov += ((playing ? p.clip === 'charge' ? 62 : 54 + Math.max(0, p.speed - doc.gait.run) * 3 - 12 * p.aiming * (1 - ride.close) - (ride.rise ? 0 : 5) * ride.close + 10 * ride.near - (view.calm ? 0 : 5 * punch) : 34) - camera.fov) * (playing && !snap ? 1 - Math.exp(-lastStep * 9) : 1); camera.aspect = width / height; camera.updateProjectionMatrix(); camera.lookAt(gaze)
     if (playing) {
       const k = mount.step({ sprint: Math.min(1, Math.max(0, p.speed / doc.gait.run - 1) * 3), dash: p.clip === 'charge' ? Math.min(1, p.time / .3) : 0, vx: p.vx, vz: p.vz, crouch: 0, slide: 0 }, { aim: false, side: 1, yaw: input.aim }, lastStep, view.calm ? 0 : 1)
       camera.translateX(k[0] - still[0]); camera.translateY(k[1] - still[1]); camera.translateZ(k[3] - still[3]); camera.rotateZ(k[4] * rad)
     }
     ticks++; jog.value.set(ticks & 3, ticks >> 2 & 3); tint(lastStep)
-    camera.updateMatrixWorld(); if (inWorld()) world.part(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null, posts); if (horde.root.visible) { horde.clear(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null); horde.shade(playing ? shot.hidden : [], p.foes) }
+    camera.updateMatrixWorld(); if (inWorld()) world.part(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null, ride?.posts, ride?.sides); if (horde.root.visible) { horde.clear(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null); horde.shade(ride?.hidden ?? [], p.foes) }
     key.target.position.set(c.x, 0, c.z); key.position.copy(key.target.position).addScaledVector(sunward, view.subject === 'map' ? 55 : 26); surfaceClock.value = clock; hall.hallOn.value = inWorld() ? 1 : 0; if (inWorld()) { world.cull(camera, key.target.position); glow.render(world.hues, world.held); glow.tread(playing ? walkers() : [], c.x, c.z) } lens.render((inWorld() ? .5 : .28) * (view.calm ? .3 : 1), inWorld() ? world.veil : null, playing ? p.hurt * .8 : 0, playing && view.playing ? frame : null, { bodies: playing ? walkers() : [], keyDir: sunward, clock, ...tone })
     for (const o of retired.splice(0)) o.dispose()
-  }
-  // The line through the middle of the picture, for the gun to follow. Not while an
-  // execution has the camera: that view is not the player's.
-  function middle() {
-    if (!eyeSet || shot.close > .3) return null
-    const p = play.state, o = camera.position, d = camera.getWorldDirection(new V()), from = Math.max(0, (p.x - o.x) * d.x + (1.2 - o.y) * d.y + (p.z - o.z) * d.z), start = new V().copy(o).addScaledVector(d, from), floor = d.y < -1e-3 ? -start.y / d.y : 40
-    const far = Math.max(2.5, Math.min(40, floor)); return { x: o.x, y: o.y, z: o.z, dx: d.x, dy: d.y, dz: d.z, from, to: from + Math.max(2.5, inWorld() ? world.reach(start, d, far, true, .02) : far) }
   }
   const walkers = () => [{ id: 'you', x: play.state.x, z: play.state.z, r: .9, h: 2.3 }, ...play.state.foes.flatMap((f, i) => f.out ? [] : [{ id: i, x: f.x, z: f.z, r: kinds[f.kind].body, h: kinds[f.kind].tall * 1.6 }])]
   // Outdoors has a fixed budget of pixels, whatever the screen. Past that,
@@ -530,7 +461,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     tick(dt) {
       lastStep = dt; keepPace(dt); if (view.subject !== 'play') { clock += dt; if (view.playing) view.time = (view.time + dt * view.speed) % duration(); return }
       if (!view.playing) { clock += dt; return }
-      input.aim = Math.PI - view.azimuth * rad; input.look = middle(); const real = Math.min(.1, dt * view.speed)
+      input.aim = Math.PI - view.azimuth * rad; const real = Math.min(.1, dt * view.speed)
       let own = 0; for (let left = real; left > 1e-6;) { const h = Math.min(left, 1 / 60 + 1e-4); play.step(h, input, doc); own += play.state.own; input.charge = input.burst = input.parry = false; left -= h }
       input.slash = false; const now = play.state.events.splice(0); heard.push(...now); jolt(now); follow(real, own); if (now.length) onEvents?.(now, doc)
     } }

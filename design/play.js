@@ -19,7 +19,6 @@ import { createReactions, pace, whole } from './react.js'
 import { createSquad } from './squad.js'
 import { createDirector, heavy, kinds } from './foes.js'
 import { createRun, stages, summons } from './run.js'
-import { hand, lineTo, sightOn } from './aim.js'
 import { createArms, ease, pinDrag, press as pin, splashOn, touches, trace } from './arsenal.js'
 import { rulesOf } from './campaign.js'
 export { attacks, kinds, warn } from './foes.js'
@@ -211,7 +210,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   const squad = createSquad({ code, map, seed, able: f => pace(f) * (f.kind === 'prior' ? s.lesson?.kind === 'gun' ? 1.6 : 1 : far(f) > 9 ? 1.45 : 1) }), director = createDirector({ s, rnd, tell, map, squad, react, bled: f => die(f, 'bled', { dx: 0, dz: 0 }), solid, smite, room: () => girth, blow, burst: pop, call: calls, loose: b => s.bolts.push(b) })
   const run = createRun({ s, rnd, tell, send, map, stagger, mend, gate: map.gates ? () => arena.gate(view()) : null, options: () => ({ class: doc?.class, ...night() }), quell: () => { for (const f of live()) { f.hp = 0; die(f, 'quelled', { dx: rnd() - .5, dz: rnd() - .5 }) } s.gone = 0; s.bolts = []; s.rings = [] } })
   function reset() {
-    Object.assign(s, { x: 0, z: 0, yaw: 0, aim: 0, vx: 0, vz: 0, speed: 0, phase: 0, gait: null, course: 0, aiming: 0, sight: null, point: null, line: null, grace: 0, gunWait: 0, clip: 'idle', time: 0, health: full, full, lull: 0, stirred: false, swung: false, finisher: '', entry: 0, stale: 0, dashed: -9, killed: -9, battered: 0, tried: 0, ease: 0, retries: 0, felled: 0, gone: 0, shots: 0, blasts: [], fires: [], bolts: [], cues: [], rings: [], blendFrom: 0, heat: 0, locked: false, furnace: 0, ready: 0, dashes: 1, streak: 0, chain: 0, score: 0, freeze: 0, slow: 1, calm: 0, calmAt: -9, hurt: 0, dash: 0, events: [],
+    Object.assign(s, { x: 0, z: 0, yaw: 0, aim: 0, vx: 0, vz: 0, speed: 0, phase: 0, gait: null, course: 0, aiming: 0, sight: null, grace: 0, gunWait: 0, clip: 'idle', time: 0, health: full, full, lull: 0, stirred: false, swung: false, finisher: '', entry: 0, stale: 0, dashed: -9, killed: -9, battered: 0, tried: 0, ease: 0, retries: 0, felled: 0, gone: 0, shots: 0, blasts: [], fires: [], bolts: [], cues: [], rings: [], blendFrom: 0, heat: 0, locked: false, furnace: 0, ready: 0, dashes: 1, streak: 0, chain: 0, score: 0, freeze: 0, slow: 1, calm: 0, calmAt: -9, hurt: 0, dash: 0, events: [],
       tap: 0, big: 0, parryAsk: 0, dashAsk: 0, trail: 0, swept: 0, keen: 3, rammed: null, held: 0, combo: 0, link: 0, cut: null, mark: null, prey: null, victim: null, takes: 1, parryWait: 0, open: false, evaded: false, arms: arms?.state ?? null, lesson: null, told: {}, habits: { gun: 0, blade: 0, still: 0, time: 0, early: 0, late: 0 }, boons: [], offer: null, over: null, rank: null, clock: 0, stageClock: 0, stage: 1, stages: stages.length, goal: null, boss: null, wounds: 0, executions: 0, parries: 0, evades: 0, beats: { parry: [.03, .25] } })
     sworn = hinted = -9; down = {}; for (const f of s.foes) Object.assign(f, { out: true, idle: 9, fell: null, move: null, reel: 0 }); arms?.reset(); director.reset(); arena.reset({ cracked: rulesOf(night()).cracked }); run.begin(1); lamps(); relay()
   }
@@ -275,13 +274,10 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     // A strike goes to the closest foe, preferring the way the stick points, and
     // keeps that foe for the whole swing, so a slow weapon never dithers.
     if (swinging && (!s.mark || s.mark.out)) s.mark = all.map(f => [far(f) - (moving ? 1.8 * Math.cos(toward(f) - course) : 0), f]).filter(([, f]) => far(f) < 4.4 * scale).sort((a, b) => a[0] - b[0])[0]?.[1]
-    // A round goes to whatever the crosshair is on. Without a camera (tests, the
-    // studio's own drives) it goes to whoever stands nearest the way faced.
-    const open = f => clear({ stones: [], walls: solid.walls }, s.x, s.z, f.x, f.z); s.point = is('fire') && input.look ? sightOn(input.look, all.filter(f => far(f) < 24 && open(f)).map(f => ({ x: f.x, z: f.z, body: kinds[f.kind].body, tall: kinds[f.kind].tall, foe: f }))) : null
-    if (s.point?.foe) s.point.foe = s.point.foe.foe; s.line = s.point ? input.aim + Math.max(-.7, Math.min(.7, wrap(lineTo(s, s.point.foe ?? s.point) - input.aim))) : null
-    s.sight = s.point ? s.point.foe : is('fire') ? all.map(f => [Math.abs(wrap(toward(f) - input.aim)) * Math.min(6, far(f)), f]).filter(([k, f]) => far(f) < 24 && k < Math.min(6, far(f)) * .30 && clear({ stones: [], walls: solid.walls }, s.x, s.z, f.x, f.z)).sort((a, b) => a[0] - b[0])[0]?.[1] ?? null : null
+    // Shots bend a little toward whoever is nearest the sight line.
+    s.sight = is('fire') ? all.map(f => [Math.abs(wrap(toward(f) - input.aim)) * Math.min(6, far(f)), f]).filter(([k, f]) => far(f) < 24 && k < Math.min(6, far(f)) * .30 && clear({ stones: [], walls: solid.walls }, s.x, s.z, f.x, f.z)).sort((a, b) => a[0] - b[0])[0]?.[1] ?? null : null
     s.aiming += ((is('fire') && input.hold ? 1 : 0) - s.aiming) * (1 - Math.exp(-own * 12))
-    const heading = swinging ? (s.mark ? toward(s.mark) : course) : is('fire') ? s.line ?? (s.sight ? toward(s.sight) : input.aim) : course
+    const heading = swinging ? (s.mark ? toward(s.mark) : course) : is('fire') ? (s.sight ? toward(s.sight) : input.aim) : course
     if (is('fire') || swinging && s.time < land || is('walk', 'run') && moving) s.yaw = wrap(s.yaw + wrap(heading - s.yaw) * (1 - Math.exp(-own * doc.gait.turn * (is('fire') ? 3 : 2))))
     // Weight shows in how the suit gathers and sheds speed, not in lag.
     const top = doc.gait.run * (is('idle', 'walk', 'run') ? (input.sprint ? sprint : 1) : is('fire') ? .62 * arms.state.drag : is('hit') ? .5 : is('parry') ? .35 : 0) * push, grip = 1 - Math.exp(-own * (top ? 10 : 14))
@@ -419,14 +415,13 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     s.heat = arms.state.heat; s.locked = arms.state.locked
   }
   function loose(shot, me, all) {
-    const yaw = s.line ?? s.yaw, dx = -Math.sin(yaw), dz = -Math.cos(yaw), gx = s.x + Math.cos(yaw) * hand, gz = s.z - Math.sin(yaw) * hand, off = s.point ? Math.hypot(s.point.x - gx, s.point.z - gz) : 9
-    if (shot.shell) return arms.launch(shot, { x: gx + dx * 1.1, y: 1.3 * scale, z: gz + dz * 1.1 }, yaw, s.sight ? far(s.sight) - 1.1 : s.point ? off - 1.6 : 9)
+    const dx = -Math.sin(s.yaw), dz = -Math.cos(s.yaw)
+    if (shot.shell) return arms.launch(shot, { x: s.x - Math.cos(s.yaw) * .4 + dx * 1.1, y: 1.3 * scale, z: s.z + Math.sin(s.yaw) * .4 + dz * 1.1 }, s.yaw, s.sight ? far(s.sight) - 1.1 : 9)
     if (has('piercing')) shot.pierce = Math.max(shot.pierce, 5)
     // Walls stop a round, and a pillar or a chain takes it if nobody stood in front.
-    const met = trace(shot, me, all.filter(f => !f.out && clear({ stones: [], walls: solid.walls }, s.x, s.z, f.x, f.z)).map(f => (f.body = kinds[f.kind].body, f)), { yaw, aim: s.aiming > .5 ? s.point ? toward(s.point) : s.aim : undefined }); let fell = 0
-    const mark = arena.along(gx, gz, dx, dz, met[0]?.along ?? (s.point ? Math.min(shot.reach, off + 1.2) : shot.reach)); if (mark) { smite(mark.x, mark.z, .1, Math.min(3, Math.max(1, shot.damage)), 'player'); if (!met[0] && !s.point) shot.told.to = { x: mark.x, y: 1.4, z: mark.z } }
-    if (!met[0] && s.point) { const a = yaw + (shot.stray ?? 0); shot.told.to = { x: gx - Math.sin(a) * off, y: s.point.y, z: gz - Math.cos(a) * off } }
-    if (met[0]) { const f = met[0].foe; shot.told.met = true; shot.told.to = s.point?.foe === f ? { x: s.point.x, y: s.point.y, z: s.point.z } : { x: f.x, y: (met[0].head ? 1.55 : 1.05) * kinds[f.kind].tall, z: f.z } } if (shot.mend && met.length) mend(shot.mend * Math.min(4, met.length))
+    const met = trace(shot, me, all.filter(f => !f.out && clear({ stones: [], walls: solid.walls }, s.x, s.z, f.x, f.z)).map(f => (f.body = kinds[f.kind].body, f)), { aim: s.aiming > .5 ? s.aim : undefined }); let fell = 0
+    const mark = arena.along(s.x, s.z, dx, dz, met[0]?.along ?? shot.reach); if (mark) { smite(mark.x, mark.z, .1, Math.min(3, Math.max(1, shot.damage)), 'player'); if (!met[0]) shot.told.to = { x: mark.x, y: 1.4, z: mark.z } }
+    if (met[0]) { const f = met[0].foe; shot.told.to = { x: f.x, y: (met[0].head ? 1.55 : 1.05) * kinds[f.kind].tall, z: f.z } } if (shot.mend && met.length) mend(shot.mend * Math.min(4, met.length))
     for (const { foe, damage, head } of met) { shove(foe, dx, dz, 1.2 * shot.push); if (shot.pin) pin(foe, shot.pin, kinds[foe.kind].mass); hurt(foe, damage, 'shot', { dx, dz, head, poise: shot.poise * (head ? 2 : 1), pierce: has('piercing') || shot.lance > .9 }); if (head) tell('headshot', { x: foe.x, z: foe.z }); if (foe.out) fell++ }
     // A big shot that drops two or more gives the dash straight back.
     if (shot.lance && fell > 1) { s.dashes = Math.max(1, s.dashes); s.ready = 0 }

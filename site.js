@@ -15,7 +15,7 @@ const game = [
 const pass = name => ['/three/' + name, 'node_modules/three/examples/jsm/' + name]
 export const vigil = new Map([
   ...['game.html', 'game.css', 'hud.css', 'game.js', 'controls.js', 'hud.js', 'sound.js', 'stage.js', 'arsenal.js', 'armfx.js', 'warden.js', 'horde.js', 'impact.js', 'world.js', 'surface.js', 'lens.js', 'glow.js', 'light.bin', 'vfx.js', 'cinders.js', 'flares.js', 'smoke.js',
-    'motion.js', 'flow.js', 'schema.js', 'play.js', 'foes.js', 'run.js', 'campaign.js', 'solids.js', 'story.js', 'squad.js', 'react.js', 'arena.js', 'aim.js', 'lookout.js', 'casting.js', 'library.js', 'clash.js', 'cast.js', 'casts.js', 'pace.js', 'forge.js', 'forge-worker.js', ...['grain', 'world', 'foes', 'suit', 'warden', 'sexton', 'vesper', 'stoker'].map(n => `casts/${n}.bin`), 'forge/forge.wasm', 'vigil.json', ...['warden', 'sexton', 'vesper', 'stoker'].map(n => `posters/${n}.jpg`)].map(path => ['/design/' + path, 'design/' + path]),
+    'motion.js', 'flow.js', 'schema.js', 'play.js', 'foes.js', 'run.js', 'campaign.js', 'solids.js', 'story.js', 'squad.js', 'react.js', 'arena.js', 'lookout.js', 'casting.js', 'library.js', 'clash.js', 'cast.js', 'casts.js', 'pace.js', 'forge.js', 'forge-worker.js', ...['grain', 'world', 'foes', 'suit', 'warden', 'sexton', 'vesper', 'stoker'].map(n => `casts/${n}.bin`), 'forge/forge.wasm', 'vigil.json', ...['warden', 'sexton', 'vesper', 'stoker'].map(n => `posters/${n}.jpg`)].map(path => ['/design/' + path, 'design/' + path]),
   pass('postprocessing/Pass.js'),
 ])
 export const files = new Map([
