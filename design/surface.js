@@ -130,13 +130,17 @@ export const surfaceClock = clock, mossTint = moss.value
 // what is left is a haze and not a pattern.
 export const jog = { value: new T.Vector2() }
 export const parting = { jog, posts: { value: Array.from({ length: 5 }, () => new T.Vector3()) }, sides: { value: Array.from({ length: 4 }, () => new T.Vector4()) }, gone: { value: [0, 0, 0, 0] }, hero: { value: new T.Vector3() } }
-export const thinned = `if(hero.z>0.){ float front=vViewPosition.z,off=length((-vViewPosition.xy/front-hero.xy)*vec2(1.,.72))*hero.z,k=max(smoothstep(2.7,1.4,front),smoothstep(1.7,.9,off)*smoothstep(.5,1.3,hero.z-front));
+const between = 'float front=vViewPosition.z,off=length((-vViewPosition.xy/front-hero.xy)*vec2(1.,.72))*hero.z,'
+const dots = 'if(k>0.){ vec2 c=floor(mod(gl_FragCoord.xy+jog,4.)),d=floor(c*.5),e=mod(c,2.); if((4.*mod(2.*e.x+3.*e.y,4.)+mod(2.*d.x+3.*d.y,4.)+.5)/16.<k) discard; }'
+export const thinned = `if(hero.z>0.){ ${between}k=max(smoothstep(2.7,1.4,front),smoothstep(1.7,.9,off)*smoothstep(.5,1.3,hero.z-front));
   for(int i=0;i<5;i++) if(posts[i].z>0.&&distance(posts[i].xy,vGround.xz)<1.7) k=max(k,posts[i].z);
   for(int i=0;i<4;i++) if(gone[i]>0.&&all(lessThan(abs(vGround.xz-sides[i].xy),sides[i].zw))) k=max(k,gone[i]); k*=smoothstep(.70,1.15,vGround.y);
-  if(k>0.){ vec2 c=floor(mod(gl_FragCoord.xy+jog,4.)),d=floor(c*.5),e=mod(c,2.); if((4.*mod(2.*e.x+3.*e.y,4.)+mod(2.*d.x+3.*d.y,4.)+.5)/16.<k) discard; } }`
-export function parts(m) {
+  ${dots} }`
+// A banner is one great sheet, so it starts to go from further off.
+export const frayed = `if(hero.z>0.){ ${between}k=max(smoothstep(4.6,2.6,front),smoothstep(1.7,.9,off)*smoothstep(.5,1.3,hero.z-front)); ${dots} }`
+export function parts(m, how = thinned) {
   const first = m.onBeforeCompile, key = m.customProgramCacheKey()
-  m.onBeforeCompile = (s, r) => { first.call(m, s, r); Object.assign(s.uniforms, parting); s.fragmentShader = 'uniform vec3 posts[5],hero; uniform vec4 sides[4]; uniform float gone[4]; uniform vec2 jog;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + thinned) }
+  m.onBeforeCompile = (s, r) => { first.call(m, s, r); Object.assign(s.uniforms, parting); s.fragmentShader = 'uniform vec3 posts[5],hero; uniform vec4 sides[4]; uniform float gone[4]; uniform vec2 jog;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + how) }
   m.customProgramCacheKey = () => 'parts ' + key; return m
 }
 export function surface(kind, { color, roughness, metalness = 0, wear = .5, dust = 0, laid = 0, side = T.FrontSide, aim = 1, ...rest }) {

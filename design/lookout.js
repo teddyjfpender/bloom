@@ -70,13 +70,21 @@ export function createLookout(map) {
   function cast(state, o, way, far, pad = lens, shafts = true) { lay(state); return meet(list(o), list(way), far, pad, shafts) }
   const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k) }, degrees = a => a - 360 * Math.round(a / 360)
   // How far a point on the plan stands from a box, less than nothing inside it.
-  function gap([x, z, w, d, yaw], px, pz) { const c = Math.cos(yaw), e = Math.sin(yaw), u = Math.abs(c * (px - x) - e * (pz - z)) - w, v = Math.abs(e * (px - x) + c * (pz - z)) - d; return u > 0 || v > 0 ? Math.hypot(Math.max(0, u), Math.max(0, v)) : Math.max(u, v) }
+  // This and `cross` run many thousand times a second, so they make no lists.
+  function gap(b, px, pz) { const c = Math.cos(b[4]), e = Math.sin(b[4]), x = px - b[0], z = pz - b[1], u = Math.abs(c * x - e * z) - b[2], v = Math.abs(e * x + c * z) - b[3]; return u > 0 ? v > 0 ? Math.sqrt(u * u + v * v) : u : Math.max(u, v) }
+  // Whether a line crosses a box on the plan; from and to where is left in enter
+  // and leave, counted in lengths of (dx, dz).
+  let enter = 0, leave = 0
+  function cross(b, ox, oz, dx, dz, pad) {
+    const c = Math.cos(b[4]), e = Math.sin(b[4]), x = ox - b[0], z = oz - b[1], o = c * x - e * z, p = e * x + c * z, v = (c * dx - e * dz) || 1e-9, w = (e * dx + c * dz) || 1e-9, h = b[2] + pad, k = b[3] + pad
+    const a = (-h - o) / v, d = (h - o) / v, f = (-k - p) / w, g = (k - p) / w; enter = Math.max(Math.min(a, d), Math.min(f, g)); leave = Math.min(Math.max(a, d), Math.max(f, g)); return enter < leave && leave > 0
+  }
   // Pillars in front of the fighter, or so near the lens that they would fill a
   // side of the picture. It follows from where things stand, so it cannot pop.
   const posts = props.filter(p => p.kind === 'pillar').map(p => [p.x, p.z, 0]), sides = blocks.map(() => 0)
   function part(ex, ez, bx, bz, ease) {
     const dx = bx - ex, dz = bz - ez, l = Math.hypot(dx, dz) || 1
-    for (const o of posts) { let k = 0; if (discs.some(s => s[4] && s[0] === o[0] && s[1] === o[1])) { const x = o[0] - ex, z = o[1] - ez, along = (x * dx + z * dz) / l, off = Math.abs(x * dz - z * dx) / l; k = Math.max(smooth(1.9, 1.2, off), smooth(4.4, 3.1, Math.hypot(x, z))) * smooth(l + .5, l - .4, along) } o[2] += (k - o[2]) * ease }
+    for (const o of posts) { let k = 0; if (discs.some(s => s[4] && s[0] === o[0] && s[1] === o[1])) { const x = o[0] - ex, z = o[1] - ez, along = (x * dx + z * dz) / l, off = Math.abs(x * dz - z * dx) / l; k = Math.max(smooth(1.9, 1.2, off), smooth(5.2, 3.8, Math.hypot(x, z))) * smooth(l + .5, l - .4, along) } o[2] += (k - o[2]) * ease }
   }
 
   // Where a set of the camera's own numbers puts it, for a view of az, el degrees.
@@ -89,9 +97,11 @@ export function createLookout(map) {
   }
   // The share of the picture's width one block fills in front of the fighter,
   // whose middle is `deep` metres in front of the lens.
-  const RAYS = 13
+  // Looking down, whatever stands tall comes nearer the glass than its foot does,
+  // so the line it must stay behind moves back.
+  const RAYS = 13, front = (o, deep) => deep - .8 + Math.max(0, o.ey - 1.4) * .6 * o.se / o.ce
   function filled(box, o, deep) {
-    if (gap(box, o.ex, o.ez) > deep) return 0; let n = 0; for (let i = 0; i < RAYS; i++) { const u = ((i + .5) / RAYS * 2 - 1) * wide, span = across(box, true, o.ex, o.ez, -o.s - o.c * u, o.c - o.s * u, 0); if (span && span[1] > 0 && span[0] < deep) n++ } return n / RAYS
+    if (gap(box, o.ex, o.ez) > deep) return 0; let n = 0; for (let i = 0; i < RAYS; i++) { const u = ((i + .5) / RAYS * 2 - 1) * wide, hit = cross(box, o.ex, o.ez, -o.s - o.c * u, o.c - o.s * u, 0); if (hit && enter < deep) n++ } return n / RAYS
   }
   // How deep the camera stands in things it cannot pass: low stone, and the edge
   // of the ruin. Lone pillars and the great blocks thin away, so they only count
@@ -100,6 +110,12 @@ export function createLookout(map) {
     let n = Math.max(0, Math.abs(o.ex) - bounds[0], bounds[1] - o.ez, o.ez - bounds[2]) * 2
     for (const b of boxes) if (b[5] < always && o.ey < b[5] + .3) n += Math.max(0, .4 - gap(b, o.ex, o.ez)) * 2
     for (const d of discs) if (!d[4] && o.ey < d[3] + .3 && o.ey > (d[5] ?? -9) - .3) n += Math.max(0, d[2] + .35 - Math.hypot(o.ex - d[0], o.ez - d[1])) * 2
+    return n
+  }
+  // Low stone across the foot of the picture, close to the lens.
+  function low(o, deep) {
+    let n = 0; const near = Math.min(4, deep - 1); for (const b of boxes) if (b[5] < always && gap(b, o.ex, o.ez) < near) { if (cross(b, o.ex, o.ez, -o.s, o.c, 1.2) && enter < near) n += (1 - Math.max(0, enter) / near) * Math.min(1, b[5] / Math.max(1, o.ey - 1)) }
+    for (const d of discs) if (!d[4] && !d[5] && d[3] > 1) { const x = d[0] - o.ex, z = d[1] - o.ez, on = z * o.c - x * o.s, off = Math.abs(x * o.c + z * o.s); if (on > -1 && on < near && off < 2.1) n += (1 - Math.max(0, on) / near) * Math.min(1, d[3] / Math.max(1, o.ey - 1)) }
     return n
   }
   // How much of a body cannot be seen past the suit, or is off the picture.
@@ -117,29 +133,33 @@ export function createLookout(map) {
   // shoulder], each at several heights and distances. cost is what straying that
   // far from the player's own view counts for.
   const arc = [[0, 1], [0, 1.4], [0, 1.8], [-12, 1.8], [-25, 1.8], [-38, 1.8], [-54, 1.8], [0, .45], [0, -1], [0, -1.5], [12, -1.6], [26, -1.7], [40, -1.7], [54, -1.7]], tries = []
-  for (const up of [0, 8, 16, 25]) for (const far of [1, 1.25, 1.55, 1.9, .76, .56]) for (const [sw, side] of arc) tries.push({ sw, side, up, far, cost: sw * sw * .0004 + (side < 0 ? .4 - side * .3 : Math.abs(side - 1) * .3) + up * up * .0014 + (far > 1 ? (far - 1) * 1.3 : (1 - far) * 1.7) })
-  const SHARE = 168, AHEAD = [[.1, .3], [.3, .8], [.6, 1]], LIMIT = 22
+  for (const up of [0, 10, 22, 36]) for (const far of [1, 1.25, 1.55, 1.9, .76, .56]) for (const [sw, side] of arc) tries.push({ sw, side, up, far, cost: sw * sw * .0004 + (side < 0 ? .4 - side * .3 : Math.abs(side - 1) * .3) + up * up * .0008 + (far > 1 ? (far - 1) * 1.3 : (1 - far) * 1.7) })
+  const SHARE = 100, AHEAD = [.12, .3, .6], LIMIT = 21.5
   let q = null, v = null, plan = tries[0], turnAt = 0, was = null, faced = 0, tilt = 0, spin = 0, pace = [0, 0], gun = 0, wider = 0, close = 0, kill = null, chair = null
-  const watched = [], goal = { x: 0, y: 0, z: 0, sw: 0, up: 0, side: 0, far: 0 }, trial = { ...goal }, aimed = { ...goal }, there = { ...seat }, keys = Object.keys(goal)
+  let calmly = false, last = null, from_ = null; const watched = [], goal = { x: 0, y: 0, z: 0, sw: 0, up: 0, side: 0, far: 0 }, trial = { ...goal }, aimed = { ...goal }, there = { ...seat }, keys = Object.keys(goal)
   // Turns a try into the camera's own numbers, on top of what the moment calls for.
   function wish(c, base, out) { out.x = base.x; out.y = base.y; out.z = base.z; out.sw = c.sw; out.up = base.up + c.up; out.side = base.side * c.side; out.far = base.far * c.far; return out }
   // How fast, in degrees a second, the camera's own swing may go while the thumb
   // turns the view at `thumb`: under half of that against it, more along with it.
-  const SLOW = 20, give = (thumb, mine) => mine * thumb > 0 ? 70 + Math.abs(thumb) * .5 : Math.abs(thumb) * .45
+  const SLOW = 25, give = (thumb, mine) => mine * thumb > 0 ? 70 + Math.abs(thumb) * .5 : Math.abs(thumb) * .45
+  // How stiff each spring is while somebody is winding up, and its top speed.
+  const ways = ['sw', 'up', 'side', 'far', 'y'], quick = { sw: 14, up: 13, side: 14, far: 9, y: 9 }, caps = { sw: 200, up: 130, side: 14, far: 14, y: 5 }
   // Low is good. ahead: where the fighter and the view will be, at each moment.
-  function judge(c, base, ahead) {
-    let sum = c.cost; wish(c, base, aimed)
+  function judge(c, base, ahead, limit = Infinity) {
+    let sum = c.cost + (calmly ? c.up * c.up * .0018 : 0); wish(c, base, aimed)
     for (const m of ahead) {
       // Where the camera will have got to by then, not where it is bound for.
-      for (const k of ['sw', 'up', 'side', 'far', 'y']) trial[k] = q ? q[k] + (aimed[k] - q[k]) * m.k : aimed[k]; if (q && Math.abs(spin) > SLOW) { const d = aimed.sw - q.sw; trial.sw = q.sw + clamp(trial.sw - q.sw, -give(spin, d) * m.t, give(spin, d) * m.t) } trial.x = m.x; trial.z = m.z; const o = place(trial, m.az, m.el, there), deep = Math.hypot(m.x - o.ex, m.z - o.ez); let bad = stuck(o); if (bad > 0) bad = 3 + 6 * bad
-      for (const b of blocks) { const g = gap(b, o.ex, o.ez); if (g > deep) continue; if (g < .3) bad += .9 + .5 * (.3 - g); bad += 5 * Math.max(0, filled(b, o, deep - .8) - .06); const cut = across(b, true, o.ex, o.ez, m.x - o.ex, m.z - o.ez, .1); if (cut && cut[1] > 0 && cut[0] < 1) bad += .8 }
+      if (q) for (const k of ways) { const rate = quick[k], d = q[k] - aimed[k], e = Math.exp(-rate * m.t), most = (k === 'sw' ? Math.min(caps.sw, LIMIT * .85 / rad / q.far) : caps[k]) * m.t; trial[k] = q[k] + clamp(aimed[k] + (d + (v[k] + rate * d) * m.t) * e - q[k], -most, most) } else for (const k of ways) trial[k] = aimed[k]
+      if (q && Math.abs(spin) > SLOW) { const d = trial.sw - q.sw, most = give(spin, d) * m.t; trial.sw = q.sw + clamp(d, -most, most) } trial.x = m.x; trial.z = m.z; const o = place(trial, m.az, m.el, there), deep = Math.hypot(m.x - o.ex, m.z - o.ez); let bad = stuck(o); if (bad > 0) bad = 3 + 6 * bad; bad += low(o, deep) * 1.2 + 6 * Math.max(0, Math.abs(trial.side) / trial.far - .56) // and the suit stays off the edge of the picture
+     
+      for (const b of blocks) { const g = gap(b, o.ex, o.ez); if (g > deep + 2) continue; if (g < .3) bad += .9 + .5 * (.3 - g); bad += 5 * Math.max(0, filled(b, o, front(o, deep)) - .06); if (cross(b, o.ex, o.ez, m.x - o.ex, m.z - o.ez, .1) && enter < 1) bad += .8 }
       for (const f of watched) {
         // Whoever is striking comes close to do it.
         let g = f; if (f.weight > 3) { const x = f.x - p_.x, z = f.z - p_.z, d = Math.hypot(x, z) || 1, to = Math.max(Math.min(d, 1.35), d - 1.6 * m.t) / d; near_.x = m.x + x * to; near_.z = m.z + z * to; near_.h = f.h; near_.r = f.r; g = near_ }
         const n = lost(o, m.x, m.z, g); bad += f.weight * (n + smooth(.35, .6, n) * .5) }
       // A great body in front of the suit is as bad as a wall.
       for (const f of watched) if (f.great) { const dx = f.x - m.x, dz = f.z - m.z, d = dx * o.s - dz * o.c; if (d > .8 && d < deep && Math.abs(dx * o.c + dz * o.s) < 1.5 && o.ey < f.h + 2) bad += .3 }
-      sum += bad / ahead.length
+      sum += bad / ahead.length; if (sum >= limit) return sum
     }
     return sum
   }
@@ -163,7 +183,7 @@ export function createLookout(map) {
     gun += ((clip === 'fire' ? 1 : 0) - gun) * ease(clip === 'fire' ? 5 : 2.2); close += ((killing ? 1 : 0) - close) * ease(killing ? 12 : 3.2); wider += ((boss ? 1 : alive > 9 ? .4 : 0) - wider) * ease(1.6)
     // How the fighter is going and how the thumb is turning.
     const turned = snap ? 0 : degrees(az - faced), tipped = snap ? 0 : el - tilt, k = ease(12); if (snap) { pace = [0, 0]; spin = 0 } else { const cap = d => clamp(d / dt, -16, 16); pace = [pace[0] + (cap(p.x - was[0]) - pace[0]) * k, pace[1] + (cap(p.z - was[1]) - pace[1]) * k]; spin += (clamp(turned / dt, -260, 260) - spin) * ease(16) }
-    p_.x = p.x; p_.z = p.z; faced = az; tilt = el; was = [p.x, p.z]
+    from_ = was ?? [p.x, p.z]; p_.x = p.x; p_.z = p.z; faced = az; tilt = el; was = [p.x, p.z]
 
     // Who has to be seen: whoever is winding up, then the one about to be struck,
     // then anybody near enough to be next.
@@ -171,13 +191,15 @@ export function createLookout(map) {
     const first = p.foes.reduce((a, f) => !f.out && !(f.rise > .7) && near(f) < (a ? near(a) : 4.5) ? f : a, null)
     if (!killing && !still) for (const f of p.foes) {
       if (f.out || f.rise > .7) continue; const d = near(f); if (d > 9) continue; const cue = p.cues.some(c => p.foes[c.i] === f), kind = kinds[f.kind] ?? { tall: 1, body: .4 }
-      const soon = d < 3.2 && f.wait < .4 && f.act === 'roam', weight = cue ? 20 : f.move && !f.landed ? 3.5 : f === p.mark || f === p.prey || f === boss || f === first || soon ? 2.4 : d < 5.5 ? .9 : .1
+      const soon = d < 3.2 && f.wait < .4 && f.act === 'roam', weight = cue ? 25 : f.move && !f.landed ? 3.5 : f === p.mark || f === p.prey || f === boss || f === first || soon ? 2.4 : d < 5.5 ? .9 : .1
       watched.push({ x: f.x, z: f.z, h: kind.tall * 1.6, r: kind.body, great: heavy(f), weight })
     }
 
+    calmly = !watched.some(f => f.weight > 3)
+
     // What this moment calls for before anything stands in the way.
     const shoulder = view.shoulder, base = goal_, aiming = p.aiming ?? 0; base.x = p.x; base.z = p.z; base.up = 0
-    base.side = shoulder * (1 + .45 * gun); const beside = base.side > 0; base.y = height * .78 + (beside ? .85 + .25 * wider + .30 * gun : 0); base.far = view.distance * (1 - .36 * aiming) * (1 + .30 * wider)
+    base.side = shoulder * (1.2 + .3 * gun); const beside = base.side > 0; base.y = height * .78 + (beside ? .85 + .25 * wider + .30 * gun : 0); base.far = view.distance * (1 - .36 * aiming) * (1 + .30 * wider)
     if (!still && alive && p.tale?.phase === 'fight') base.up = view.calm ? 1.5 : 3
     // As the last lamp catches, the picture is of the slab as much as the suit.
     if (p.tale?.phase === 'dawn' && clip !== 'kneel' && !view.calm) { base.z -= 1.7; base.y -= .45 }
@@ -191,29 +213,29 @@ export function createLookout(map) {
       const fast = Math.hypot(...pace), go = fast > .5 ? [pace[0] / fast, 0, pace[1] / fast] : null
       // A player who turns quickly is turning to face somebody, and will stop there.
       const to = watched.reduce((a, f) => { if (f.weight < 2) return a; const d = degrees(180 - Math.atan2(p.x - f.x, p.z - f.z) / rad - az); return d * spin > 0 && Math.abs(d) < 150 && f.weight - Math.abs(d) * .02 > a.w ? { d, w: f.weight - Math.abs(d) * .02 } : a }, { d: 0, w: -9 }).d, turn = t => to ? Math.sign(spin) * Math.min(Math.abs(to), Math.abs(spin) * t) : spin * t * .3
-      const ahead = AHEAD.map(([t, k]) => { const d = go ? meet([p.x, 1, p.z], go, Math.min(fast, 9) * t, lens) : 0; return { x: base.x + (go ? go[0] * d : 0), z: base.z + (go ? go[2] * d : 0), az: az + turn(t), el, k, t } })
+      const ahead = AHEAD.map(t => { const d = go ? meet([p.x, 1, p.z], go, Math.min(fast, 9) * t, lens) : 0; return { x: base.x + (go ? go[0] * d : 0), z: base.z + (go ? go[2] * d : 0), az: az + turn(t), el, t } })
       const may = c => still ? !c.sw && !c.up && c.side > 0 && c.side <= 1 && c.far <= 1 : aiming > .2 ? !c.sw && c.side > 0 && c.far <= 1 : !view.calm || Math.abs(c.sw) <= 12 && c.side > 0
-      let best = may(plan) ? judge(plan, base, ahead) - .35 : Infinity; for (let i = 0; i < (snap ? tries.length : SHARE); i++) { const c = tries[turnAt = (turnAt + 1) % tries.length]; if (c.cost >= best || !may(c)) continue; const n = judge(c, base, ahead); if (n < best) { best = n; plan = c } }
+      let best = may(plan) ? judge(plan, base, ahead) - .35 : Infinity; for (let i = 0; i < (snap ? tries.length : SHARE); i++) { const c = tries[turnAt = (turnAt + 1) % tries.length]; if (c.cost >= best || !may(c)) continue; const n = judge(c, base, ahead, best); if (n < best) { best = n; plan = c } }
       wish(plan, base, goal)
     }
     if (snap) { q = { ...goal }; v = Object.fromEntries(keys.map(k => [k, 0])) }
     else {
       const old = { ...q }, urgent = due.length > 0;
-      spring('x', goal.x, 20, 24, dt); spring('z', goal.z, 20, 24, dt); spring('y', goal.y, 9, 5, dt); spring('side', goal.side, urgent ? 14 : 7, 14, dt); spring('far', goal.far, urgent ? 9 : 6, urgent ? 14 : 8, dt); spring('up', goal.up, urgent ? 10 : 7, 90, dt)
+      spring('x', goal.x, 20, 24, dt); spring('z', goal.z, 20, 24, dt); spring('y', goal.y, 9, 5, dt); spring('side', goal.side, urgent ? 14 : 7, 14, dt); spring('far', goal.far, urgent ? 9 : 6, urgent ? 14 : 8, dt); spring('up', goal.up, urgent ? 13 : 7, 130, dt)
       spring('sw', goal.sw, killing ? 13 : urgent ? 14 : 7, killing ? 200 : urgent ? 200 : 110, dt)
       // The thumb is never fought, and never overtaken by much.
       const mine = q.sw - old.sw; if (Math.abs(turned) > SLOW * dt && mine) { const most = give(turned / dt, mine) * dt; if (Math.abs(mine) > most) { q.sw = old.sw + Math.sign(mine) * most; v.sw = Math.sign(mine) * most / dt } }
       // Whatever was asked, this is as far as one frame may carry it. The player's
       // own turn is not counted: it goes round at exactly the pace of the thumb.
-      const a = place(old, az, el, there), ax = a.ex, ay = a.ey, az_ = a.ez, b = place(q, az, el), step = Math.hypot(b.ex - ax, b.ey - ay, b.ez - az_), most = LIMIT * dt
-      if (step > most) { const s = most / step; for (const k of keys) { q[k] = old[k] + (q[k] - old[k]) * s; v[k] *= s } }
+      const t = turned * rad, x = last[0] - from_[0], z = last[2] - from_[1], ax = from_[0] + x * Math.cos(t) - z * Math.sin(t), az_ = from_[1] + x * Math.sin(t) + z * Math.cos(t), most = LIMIT * dt, new_ = { ...q }
+      for (let i = 0, share = 1; i < 4; i++) { const b = place(q, az, el), step = Math.hypot(b.ex - ax, b.ey - last[1], b.ez - az_); if (step <= most) break; const s = most / step; share *= s; for (const k of keys) { q[k] = old[k] + (new_[k] - old[k]) * share; v[k] *= s } }
     }
-    const o = place(q, az, el), eye = [o.ex, o.ey, o.ez]
+    const o = place(q, az, el), eye = last = [o.ex, o.ey, o.ez]
 
     // Thin away what is in the way, starting a moment before it is.
     part(o.ex, o.ez, p.x, p.z, ease(12)); const next = { ...q }; for (const k of keys) next[k] += clamp(v[k], -60, 60) * .22
     const soon = place(next, az + spin * .15, el, there); blocks.forEach((b, i) => {
-      let k = 0; for (const e of [o, soon]) { const x = p.x + (e === o ? 0 : pace[0] * .22), z = p.z + (e === o ? 0 : pace[1] * .22), deep = Math.hypot(x - e.ex, z - e.ez), cut = across(b, true, e.ex, e.ez, x - e.ex, z - e.ez, .15); k = Math.max(k, smooth(sides[i] > .5 ? .06 : .10, .17, filled(b, e, deep - .8)), smooth(1.1, .5, gap(b, e.ex, e.ez)), cut && cut[1] > 0 && cut[0] < 1 ? 1 : 0) }
+      let k = 0; for (const e of [o, soon]) { const x = p.x + (e === o ? 0 : pace[0] * .22), z = p.z + (e === o ? 0 : pace[1] * .22), deep = Math.hypot(x - e.ex, z - e.ez), cut = cross(b, e.ex, e.ez, x - e.ex, z - e.ez, .15) && enter < 1; k = Math.max(k, smooth(sides[i] > .5 ? .06 : .10, .17, filled(b, e, front(e, deep))), smooth(1.1, .5, gap(b, e.ex, e.ez)), cut ? 1 : 0) }
       sides[i] = snap ? k : sides[i] + clamp(k - sides[i], -dt / .5, dt / .2) })
 
     // Whatever still cannot be seen is drawn through the suit.

@@ -5,7 +5,7 @@
 import * as T from 'three'
 import { forms, layers } from './forge.js'
 import { FIRES, bask, hall } from './glow.js'
-import { fast, grain, noise, surface, parting, parts } from './surface.js'
+import { fast, grain, noise, surface, parting, parts, frayed } from './surface.js'
 import { brazier, createLookout } from './lookout.js'
 import { layout } from './arena.js'
 import { createStory } from './story.js'
@@ -231,6 +231,7 @@ export function createWorld(doc, foundry) {
       { vec2 q=vec2(cloth_.x-.5,cloth_.y*4.6); float hem=4.35-.9*n31(vec3(cloth_.x*7.,who*40.,1.))-.5*n31(vec3(cloth_.x*23.,who*40.,3.)),side_=.5-.05*n31(vec3(q.y*3.,who*20.,sign(q.x)*4.))-.018*q.y; if(q.y>hem||abs(q.x)>side_||n31(vec3(q*4.2,who*50.))>.80+.12*(1.-cloth_.y)) discard;
         float worn=fbm(vec3(q*2.4,who*20.)); vec3 c=diffuseColor.rgb*(.45+.95*worn); float trim_=step(side_-.075,abs(q.x))*step(abs(q.x),side_-.045); vec2 e=q-vec2(0.,1.55); float r=length(e),a=atan(e.x,e.y)+.25*sin(r*14.),ray=abs(fract(a/6.2832*12.)-.5)/12.*6.2832*r;
         float sun_=max(step(abs(r-.17),.028),step(ray,.034*(1.-r/.40)*1.5)*step(.215,r)*step(r,.39)); c=mix(c,vec3(.26,.19,.11)*(.5+.8*worn),max(sun_,trim_)*.85*smoothstep(.25,.5,worn)); c*=1.-.6*smoothstep(1.6,4.4,q.y); diffuseColor.rgb=c*c*1.6+c*.35; }`) }
+  parts(weave, frayed) // hung against the lens, one would black out the picture
   const flags = new T.InstancedMesh(cloth, weave, rags.length); flags.name = 'banner'; flags.userData = { part: 'banner', joint: 'world', material: 'cloth', settings: [], source: 'design/world.js' }; flags.receiveShadow = true; flags.frustumCulled = false
   rags.forEach(([x, y, z, way, wide, long, color], i) => { at.position.set(x, y, z); at.rotation.set(0, way === 1 ? Math.PI / 2 : way === -1 ? -Math.PI / 2 : way === 2 ? Math.PI : 0, 0, 'YXZ'); at.scale.set(wide, long, 1); at.updateMatrix(); flags.setMatrixAt(i, at.matrix); flags.setColorAt(i, new T.Color(color)) }); root.add(flags)
 
