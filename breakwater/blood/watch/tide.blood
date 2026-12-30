@@ -1,12 +1,42 @@
 /// The sea and the sky: how high the water stands, the wind, the sweep of the
-/// harbour lamp. Waves, lightning and what breaks are still to come.
-/// CORE'S WORKING VERSION, for the place's owner to replace.
+/// harbour lamp, lightning, and the great waves that go over the mole.
+/// Its dice are its own, so weather never changes how the dead behave.
 namespace breakwater
 @repr(C)
 @derive(Copy)
-pub struct TideMind { rate: f32, spare: [f32; 7] }
+pub struct TideMind {
+    rate: f32
+    dice: u32
+    /// Seconds to the next bolt being chosen.
+    bolt: f32
+    /// Seconds to the next great wave, and since the one now running set out.
+    wave: f32
+    run: f32
+    /// 0 from the open sea (south), 1 from the reef side.
+    side: u32
+    told: u32
+    /// The player has been struck by this wave.
+    hit: u32
+    broken: u32
+    spare: [u32; 3]
+}
+const HAIR: f32 = 3.0
+const WARN: f32 = 2.5
+const EVERY: f32 = 14.0
+const RUN: f32 = 2.6
 
+priv fn tide_dice(mut w: Watch) -> f32 {
+    w.tide.dice = w.tide.dice.wrapping_mul(747796405).wrapping_add(2891336453)
+    let s = w.tide.dice
+    let m = ((s>>((s>>28)+4))^s).wrapping_mul(277803737)
+    (((m>>22)^m)>>8).to_f32()*(1.0/16777216.0)
+}
 pub fn tide_boot(mut w: Watch) {
+    w.tide.dice = w.deck.seed.wrapping_mul(2654435761).wrapping_add(9781)
+    w.tide.bolt = 16.0
+    w.tide.wave = 0.0
+    w.tide.run = -1.0
+    w.tide.broken = 0
     w.s.world.tide = 1
     w.s.world.water = w.deck.tide[1]
     w.s.world.water_to = w.deck.tide[1]
@@ -26,13 +56,152 @@ pub fn tide_turn(mut w: Watch, tide: u32) {
     w.tide.rate = std.f32.abs(w.s.world.water_to-w.s.world.water)/12.0
     emit(mut w,said(60,NOBODY,tide,w.s.world.water_to,0.0,0.0,0.0))
 }
+/// Is this place under a roof?
+pub fn sheltered(w: Watch, x: f32, z: f32) -> bool {
+    for i in 0..w.deck.floors_n {
+        let f = w.deck.floors[i]
+        if f.reach <= 0.0 && x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 { return f.roof > 0.0 }
+    }
+    false
+}
+/// Send a great wave now, or as soon as there has been time to see it coming.
+pub fn wave_call(mut w: Watch, side: u32, warn: f32) {
+    if w.tide.run >= 0.0 || w.tide.told > 0 { return }
+    w.tide.side = side
+    w.tide.wave = warn
+    w.tide.told = 1
+    emit(mut w,said(61,NOBODY,side,warn,0.0,0.6,if side == 0 { 33.0 } else { 27.0 }))
+}
+/// Where its crest is now, in z. place/water.js draws it by the same sum.
+priv fn wave_at(w: Watch) -> f32 {
+    let k = w.tide.run/RUN
+    if w.tide.side == 0 { 46.0-26.0*k } else { 14.0+26.0*k }
+}
+/// Something solid between here and where it comes from breaks it.
+priv fn wave_cover(w: Watch, x: f32, y: f32, z: f32) -> bool {
+    let to = if w.tide.side == 0 { 1.0f32 } else { -1.0 }
+    for i in 0..w.deck.blocks_n {
+        let b = w.deck.blocks[i]
+        if b.top < y+1.0 || x < b.x0-0.15 || x > b.x1+0.15 { continue }
+        let gap = if to > 0.0 { b.z0-z } else { z-b.z1 }
+        if gap > -0.5 && gap < 1.8 { return true }
+    }
+    false
+}
+priv fn wave_step(mut w: Watch) {
+    let big = w.s.world.special == 2 && (w.s.world.phase == 1 || w.s.world.phase == 2)
+    if w.tide.told == 0 && w.tide.run < 0.0 {
+        if big {
+            w.tide.wave = w.tide.wave-DT
+            if w.tide.wave <= WARN { wave_call(mut w,if tide_dice(mut w) < 0.7 { 0u32 } else { 1 },WARN) }
+        } else { w.tide.wave = 6.0 }
+        return
+    }
+    if w.tide.told > 0 {
+        w.tide.wave = w.tide.wave-DT
+        if w.tide.wave <= 0.0 {
+            w.tide.told = 0
+            w.tide.run = 0.0
+            w.tide.hit = 0
+            emit(mut w,said(62,NOBODY,w.tide.side,RUN,0.0,0.6,if w.tide.side == 0 { 33.0 } else { 27.0 }))
+        }
+        return
+    }
+    w.tide.run = w.tide.run+DT
+    if w.tide.run >= RUN {
+        w.tide.run = -1.0
+        w.tide.wave = EVERY-RUN
+        return
+    }
+    let z = wave_at(w)
+    let way = if w.tide.side == 0 { -1.0f32 } else { 1.0 }
+    if z < 24.0 || z > 36.0 { return }
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.state == 0 || std.f32.abs(f.z-z) > 0.7 || f.z < 26.4 || f.y > 1.4 || wave_cover(w,f.x,f.y,f.z) { continue }
+        let _ = dead_hurt(mut w,i,Blow { how: 4, part: 0, damage: 420.0+f.hp_max*0.4, at: v3(f.x,f.y+1.0,f.z), dir: v3(0.0,0.25,way), push: 7.0, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 })
+    }
+    let me = w.s.me
+    if w.tide.hit == 0 && std.f32.abs(me.z-z) < 0.7 && me.z > 26.4 && me.y < 1.4 {
+        w.tide.hit = 1
+        if !wave_cover(w,me.x,me.y,me.z) {
+            hurt_me(mut w,30.0,v3(me.x,me.y,me.z-way*3.0),2)
+            w.legs.push_z += way*9.0
+        }
+    }
+}
+/// Bolts. For three seconds the air tells you where: bolt_t runs down to it.
+priv fn bolt_step(mut w: Watch) {
+    if w.s.world.bolt_t > 0.0 {
+        w.s.world.bolt_t = w.s.world.bolt_t-DT
+        if w.s.world.bolt_t > 0.0 { return }
+        w.s.world.bolt_t = 0.0
+        let x = w.s.world.bolt_x
+        let z = w.s.world.bolt_z
+        let h = floor_at(w,x,z)
+        let y = if h < -40.0 { w.s.world.water } else { h }
+        emit(mut w,said(63,NOBODY,if h < -40.0 { 1 } else { 0 },1.0,x,y,z))
+        w.tide.bolt = 15.0+20.0*tide_dice(mut w)-8.0*w.s.world.storm
+        if h < -40.0 { return }
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            let d = hyp2(f.x-x,f.z-z)
+            if !living(f) || f.state == 0 || d > 3.2 || std.f32.abs(f.y-y) > 2.0 { continue }
+            let far = std.f32.max(d,0.2)
+            let _ = dead_hurt(mut w,i,Blow { how: 5, part: 0, damage: 520.0*(1.0-0.16*d), at: v3(f.x,f.y+1.2,f.z), dir: v3((f.x-x)/far,0.3,(f.z-z)/far), push: 4.5, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+        }
+        if hyp2(w.s.me.x-x,w.s.me.z-z) < 2.0 && std.f32.abs(w.s.me.y-y) < 2.0 { hurt_me(mut w,38.0,v3(x,y,z),2) }
+        return
+    }
+    w.tide.bolt = w.tide.bolt-DT
+    if w.tide.bolt > 0.0 { return }
+    // Before round 4, and in slack water, it only falls out at sea.
+    let a = tide_dice(mut w)*std.f32.TAU
+    let near = w.s.world.round >= 4 && w.s.world.phase == 1 && tide_dice(mut w) < 0.6
+    if near {
+        for k in 0..6u32 {
+            let r = 4.0+9.0*tide_dice(mut w)
+            let b = a+k.to_f32()*1.1
+            let x = w.s.me.x+r*std.f32.sin(b)
+            let z = w.s.me.z+r*std.f32.cos(b)
+            if floor_at(w,x,z) < -40.0 || sheltered(w,x,z) { continue }
+            w.s.world.bolt_x = x
+            w.s.world.bolt_z = z
+            w.s.world.bolt_t = HAIR
+            return
+        }
+    }
+    w.s.world.bolt_x = 150.0*std.f32.sin(a)
+    w.s.world.bolt_z = 5.0+150.0*std.f32.cos(a)
+    w.s.world.bolt_t = 0.05
+}
+/// What the storm has taken by a given round: 1 sheets off the boathouse roof,
+/// 2 the hall's west chimney, 3 the aerial, 4 the top of the yard wall.
+priv fn break_step(mut w: Watch) {
+    let r = w.s.world.round
+    if w.s.world.phase != 1 { return }
+    let due = if r >= 13 { 4u32 } else { if r >= 10 { 3 } else { if r >= 7 { 2 } else { if r >= 4 { 1 } else { 0 } } } }
+    if w.tide.broken < due {
+        w.tide.broken = w.tide.broken+1
+        let k = w.tide.broken
+        let at = if k == 1 { v3(-19.0,5.0,8.0) } else { if k == 2 { v3(-5.2,9.0,-21.9) } else { if k == 3 { v3(26.9,8.0,-14.6) } else { v3(9.0,3.6,8.0) } } }
+        emit(mut w,said(67,NOBODY,k,1.0,at.x,at.y,at.z))
+    }
+}
 pub fn tide_step(mut w: Watch) {
     w.s.world.water = toward(w.s.world.water,w.s.world.water_to,w.tide.rate*DT)
-    w.s.world.sweep = wrap(w.s.world.clock*std.f32.TAU/12.0)
+    // While the burning glass is lit the lamp does not turn: traps.blood aims it.
+    if w.s.world.trap[0] != 1 { w.s.world.sweep = wrap(w.s.world.clock*std.f32.TAU/12.0) }
     let r = std.f32.min(18.0,w.s.world.round.to_f32())
-    w.s.world.storm = 0.3+0.7*r/18.0
-    w.s.world.wind_x = w.s.world.storm*(0.8+0.3*std.f32.sin(w.s.world.clock*0.43))
-    w.s.world.wind_z = w.s.world.storm*0.35*std.f32.sin(w.s.world.clock*0.29)
+    let full = 0.3+0.7*r/18.0
+    w.s.world.storm = std.f32.min(1.0,full+(if w.s.world.special == 2 { 0.3f32 } else { 0.0 }))
+    w.s.world.wind_x = full*(0.8+0.3*std.f32.sin(w.s.world.clock*0.43))
+    w.s.world.wind_z = full*0.35*std.f32.sin(w.s.world.clock*0.29)
+    if w.s.world.over == 0 {
+        bolt_step(mut w)
+        wave_step(mut w)
+        break_step(mut w)
+    }
     // Caught by it: lifted out on to the nearest dry ground, the worse for wear.
     if w.s.world.over == 0 && w.s.me.air == 0 && w.s.me.stance != 3 && w.s.world.water-w.s.me.y > DEEP+0.08 {
         let c = nav_shore(w,w.s.me.x,w.s.me.z)

@@ -94,7 +94,7 @@ export function createSound() {
     94(e) { if (e.kind > 10 && e.kind < 18) play('ink', { to: 'menu', loud: .7, at: .4 }); const s = { 1: ['spin', 1], 3: ['part', 1], 20: ['winch', 1], 21: ['stake', 1.2], 22: ['winch', 1], 23: ['part', .8], 24: ['part', 1], 25: ['door', .8], 27: ['no', .5], 28: ['bell', .9], 29: ['stake', .6], 30: ['bell', .6], 31: ['horn', .7], 32: ['horn', .9], 33: ['knock', 1.2], 35: ['bell', 1.2], 36: ['dark', 1] }[e.kind]; if (s) play(s[0], { to: 'place', loud: s[1], vary: 0 }); if (e.kind === 35) duck(.1, 5) },
     96(e) { play(e.kind === 2 ? 'strike' : e.kind === 4 ? 'slack' : 'turn', { to: 'place', loud: .6, rate: e.kind === 2 ? 1.5 : 1.2, vary: 0 }) }, 98() { play('deed', { to: 'menu', loud: .55, vary: 0 }) }
   }
-  let f0 = { x: 0, z: 0, wade: 0 }
+  let f0 = { x: 0, z: 0, wade: 0 }, whine = null
   const api = {
     prepare() { prepare(); if (ctx) ask() }, wake() { api.prepare(); ctx?.resume?.() }, volume(v) { level = v; if (g) g.out.gain.setTargetAtTime(v, ctx.currentTime, .02) }, ready: () => ctx?.state === 'running', loaded: () => kept.size, play: (n, o) => play(n, o), count: () => live.size,
     // While a menu or the log is up: the world drops away, the tune stays.
@@ -115,6 +115,10 @@ export function createSound() {
         let t = throats.get(key) ?? Math.random() * 3; t -= dt; if (t < 0) { t = v > 4 ? 1.6 + Math.random() * 1.6 : 3 + Math.random() * 4; if (o.kind < 2 || o.kind === 6) from(v > 4 ? 'run' : 'moan', o.x, o.y + 1.5, o.z, { loud: v > 4 ? .9 : .7, near: 3, rate: 1 / (o.size || 1), sure: i < 2 }); else if (o.kind === 7) from('gasp', o.x, o.y + 2.4, o.z, { near: 8, rate: .8 }); else if (o.kind === 5) from('swell', o.x, o.y + 1, o.z, { loud: .4 }) } throats.set(key, t)
       }
       if (feet.size > 160) { feet.clear(); throats.clear() }
+      // What a machine does for as long as the trigger is held: light whines, the note builds, the cable groans.
+      const arm = state.arms[me.slot], line = state.cables[0], [loud, pitch, shape] = w.over ? [0, 60, 'sine'] : arm.id === 7 ? [arm.b * .12, 740 + 320 * arm.charge, 'triangle'] : arm.id === 9 ? [arm.a * .28, 40 + arm.a * 9, 'sawtooth'] : arm.id === 6 ? [.010 + .05 * arm.b, 58 + arm.mag * 1.2, 'sawtooth'] : arm.id === 8 ? [.018 * arm.charge + .02 * arm.b, 100, 'square'] : arm.id === 5 && line.on ? [.010 + .05 * line.tension, 70 + 130 * line.tension, 'sawtooth'] : [0, 60, 'sine']
+      if (!whine && loud > .001) { const o = ctx.createOscillator(), v = gain(0, g.own), k = filter('lowpass', 900, v); o.connect(k); o.start(); whine = { o, v } }
+      if (whine) { if (whine.o.type !== shape) whine.o.type = shape; whine.o.frequency.setTargetAtTime(pitch, ctx.currentTime, .04); whine.v.gain.setTargetAtTime(loud, ctx.currentTime, .05) }
       // The room you stand in.
       const now = roomOf(me.x, me.z); if (now !== zone) { zone = now; g.rooms.forEach((r, i) => r.v.gain.setTargetAtTime(i === now ? [.9, .75, 1][i] : 0, ctx.currentTime, .15)) }
       const inside = now > 0, storm = w.storm; bed('sea', (inside ? .22 : .5) * (.6 + .4 * storm), dt); bed('wind', (inside ? .16 : .44) * (.4 + .8 * storm), dt, { rate: .9 + .25 * storm }); bed('rain', inside ? .05 : .34 * (.35 + .8 * storm), dt); bed('roof', inside && now === 1 ? .5 * (.4 + .7 * storm) : 0, dt)

@@ -19,6 +19,8 @@ export function start(seed = 1, night) {
     ask(what, choice) { s.input.choice = choice; e.ask(s.ptr, what) },
     // Turn to look at a point. Yaw 0 looks along -z and grows to the left.
     face(x, z, y) { const dx = x - s.me.x, dz = z - s.me.z; s.input.yaw = Math.atan2(-dx, -dz); if (y !== undefined) s.input.pitch = Math.atan2(y - s.me.y - s.me.eye, Math.hypot(dx, dz)) },
+    // The middle of a head, by where the foe lies in the list.
+    head: f => { const i = s.foes.indexOf(f); return [0, 1, 2].map(n => e.head_at(s.ptr, i, n)) },
     foes: () => s.foes.filter(f => f.on && f.state !== 8), hash() { let h = 2166136261; for (let i = 0; i < words; i++) h = Math.imul(h ^ s.u[i], 16777619); return h >>> 0 }
   }
   return rig

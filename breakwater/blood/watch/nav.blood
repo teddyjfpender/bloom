@@ -2,7 +2,6 @@
 /// two fields that say how far each is from the player, and from where the
 /// player will soon be. The fields grow a few hundred squares a tick, so a
 /// door opening or a tide turning never costs a frame.
-/// CORE'S WORKING VERSION. The dead's owner may replace everything here but the names in DESIGN.md section 8.
 namespace breakwater
 
 pub const COLS: u32 = 144
@@ -213,8 +212,10 @@ priv fn nav_soon(mut w: Watch) {
             z += std.f32.cos(a+turn*0.4)*CELL
         }
     }
-    w.nav.soon_x = x
-    w.nav.soon_z = z
+    // Or, if they have learned his round, to where he will be half way round it.
+    let (known,kx,kz) = learned_place(w)
+    w.nav.soon_x = if known { kx } else { x }
+    w.nav.soon_z = if known { kz } else { z }
 }
 pub fn nav_step(mut w: Watch) {
     if w.nav.job == 0 {

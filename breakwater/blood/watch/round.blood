@@ -177,6 +177,7 @@ pub fn boss_enter(mut w: Watch) -> bool {
     let r = w.s.world.round
     let hp = if r < 20 { 5200.0f32 } else { 12000.0*std.f32.pow(1.2,((r-20)/10).to_f32()) }
     hp = hp*w.deck.tally[0].hp/100.0
+    if real { diver_begin(mut w,i) }
     w.s.foes[i].hp_max = hp
     w.s.foes[i].hp = hp
     if !real {
@@ -352,4 +353,11 @@ pub fn round_step(mut w: Watch) {
         return
     }
     if w.s.world.alive == 0 { round_clear(mut w) }
+}
+
+/// Where a head is, for the tests and the bots, who cannot see the picture: 0 to 2 for x, y and z.
+@export("head_at")
+pub fn head_at(w: Watch, who: u32, n: u32) -> f32 {
+    let b = frame_of(w.s.foes[who])
+    match n { 0 => b.hx, 1 => b.hy, _ => b.hz }
 }

@@ -12,15 +12,16 @@ one() { # name, exports, files
   for f in "$@"; do cp "breakwater/blood/$f" "$out/$(echo "$f" | tr / _)"; done
   space=breakwater; [ "$name" = forge ] && space=bloodshot
   printf 'Package {\n    name: "%s"\n    ffi: .Some { value: Ffi { symbols: [%s] } }\n}\n' "$space" "$symbols" > "$out/package.blood"
-  if [ "$name" = forge ]; then sh breakwater/blood/forge/slice.sh "$out"; fi
+  # A module that borrows from Bloodshot says what in a slice.sh of its own.
+  if [ -f "breakwater/blood/$name/slice.sh" ]; then sh "breakwater/blood/$name/slice.sh" "$out"; fi
   (cd "$out" && "${BLOOD:-blood}" build "$space.$(echo "$symbols" | sed 's/^"\([a-z_]*\)".*/\1/')" --db "$out/cache" --target wasm32-unknown-unknown --emit cdylib --opt 3 -o out.wasm)
   mv "$out/out.wasm" "breakwater/wasm/$name.wasm"; chmod 644 "breakwater/wasm/$name.wasm"
 }
 [ $# -gt 0 ] || set -- watch dead hands spray sea forge sound
 for name in "$@"; do
   case $name in
-    watch) one watch '"tick", "boot", "ask", "watch_words"' abi.blood dead/frame.blood $(cd breakwater/blood && ls watch/*.blood) ;;
-    dead) one dead '"dead"' abi.blood dead/frame.blood $(cd breakwater/blood && ls dead/*.blood | grep -v frame) ;;
+    watch) one watch '"tick", "boot", "ask", "watch_words", "head_at"' abi.blood dead/frame.blood $(cd breakwater/blood && ls watch/*.blood) ;;
+    dead) one dead '"dead", "dead_words"' abi.blood dead/frame.blood $(cd breakwater/blood && ls dead/*.blood | grep -v frame) ;;
     hands) one hands '"hands"' abi.blood $(cd breakwater/blood && ls hands/*.blood) ;;
     spray) one spray '"spray"' abi.blood $(cd breakwater/blood && ls spray/*.blood) ;;
     sea) one sea '"sea"' abi.blood $(cd breakwater/blood && ls sea/*.blood) ;;

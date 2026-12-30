@@ -109,7 +109,9 @@ pub fn place_push(w: Watch, x0: f32, z0: f32, y: f32, r: f32, climb: f32) -> (f3
             let dz = z-cz
             let side = dx*a.nx+dz*a.nz
             // A wall only holds back whoever is on its own floor, or has just crossed it.
-            if side < -0.5 || std.f32.abs(dx)+std.f32.abs(dz) > r*1.5 { continue }
+            // A shut door is two walls back to back, and each only answers for its own side:
+            // or else, at the jamb, the far one would pull a body through.
+            if side < -0.5 || (a.door > 0 && side < 0.0) || std.f32.abs(dx)+std.f32.abs(dz) > r*1.5 { continue }
             let along = std.f32.abs(dx*a.nz)+std.f32.abs(dz*a.nx)
             if along < 0.0001 {
                 if side >= r { continue }

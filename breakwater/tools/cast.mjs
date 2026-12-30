@@ -4,7 +4,8 @@
 // { pack, form, layer, size, voxel }. Run this again when a sculpture changes.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
-import { pack, stampOf } from '../../design/casts.js'
+import { stampOf } from '../../design/casts.js'
+import { pack } from './pack.mjs'
 import { openForge } from '../view/cast.js'
 import { castings as place } from '../place/castings.js'
 import { castings as dead } from '../dead/castings.js'

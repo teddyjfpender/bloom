@@ -1,27 +1,44 @@
-// The player's arms, what they hold, and in third person the body. BLOCKOUT:
-// boxes on the bones that the hands module makes.
+// The keeper's arms and body, and whatever he holds. Blood moves the bones
+// (blood/hands/hands.blood); this keeps one mesh for each weapon, one for the
+// arms and one for the body, and hands them the bones as a small picture.
 import * as T from 'three'
-import { inHand } from '../view/lens.js'
-import { gaff, models, round } from './weapons.js'
-const sleeve = 0x2f3b3f, skin = 0xb08d74, coat = 0x39474a, boot = 0x1f2324
-const arm = [[0, 0, .15, 0, .10, .32, .10, sleeve], [1, 0, .15, 0, .085, .30, .085, sleeve], [2, 0, .05, 0, .075, .11, .06, skin], [3, 0, .15, 0, .10, .32, .10, sleeve], [4, 0, .15, 0, .085, .30, .085, sleeve], [5, 0, .05, 0, .075, .11, .06, skin]]
-const body = [[24, 0, .11, 0, .32, .24, .22, coat], [25, 0, .21, 0, .42, .44, .26, coat], [26, 0, .13, 0, .20, .27, .23, skin], [26, 0, .22, 0, .25, .10, .29, 0x4e4632], ...[27, 30].flatMap(b => [[b, 0, .22, 0, .17, .46, .18, coat], [b + 1, 0, .22, 0, .13, .46, .14, boot], [b + 2, 0, .11, 0, .11, .26, .10, boot]])]
-export function createHands({ scene, camera, hands }) {
-  const { pack, run } = hands, most = 48, box = new T.BoxGeometry(1, 1, 1), near = new T.InstancedMesh(box, inHand(new T.MeshStandardMaterial({ roughness: .6 })), most), far = new T.InstancedMesh(box, new T.MeshStandardMaterial({ roughness: .75 }), most), a = new T.Matrix4(), b = new T.Matrix4(), c = new T.Color(), root = new T.Group()
-  for (const m of [near, far]) { m.setColorAt(0, c); m.frustumCulled = false; m.count = 0 } far.castShadow = true; near.receiveShadow = false; root.add(far); scene.add(root, near); near.matrixAutoUpdate = false
-  let since = 9, yaw = 0, pitch = 0; const muzzle = new T.Vector3()
+import { createRoom, createSkin, room } from './skin.js'
+import { assemble, build, keeper, kits } from './weapons.js'
+export function createHands({ scene, camera, hands, foundry }) {
+  const { pack, run } = hands, raw = new Float32Array(3 * 80 * 4), joints = new T.DataTexture(raw, 3, 80, T.RGBAFormat, T.FloatType), about = createRoom(scene), near = new T.Group(), far = new T.Group(), sets = new Map(), muzzle = new T.Vector3(), port = new T.Vector3()
+  joints.needsUpdate = true; scene.add(far, near); near.matrixAutoUpdate = false
+  let since = 9, snapped = 9, thrown = 9, yaw = 0, pitch = 0, arms, body, hot = 0, bloody = 0, messy = 0, wash = 0
+  const mesh = (list, skin) => { const m = new T.Mesh(build(list), skin.face); m.frustumCulled = false; m.customDepthMaterial = skin.shade; m.receiveShadow = true; m.visible = false; m.skin = skin; near.add(m); return m }
+  const get = (form, layer) => foundry.get(form, layer)
+  function make(id, refit) { const kit = kits[id], { table, solid, glass } = assemble(kit, get, refit), o = { all: [] }; if (!solid.length) return null; const add = (list, clear) => { if (!list.length) return; const skin = createSkin({ joints, table, glass: clear }), m = mesh(list, skin); if (kit.glow) skin.own.glowHue.value.setRGB(...kit.glow); if (clear) m.renderOrder = 4; o.all.push(m) }; add(solid, false); add(glass, true); return o }
+  // The revolver, the gaff and the hands come first; the rest follows without holding up the start.
+  const ready = foundry.pack('hands').then(() => { const { table, arms: a, body: b } = keeper(get), skin = createSkin({ joints, table }); arms = mesh(a, skin); body = mesh(b, skin); for (const id of [1, 'gaff']) sets.set(id + ':0', make(id, false)) })
+  const rest = ready.then(() => foundry.pack('arms')).then(async () => { for (const id of Object.keys(kits).filter(k => kits[k].parts)) for (const r of [0, 1]) { const k = id + ':' + r; if (sets.has(k) || r && isNaN(+id)) continue; const o = make(id, !!r); if (o) sets.set(k, o); await new Promise(ok => setTimeout(ok, 12)) } })
+  const show = (id, refit) => { const o = sets.get(id + ':' + (refit ? 1 : 0)) ?? sets.get(id + ':0'); if (o) for (const m of o.all) m.visible = true; return o }
   return {
-    // Where the barrel ends, in the world, as drawn this frame.
-    muzzle,
-    step({ dt, me, state, events, look, view, water, clock }) {
-      since += dt; for (const e of events) if (e.tag === 1 && !e.a) since = 0
-      pack.me.copy(state.me); for (const k of ['stride', 'kick_x', 'kick_y', 'aim', 'dip', 'vx', 'vz']) pack.me[k] = me[k]; pack.me.pitch = look.pitch + me.kick_y; pack.me.yaw = look.yaw; pack.arms[0].copy(state.arms[0]); pack.arms[1].copy(state.arms[1]); pack.dt = dt; pack.third = view.body ? 1 : 0; pack.water = water
-      const k = Math.max(dt, .004); pack.eye[0] = Math.atan2(Math.sin(look.yaw - yaw), Math.cos(look.yaw - yaw)) / k; pack.eye[1] = (look.pitch - pitch) / k; pack.eye[2] = since; pack.eye[5] = clock; yaw = look.yaw; pitch = look.pitch; run()
-      const mesh = view.body ? far : near, idle = view.body ? near : far; idle.count = 0; let n = 0; const p = pack.bones, id = state.arms[state.me.slot].id, busy = state.me.act === 4
-      const put = ([bone, x, y, z, w, h, d, hue]) => { const o = bone * 16; if (!p[o] && !p[o + 1] && !p[o + 2]) return; a.set(p[o], p[o + 1], p[o + 2], p[o + 3], p[o + 4], p[o + 5], p[o + 6], p[o + 7], p[o + 8], p[o + 9], p[o + 10], p[o + 11], 0, 0, 0, 1); b.makeScale(w, h, d).setPosition(x, y, z); a.multiply(b); mesh.setMatrixAt(n, a); mesh.setColorAt(n++, c.set(hue)) }
-      if (state.world.over !== 1 || view.body) { arm.forEach(put); (models[id] ?? []).forEach(put); if (busy) gaff.forEach(put); if (state.me.act === 2 && round[id]) put(round[id]); if (view.body) body.forEach(put) }
-      mesh.count = n; mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true
-      if (view.body) { root.position.set(me.x, me.y, me.z); root.rotation.y = look.yaw; root.updateMatrixWorld(); muzzle.set(pack.muzzle[0], pack.muzzle[1], pack.muzzle[2]).applyMatrix4(root.matrixWorld) } else { near.matrix.copy(camera.matrixWorld); near.matrixWorldNeedsUpdate = true; muzzle.set(pack.muzzle[0], pack.muzzle[1], pack.muzzle[2]).applyMatrix4(camera.matrixWorld) }
+    // Where the barrel ends and where a case leaves, in the world, as drawn this frame.
+    muzzle, port, ready, rest, sets, joints,
+    get arms() { return arms }, get body() { return body },
+    // The world position of a bone's own point, for smoke, sparks and light.
+    place(bone, v) { const o = bone * 12, p = pack.bones, { x, y, z } = v; v.set(p[o] * x + p[o + 1] * y + p[o + 2] * z + p[o + 3], p[o + 4] * x + p[o + 5] * y + p[o + 6] * z + p[o + 7], p[o + 8] * x + p[o + 9] * y + p[o + 10] * z + p[o + 11]); return v.applyMatrix4((near.parent && far.children.length ? far : near).matrixWorld) },
+    step({ dt, me, state, events, look, view, water, clock, calm }) {
+      since += dt; snapped += dt; thrown += dt; const slot = state.me.slot, gun = state.arms[slot]
+      for (const e of events) { if (e.tag === 1 && !e.a || [6, 13, 14, 18].includes(e.tag) && e.kind !== 9 || e.tag === 9 && [2, 3, 11, 12].includes(e.kind)) { since = 0; hot = Math.min(1, hot + (gun.id === 4 ? .035 : gun.id === 11 ? .02 : .05)) } if (e.tag === 3 && e.kind === 5) snapped = 0; if (e.tag === 9 && e.kind === 5) thrown = 0
+        if (e.tag >= 30 && e.tag <= 35) { const f = state.foes[e.who], d = f ? Math.hypot(f.x - me.x, f.z - me.z) : 9; if (d < 3) { bloody = Math.min(1, bloody + .10 * (1 - d / 3.4)); messy = Math.min(.8, messy + .05 * (1 - d / 3.4)) } } if (e.tag === 50) bloody = Math.min(1, bloody + .12) }
+      // The rain and the sea take it off again.
+      wash = me.wade > .7 ? .25 : .010; bloody = Math.max(0, bloody - dt * wash); messy = Math.max(0, messy - dt * wash); hot = Math.max(0, hot - dt * .16); room.gore.value.set(bloody, messy); for (let i = 0; i < 5; i++) room.ink.value[i] = state.me.ink[i]
+      const m = pack.me; m.copy(state.me); for (const k of ['stride', 'kick_x', 'kick_y', 'aim', 'dip', 'vx', 'vz']) m[k] = me[k]; m.pitch = look.pitch + me.kick_y; m.yaw = look.yaw; pack.arms[0].copy(state.arms[0]); pack.arms[1].copy(state.arms[1]); pack.cables[0].copy(state.cables[0]); pack.cables[1].copy(state.cables[1]); pack.dt = dt; pack.third = view.body ? 1 : 0; pack.water = water
+      const k = Math.max(dt, .004), e = pack.eye; e[0] = Math.atan2(Math.sin(look.yaw - yaw), Math.cos(look.yaw - yaw)) / k; e[1] = (look.pitch - pitch) / k; e[2] = since; e[3] = snapped; e[4] = thrown; e[5] = clock; yaw = look.yaw; pitch = look.pitch; run(); raw.set(pack.bones.subarray ? pack.bones.subarray(0, 960) : pack.bones); joints.needsUpdate = true
+      about.step({ me, state, dt, clock }); for (const o of near.children) o.visible = false
+      const third = view.body, id = gun.id, hidden = state.world.over === 1 && !third
+      // One set of meshes: on the camera in first person, on his feet in third.
+      if (third) { near.matrix.makeRotationY(look.yaw).setPosition(me.x, me.y, me.z) } else near.matrix.copy(camera.matrixWorld); near.matrixWorldNeedsUpdate = true
+      if (!hidden && arms) { arms.visible = true; body.visible = third; const o = show(id, gun.refit), glow = id === 7 ? .25 + gun.charge * .9 + clampPour(gun.b) * 5 : id === 8 ? gun.charge * 2.2 * (.7 + .3 * Math.sin(clock * 31) * Math.sin(clock * 17)) : id === 6 ? .3 + gun.mag / 8 : id === 9 ? gun.a * 2 : id === 10 ? .6 + .3 * Math.sin(clock * 1.3) : gun.mag ? .8 : .15
+        if (o) for (const g of o.all) { const w = g.skin.own; w.glow.value = glow; w.etch.value = gun.refit ? 1.6 : 0; w.heat.value = (id === 4 || id === 11) ? Math.max(0, hot - .45) * 2.2 : 0 }
+        if (pack.bones[76 * 12 + 11] || pack.bones[76 * 12]) show('gaff'); if (pack.bones[77 * 12 + 11]) show('tin'); if (pack.bones[78 * 12 + 11]) show('hook') }
+      for (const o of near.children) { o.castShadow = third; if (o.skin) o.skin.own.held.value = third ? 0 : 1 }
+      near.updateMatrixWorld(true); muzzle.set(pack.muzzle[0], pack.muzzle[1], pack.muzzle[2]).applyMatrix4(near.matrixWorld); port.set(pack.muzzle[3], pack.muzzle[4], pack.muzzle[5]).applyMatrix4(near.matrixWorld)
     }
   }
 }
+const clampPour = b => Math.min(1, Math.max(0, b || 0))

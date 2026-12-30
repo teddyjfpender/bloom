@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { heightAt } from '../data/map.js'
+import { blocks, edges, floors, heightAt } from '../data/map.js'
 import { tally } from '../data/tally.js'
 import { kin } from '../data/kin.js'
 import { daily, oaths } from '../data/shop.js'
@@ -42,4 +42,17 @@ test('how hard: a calm night takes five blows, a squall three', () => {
 })
 test('after twenty an oath is asked, waits as long as it likes, and is sworn', () => {
   const r = start(8); r.world.open = 0x1ff; r.ask(3, 20); for (let i = 0; i < 60 * 260 && r.world.phase !== 0; i++) { r.me.hp = 100; r.tick(); if (i % 20 === 0) sweep(r); if (r.world.boss) { const f = r.s.foes[r.world.boss - 1]; if (f.state !== 0) { f.on = 0; f.state = 8 } } } assert.equal(r.world.spare[1], 1); const t = r.world.phase_t; r.run(120); assert.equal(r.world.phase_t, t); const want = r.world.spare[2] >> 8 & 255; r.ask(1, 1); assert.equal(r.world.spare[3], 1 << want); r.run(5); assert.ok(r.world.phase_t < t)
+})
+test('nobody is pushed through a shut door, however they lean on it', () => {
+  const { s, tick } = start(21); let worst = 0, q = 5; const n = () => (q = q * 16807 % 2147483647) / 2147483647
+  for (const e of edges.filter(e => e.door && !floors[e.floor].door)) for (let k = 0; k < 24; k++) {
+    const m = s.me, along = k / 23, x = e.box[0] + (e.box[2] - e.box[0]) * along, z = e.box[1] + (e.box[3] - e.box[1]) * along; m.x = x + e.nx * .5; m.z = z + e.nz * .5; m.y = floors[e.floor].h0; s.world.phase_t = 20; s.world.phase = 0; m.hp = 100
+    for (let i = 0; i < 70; i++) { m.vx = -e.nx * 6 + (n() - .5) * 8; m.vz = -e.nz * 6 + (n() - .5) * 8; tick(); worst = Math.min(worst, (m.x - x) * e.nx + (m.z - z) * e.nz) }
+  }
+  assert.ok(worst > -.05, `went ${(-worst).toFixed(2)} m through`)
+})
+test('no corner is safe: wherever a back is put to a wall, it is found and struck', () => {
+  const safe = []; for (const fl of floors) { if (fl.h0 !== fl.h1 || fl.hole) continue; const [a, b, c, d] = fl.box; if (c - a < 3 || d - b < 3) continue; for (const [x, z] of [[a + .33, b + .33], [c - .33, b + .33], [a + .33, d - .33], [c - .33, d - .33]]) {
+    const r = start(9); r.world.open = 0x1ff; r.ask(3, 5); put(r, x, z); r.run(30); if (Math.hypot(r.me.x - x, r.me.z - z) > 1.5 || blocks.some(b => x > b.box[0] && x < b.box[2] && z > b.box[1] && z < b.box[3])) continue; const px = r.me.x, pz = r.me.z; let hit = 0; for (let i = 0; i < 60 * 45 && !hit; i++) { r.me.x = px; r.me.z = pz; r.me.vx = r.me.vz = 0; r.me.hp = 100; hit = r.tick().filter(e => e.tag === 50).length } if (!hit) safe.push(`${fl.id} ${px.toFixed(1)},${pz.toFixed(1)}`) } }
+  assert.deepEqual(safe, [])
 })

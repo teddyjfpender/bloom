@@ -1,0 +1,166 @@
+/// From a pose to bones: limbs by the two-bone solver, hands, feet and what hangs.
+namespace breakwater
+
+priv fn kin_limb(from: V3, to: V3, upper: f32, lower: f32, pole: V3) -> (V3, V3) {
+    let way = to.sub(from)
+    let d = std.f32.max(way.length(),0.001)
+    let axis = way.mul(1.0/d)
+    let side = pole.sub(axis.mul(pole.dot(axis))).unit()
+    let h = MotionHinge { distance: d, upper, lower, softness: 0.03, along: upper, height: 0.0, extent: d, valid: 0.0 }
+    solve_hinge(mut h)
+    (from.add(axis.mul(h.along)).add(side.mul(h.height)),from.add(axis.mul(h.extent)))
+}
+
+/// Shoulder and hip half widths, then upper arm, forearm, thigh and shin.
+@inline priv fn kin_wide(build: f32) -> (f32, f32) { if build > 5.5 { (0.125,0.080) } else if build > 3.5 { (0.310,0.135) } else if build > 0.5 && build < 1.5 { (0.345,0.095) } else { (0.190,0.092) } }
+@inline priv fn kin_long(build: f32) -> (f32, f32, f32, f32) { if build > 5.5 { (0.30,0.285,0.37,0.35) } else { (0.30,0.275,0.42,0.405) } }
+/// Tip a thing over just far enough that neither end is under the floor.
+priv fn kin_clear(f: KinFrame, up: f32, down: f32, r0: f32, ground: f32) -> KinFrame {
+    let r = r0+ground
+    let y = f.y.y
+    if up > 0.0 && f.o.y+y*up < r { y = std.f32.clamp((r-f.o.y)/up,-1.0,1.0) }
+    if down > 0.0 && f.o.y-y*down < r { y = std.f32.clamp((f.o.y-r)/down,-1.0,1.0) }
+    if y == f.y.y { f } else { kin_dip(f,y) }
+}
+@inline priv fn blank_frame() -> KinFrame { KinFrame { x: v3(1.0,0.0,0.0), y: v3(0.0,1.0,0.0), z: v3(0.0,0.0,1.0), o: v3(0.0,0.0,0.0) } }
+/// The hook a Vastling stands on: upright on its tip when planted, in line with
+/// the leg when it is off the ground. Returns the way from tip to ankle.
+priv fn kin_hook(root: KinFrame, from: V3, tip: V3, pitch: f32, rest: f32) -> V3 {
+    let a = rest+0.80*pitch
+    let up = kin_way(root,v3(0.0,std.f32.cos(a),std.f32.sin(a)))
+    let along = from.sub(tip).unit()
+    up.lerp(along,0.75*clamp01((tip.y-0.10)/0.40)).unit()
+}
+
+/// Knots: 0 1 hips, 2 3 shoulders, 4 neck, 5 crown, 6 7 arm, 8 9 other arm,
+/// 10 11 leg, 12 13 other leg, 14 waist, 15 skull base, 16 to 19 where each
+/// limb meets the body. Bones: 0 hips, 1 chest, 2 head, 3 4 arm, 5 6 other
+/// arm, 7 8 leg, 9 10 other leg, 11 burden, 12 13 feet, 14 15 hands, 16 jaw,
+/// 17 18 robe front and back (or the rest of the tail), 19 the jaw's other half.
+priv fn kin_solve(k: KinFoe, p: KinPose, l: KinLife, floor: f32, mut knot: [V3; 20]) -> [KinFrame; 22] {
+    let sn = std.f32.sin(l.face)
+    let cs = std.f32.cos(l.face)
+    let beast = k.build > 5.5
+    let (sw,hw) = kin_wide(k.build)
+    let (l1,l2,l3,l4) = kin_long(k.build)
+    let root = KinFrame { x: v3(cs,0.0,-sn), y: v3(0.0,1.0,0.0), z: v3(sn,0.0,cs), o: v3(0.0,0.0,0.0) }
+    let hips = kin_child(root,p.hip,p.hipr)
+    let chest = kin_child(hips,v3(0.0,0.09,0.0),p.spine)
+    let head = kin_child(chest,v3(0.0,0.455,0.075),p.neck)
+    let sa = kin_put(chest,v3(sw,0.395,0.045))
+    let sb = kin_put(chest,v3(-sw,0.395,0.045))
+    let ta = kin_put(chest,p.ha).lerp(kin_way(root,p.ga),p.four)
+    let tb = kin_put(chest,p.hb).lerp(kin_way(root,p.gb),p.four)
+    let ua = v3(0.0,1.0,0.0)
+    let ub = ua
+    if beast {
+        ua = kin_hook(root,sa,ta,p.claw.x,-0.10)
+        ub = kin_hook(root,sb,tb,p.claw.y,-0.10)
+        ta = ta.add(ua.mul(0.225))
+        tb = tb.add(ub.mul(0.225))
+    }
+    let elbow = if beast { v3(0.55,-0.70,-0.45) } else { v3(0.9,-0.55,-0.75) }
+    let arm_a = kin_limb(sa,ta,l1,l2,kin_way(chest,elbow))
+    let pole = kin_way(chest,v3(-elbow.x,elbow.y,elbow.z))
+    let arm_b = kin_limb(sb,tb,l1,l2,pole)
+    let ja = kin_put(hips,v3(hw,-0.03,0.0))
+    let jb = kin_put(hips,v3(-hw,-0.03,0.0))
+    let ahead = kin_way(hips,v3(0.0,0.0,1.0)).add(root.z.mul(0.5)).unit()
+    let fa = kin_way(root,p.fa)
+    let fb = kin_way(root,p.fb)
+    let ha = v3(0.0,1.0,0.0)
+    let hb = ha
+    if beast {
+        ahead = root.z.add(root.y.mul(0.35)).unit()
+        ha = kin_hook(root,ja,fa,p.toe.x,-0.42)
+        hb = kin_hook(root,jb,fb,p.toe.y,-0.42)
+        fa = fa.add(ha.mul(0.220))
+        fb = fb.add(hb.mul(0.220))
+    }
+    let leg_a = kin_limb(ja,fa,l3,l4,ahead.add(root.x.mul(0.22)))
+    let leg_b = kin_limb(jb,fb,l3,l4,ahead.sub(root.x.mul(0.22)))
+    let curl = chest.z.add(v3(0.0,-0.8,0.0))
+    let blank = KinFrame { x: root.x, y: root.y, z: root.z, o: root.o }
+    let out = [blank; 22]
+    out[0] = hips
+    out[1] = chest
+    out[2] = head
+    out[3] = kin_bone(sa,arm_a.0,curl)
+    out[4] = kin_bone(arm_a.0,arm_a.1,curl)
+    out[5] = kin_bone(sb,arm_b.0,curl)
+    out[6] = kin_bone(arm_b.0,arm_b.1,curl)
+    out[7] = kin_bone(ja,leg_a.0,ahead)
+    out[8] = kin_bone(leg_a.0,leg_a.1,ahead)
+    out[9] = kin_bone(jb,leg_b.0,ahead)
+    out[10] = kin_bone(leg_b.0,leg_b.1,ahead)
+    if beast {
+        out[12] = kin_stand(leg_a.1,ha,root.z)
+        out[13] = kin_stand(leg_b.1,hb,root.z)
+        out[14] = kin_stand(arm_a.1,ua,root.z)
+        out[15] = kin_stand(arm_b.1,ub,root.z)
+        let j = clamp01(p.jaw)
+        out[16] = kin_child(head,v3(0.016,0.040,0.020),v3(0.10+0.72*j,0.62*j,0.35*j))
+        out[19] = kin_child(head,v3(-0.016,0.040,0.020),v3(0.10+0.72*j,-0.62*j,-0.35*j))
+        let t0 = kin_child(hips,v3(0.0,-0.13,-0.03),v3(p.prop.x+l.tail[0],l.tail[1],0.0))
+        out[11] = kin_clear(t0,0.0,0.32,0.05,floor)
+        let t1 = kin_child(out[11],v3(0.0,-0.30,0.0),v3(0.24+0.8*l.tail[0],1.0*l.tail[2],0.0))
+        out[17] = kin_clear(t1,0.0,0.32,0.05,floor)
+        let t2 = kin_child(out[17],v3(0.0,-0.30,0.0),v3(0.30+0.8*l.tail[0],1.2*l.tail[3],0.0))
+        out[18] = kin_clear(t2,0.0,0.50,0.03,floor)
+    } else {
+        let g = if k.build > 3.5 { 1.30f32 } else { 1.0 }
+        let fya = kin_child(root,v3(0.0,0.0,0.0),v3(0.0,l.foot[0].yaw-l.face+0.14,0.0))
+        let fyb = kin_child(root,v3(0.0,0.0,0.0),v3(0.0,l.foot[1].yaw-l.face-0.14,0.0))
+        out[12] = kin_child(fya,v3(0.0,0.0,0.0),v3(p.toe.x,0.0,0.0))
+        out[13] = kin_child(fyb,v3(0.0,0.0,0.0),v3(p.toe.y,0.0,0.0))
+        out[12].o = leg_a.1
+        out[13].o = leg_b.1
+        out[14] = kin_child(out[4],v3(0.0,-l2,0.0),v3(-p.wa.x,p.wa.y,p.wa.z))
+        out[15] = kin_child(out[6],v3(0.0,-l2,0.0),v3(-p.wb.x,p.wb.y,p.wb.z))
+        out[14].o = arm_a.1
+        out[15].o = arm_b.1
+        let gape = 0.62*clamp01(p.jaw)
+        out[16] = kin_child(head,v3(0.0,0.100,0.073),v3(gape,0.0,0.0))
+        out[17] = kin_child(hips,v3(0.0,0.080,0.118*g),v3(l.robe[0],0.0,0.0))
+        out[18] = kin_child(hips,v3(0.0,0.080,-0.112*g),v3(l.robe[2],0.0,0.0))
+        // What hangs: hair in two lengths, a strand on the chest, something at the belt.
+        let side = frame_bad(k.seed+3.0)
+        let from = act_hang(k.kind)
+        out[11] = if from == 1 { kin_child(chest,v3(0.0,0.30,-0.16),v3(0.0,0.0,0.0)) } else if from == 14 { kin_child(out[14],v3(0.0,-0.09,0.03),v3(0.0,0.0,0.0)) } else if k.kind > 5.5 && k.kind < 6.5 { kin_child(head,v3(0.0,0.26,0.06),v3(0.0,0.0,0.0)) } else { hang_from(head,v3(0.0,0.20,-0.055),head.y.lerp(root.y,0.70),l.hair[0],l.hair[2]) }
+        out[20] = if from == 2 && k.kind < 5.5 { hang_from(out[11],v3(0.0,-0.17,0.0),root.y,1.5*l.hair[0]-0.03*l.hair[1],1.5*l.hair[2]-0.03*l.hair[3]) } else { hang_from(head,v3(0.0,0.20,-0.055),root.y,l.hair[0],l.hair[2]) }
+        out[19] = hang_from(chest,v3(0.13*side,0.40,0.14),root.y.lerp(chest.y,0.35),l.hair[4],l.hair[6])
+        out[21] = hang_from(hips,v3(-0.15*side*g,0.05,0.06),root.y.lerp(hips.y,0.2),l.hair[8],l.hair[10])
+    }
+    if beast { out[20] = head; out[21] = hips }
+    let neck = head.o
+    knot = [ja,jb,sa,sb,neck,kin_put(head,v3(0.0,0.24,0.05)),arm_a.0,arm_a.1,arm_b.0,arm_b.1,leg_a.0,leg_a.1,leg_b.0,leg_b.1,chest.o,neck,sa,sb,ja,jb]
+    out
+}
+
+/// Which bone what it carries hangs from: 2 its head, 14 its right hand, 1 its back.
+@inline priv fn act_hang(kind: f32) -> u32 { match kind.to_u32() { 3 | 7 => 1
+        4 => 14
+        _ => 2
+    } }
+/// A thing that hangs at p on f, its own y along `up` and swung by two angles.
+priv fn hang_from(f: KinFrame, p: V3, up: V3, a: f32, b: f32) -> KinFrame {
+    let g = kin_stand(kin_put(f,p),up.unit(),f.z)
+    let y = g.y.add(g.z.mul(-a)).add(g.x.mul(b)).unit()
+    kin_stand(g.o,y,g.z)
+}
+
+/// Which bone each hanging or gripped piece follows once the body is dead.
+@inline priv fn kin_tied(bone: u32, beast: bool, kind: f32) -> u32 {
+    match bone {
+        11 => if beast { 0 } else { act_hang(kind) }
+        12 => 8
+        13 => 10
+        14 => 4
+        15 => 6
+        16 | 20 => 2
+        19 => if beast { 2 } else { 1 }
+        21 => 0
+        17 => if beast { 11 } else { 0 }
+        _ => if beast { 17 } else { 0 }
+    }
+}

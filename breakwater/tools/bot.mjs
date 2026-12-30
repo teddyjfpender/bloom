@@ -35,8 +35,19 @@ const at = (d, x, z) => { const i = cell(x, z); return i < 0 ? 1e6 : d[i] }
 export function sees(ax, az, bx, bz, open) { const d = far(ax, az, bx, bz), n = Math.ceil(d / .5); for (let i = 1; i < n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n, f = floorAt(x, z); if (f < 0 || floors[f].door && !(open & 1 << floors[f].door - 1)) return false; for (const b of blocks) if (b.top - b.base > 1.4 && x > b.box[0] && x < b.box[2] && z > b.box[1] && z < b.box[3]) return false } return true }
 const ringOf = [['D5D6', [[13, 3.7], [18, 0], [22, 7.5], [22.7, 12], [19.5, 15], [12, 15.2], [3.5, 12.5], [6, 4]]], ['D5D7D2', [[13, 3.7], [18, 0], [21.7, -6.5], [17, -11.5], [11, -15.2], [6.5, -9], [0, -4], [4, 3]]], ['D1D3D4D2', [[-12, 6.7], [-17, 3], [-24, -3], [-20, -10.5], [-11, -14.2], [-6.5, -9], [0, -4], [-5, 5.5]]], ['D9D8D6', [[0, 22], [8, 28.4], [24.7, 25], [22, 21], [16, 15.5], [12, 15.2], [3.5, 14.5]]], ['', [[-8, 7], [-3.4, 12.2], [3, 14.5], [8, 9], [3.4, 5], [-3, 5]]]]
 
+// How far each machine is any use, and what a player does with it; false is "put it away".
+const span = { 5: 16, 6: 9, 7: 20, 8: 10, 9: 6, 10: 16 }
+function work(arm, s, press, d, keys, held) {
+  const near = r => press.filter(p => p.d < r).length, me = s.me
+  if (arm.id === 5) { const on = s.cables[0].on; if (!on) { if (!arm.mag) return false; if (near(9) > 2) keys.add('fire') } else if (arm.c >= 3 || arm.a > .92 || held > 7) keys.add('fire'); return true }
+  if (arm.id === 6) { if (arm.mag > 7 && d < 8) keys.add('fire'); else keys.add('aim'); return arm.mag > 3 || held < 2.5 }
+  if (arm.id === 7) { if (arm.charge < (arm.state === 1 ? .04 : .35)) return false; if (d > 9) keys.add('aim'); keys.add('fire'); return true }
+  if (arm.id === 8) { if (arm.mag) { if (d < 9) keys.add('fire'); return true } return false }
+  if (arm.id === 9) { if (!arm.mag) return false; if (near(4.5) > 1) keys.add('fire'); return true }
+  if (!arm.mag) return false; const pack = press.filter(p => p.d > 4 && p.d < 15).length; if (pack > 2 && d > 4) keys.add('fire'); return pack > 1
+}
 export function createBot(kind = 'ordinary', dice = Math.random) {
-  const who = people[kind]; let t = 0, wait = 0, last = null, head = 0, mark = -1, since = 0, shake = [0, 0], lap = 0, dir = 1, turned = 0, plan = [...who.plan], goalKey = '', dist = null, gridKey = '', held = 0, home = null, stuck = 0, px = 0, pz = 0, tapT = 0, tapAt = 0, idle = 0, bored = 0, skip = new Map()
+  const who = people[kind]; let t = 0, wait = 0, last = null, head = 0, mark = -1, since = 0, shake = [0, 0], lap = 0, dir = 1, turned = 0, plan = [...who.plan], goalKey = '', dist = null, gridKey = '', held = 0, home = null, stuck = 0, px = 0, pz = 0, tapT = 0, tapAt = 0, idle = 0, bored = 0, skip = new Map(), inHand = 0, handled = 0
   const spotOf = name => spots.find(s => s.name === name)
   // What to walk to next, or nothing: { x, z, lx, lz, use }.
   function errand(s, calm) {
@@ -55,17 +66,18 @@ export function createBot(kind = 'ordinary', dice = Math.random) {
       if (b & 64 && !(b & 1 << 16) && w.phase === 0 && w.phase_t > 6 && reach(s, 20.75, -12.4)) return go(20.75, -12.4, { lz: -13, use: !(b & 1 << 15), key: !!(b & 1 << 15), name: 'key' })
       if ((b >> 11 & 15) === 15 && b & 1 << 16 && w.round >= 12 && w.phase === 0) return go(21.6, .4, { lx: 22, lz: .5, use: true, name: 'light' }) }
     if (!calm) return null
+    const worth = a => !a.id ? 0 : a.id === 1 ? 1 : a.id > 4 && a.id < 11 ? 4 : a.id === 3 ? 2 : a.id === 2 ? 2.5 : 3, spare = worth(s.arms[0]) <= worth(s.arms[1]) ? 0 : 1
     if (w.spare[5] === 1) return go(0, -18.8, { name: 'turbines' })
     for (let k = 92; k < 96; k++) if (s.things[k].on && reach(s, s.things[k].x, s.things[k].z)) return go(s.things[k].x, s.things[k].z, { name: 'left' })
     for (let k = 70; k < 76; k++) if (s.things[k].on && reach(s, s.things[k].x, s.things[k].z) && w.phase === 0) return go(s.things[k].x, s.things[k].z, { use: true, name: 'part' })
     // Rounds first, when they run short.
     for (const a of s.arms) if (a.id > 1 && a.id < 5 && a.reserve < guns[a.id].reserve * .3) { const p = spots.find(p => p.kind === 20 && p.id === a.id), cost = a.refit ? 4500 : guns[a.id].price / 2; if (p && me.salvage >= cost && reach(s, p.at[0], p.at[1])) return go(p.at[0], p.at[1], { use: true, name: 'rounds' }) }
     // Machines as soon as there is a part for one.
-    if (kind !== 'novice') for (let id = 5; id < 11; id++) if (me.parts & 1 << id - 5 && me.salvage >= 1500) { const p = spots.find(p => p.kind === 21 && p.id === id); if (reach(s, p.at[0], p.at[1])) return go(p.at[0], p.at[1], { use: true, name: 'bench' }) }
+    if (kind !== 'novice') for (let id = 5; id < 11; id++) if (me.parts & 1 << id - 5 && me.salvage >= 1500 && (own(4) || own(2)) && ![...s.arms].some(a => a.id > 4 && a.id < 11)) { const p = spots.find(p => p.kind === 21 && p.id === id); if (reach(s, p.at[0], p.at[1])) return go(p.at[0], p.at[1], { use: true, hold: spare, name: 'bench' }) }
     for (let i = 0; i < plan.length; i++) { const want = plan[i], drop = () => { plan.splice(i, 1); i-- }; if ((skip.get(want) ?? 0) > t) continue
       if (want === 'story' || want === 'pages') continue
       if (want[0] === 'D') { const d = doorway(want); if (d === null) { drop(); continue } if (d === undefined) { const p = doors.find(d => d.id === want).price; if (me.salvage < p) return null; continue } return d }
-      if (want.startsWith('gun')) { const id = +want[3]; if (own(id)) { drop(); continue } const p = spots.find(p => p.kind === 20 && p.id === id); if (!reach(s, p.at[0], p.at[1])) continue; if (me.salvage < guns[id].price) return null; return go(p.at[0], p.at[1], { use: true, name: want }) }
+      if (want.startsWith('gun')) { const id = +want[3]; if (own(id)) { drop(); continue } const p = spots.find(p => p.kind === 20 && p.id === id); if (!reach(s, p.at[0], p.at[1])) continue; if (me.salvage < guns[id].price) return null; return go(p.at[0], p.at[1], { use: true, hold: spare, name: want }) }
       if (want === 'power') { if (w.power) { drop(); continue } const p = spotOf('power'); if (!reach(s, ...p.at)) continue; return go(...p.at, { use: true, name: want }) }
       if (want === 'tank') { const p = spotOf('tank'), k = [...s.arms].findIndex(a => a.id > 1 && !a.refit); if (k < 0) { drop(); continue } if (!w.power || w.tank < 1 || !reach(s, ...p.at)) continue; if (me.salvage < 4000) { if (me.salvage > 2600) return null; continue } return go(...p.at, { use: true, hold: k, name: want }) }
       const id = ['pig', 'holdfast', 'swallow', 'shark', 'anchor', 'star', 'rope'].indexOf(want) + 1, p = spotOf('ink ' + want); if ([...me.ink].includes(id)) { drop(); continue } if (!reach(s, ...p.at) || !me.ink.includes(0)) continue; const cost = s.inkPrice(id); if (me.salvage < cost) { if (want === 'pig') return null; continue } return go(...p.at, { use: true, name: want })
@@ -77,6 +89,7 @@ export function createBot(kind = 'ordinary', dice = Math.random) {
   }
   let mine = null, mineKey = ''; const reach = (s, x, z) => { const key = s.world.open + '|' + Math.round(s.world.water * 5) + '|' + cell(s.me.x, s.me.z); if (key !== mineKey) { mineKey = key; mine = field(gridOf(s.world.open, s.world.water), s.me.x, s.me.z) } for (const [a, b] of [[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6], [.9, .9], [-.9, .9], [.9, -.9], [-.9, -.9]]) if (at(mine, x + a, z + b) < 1e5) return true; return false }
   function decide(s, dt) {
+    const other = s.arms[1 - s.me.slot]; if (inHand !== s.me.slot) { inHand = s.me.slot; handled = 0 } handled += dt
     const { me, world: w } = s, open = w.open & ~w.shut, keys = new Set(), aim = [me.yaw, me.pitch], grid = gridOf(open, w.water), foes = s.foes.filter(f => f.on && f.state !== 8), near = foes.map(f => ({ f, d: far(f.x, f.z, me.x, me.z) })).sort((a, b) => a.d - b.d), press = near.filter(n => n.f.state !== 0 && n.d < 10), arm = s.arms[me.slot], g = guns[arm.id] ?? { mag: 1 }
     // Danger on the way: who will be close within a second or so.
     const speedy = press.filter(p => Math.hypot(p.f.vx, p.f.vz) > 3.6).length, safe = 3.4 + press.length * .3 + speedy * .35, danger = press.length > 0 && press[0].d < safe * (kind === 'novice' ? .6 : 1), calm = !press.length || (w.phase === 0) || press.length < 3 && press[0].d > 6
@@ -95,19 +108,21 @@ export function createBot(kind = 'ordinary', dice = Math.random) {
     if (way !== null) head = way; const there = goal && !goal.run && far(goal.x, goal.z, me.x, me.z) < .75; let move = there && (!danger || press.length < 3) ? [0, 0] : way === null ? [0, 0] : [Math.sin(head), Math.cos(head)]
     if (goal && !goal.run && !there && far(goal.x, goal.z, me.x, me.z) < 2 && sees(me.x, me.z, goal.x, goal.z, open)) { const l = far(goal.x, goal.z, me.x, me.z); move = [(goal.x - me.x) / l, (goal.z - me.z) / l] }
     // A little of the run is given to shooting: hold still for a clean shot when there is room.
-    let target = null, worth = 1e9; for (const { f, d } of near) { if (f.state === 0 && (f.k < .55 || f.act === 16) || d > (g.range ?? 30) || !sees(me.x, me.z, f.x, f.z, open)) continue; const turn = Math.abs(wrap(Math.atan2(-(f.x - me.x), -(f.z - me.z)) - me.yaw)), v = d + turn * 2.6 + (f.at === mark ? -1.5 : 0) - (f.kind === 2 || f.kind === 6 ? 6 : 0) + (f.kind === 7 ? 4 : 0); if (v < worth) { worth = v; target = { f, d } } }
+    let target = null, worth = 1e9; for (const { f, d } of near) { if (f.state === 0 && (f.k < .55 || f.act === 16) || d > (span[arm.id] ?? (g.range || 30)) || !sees(me.x, me.z, f.x, f.z, open)) continue; const turn = Math.abs(wrap(Math.atan2(-(f.x - me.x), -(f.z - me.z)) - me.yaw)), v = d + turn * 2.6 + (f.at === mark ? -1.5 : 0) - (f.kind === 2 || f.kind === 6 ? 6 : 0) + (f.kind === 7 ? 4 : 0); if (v < worth) { worth = v; target = { f, d } } }
     if (target && target.f.at !== mark) { mark = target.f.at; since = t } if (t % .3 < dt) shake = [(dice() + dice() - 1) * who.shake * 2, (dice() + dice() - 1) * who.shake * 1.4]
     const working = there && goal.use && me.use_kind && me.use_why === 0, flee = danger && press.length > 3 && press[0].d < 2.6 && who.kite > .5
-    if (target && !(working && target.d > 5) && !(there && goal.key)) { const { f, d } = target, crawl = f.lost & 12, head_ = dice() < 0 || who.head > .5 || d < 5, high = crawl ? .42 : head_ ? f.fwd > 3 ? 1.5 : 1.6 : 1.15, lean = crawl ? .62 : .1 + .2 * clamp((f.fwd - 1.2) / 4, 0, 1), lead = d / 70, x = f.x + Math.sin(f.yaw) * lean + f.vx * lead, z = f.z + Math.cos(f.yaw) * lean + f.vz * lead
-      if (!flee) { aim[0] = Math.atan2(-(x - me.x), -(z - me.z)) + shake[0]; aim[1] = Math.atan2(f.y + high * f.size - .02 - me.y - me.eye, Math.hypot(x - me.x, z - me.z)) + shake[1] } else { aim[0] = Math.atan2(-move[0], -move[1]); aim[1] = 0 }
-      const quick = t - since > who.see, wants = arm.id === 3 ? d < 8 : true; if (d < 2.1 && quick && me.gaff_cool <= 0 && f.kind !== 5 && (near[1]?.d ?? 9) > 1 && dice() < who.gaff * .7) keys.add('gaff'); else if (quick && !flee && wants && arm.mag) { if (d > 6 && who.head > .3 && !danger) keys.add('aim'); if (me.target >= (who.head > .5 && d > 3.5 && g.pellets < 2 && arm.id !== 4 ? 3 : 2) || me.target >= 2 && dice() < .05) keys.add('fire') } }
+    if (target && !(working && target.d > 5) && !(there && goal.key)) { const { f, d } = target, crawl = f.lost & 12, head_ = dice() < 0 || who.head > .5 || d < 5, [hx, hy, hz] = s.headOf(f), low = crawl || head_ ? 0 : .5, lead = d / 70, x = hx + f.vx * lead, z = hz + f.vz * lead
+      if (!flee) { aim[0] = Math.atan2(-(x - me.x), -(z - me.z)) + shake[0]; aim[1] = Math.atan2(hy - low - me.y - me.eye, Math.hypot(x - me.x, z - me.z)) + shake[1] } else { aim[0] = Math.atan2(-move[0], -move[1]); aim[1] = 0 }
+      const quick = t - since > who.see, wants = arm.id === 3 ? d < 8 : true; if (d < 2.1 && quick && me.gaff_cool <= 0 && f.kind !== 5 && (near[1]?.d ?? 9) > 1 && dice() < who.gaff * .7) keys.add('gaff'); else if (arm.id > 4 && arm.id < 11) { if (quick && !work(arm, s, press, d, keys, handled) && other.id && other.mag + other.reserve > 0 && t % .8 < .1) keys.add('swap') } else if (quick && !flee && wants && arm.mag) { if (d > 6 && who.head > .3 && !danger) keys.add('aim'); if (me.target >= (who.head > .5 && d > 3.5 && g.pellets < 2 && arm.id !== 4 ? 3 : 2) || me.target >= 2 && dice() < .05) keys.add('fire') } }
     else if (there) { aim[0] = Math.atan2(-(goal.lx - me.x + 1e-3), -(goal.lz - me.z)); aim[1] = -.1 } else if (move[0] || move[1]) { aim[0] = Math.atan2(-move[0], -move[1]); aim[1] = 0 } else { aim[0] = me.yaw + .5 * dt; aim[1] = 0 }
     const forward = -(move[0] * Math.sin(me.yaw)) - move[1] * Math.cos(me.yaw); if ((flee || danger && press[0].d < 3 || goal && !goal.run && !target && far(goal.x, goal.z, me.x, me.z) > 5) && forward > .5 && dice() < who.sprint) keys.add('sprint')
-    if (there && goal.use && !(near[0]?.d < 1.6) && me.use_kind) keys.add('use'); if (goal?.hold !== undefined && there && me.slot !== goal.hold && t % .7 < .1) keys.add('swap')
+    if (there && goal.use && !(near[0]?.d < 1.6) && me.use_kind && (goal.hold === undefined || me.slot === goal.hold || !s.arms[goal.hold].id)) keys.add('use'); if (goal?.hold !== undefined && there && me.slot !== goal.hold && t % .7 < .1) keys.add('swap')
     if (who.slide && dice() < who.slide * .3 && press.some(p => p.f.state === 2 && p.f.k > .5 && p.d < 2) && Math.hypot(me.vx, me.vz) > 4.4) keys.add('slide')
-    if (arm.mag < g.mag * (danger ? 0 : .6) && arm.reserve && me.act !== 2 && (!target || target.d > 7) && t % .5 < .12) keys.add('reload')
-    const other = s.arms[1 - me.slot]; if (!(goal?.hold !== undefined) && other.id && t % .8 < .1 && ((arm.mag === 0 && other.mag > 0 && danger) || arm.mag + arm.reserve === 0 && other.mag + other.reserve > 0 || arm.id === 1 && other.mag + other.reserve > 6 && arm.mag < 2 && who !== people.novice)) keys.add('swap')
+    if (!(arm.id > 4 && arm.id < 11) && arm.mag < g.mag * (danger ? 0 : .6) && arm.reserve && me.act !== 2 && (!target || target.d > 7) && t % .5 < .12) keys.add('reload')
+    if (!(goal?.hold !== undefined) && other.id && t % .8 < .1 && ((arm.mag === 0 && other.mag > 0 && danger) || arm.mag + arm.reserve === 0 && other.mag + other.reserve > 0 || arm.id === 1 && other.mag + other.reserve > 6 && arm.mag < 2 && who !== people.novice || handled > 3 && press.length > 2 && ({ 5: other.mag > 0, 6: true, 7: other.charge > .7, 8: other.mag > 1, 9: other.mag > 2, 10: other.mag > 0 })[other.id])) keys.add('swap')
     if (w.phase === 0 && !job && near.length === 0) { idle += dt; if (idle > 2 + who.rest * 4 && w.round > 0 && w.phase_t > 3) keys.add('tide') } else idle = 0
+    // Down: nothing to do but shoot the nearest, and with something that shoots.
+    if (me.down > 0) { const n = press[0]; for (const k of ['sprint', 'use', 'slide', 'gaff']) keys.delete(k); if (arm.id > 4 && arm.id < 11 || !arm.mag) { if (t % .8 < .1) keys.add(arm.mag || !arm.reserve ? 'swap' : 'reload') } else if (n) { const [hx, hy, hz] = s.headOf(n.f); aim[0] = Math.atan2(-(hx - me.x), -(hz - me.z)) + shake[0]; aim[1] = Math.atan2(hy - me.y - me.eye, Math.hypot(hx - me.x, hz - me.z)) + shake[1]; if (me.target >= 2) keys.add('fire') } move = [0, 0] }
     return { move, yaw: aim[0], pitch: aim[1], keys, turn: who.turn, job: goal?.name, key: there && goal.key }
   }
   return { get plan() { return plan }, think(s, dt) { t += dt; wait -= dt; if (!last || wait <= 0) { wait = .066; last = decide(s, .066) } else for (const k of ['fire', 'gaff', 'swap', 'reload', 'slide']) if ((guns[s.arms[s.me.slot].id]?.auto) && k === 'fire') continue; else last.keys.delete(k)
@@ -117,7 +132,7 @@ export function createBot(kind = 'ordinary', dice = Math.random) {
 export function night(seed, kind, { most = 25, each, set } = {}) {
   let n = seed * 7919 + 13; const dice = () => { n = n + 0x6D2B79F5 | 0; let t = Math.imul(n ^ n >>> 15, 1 | n); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
   const r = start(seed, set), { s } = r, bot = createBot(kind, dice), o = { seed, kind, rounds: {}, bought: [], paid: {}, by: {}, hits: 0, shots: 0, last: '', near: 0, fight: 0, back: 0, unseen: 0, steps: {}, spent: 0, downs: 0 }; const seen = new Map(); s.boards = i => { const k = spots.slice(0, i + 1).filter(p => p.kind === 3).length; return s.world.boards >> (k - 1) * 3 & 7 }
-  s.inkPrice = id => r.deck.inks[id] * (id === 1 ? [1, 3, 6][Math.min(2, o.bought.filter(b => b.startsWith('ink 1@')).length)] : 1); let i = 0; const cap = most * 3600
+  s.headOf = r.head; s.inkPrice = id => r.deck.inks[id] * (id === 1 ? [1, 3, 6][Math.min(2, o.bought.filter(b => b.startsWith('ink 1@')).length)] : 1); let i = 0; const cap = most * 3600
   for (; i < cap && !s.world.over; i++) {
     if (s.world.spare[1]) r.ask(1, 0); const p = bot.think(s, 1 / 60), I = s.input, most_ = p.turn / 60; I.yaw += clamp(wrap(p.yaw - I.yaw), -most_, most_); I.pitch += clamp(p.pitch - I.pitch, -most_ * .6, most_ * .6); const c = Math.cos(I.yaw), sn = Math.sin(I.yaw), [x, z] = p.move, was = s.arms[s.me.slot].id
     const ev = r.tick([...p.keys], [x * c - z * sn, -x * sn - z * c]), time = i / 60; each?.(r, ev, i, p); if (s.world.phase === 1 || s.world.phase === 2) { o.fight++; if (s.foes.some(f => f.on && f.state !== 8 && f.state !== 0 && far(f.x, f.z, s.me.x, s.me.z) < 3)) o.near++ }
