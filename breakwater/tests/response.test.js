@@ -62,6 +62,19 @@ test('the eye, reticle and weapon arrive together in both views and reverse mid-
   }
 })
 
+test('a knockdown starts at the fall even between ticks of a late attack', () => {
+  const r = start(), recall = createRecall(r.s), f = r.s.foes[0]
+  Object.assign(f, { on: 1, seed: 1412, state: 3, act: 1, k: 1.75, x: 4 })
+  recall.keep()
+  Object.assign(f, { state: 7, act: 0, k: 0, x: 4.5 })
+  const hit = recall.blend(.25).foes[0]
+  assert.equal(hit.k, 0)
+  assert.equal(hit.x, 4.125)
+  recall.keep()
+  f.k = .125
+  assert.equal(recall.blend(.5).foes[0].k, .0625)
+})
+
 test('inspection has a time limit and yielding it never consumes an input', () => {
   const r=start()
   r.tick(['inspect']); assert.equal(r.me.act,6)

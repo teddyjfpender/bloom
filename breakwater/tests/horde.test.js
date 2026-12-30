@@ -30,7 +30,7 @@ function fixture(made = new Map(packed), pack = async () => made.size, pose) {
     }
   }
   const settings = { blood: 'full' }
-  const h = createHorde({ scene: new T.Scene(), dead: { pack: p, run: pose ? () => pose(p.rows) : run }, foundry, deck, blood: () => settings.blood })
+  const h = createHorde({ scene: new T.Scene(), dead: { pack: p, run: pose ? () => pose(p.rows, run) : run }, foundry, deck, blood: () => settings.blood })
   const step = () => h.step({ dt: 1 / 60, camera, foes: { u: s.u.subarray(s.at.foes, s.at.things) }, hits: [], water: -2, state: s })
   return { h, s, step, camera, recast, foundry, settings }
 }
@@ -139,6 +139,61 @@ test('all eight suits retain visible instances through turns, zoom, LOD blends a
   }
   h.reset()
   assert.ok(h.mesh.children.every(m => !m.visible))
+})
+
+// The third and ninth distances set the detail limits for the entire crowd.
+// Keep the camera on them throughout so an empty view cannot reset the limits.
+test('one broken pose never hides the crowd or leaks into motion history', async () => {
+  let bad = -1, word = 3
+  const { h, s, step, camera } = fixture(undefined, undefined, (rows, run) => {
+    run()
+    if (bad >= 0) rows[bad * 368 + word] = NaN
+  })
+  await h.ready
+  const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' }
+  h.mesh.children[0].material.onBeforeCompile(shader)
+  const sheet = shader.uniforms.bones.value.image.data
+  const crowd = new Set()
+  for (let i = 0; i < 20; i++) {
+    crowd.add(i)
+    Object.assign(s.foes[i], { on: 1, state: 1, kind: 0, seed: 450 + i, x: 0, y: 0, z: -2 - i * .3, size: 1 })
+  }
+  camera.position.y = 1
+  const check = (expected = crowd) => {
+    step()
+    const seen = new Set(), shadows = new Set()
+    for (const m of h.mesh.children) {
+      if (!m.visible) continue
+      const { attributes, instanceCount } = m.geometry
+      for (let j = 0; j < instanceCount; j++) (m.castShadow ? shadows : seen).add(attributes.pick.getX(j))
+    }
+    assert.deepEqual(seen, expected)
+    assert.deepEqual(shadows, expected)
+  }
+  check()
+  for (const i of [2, 8]) {
+    bad = i
+    check() // A single bad frame can keep this actor's last pose.
+    bad = -1
+    check()
+    assert.ok(sheet.every(Number.isFinite))
+    for (let t = 0; t < 120; t++) check()
+  }
+  // A new occupant cannot borrow the last one's pose, even for a frame.
+  s.foes[8].seed++
+  bad = 8
+  const others = new Set(crowd)
+  others.delete(bad)
+  check(others)
+  bad = -1
+  check()
+  bad = 8
+  word = 16 * 3 + 5 // A shoulder axis, with valid hips.
+  check()
+  check(others) // Never pin an actor to a stale pose indefinitely.
+  bad = -1
+  check()
+  assert.ok(sheet.every(Number.isFinite))
 })
 
 test('entering a dense crowd budgets the visible bodies and their shadows on frame one', async () => {

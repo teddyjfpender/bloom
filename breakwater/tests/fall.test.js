@@ -100,3 +100,49 @@ test('a live runner struck in the leg goes down before the recovery animation', 
   assert.ok(torso(p, 0).hips < .4 && torso(p, 0).shoulders < .5)
   assert.ok(p.rows[11] > 7)
 })
+
+test('a Crier can raise a Hand directly into recovery in an empty or reused slot', () => {
+  for (const reused of [false, true]) for (const missed of [1, 0, 4]) {
+    const { p, run } = morgue(code, deck), i = 20, o = i * 368, f = p.foes[i]
+    p.water = -1.6
+    if (reused) {
+      Object.assign(f, { on: 1, state: 1, seed: 35, size: 1, x: -12, z: 3 })
+      run()
+      f.state = 7
+      for (let j = 0; j < 45; j++) run()
+      f.on = 0
+      run()
+    }
+    // A call starts at u = 1. Watch may already have advanced one or
+    // more ticks before the next pose. There may be no corpse left.
+    Object.assign(f, { on: 1, state: 7, way: 6, seed: 6344, size: 1, x: 5, z: 3 })
+    for (let tick = missed; tick < 69; tick++) {
+      f.k = 1 + tick / 69
+      run()
+      assert.equal(p.rows[o + 354], 1)
+      assert.ok(p.rows.subarray(o, o + 368).every(Number.isFinite), `reused ${reused}, tick ${tick}`)
+      assert.ok(Math.hypot(p.rows[o + 3] - f.x, p.rows[o + 11] - f.z) < 1.2)
+      if (tick === missed) assert.ok(torso(p, o).hips < .5, 'rise starts on the ground')
+    }
+    assert.ok(torso(p, o).hips > .65, 'back on its feet')
+  }
+})
+
+test('a revival takes the matching fallen pose and leaves nearby casualties alone', () => {
+  const { p, run } = morgue(code, deck)
+  p.water = -1.6
+  for (let i = 0; i < 2; i++) Object.assign(p.foes[i], {
+    on: 1, state: 1, seed: 389 + i, size: 1, x: 4.2 + .8 * i, z: 3
+  })
+  run()
+  for (let i = 0; i < 2; i++) Object.assign(p.foes[i], { state: 8, fate: 1 })
+  for (let tick = 0; tick < 145; tick++) run()
+  const target = firstBody + 368
+  const hips = [3, 7, 11].map(j => p.rows[target + j])
+  assert.equal(p.rows[target + 354], 1)
+  Object.assign(p.foes[2], { on: 1, state: 7, way: 6, seed: 390, size: 1, x: 5, z: 3, k: 1 + 1 / 69 })
+  run()
+  assert.equal(p.rows[firstBody + 354], 1)
+  assert.equal(p.rows[target + 354], 0)
+  assert.ok(Math.hypot(...hips.map((v, axis) => v - p.rows[2 * 368 + 3 + 4 * axis])) < .1)
+})

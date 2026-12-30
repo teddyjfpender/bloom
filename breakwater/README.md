@@ -216,6 +216,21 @@ change. The trigger can interrupt a sprint, slide, inspection or reload.
 Partially loaded rounds stay loaded. Weapon weight changes sight and
 recovery time. The Lookout has a 2.15× sight. Each weapon keeps its own cooldown when the player changes slots.
 
+### Zombie visibility
+
+A Crier can revive a Hand after the renderer has reused its old slot.
+The first frame now starts from that Hand’s fallen pose if it is still
+nearby, or from a grounded pose at the revival point. An interrupted
+attack also gives the fall its own timer. The renderer checks each
+skeleton before computing the crowd’s detail levels. It can use the
+same living enemy’s last good pose for one frame.
+
+The `visibility` browser check keeps two Hands in view and raises a
+third between them. It counts pixels from each body in the scene
+buffer, excluding shadows. On `4d164be`, all three counts dropped to
+zero on the first frame of the rise and stayed there through frame 120.
+The fixed build showed all three at every sample from the rise onward.
+
 ### Rendering and verification
 
 These runs preceded the point-blank posture fix. They used headless
@@ -287,6 +302,7 @@ node breakwater/tools/response.mjs           # optional argument is another chec
 node breakwater/tools/falls.mjs              # optional argument is an earlier dead.wasm
 node breakwater/tools/drive.cjs shell
 node breakwater/tools/drive.cjs feel
+SIZE=1280x800 SCALE=1 QUERY='seed=11&share=.8' node breakwater/tools/drive.cjs visibility
 node breakwater/tools/drive.cjs upgrades
 QUERY='seed=11&share=.62' node breakwater/tools/drive.cjs load 10
 QUERY=seed=11 node breakwater/tools/drive.cjs load 10

@@ -1,11 +1,12 @@
 // The state between two ticks. The rules run at 60 a second whatever the screen
 // does; the picture shows where things are between the last two ticks.
 import { sizeOf, structs, view, wide } from '../abi.js'
-const smooth = { me: ['stride', 'wade'], foe: ['x', 'y', 'z', 'fwd', 'side', 'reel', 'k', 'nh', 'look'] }
-const at = (kind, names) => { const list = []; let o = 0; for (const [n, , c] of structs[kind]) { if (names.includes(n === 'u' && kind === 'Foe' ? 'k' : n)) list.push(o); o += c } return list }
+const smooth = { me: ['stride', 'wade'], foe: ['x', 'y', 'z', 'fwd', 'side', 'reel', 'nh', 'look'] }
+const at = (kind, names) => { const list = []; let o = 0; for (const [n, , c] of structs[kind]) { if (names.includes(n)) list.push(o); o += c } return list }
 const slot = (kind, name) => { let o = 0; for (const [n, , c] of structs[kind]) { if (n === name) return o; o += c } }
 export function createRecall(state, stand) {
   const f0 = new Float32Array(sizeOf('State')), u0 = new Uint32Array(f0.buffer), f1 = new Float32Array(sizeOf('State')), u1 = new Uint32Array(f1.buffer), out = view('State', f1, u1), live = sizeOf('State'), meAt = at('Me', smooth.me), foeAt = at('Foe', smooth.foe), yaw = slot('Foe', 'yaw'), seed = slot('Foe', 'seed'), on = slot('Foe', 'on'), px = slot('Foe', 'x'), pz = slot('Foe', 'z'), step = wide('Foe')
+  const phase = slot('Foe', 'state'), act = slot('Foe', 'act'), timer = slot('Foe', 'u')
   return {
     out,
     // Before each tick.
@@ -26,7 +27,13 @@ export function createRecall(state, stand) {
         }
       }
       for (let i = 0; i < 32; i++) { const a = state.at.foes + i * step; if (!u1[a + on] || !u0[a + on] || u0[a + seed] !== u1[a + seed] || Math.hypot(f1[a + px] - f0[a + px], f1[a + pz] - f0[a + pz]) > 1.5) continue
-        for (const o of foeAt) f1[a + o] = f0[a + o] + (f1[a + o] - f0[a + o]) * k; const d = f1[a + yaw] - f0[a + yaw]; f1[a + yaw] = f0[a + yaw] + Math.atan2(Math.sin(d), Math.cos(d)) * k }
+        // A late attack and the beginning of a fall use the same clock.
+        // Blending those values can put a new fall straight into the rise.
+        if (u0[a + phase] === u1[a + phase] && u0[a + act] === u1[a + act]) {
+          f1[a + timer] = f0[a + timer] + (f1[a + timer] - f0[a + timer]) * k
+        }
+        for (const o of foeAt) f1[a + o] = f0[a + o] + (f1[a + o] - f0[a + o]) * k
+        const d = f1[a + yaw] - f0[a + yaw]; f1[a + yaw] = f0[a + yaw] + Math.atan2(Math.sin(d), Math.cos(d)) * k }
       return out
     }
   }

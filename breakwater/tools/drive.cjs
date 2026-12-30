@@ -4,6 +4,7 @@
 //   node breakwater/tools/drive.cjs load                      24 dead at once, 1512 x 982 at scale 2
 //   node breakwater/tools/drive.cjs look                      pictures from set places, both views
 //   node breakwater/tools/drive.cjs feel                      live controls, response and shutter pixel checks
+//   node breakwater/tools/drive.cjs visibility                check body pixels before, during and after revival
 //   node breakwater/tools/drive.cjs upgrades                  buy and fit the Picket with keys and a simulated pad
 //   node breakwater/tools/drive.cjs shell                     menu, pause, map, death and start over, by pad and keys
 // OUT=folder keeps the pictures. VIEW=1 plays in third person. SIZE=1512x982 SCALE=2.
@@ -34,6 +35,7 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
     await page.goto(`${url}/breakwater?${query}`); await page.waitForFunction(() => document.documentElement.dataset.ready || /not start/.test(document.getElementById('start')?.textContent), null, { timeout: 60000 }); console.log(`ready ${await page.evaluate(() => document.documentElement.dataset.ready)} ms after opening (${Date.now() - t0} by the clock); load ${os.loadavg()[0].toFixed(0)}`); await shot('menu')
     console.log('startup ms', await page.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').filter(m => m.name.startsWith('island-')).map(m => [m.name.slice(7), Math.round(m.startTime)]))))
     if (what === 'feel') await require('./feel.cjs')({ page, tap, shot, rest })
+    if (what === 'visibility') await require('./visibility.cjs')({ page, tap, shot })
     if (what === 'upgrades') await require('./upgrades.cjs')({ page, shot })
     if (what === 'play') {
       await tap(0)

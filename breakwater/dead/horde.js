@@ -9,7 +9,7 @@ import { ensurePack } from '../view/foundry.js'
 import { lookOf } from './looks.js'
 import { createSkin, WIDE } from './skin.js'
 import { createTackle } from './tackle.js'
-const ROWS = 72, ROW = 368, names = Object.keys(groups), nearest = 3.2, middle = 7.2, band = .24
+const ROWS = 72, ROW = 368, stride = WIDE * 4, names = Object.keys(groups), nearest = 3.2, middle = 7.2, band = .24
 // Keep the face, hands and silhouette detailed. At a distance the separate
 // shells, dangling scraps and torn cuffs are smaller than the stitches.
 function indices(g, level, form, bone, layer, choice) {
@@ -40,7 +40,7 @@ function sew(foundry, pieces) { // the last list, for shadows, leaves out what i
   return { count: v, shared: { position: new T.BufferAttribute(position, 3), normal: new T.BufferAttribute(normal, 4, true), wear: new T.BufferAttribute(wear, 2, true), made: new T.BufferAttribute(made, 4) }, order: order.map(l => new T.BufferAttribute(v < 65536 ? Uint16Array.from(l) : Uint32Array.from(l), 1)) }
 }
 export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'full' }) {
-  const { pack, run } = dead, page = ROWS * WIDE * 4, sheet = new Float32Array(2 * page), bones = new T.DataTexture(sheet, WIDE, 2 * ROWS, T.RGBAFormat, T.FloatType), rows = pack.rows, root = new T.Group(); bones.needsUpdate = true; root.name = 'dead'; scene.add(root)
+  const { pack, run } = dead, page = ROWS * stride, sheet = new Float32Array(2 * page), bones = new T.DataTexture(sheet, WIDE, 2 * ROWS, T.RGBAFormat, T.FloatType), rows = pack.rows, root = new T.Group(); bones.needsUpdate = true; root.name = 'dead'; scene.add(root)
   const light = { bloodLevel: { value: 1 }, clock: { value: 0 }, airTop: { value: new T.Color(.30, .38, .42) }, airLow: { value: new T.Color(.05, .055, .05) }, moonDir: { value: new T.Vector3(0, 1, 0) }, moonTone: { value: new T.Color(1, 1, 1) } }, { m, d } = createSkin(bones, light, lens?.motion), tackle = createTackle({ scene, light })
   // Every mesh is there from the start with a triangle nobody sees, so that all
   // the shaders are made while the game loads.
@@ -75,15 +75,15 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
     if (eye.intersectsSphere(ball)) return true
     ball.radius = .86 * scale
     for (let j = o; j < o + 352; j += 16) {
-      if (rows[j + 15] < -.5) continue
-      ball.center.set(rows[j + 3], rows[j + 7], rows[j + 11])
+      if (sheet[j + 15] < -.5) continue
+      ball.center.set(sheet[j + 3], sheet[j + 7], sheet[j + 11])
       if (eye.intersectsSphere(ball)) return true
     }
     return false
   }
   // Which bone was hit, and where on it, so that the hole stays where it was made.
   function mark(e) {
-    if (e.who > 31) return; const o = e.who * ROW; if (!(rows[o + 354] > 0)) return; let best = 9, bone = 0; const p = [0, 0, 0]
+    if (e.who > 31) return; const o = e.who * stride, rows = sheet; if (!(rows[o + 354] > 0)) return; let best = 9, bone = 0; const p = [0, 0, 0]
     for (let b = 0; b < 11; b++) { const q = o + b * 16, s = Math.hypot(rows[q], rows[q + 4], rows[q + 8]); if (!s) continue; const x = e.x - rows[q + 3], y = e.y - rows[q + 7], z = e.z - rows[q + 11], u = [0, 1, 2].map(k => (rows[q + k] * x + rows[q + 4 + k] * y + rows[q + 8 + k] * z) / (s * s)), [lo, hi, r] = b === 2 ? [.0, .26, .10] : b === 1 ? [.02, .44, .19] : b === 0 ? [-.08, .10, .15] : b < 7 ? [-.29, 0, .05] : [-.41, 0, .07], d = Math.hypot(u[0], u[1] - Math.min(hi, Math.max(lo, u[1])), u[2] - (b === 1 ? .13 * Math.min(1, Math.max(0, (u[1] - .02) * 1.7)) : b === 2 ? .055 : 0)) - r; if (d < best) { best = d; bone = b; p.splice(0, 3, ...u) } }
     const key = rows[o + 353], list = wounds.get(key) ?? wounds.set(key, []).get(key); if (list.length > 3) list.shift(); list.push({ p, bone, age: 0 })
   }
@@ -92,6 +92,31 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
   let near = nearest, mid = middle
   const offs = [], visibleRows = new Uint8Array(ROWS), distance = new Float32Array(ROWS)
   const suits = wears.map(name => kinds[names.indexOf(name)])
+  const held = new Uint8Array(32)
+  // Only send finite poses to the GPU. A bad distance at either detail
+  // cutoff would otherwise keep the entire crowd invisible on later frames.
+  function copyPose(i, o, to) {
+    for (let k = 0; k < ROW; k++) {
+      const value = rows[o + k]
+      if (!Number.isFinite(value)) {
+        // Bridge one missed frame for the same living actor. A recycled slot
+        // or a detached part cannot safely inherit the previous skeleton.
+        const prev = page + to
+        if (i < 32 && !held[i] && sheet[prev + 354] > 0 &&
+            sheet[prev + 352] === rows[o + 352] && sheet[prev + 353] === rows[o + 353] &&
+            sheet[prev + 362] <= rows[o + 362]) {
+          sheet.copyWithin(to, prev, prev + ROW)
+          held[i] = 1
+          return true
+        }
+        sheet[to + 354] = 0
+        return false
+      }
+      sheet[to + k] = value
+    }
+    if (i < 32) held[i] = 0
+    return true
+  }
   let sun = null; scene.traverse(o => { if (o.isDirectionalLight) sun ??= o }); 
   const horde = {
     marks: pack.marks, mesh: root, ready, tackle,
@@ -100,6 +125,7 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
       // it too so a restarted night cannot inherit a corpse or its wounds.
       pack.u.fill(0)
       sheet.fill(0)
+      held.fill(0)
       wounds.clear()
       tackle.reset()
       for (const mesh of root.children) mesh.visible = false
@@ -115,27 +141,29 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
       if (sun) { light.moonDir.value.copy(sun.position).sub(sun.target.position).normalize().transformDirection(camera.matrixWorldInverse); light.moonTone.value.copy(sun.color).multiplyScalar(sun.intensity) } light.airTop.value.copy(hall.skyLow.value).multiplyScalar(3.4); light.airLow.value.copy(hall.skyLow.value).multiplyScalar(.9)
       eye.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); const zoom = 1.84 / camera.projectionMatrix.elements[5]; for (const k of kinds) for (const { levels } of k) for (const l of levels) l.n = 0
       for (const list of wounds.values()) for (const w of list) w.age += dt
-      const wearing = (b, lo, hi) => b === null || (b < 24 ? lo >> b : hi >> b - 24) & 1, put = (suit, level, row, fade) => { const q = row * WIDE * 4 + ROW; for (const { on, levels } of suit) if (wearing(on, sheet[q], sheet[q + 1])) { const l = levels[level]; l.pick.array[l.n * 2] = row; l.pick.array[l.n++ * 2 + 1] = fade } }
+      const wearing = (b, lo, hi) => b === null || (b < 24 ? lo >> b : hi >> b - 24) & 1, put = (suit, level, row, fade) => { const q = row * stride + ROW; for (const { on, levels } of suit) if (wearing(on, sheet[q], sheet[q + 1])) { const l = levels[level]; l.pick.array[l.n * 2] = row; l.pick.array[l.n++ * 2 + 1] = fade } }
       // Size the crowd from this frame. Turning into a crowd should never
       // draw a full wardrobe on every body while the distance limits catch up.
       const entering = !offs.length
       offs.length = 0
       sheet.copyWithin(page, 0, page)
       for (let i = 0; i < ROWS; i++) {
-        const o = i * ROW, s = o + 352
-        if (!(rows[s + 2] > 0)) { sheet[i * WIDE * 4 + 354] = 0; continue }
-        const kind = rows[s], seed = rows[s + 1], to = i * WIDE * 4, key = seed * 8 + kind; for (let k = 0; k < ROW; k++) sheet[to + k] = rows[o + k]
+        const o = i * ROW, to = i * stride
+        if (!(rows[o + 354] > 0) || !suits[rows[o + 352]]) { sheet[to + 354] = 0; continue }
+        if (!copyPose(i, o, to)) continue
+        const kind = sheet[to + 352], seed = sheet[to + 353], key = seed * 8 + kind
         let look = looks.get(key); if (!look) looks.set(key, look = lookOf(kind, seed).data); for (let k = 0; k < 16; k++) sheet[to + ROW + k] = look[k]
         // A Plater loses his iron piece by piece.
-        if (rows[s + 8] & 32) sheet[to + ROW + 1] = look[1] & ~(3 << bit.ironR - 24)
+        if (sheet[to + 360] & 32) sheet[to + ROW + 1] = look[1] & ~(3 << bit.ironR - 24)
         const list = wounds.get(seed); sheet[to + 363] = list?.length ?? 0; for (let k = 0; k < 4; k++) { const w = list?.[k], q = to + 384 + k * 4; if (w) { sheet[q] = w.p[0]; sheet[q + 1] = w.p[1]; sheet[q + 2] = w.p[2]; sheet[q + 3] = 1 + w.bone + Math.min(.95, w.age * .1 + .02) } else sheet[q + 3] = 0 }
-        const suit = suits[kind], scale = rows[s + 14] || 1.1, size = scale / 1.1
-        at.set(rows[o + 3], rows[o + 7], rows[o + 11])
+        const suit = suits[kind], scale = sheet[to + 366]
+        at.set(sheet[to + 3], sheet[to + 7], sheet[to + 11])
         const far = at.distanceTo(camera.position)
+        distance[i] = far * zoom / (scale / 1.1) + (i > 31 ? 1.5 : 0)
+        if (!(scale > 0) || !Number.isFinite(distance[i])) { sheet[to + 354] = 0; continue }
         if (far < 18) put(suit, 3, i, 0)
-        if (!inView(o, scale)) continue
+        if (!inView(to, scale)) continue
         visibleRows[offs.length] = i
-        distance[i] = far * zoom / size + (i > 31 ? 1.5 : 0)
         offs.push(distance[i])
       }
       // Two closest faces and six more bodies get the finest detail.
@@ -143,12 +171,12 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
       offs.sort((a, b) => a - b)
       const budget = (now, limit, count) => {
         const target = Math.min(limit, (offs[count] ?? Infinity) - band)
-        return entering ? target : now + Math.max(-dt * 8, Math.min(dt * 3, target - now))
+        return entering || !Number.isFinite(now) ? target : now + Math.max(-dt * 8, Math.min(dt * 3, target - now))
       }
       near = budget(near, nearest, 2)
       mid = Math.max(near + band, budget(mid, middle, 8))
       for (let j = 0; j < offs.length; j++) {
-        const i = visibleRows[j], suit = suits[rows[i * ROW + 352]]
+        const i = visibleRows[j], suit = suits[sheet[i * stride + 352]]
         const a = (distance[i] - near) / band, c = (distance[i] - mid) / band
         // order4 in the skin shader covers [1/32, 31/32]. A level
         // outside those limits cannot contribute even a single pixel.

@@ -159,10 +159,6 @@ pub fn dead(mut m: Morgue) {
         }
         m.age[i] = if fresh { 0.0 } else { m.age[i]+dt }
         m.foe[i] = pose_foe(m,f,fresh)
-        // One that gets up again where it fell leaves no body behind.
-        if fresh && f.way == 6 { for c in 0..DOLLS { let d = m.doll[c]
-            if d.build >= 0.0 && hyp2(d.knot[14].x-f.x,d.knot[14].z-f.z) < 1.2 && d.fate < 1.5 { m.doll[c].build = -1.0
-                break } } }
     }
     // Where each was struck, how hard, how high up and on which side.
     for i in 0..std.num.min<u32>(m.p.hits_n,64) {
@@ -267,7 +263,24 @@ pub fn dead(mut m: Morgue) {
         h.lost = k.lost
         if k.down > 0.0 {
             let lies = m.floor[i]
-            if k.down > 0.999 && h.loose <= 0.0 {
+            // A Crier calls a Hand straight into the rising half, often
+            // in a different slot. Take its own body, never the last thing
+            // that fell in this slot or an unrelated casualty beside it.
+            if k.u >= 1.0 && h.loose == 0.0 {
+                lies.build = -1.0
+                if k.way == 6.0 {
+                    for c in 0..DOLLS {
+                        let d = m.doll[c]
+                        if d.build < 0.0 || d.fate != 1.0 || d.kind != k.kind || d.spare != k.seed || d.scale != k.scale || d.lost != 0.0 { continue }
+                        m.doll[c].build = -1.0
+                        // A hard hit may have carried it over a ledge.
+                        if hyp2(d.knot[14].x-k.x,d.knot[14].z-k.z) < 1.2 && std.f32.abs(d.ground[14]-k.y) < 0.4 { lies = d }
+                        break
+                    }
+                }
+            }
+            if k.u < 1.0 && h.loose <= 0.0 {
+                if k.fresh > 0.5 { seen = l; last = l.knot }
                 let spot = last
                 if h.loose < 0.0 { seen.was = last }
                 was.jx = f.nx*2.6
@@ -278,9 +291,9 @@ pub fn dead(mut m: Morgue) {
             }
             let now = last
             bones = hurt_down(k,l,mut h,mut lies,bones,mut now,dt,m.p)
-            if k.down < 0.999 { h.loose = -1.0 }
+            if k.u >= 1.0 { h.loose = -1.0 }
             m.floor[i] = lies
-            l.was = last
+            l.was = if k.fresh > 0.5 { now } else { last }
             l.knot = now
         } else {
             // On the frame it is up again, how it stood is not how it lay.

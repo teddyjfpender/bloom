@@ -493,7 +493,7 @@ priv fn hurt_down(k: KinFoe, l: KinLife, mut h: KinHurt, mut d: KinDoll, stand: 
     let at = v3(k.x,k.y,k.z)
     let s = k.scale
     let beast = k.build > 5.5
-    if k.down > 0.999 {
+    if k.u < 1.0 || h.loose == 0.0 && d.build >= 0.0 {
         let hips = d.knot[0].add(d.knot[1]).mul(0.5)
         h.loose = std.f32.max(h.loose,0.001)+dt
         if h.loose > 1.0 && d.still > 0.3 {
@@ -522,8 +522,10 @@ priv fn hurt_down(k: KinFoe, l: KinLife, mut h: KinHurt, mut d: KinDoll, stand: 
         h.supine = if low[1].z.y > 0.0 { 1.0 } else { 0.0 }
         // It gets up facing the way its feet point, or its face if it lies on it.
         h.yaw = std.f32.atan2(run.x,run.z)+(if h.supine > 0.5 { std.f32.PI } else { 0.0 })
-        for i in 0..BONES { low[i].o = low[i].o.sub(at).mul(1.0/s) }
-        return low
+        if k.u < 1.0 {
+            for i in 0..BONES { low[i].o = low[i].o.sub(at).mul(1.0/s) }
+            return low
+        }
     }
     let u = 1.0-k.down
     let spun = signed_angle(h.yaw-l.face)*(1.0-smoother(clamp01((u-0.40)/0.60)))
@@ -598,6 +600,15 @@ priv fn hurt_down(k: KinFoe, l: KinLife, mut h: KinHurt, mut d: KinDoll, stand: 
     }
     let mid = l.knot
     let rough = kin_solve(k,kin_blend(one,two,smoother(clamp01((u-0.28)/0.34))),way,0.0,mut mid)
+    // The fallen pool can already have recycled the body. Start from
+    // the grounded recovery pose with its own joint lengths and scale.
+    if d.build < 0.0 {
+        let rest = l
+        rest.knot = mid
+        rest.was = mid
+        knot = mid
+        d = hurt_limp(d,k,rest,rough,v3(0.0,0.0,0.0),dt,9)
+    }
     let w = smoother(clamp01(u/early))
     let z = smoother(clamp01((u-0.52)/0.48))
     if hurt_crawls(k) { z = 1.0; w = smoother(clamp01(u/0.8)) }
