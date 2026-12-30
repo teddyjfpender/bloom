@@ -1,0 +1,300 @@
+/// The Diver. She breathes through a hose that runs across the ground to the sea,
+/// and while she does almost nothing reaches her. Cut it and she is on her knees
+/// for seven seconds. World.boss is her slot plus one; World.boss_phase runs from
+/// 1; cables[1] is the hose, `tension` how much of it is left.
+namespace breakwater
+
+priv const LINKS: u32 = 32
+priv const LINK: f32 = 0.94
+priv fn hose_health(w: Watch) -> f32 { if w.s.world.round > 15 { 1500.0 } else { 900.0 } }
+
+pub fn diver_begin(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    let r = w.s.world.round
+    f.size = 1.0
+    f.hp_max = if r < 16 { 5200.0 } else { 12000.0 }
+    f.hp = f.hp_max
+    w.s.foes[i] = f
+    w.dead.soul[i].pace = w.deck.kin[7].walk
+    w.dead.soul[i].cool = 2.5
+    w.s.world.boss = i+1
+    w.s.world.boss_phase = 1
+    hose_lay(mut w,i)
+    emit(mut w,said(44,i,0,1.0,f.x,f.y+2.0,f.z))
+}
+/// A fresh hose, from her back to the water she came out of.
+priv fn hose_lay(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    let s = w.dead.soul[i]
+    let p = w.deck.spots[s.spot]
+    let nx = w.dead.in_x[s.spot]
+    let nz = w.dead.in_z[s.spot]
+    w.dead.hose = hose_health(w)
+    let c = w.s.cables[1]
+    c.on = 1
+    c.kind = 2
+    c.count = LINKS
+    c.state = 0
+    c.tension = 1.0
+    c.length = LINK*(LINKS-1).to_f32()
+    for k in 0..LINKS {
+        let t = k.to_f32()/(LINKS-1).to_f32()
+        // Folded back and forth, so that it has all its length to give.
+        let out = 2.5*t
+        let side = 1.1*std.f32.sin(k.to_f32()*1.9)
+        let x = p.x-nx*out-nz*side*(1.0-t)
+        let z = p.z-nz*out+nx*side*(1.0-t)
+        c.node[k*3] = x
+        c.node[k*3+1] = f.y+1.0-1.8*t
+        c.node[k*3+2] = z
+        w.dead.hose_was[k*3] = x
+        w.dead.hose_was[k*3+1] = f.y+1.0-1.8*t
+        w.dead.hose_was[k*3+2] = z
+    }
+    w.s.cables[1] = c
+}
+pub fn hose_step(mut w: Watch) {
+    let c = w.s.cables[1]
+    if c.on == 0 { return }
+    let i = w.s.world.boss
+    if i == 0 { w.s.cables[1].on = 0
+        return }
+    let f = w.s.foes[i-1]
+    let b = frame_of(f)
+    let whole = c.state == 0
+    let last = LINKS-1
+    for k in 0..LINKS {
+        if k == last || (k == 0 && whole) { continue }
+        let x = c.node[k*3]
+        let y = c.node[k*3+1]
+        let z = c.node[k*3+2]
+        let vx = (x-w.dead.hose_was[k*3])*0.955
+        let vy = (y-w.dead.hose_was[k*3+1])*0.985
+        let vz = (z-w.dead.hose_was[k*3+2])*0.955
+        w.dead.hose_was[k*3] = x
+        w.dead.hose_was[k*3+1] = y
+        w.dead.hose_was[k*3+2] = z
+        // A cut end thrashes while there is air in it.
+        let kick = if !whole && k < 3 && c.spin > 0.0 { c.spin*0.012 } else { 0.0 }
+        c.node[k*3] = x+vx+kick*std.f32.sin(w.s.world.clock*23.0)
+        c.node[k*3+1] = y+vy-9.8*DT*DT+kick*0.6
+        c.node[k*3+2] = z+vz+kick*std.f32.cos(w.s.world.clock*19.0)
+    }
+    c.spin = std.f32.max(0.0,c.spin-DT*0.5)
+    let sy = std.f32.sin(f.yaw)
+    let cy = std.f32.cos(f.yaw)
+    if whole {
+        c.node[0] = b.nx-sy*0.42
+        c.node[1] = b.ny-0.30
+        c.node[2] = b.nz-cy*0.42
+    }
+    for _ in 0..10u32 {
+        for k in 0..last {
+            let ax = c.node[k*3]
+            let ay = c.node[k*3+1]
+            let az = c.node[k*3+2]
+            let dx = c.node[k*3+3]-ax
+            let dy = c.node[k*3+4]-ay
+            let dz = c.node[k*3+5]-az
+            let d = std.f32.max(0.001,std.f32.sqrt(dx*dx+dy*dy+dz*dz))
+            if d <= LINK { continue }
+            let fixed_a = k == 0 && whole
+            let fixed_b = k+1 == last
+            let e = (d-LINK)/d
+            let m = if fixed_a { 0.0f32 } else { if fixed_b { 1.0 } else { 0.5 } }
+            c.node[k*3] = ax+dx*e*m
+            c.node[k*3+1] = ay+dy*e*m
+            c.node[k*3+2] = az+dz*e*m
+            let q = if fixed_b { 0.0f32 } else { 1.0-m }
+            c.node[k*3+3] -= dx*e*q
+            c.node[k*3+4] -= dy*e*q
+            c.node[k*3+5] -= dz*e*q
+        }
+        for k in 1..last {
+            let g = floor_at(w,c.node[k*3],c.node[k*3+2])+0.06
+            if g > -30.0 && c.node[k*3+1] < g {
+                c.node[k*3+1] = g
+                // It drags on the ground.
+                c.node[k*3] = mix(c.node[k*3],w.dead.hose_was[k*3],0.04)
+                c.node[k*3+2] = mix(c.node[k*3+2],w.dead.hose_was[k*3+2],0.04)
+            }
+        }
+    }
+    w.s.cables[1] = c
+}
+/// Where a shot meets the hose, or -1.
+pub fn hose_ray(w: Watch, from: V3, dir: V3, far: f32) -> f32 {
+    let c = w.s.cables[1]
+    if c.on == 0 || c.state != 0 { return -1.0 }
+    let best = -1.0f32
+    for k in 0..(LINKS-1) {
+        let a = v3(c.node[k*3],c.node[k*3+1],c.node[k*3+2])
+        let b = v3(c.node[k*3+3],c.node[k*3+4],c.node[k*3+5])
+        let t = ray_rod(from,dir,a,b,0.12)
+        if t >= 0.0 && t < far && (best < 0.0 || t < best) { best = t }
+    }
+    best
+}
+/// The gaff reaches it too, if it is at your feet.
+pub fn hose_near(w: Watch, x: f32, z: f32, r: f32) -> bool {
+    let c = w.s.cables[1]
+    if c.on == 0 || c.state != 0 { return false }
+    for k in 1..LINKS { if hyp2(c.node[k*3]-x,c.node[k*3+2]-z) < r { return true } }
+    false
+}
+pub fn hose_hurt(mut w: Watch, amount: f32, at: V3) {
+    let c = w.s.cables[1]
+    if c.on == 0 || c.state != 0 || w.s.world.boss == 0 { return }
+    w.dead.hose -= amount
+    let i = w.s.world.boss-1
+    w.s.cables[1].tension = clamp01(w.dead.hose/hose_health(w))
+    let e = said(30,i,4,amount,at.x,at.y,at.z)
+    e.a = 1.0
+    e.b = 1.0
+    e.ny = 1.0
+    emit(mut w,e)
+    if w.dead.hose > 0.0 { return }
+    w.s.cables[1].state = 1
+    w.s.cables[1].spin = 3.0
+    w.s.cables[1].tension = 0.0
+    let f = w.s.foes[i]
+    f.state = 2
+    f.act = 14
+    f.u = 0.0
+    f.vx = 0.0
+    f.vz = 0.0
+    w.s.foes[i] = f
+    emit(mut w,said(43,i,0,7.0,at.x,at.y,at.z))
+}
+/// How much of a blow gets through the suit.
+pub fn diver_share(w: Watch, f: Foe, part: u32) -> f32 {
+    if f.act == 14 && (f.state == 2 || f.state == 3) { if part == 1 { 1.0 } else { 0.8 } } else { 0.06 }
+}
+priv fn diver_blow(mut w: Watch, f: Foe) {
+    let me = w.s.me
+    let dx = me.x-f.x
+    let dz = me.z-f.z
+    let d = std.f32.max(0.01,hyp2(dx,dz))
+    let off = wrap(std.f32.atan2(dx,dz)-f.yaw)
+    let level = std.f32.abs(me.y-f.y) < 1.6
+    let from = v3(f.x,f.y+1.4,f.z)
+    match f.act {
+        10 => if d < 3.0 && std.f32.abs(off) < 0.75 && level && me.stance != 2 { hurt_me(mut w,45.0,from,0) }
+        11 => {
+            // A ring goes out from the boot: be off the ground, or far.
+            emit(mut w,said(36,w.s.world.boss-1,2,4.6,f.x,f.y,f.z))
+            if d < 4.6 && level && me.air == 0 && me.stance != 3 {
+                hurt_me(mut w,30.0,from,0)
+                w.legs.push_x += dx/d*4.0
+                w.legs.push_z += dz/d*4.0
+            }
+            for k in 0..FOES { let o = w.s.foes[k]
+                if k+1 != w.s.world.boss && living(o) && hyp2(o.x-f.x,o.z-f.z) < 3.4 { let m = std.f32.max(0.1,hyp2(o.x-f.x,o.z-f.z))
+                    dead_floor(mut w,k,(o.x-f.x)/m,(o.z-f.z)/m,3.4) } }
+        }
+        12 => if d < 5.4 && std.f32.abs(off) < 1.7 && level && me.air == 0 && me.stance != 3 { hurt_me(mut w,28.0,from,0) }
+        13 => missile(mut w,12,w.s.world.boss-1,v3(f.x+std.f32.sin(f.yaw)*0.6,f.y+2.7,f.z+std.f32.cos(f.yaw)*0.6),15.0,0.8)
+        _ => {}
+    }
+}
+pub fn diver_think(mut w: Watch, i: u32) -> bool {
+    let f = w.s.foes[i]
+    let s = w.dead.soul[i]
+    let me = w.s.me
+    let dx = me.x-f.x
+    let dz = me.z-f.z
+    let d = std.f32.max(0.01,hyp2(dx,dz))
+    let face = std.f32.atan2(dx,dz)
+    let off = wrap(face-f.yaw)
+    let share = f.hp/f.hp_max
+    let turn = w.deck.kin[7].turn
+    s.cool = std.f32.max(0.0,s.cool-DT)
+    f.reel = std.f32.max(0.0,f.reel-DT)
+    f.slow = 0.0
+    if share < 0.35 && w.s.world.boss_phase < 3 {
+        // The bell: everything within hearing comes at a run.
+        w.s.world.boss_phase = 3
+        emit(mut w,said(44,i,0,3.0,f.x,f.y+2.0,f.z))
+        for k in 0..FOES { if living(w.s.foes[k]) && w.s.foes[k].kind == 0 { w.dead.soul[k].pace = std.f32.max(w.dead.soul[k].pace,w.deck.kin[0].run) } }
+    }
+    if f.act == 14 && f.state == 2 {
+        f.u += DT/4.4
+        dead_drive(mut f,0.0,0.0,f.yaw,0.0,20.0)
+        // Seven seconds on her knees, then into the sea and up somewhere else.
+        if f.u >= 1.6 {
+            w.s.foes[i] = f
+            w.dead.soul[i] = s
+            let spot = special_spot(mut w,7)
+            if spot == NONE { return true }
+            let phase = if share < 0.35 { 3u32 } else { 2 }
+            w.s.foes[i].on = 0
+            w.dead.soul[i].gone = 0.0
+            let k = dead_enter(mut w,7,spot)
+            if k == NONE { w.s.foes[i].on = 1
+                return true }
+            w.s.foes[k].hp_max = f.hp_max
+            w.s.foes[k].hp = f.hp
+            w.s.foes[k].size = 1.0
+            w.s.foes[k].seed = f.seed+1
+            w.dead.soul[k].cool = 1.5
+            w.dead.soul[k].pace = if phase > 2 { 2.3 } else { 1.9 }
+            w.s.world.boss = k+1
+            w.s.world.boss_phase = phase
+            hose_lay(mut w,k)
+            emit(mut w,said(44,k,0,phase.to_f32(),w.s.foes[k].x,w.s.foes[k].y+2.0,w.s.foes[k].z))
+            return true
+        }
+        w.s.foes[i] = f
+        w.dead.soul[i] = s
+        return true
+    }
+    if f.state == 2 {
+        let (up,_) = dead_times(w,f)
+        f.u += DT/up
+        dead_drive(mut f,if f.act == 10 && d > 1.6 { std.f32.sin(f.yaw)*1.2 } else { 0.0 },if f.act == 10 && d > 1.6 { std.f32.cos(f.yaw)*1.2 } else { 0.0 },if f.u < 0.75 { face } else { f.yaw },turn*1.3,10.0)
+        if f.u >= 1.0 { f.state = 3 }
+        w.s.foes[i] = f
+        w.dead.soul[i] = s
+        if f.state == 3 { diver_blow(mut w,f) }
+        return true
+    }
+    if f.state == 3 {
+        let (_,down) = dead_times(w,f)
+        f.u += DT/down
+        dead_drive(mut f,0.0,0.0,f.yaw,0.0,14.0)
+        if f.u >= 2.0 {
+            f.state = 1
+            f.act = 0
+            f.u = 0.0
+            s.cool = (if w.s.world.boss_phase > 2 { 0.5f32 } else { 1.0 })+0.8*roll(mut w)
+        }
+        w.s.foes[i] = f
+        w.dead.soul[i] = s
+        return true
+    }
+    if f.state == 4 { f.state = 1 }
+    if f.state == 1 && s.cool <= 0.0 && me.down <= 0.0 {
+        let act = 0u32
+        let r = roll(mut w)
+        if d < 2.7 && std.f32.abs(off) < 0.7 { act = if r < 0.55 { 10 } else { 11 } }
+        else if d < 4.8 && std.f32.abs(off) < 0.9 { act = if r < 0.6 { 12 } else { 11 } }
+        else if d > 7.0 && d < 22.0 && w.s.world.boss_phase > 1 && std.f32.abs(off) < 0.5 && r < 0.6 && clear_line(w,v3(f.x,f.y+2.6,f.z),v3(me.x,me.y+1.2,me.z)) { act = 13 }
+        else if d < 2.7 { act = 11 }
+        if act > 0 {
+            dead_begin(mut w,i,mut f,act)
+            w.s.foes[i] = f
+            w.dead.soul[i] = s
+            return true
+        }
+        if d > 7.0 { s.cool = 0.6 }
+    }
+    w.s.foes[i] = f
+    w.dead.soul[i] = s
+    false
+}
+/// She is stopped. The hose goes slack and the bar with it.
+pub fn diver_end(mut w: Watch) {
+    w.s.world.boss = 0
+    w.s.world.boss_phase = 0
+    w.s.cables[1].on = 0
+}

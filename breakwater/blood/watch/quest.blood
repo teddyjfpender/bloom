@@ -1,0 +1,6 @@
+/// The Long Call. STUB: no step can be taken yet.
+namespace breakwater
+@repr(C)
+@derive(Copy)
+pub struct QuestMind { spare: [f32; 8] }
+pub fn quest_step(mut w: Watch) { w.quest.spare[0] = 0.0 }

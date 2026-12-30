@@ -1,0 +1,282 @@
+/// How each kind stands, shambles, runs, wades and hangs. The trunk comes from
+/// frame.blood, which the rules aim at; everything laid on it here is small.
+namespace breakwater
+
+priv fn kin_gait(build: f32, v: f32) -> (f32, f32, f32, f32) { frame_gait(build,v) }
+@inline priv fn kin_big(build: f32) -> f32 { if build > 3.5 && build < 5.5 { 1.0 } else { 0.0 } }
+@inline priv fn kin_manner(k: KinFoe) -> u32 { if k.build > 0.5 { 9 } else { frame_manner(k.seed) } }
+
+/// fwd and side arrive scaled by its size.
+priv fn kin_roam(k: KinFoe, l: KinLife) -> KinPose {
+    if k.build > 5.5 { return kin_prowl(k,l) }
+    if k.build > 0.5 && k.build < 1.5 { return kin_drift(k,l) }
+    let big = kin_big(k.build)
+    let diver = k.build > 4.5
+    let manner = kin_manner(k)
+    let v = hyp2(k.fwd,k.side)
+    let go = clamp01(v*2.0)
+    let rest = 1.0-go
+    let (stride,hold,lift,run) = kin_gait(k.build,v)
+    let post = frame_post(k.build,k.kind.to_u32(),k.seed,v)
+    let bad = frame_bad(k.seed)
+    let d3 = kin_dice(k.seed,3.0)
+    let d4 = kin_dice(k.seed,4.0)
+    let d5 = kin_dice(k.seed,5.5)
+    let wet = clamp01(k.wade*2.2)
+    let limp = if manner == 0 { 0.10f32 } else if big > 0.5 { 0.0 } else { 0.06*(d3-0.5) }
+    let dx = if v > 0.05 { k.side/v } else { 0.0 }
+    let dz = if v > 0.05 { k.fwd/v } else { 1.0 }
+    // The bad leg leaves the ground late and barely clears it. In water the
+    // knees come up, since the water has to be stepped through.
+    lift += 0.13*wet
+    let stiff = if manner == 5 { 0.45f32 } else { 1.0 }
+    let p = kin_step(l.phase-(if bad > 0.0 { limp } else { 0.0 }),stride,hold,if manner == 0 && bad > 0.0 { 0.25*lift } else { lift*stiff })
+    let q = kin_step(l.phase+0.5-(if bad < 0.0 { limp } else { 0.0 }),stride,hold,if manner == 0 && bad < 0.0 { 0.25*lift } else { lift*stiff })
+    let a = l.phase*std.f32.TAU
+    let swing = std.f32.cos(a)*go
+    let shift = std.f32.sin(a-0.3)*go
+    // Walking the hips vault over the standing leg; running they sink into it.
+    let bob = std.f32.cos(2.0*a-std.f32.lerp(0.25,2.3,run))*go
+    let breath = std.f32.sin(l.clock*(if diver { 0.95 } else { 1.7 })+k.seed)
+    let sway = std.f32.sin(l.clock*0.83+k.seed*3.0)*rest
+    // Now and then something in the neck lets go.
+    let twitch = std.f32.max(0.0,std.f32.sin(l.clock*1.31+k.seed*7.0)*std.f32.sin(l.clock*3.7+k.seed*3.0))
+    twitch = twitch*twitch*twitch*twitch
+    let wide = 0.105+0.085*big+0.02*rest+0.03*wet
+    let hang = v3(0.27+0.11*big,-0.115,0.10)
+    let pose = KinPose {
+        hip: v3(0.026*shift*(1.0+big)+0.020*bad*rest+0.014*sway,post.y-(0.018+0.020*run)*bob+0.006*breath*rest,post.z)
+        hipr: v3(post.a,-0.17*swing+0.10*bad*rest,(0.055+0.05*big)*shift+0.05*bad*rest+0.4*post.r)
+        spine: v3(post.b+0.03*breath*rest,0.36*swing-0.12*bad*rest,-0.08*shift-0.06*bad*rest-0.04*sway+0.6*post.r)
+        neck: v3(post.n,0.10*sway,0.10*bad*(d3-0.2)*rest+0.05*sway)
+        ha: hang.add(v3(0.0,0.05*std.f32.max(0.0,-swing),-0.17*swing)), hb: v3(-hang.x,hang.y,hang.z).add(v3(0.0,0.05*std.f32.max(0.0,swing),0.17*swing))
+        ga: v3(0.24,0.06,0.45), gb: v3(-0.24,0.06,0.45)
+        fa: v3(wide*(1.0-0.35*run)+dx*p.z*go,0.075+p.y*go,dz*p.z*go+0.10*bad*rest), fb: v3(-wide*(1.0-0.35*run)+dx*q.z*go,0.075+q.y*go,dz*q.z*go-0.10*bad*rest)
+        prop: v3(0.10,0.0,0.0), wa: v3(0.20-0.30*swing,0.0,0.0), wb: v3(0.20+0.30*swing,0.0,0.0)
+        toe: v3(p.x*go*dz,q.x*go*dz,0.0), claw: v3(0.0,0.0,0.0)
+        two: 0.0, four: 0.0, air: 0.0, jaw: 0.12+0.10*breath
+    }
+    match k.build.to_u32() {
+        0 => {
+            pose.neck.y += 0.9*twitch*bad
+            pose.neck.z += 0.7*twitch*bad
+            pose.jaw += 0.5*twitch+0.45*run
+            let grope = 0.05*std.f32.sin(l.clock*4.1+k.seed)
+            // At a run they all want you; each has its own way of showing it.
+            let want = run*(0.35+0.65*d5)
+            match manner {
+                0 => {
+                    // It falls onto the good leg and hauls the other after it.
+                    let fall = std.f32.max(0.0,-shift*bad)
+                    pose.hip.y -= 0.045*fall
+                    pose.hipr.z -= 0.10*bad*fall
+                    pose.spine.z += bad*0.14*fall
+                    pose.neck.z += 0.26*bad
+                    let nurse = v3(0.10*bad,-0.02,0.27)
+                    if bad > 0.0 { pose.ha = pose.ha.lerp(nurse,0.75*(1.0-want)); pose.wa.x = 0.9 } else { pose.hb = pose.hb.lerp(nurse,0.75*(1.0-want)); pose.wb.x = 0.9 }
+                }
+                1 => {
+                    // Hands out, as if it could still be let in.
+                    let out = 0.45+0.55*go
+                    pose.ha = pose.ha.lerp(v3(0.17,0.30+grope-0.05*swing,0.43),out)
+                    pose.hb = pose.hb.lerp(v3(-0.19,0.22-grope+0.05*swing,0.46),out*(0.65+0.35*d4))
+                    pose.wa.x = std.f32.lerp(pose.wa.x,-0.45+4.0*grope,out)
+                    pose.wb.x = std.f32.lerp(pose.wb.x,-0.30-4.0*grope,out)
+                    pose.jaw += 0.35*go
+                }
+                2 => {
+                    // Folded forward, arms left behind by its own speed.
+                    pose.ha = pose.ha.lerp(v3(0.33,0.06-0.06*swing,-0.30),run*0.9)
+                    pose.hb = pose.hb.lerp(v3(-0.33,0.10+0.06*swing,-0.27),run*0.9)
+                    pose.wa.x -= 0.7*run
+                    pose.wb.x -= 0.7*run
+                    pose.neck.z += 0.12*std.f32.sin(a)*run+0.20*bad*rest
+                    pose.ha = pose.ha.add(v3(-0.05,-0.05,0.16-0.05*sway).mul(1.0-run))
+                    pose.hb = pose.hb.add(v3(0.05,-0.05,0.10+0.05*sway).mul(1.0-run))
+                }
+                3 => {
+                    // Low, knuckles near the floor, elbows out.
+                    pose.fa.x += 0.05
+                    pose.fb.x -= 0.05
+                    pose.ha = v3(0.34,-0.16+0.05*std.f32.max(0.0,-swing),0.22-0.24*swing)
+                    pose.hb = v3(-0.32,-0.19+0.05*std.f32.max(0.0,swing),0.18+0.24*swing)
+                    pose.neck.z += 0.22*sway-0.12*bad*rest
+                    pose.wa.x = 0.7
+                    pose.wb.x = 0.7
+                }
+                4 => {
+                    // Face first, arms swinging as if they belonged to someone else.
+                    pose.ha = pose.ha.add(v3(0.04,0.03,-0.14*swing))
+                    pose.hb = pose.hb.add(v3(-0.04,0.03,0.14*swing))
+                    pose.spine.y += 0.20*swing
+                    pose.neck.y += 0.10*std.f32.sin(a)
+                    pose.jaw += 0.5
+                }
+                5 => {
+                    // As if the water had set in it: stiff knees, arms like oars, a loose head.
+                    pose.ha = v3(0.30,-0.20,0.02-0.10*swing)
+                    pose.hb = v3(-0.30,-0.20,0.02+0.10*swing)
+                    pose.hipr.z += 0.06*shift
+                    pose.neck.z += 0.42*bad+0.10*shift
+                    pose.neck.y += 0.15*shift
+                    pose.wa.x = 0.0
+                    pose.wb.x = 0.0
+                }
+                _ => {
+                    // Wrung round, one shoulder in front and that arm past use.
+                    pose.hipr.y -= 0.18*bad
+                    pose.spine.y += 0.42*bad
+                    let dead_ = v3(0.24*bad,-0.20,0.05+0.10*swing*bad)
+                    let live_ = v3(-0.30*bad,0.12+0.10*run,0.34+0.05*grope)
+                    if bad > 0.0 { pose.ha = dead_; pose.hb = live_; pose.wa.x = 0.9 } else { pose.hb = dead_; pose.ha = live_; pose.wb.x = 0.9 }
+                }
+            }
+            if want > 0.0 && manner != 2 && manner != 6 {
+                // Reaching as it comes, one hand always ahead of the other.
+                pose.ha = pose.ha.lerp(v3(0.20,0.20+grope-0.10*swing,0.36-0.14*swing),want)
+                pose.hb = pose.hb.lerp(v3(-0.20,0.16-grope+0.10*swing,0.36+0.14*swing),want)
+                pose.wa.x = std.f32.lerp(pose.wa.x,-0.35,want)
+                pose.wb.x = std.f32.lerp(pose.wb.x,-0.35,want)
+            }
+        }
+        3 => {
+            if k.kind > 5.5 {
+                // A Lantern stoops along on long shins, one hand held out before it.
+                pose.hip.x += 0.03*shift
+                pose.ha = v3(0.20,0.02+0.03*breath,0.42-0.05*swing)
+                pose.hb = v3(-0.24,-0.22,0.14+0.12*swing)
+                pose.wa = v3(-0.7,0.0,0.3)
+                pose.neck.y += 0.25*std.f32.sin(l.clock*0.6+k.seed)*rest
+                pose.jaw = 0.08
+            } else {
+                // A Crier goes upright, elbows in and hands hung like a gull's feet.
+                let shake = std.f32.sin(l.clock*2.1+k.seed)
+                pose.ha = v3(0.25,0.04-0.03*swing,0.16-0.08*swing)
+                pose.hb = v3(-0.25,0.04+0.03*swing,0.16+0.08*swing)
+                pose.wa = v3(1.3,0.0,0.2)
+                pose.wb = v3(1.3,0.0,-0.2)
+                pose.neck.y += 0.30*std.f32.sin(l.clock*1.1+k.seed)*rest
+                pose.neck.z += 0.10*shake
+                pose.jaw = 0.30+0.15*shake
+            }
+        }
+        4 => {
+            // All of it goes over each leg in turn and is caught by the next.
+            pose.hip.x += 0.055*shift
+            pose.hip.y -= 0.015*bob
+            pose.hipr.z += 0.10*shift
+            pose.hipr.y -= 0.10*swing
+            pose.spine = pose.spine.add(v3(-0.04*bob,0.0,-0.18*shift))
+            pose.neck.z += 0.10*std.f32.sin(a-1.0)*go
+            pose.fa.x += 0.045*go
+            pose.fb.x -= 0.045*go
+            if k.kind < 3.5 {
+                // A Plater scrapes the foot under the heavier side.
+                pose.ha = v3(0.47,-0.08,0.10-0.16*swing)
+                pose.hb = v3(-0.38,0.04+0.05*bob,0.34)
+                pose.wb.x = 0.6
+                pose.fb.y = std.f32.lerp(pose.fb.y,0.075,0.7*(1.0-run))
+            } else {
+                // A Netter drags its net from the right hand, leaning off it.
+                pose.ha = v3(0.44,-0.14,-0.20-0.05*swing)
+                pose.hb = v3(-0.42,0.0,0.16+0.18*swing)
+                pose.wa.x = 0.3
+                pose.spine.y += 0.16
+            }
+        }
+        5 => {
+            // Lead boots: each is lifted, carried and put down, and the head never bobs.
+            pose.hip.x += 0.045*shift
+            pose.hip.y += 0.80*(0.018+0.020*run)*bob
+            pose.hipr.z += 0.07*shift
+            pose.spine = pose.spine.add(v3(0.02*breath,0.05*swing,-0.10*shift))
+            pose.ha = v3(0.46,-0.10,0.12-0.12*swing)
+            pose.hb = v3(-0.46,-0.10,0.12+0.12*swing)
+            pose.wa.x = 0.35
+            pose.wb.x = 0.35
+            pose.toe = pose.toe.mul(0.6)
+            pose.neck = v3(post.n,0.07*sway,0.0)
+        }
+        _ => {}
+    }
+    if wet > 0.0 && k.build < 4.5 {
+        // Elbows up out of the water, and the trunk swings to push through it.
+        pose.ha = pose.ha.add(v3(0.09,0.12,0.02).mul(wet))
+        pose.hb = pose.hb.add(v3(-0.09,0.12,0.02).mul(wet))
+        pose.spine.y += 0.16*swing*wet
+    }
+    pose
+}
+/// Slips lope and gallop on land. Loins and back fold as the hind legs reach
+/// under them and throw open as they drive; in water they lie flat and swim.
+priv fn kin_prowl(k: KinFoe, l: KinLife) -> KinPose {
+    let v = hyp2(k.fwd,k.side)
+    let go = clamp01(v*1.6)
+    let rest = 1.0-go
+    let (stride,hold,lift,run) = kin_gait(k.build,v)
+    let dx = if v > 0.05 { k.side/v } else { 0.0 }
+    let dz = if v > 0.05 { k.fwd/v } else { 1.0 }
+    // A walk moves diagonal pairs; a gallop gathers each end together.
+    let near = std.f32.lerp(0.50,0.11,run)
+    let fore = std.f32.lerp(0.25,0.50,run)
+    let a = kin_step(l.phase,stride,hold,lift)
+    let b = kin_step(l.phase+near,stride,hold,lift)
+    let c = kin_step(l.phase+fore,stride,hold,lift+0.05*run)
+    let d = kin_step(l.phase+fore+near,stride,hold,lift+0.05*run)
+    let w = l.phase*std.f32.TAU
+    let coil = std.f32.cos(w+0.25)*run
+    let rock = std.f32.cos(w-4.0)*run
+    let walk = go*(1.0-run)
+    let sniff = std.f32.sin(l.clock*1.9+k.seed*4.0)*rest
+    let snap = std.f32.max(0.0,std.f32.sin(l.clock*0.9+k.seed*5.0)*std.f32.sin(l.clock*2.3+k.seed))*rest
+    let breath = std.f32.sin(l.clock*3.4+k.seed)*(1.0-0.6*go)
+    let low = 0.05*kin_dice(k.seed,3.0)
+    let pose = KinPose {
+        hip: v3(0.030*std.f32.sin(w)*walk,0.575-low+0.012*breath+0.055*std.f32.cos(w-0.3)*run-0.02*run,-0.25+0.08*coil)
+        hipr: v3(1.20-0.40*coil+0.13*rock,0.14*std.f32.sin(w)*walk-0.16*dx,0.09*std.f32.cos(w)*walk)
+        spine: v3(0.16+0.62*coil+0.03*breath,-0.26*std.f32.sin(w)*walk+0.10*sniff,-0.14*std.f32.cos(w-0.6)*walk)
+        neck: v3(0.10-0.10*rock+0.20*sniff*(1.0-snap),0.40*sniff*std.f32.sin(l.clock*0.7+k.seed),0.10*sniff+0.55*snap*snap)
+        ha: v3(0.0,0.0,0.0), hb: v3(0.0,0.0,0.0)
+        ga: v3(0.16-0.03*run+dx*c.z*go,0.005+c.y*go,0.36+0.05*run+dz*c.z*go+0.06*rest)
+        gb: v3(-0.16+0.03*run+dx*d.z*go,0.005+d.y*go,0.36+0.05*run+dz*d.z*go-0.07*rest)
+        fa: v3(0.165-0.03*run+dx*a.z*go,0.005+a.y*go,-0.25+dz*a.z*go+0.07*rest)
+        fb: v3(-0.165+0.03*run+dx*b.z*go,0.005+b.y*go,-0.25+dz*b.z*go-0.07*rest)
+        prop: v3(-0.55-0.45*coil-0.06*breath,0.0,0.0)
+        wa: v3(0.0,0.0,0.0), wb: v3(0.0,0.0,0.0), toe: v3(a.x*go*dz,b.x*go*dz,0.0), claw: v3(c.x*go*dz,d.x*go*dz,0.0)
+        two: 0.0, four: 1.0, air: 0.0, jaw: 0.10+0.05*breath+0.30*snap+0.16*run
+    }
+    let wet = kin_soft(k.wade,0.12,0.34)
+    if wet <= 0.0 { return pose }
+    // Flat in the water, only the ridge of its back above it, the stroke running
+    // from the shoulders down to the tail.
+    let r = l.clock*7.5+k.seed
+    let swim = pose
+    swim.hip = v3(0.06*std.f32.sin(r-1.4),std.f32.min(0.42,k.wade-0.06),-0.30)
+    swim.hipr = v3(1.46,0.30*std.f32.sin(r-1.2),0.0)
+    swim.spine = v3(0.06,-0.42*std.f32.sin(r-0.4),0.0)
+    swim.neck = v3(0.10,0.25*std.f32.sin(r),0.0)
+    swim.ga = v3(0.34,0.10,0.16+0.16*std.f32.sin(r))
+    swim.gb = v3(-0.34,0.10,0.16-0.16*std.f32.sin(r))
+    swim.fa = v3(0.12+0.06*std.f32.sin(r-2.0),0.14,-0.86)
+    swim.fb = v3(-0.12+0.06*std.f32.sin(r-2.0),0.14,-0.90)
+    swim.prop = v3(-0.10,0.0,0.0)
+    swim.air = 1.0
+    kin_blend(pose,swim,wet)
+}
+
+/// A Buoy is not walking anywhere. It hangs from its own gas, limbs trailing,
+/// and turns a little on the wind.
+priv fn kin_drift(k: KinFoe, l: KinLife) -> KinPose {
+    let t = l.clock+k.seed
+    let a = std.f32.sin(t*0.9)
+    let b = std.f32.sin(t*1.3+1.0)
+    let trail = std.f32.clamp(-0.10*k.fwd,-0.3,0.3)
+    let post = frame_post(1.0,5,k.seed,0.0)
+    KinPose {
+        hip: v3(0.02*a,post.y,0.0), hipr: v3(post.a,0.05*b,0.05*a), spine: v3(post.b,0.04*b,0.05*b), neck: v3(post.n,0.20*a,0.30*b)
+        ha: v3(0.54,0.16+0.05*a,0.02+trail), hb: v3(-0.54,0.12+0.05*b,0.04+trail), ga: v3(0.4,0.6,0.1), gb: v3(-0.4,0.6,0.1)
+        fa: v3(0.17+0.03*a,0.20+0.03*b,-0.06+1.4*trail), fb: v3(-0.17+0.03*b,0.15+0.03*a,-0.10+1.4*trail)
+        prop: v3(0.0,0.0,0.0), wa: v3(0.9+0.2*a,0.0,0.0), wb: v3(0.9+0.2*b,0.0,0.0), toe: v3(0.9,0.9,0.0), claw: v3(0.0,0.0,0.0)
+        two: 0.0, four: 0.0, air: 1.0, jaw: 0.35+0.10*a
+    }
+}
