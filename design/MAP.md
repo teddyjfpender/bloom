@@ -142,6 +142,8 @@ Pillars narrow a passage and never close a place: west and east shut one half of
 | 6 Something else hunts here | slay | Fire Court | North window breaks; the kiln roars | Firelight |
 | 7 The Prior | boss (0, -21.6) | Choir | Screens fall, joining choir and crossing | Eclipse breaks, hard gold |
 
+From the second night on the hunts trade zones, so a zone can come up at another stage. `arena.stage(zone, before)` takes the zone and the zones already fought over; its gates, fires, falling stone and light follow the zone.
+
 `zones` gives every stage a hold circle, three ringers, a boss spot and favoured gates, so the rules may deal goals differently. Ringer order in stage 5 is cantor (-13, -24), warder (13.4, -9.4), bearer (7.4, 19.6): one long lap, with a choice of direction.
 
 ## Gates

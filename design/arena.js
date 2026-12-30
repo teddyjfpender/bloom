@@ -4,6 +4,7 @@
 //
 //   const arena = createArena({ map, seed })
 //   for (const e of arena.stage(n)) ...          when a stage begins; stage(8) once the night is won
+//   arena.stage(zone, before)                    on a night that runs another way: before is the zones already fought over
 //   for (const e of arena.step(dt, view)) ...    every step, after bodies move
 //   for (const e of arena.strike(x, z, radius, power, by)) ...
 //   const gate = arena.gate(view)                where the next of the dead should come from

@@ -146,7 +146,22 @@ One number, pressure from 0 to 1, from damage in the last 6 s, kills within 3 m,
 
 ## Reasons to come back
 
-Nothing needs repeated runs to unlock, and nothing sells power. The Second Watch, the modifiers and tonight's vigil open after one win. Class goals say "try it this way" and unlock a trim colour. "Steady" and longer warnings are always there and never block the ending. All of it is data in `campaign.js`. An endless mode would only ever be a side door after a win (R1), and is not built. A goal once met is a button in the menu that puts its trim on the armour, and a win says the shortest way to the next rank.
+Nothing needs repeated runs to unlock, and nothing sells power. The Second Watch, the modifiers and tonight's vigil open after one win. Class goals say "try it this way" and unlock a trim colour and another way to begin: wear it and the night starts with its upgrade, but the first lamp deals none, so it is a choice and not a gain. "Steady" and longer warnings are always there and never block the ending. All of it is data in `campaign.js`. An endless mode would only ever be a side door after a win (R1), and is not built. A goal once met is a button in the menu that puts its trim on the armour, and a win says the shortest way to the next rank.
+
+**Nights that differ** (`nights.js`). The first night runs as written above, because it teaches. From the second on:
+
+- **The road.** Stages 2, 4 and 6 trade places among the Garden, the Choir and the Fire Court. Neighbouring missions change turns. The great door keeps its yard, the ringers keep the whole minster and the Prior is always last. The stage number sets how hard they press; the mission sets what they are. Holding the door never presses harder than stage 4.
+- **Forks.** While more than two missions are left, the player walks to one of two. Each names the kind of upgrade its lamp mostly deals.
+- **One rare thing a night at most.** *Someone outside*: step off the ring and let them in, and the door loses progress; their lamp then mends 15% at each lamp and stands as an eighth in the morning. Always on the second night, later about one night in six. *A thief*: chase it across the floor for a second upgrade, or let it go and mind the fight. *The bargain*: put your last lamp out by hand; half his dead next stage and 35% armour, but the Prior is stronger.
+- **Four with a trick.** *The Doorward* shields those beside it until its slab breaks. *The Answerer* bats your returned bolts back twice, faster each time. *The Full Coffin* bursts after it dies, on friend and foe. *The Sisters* must fall within six seconds of each other. Beating one gives a fourth card.
+- **Help for those who keep falling.** Each fall since the last win is worth 7% armour at every lamp and one push against the Prior, five at most. It is told on the defeat screen, needs no setting and ends with a win.
+
+| Bot, nights won | |
+|---|---|
+| Skilled, first night / later nights | 43 of 80 / 42 of 96 |
+| Casual (misses 32% of warnings, misreads 15%), first night | 4 of 80 |
+| Casual after 1, 2, 3, 4, 5 falls | 7, 21, 23, 39, 57 of 96 |
+| Mash, still, hold, gunner, after 5 falls | 0 of 96 |
 
 ## Teaching
 
