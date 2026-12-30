@@ -2,10 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from '../schema.js'
+import { lengths, ring, specials } from '../moves.js'
 import { createWardenMotion, clips, executions, moments, strideFor } from '../motion.js'
 const read = path => readFileSync(new URL(path, import.meta.url))
 const code = new WebAssembly.Module(read('../../afterglow/studio/studio.wasm')), file = JSON.parse(read('../vigil.json')), docs = Object.keys(file.classes).map(name => resolve(file, name))
-const sample = await createWardenMotion(code), blows = ['cleave', 'whirl', 'parry', ...executions]
+const sample = await createWardenMotion(code), extra = ['cast', 'special', 'surge'], blows = ['cleave', 'whirl', 'parry', ...executions, ...extra]
 // The legs as a fight drives them: stride and cadence follow the ground speed.
 const at = (doc, v) => { const stride = strideFor(doc, v), k = doc.body.height / 2.34; return { ...doc, gait: { ...doc.gait, stride: stride / k, cadence: v / stride } } }
 const paces = doc => [['walk', .5], ['walk', 1.2], ['walk', 2.1], ['run', 2.1], ['run', doc.gait.run], ['run', doc.gait.run * 1.34]].map(([clip, v]) => [clip, at(doc, v), `${clip} at ${v.toFixed(1)} m/s`])
@@ -39,7 +40,7 @@ for (const doc of docs) test(`${doc.class}: planted boots never slide`, () => {
 })
 for (const doc of docs) test(`${doc.class}: a boot rolls from heel to toe without skating or sinking`, () => {
   // A whirl spins on the sole, so its ankles are checked above instead.
-  for (const [clip, d, label] of [...paces(doc), ...['slash', 'return', 'cleave', 'parry', 'rend', 'crush', 'skewer'].map(c => [c, doc, c])]) {
+  for (const [clip, d, label] of [...paces(doc), ...['slash', 'return', 'cleave', 'parry', 'rend', 'crush', 'skewer', ...extra].filter(c => !(c === 'surge' && doc.class === 'warden')).map(c => [c, doc, c])]) {
     const { duration } = sample(d, clip, 0); let last
     for (let t = 0; t < duration; t += 1 / 240) {
       const now = edges(sample(d, clip, t)); now.forEach((e, i) => { assert.ok(e[0] > -.004, `${label}: a boot is ${e[0].toFixed(3)} m under the floor at ${t.toFixed(2)}`)
@@ -64,7 +65,7 @@ for (const doc of docs) test(`${doc.class}: the heavy moves land when moments sa
   const hit = sample(doc, 'crush', m.crush[0]); assert.ok(hit.ry > .9 && hit.rz < -.75, 'the kick is not out'); const smash = sample(doc, 'rend', m.rend[0]), drawn = sample(doc, 'rend', m.rend[0] * .5); assert.ok(smash.gz < drawn.gz - .7, 'the gun fist has not gone through')
   assert.ok(sample(doc, 'rend', m.rend[1]).syaw - sample(doc, 'rend', m.rend[1] - .18).syaw > .8)
   const [from, to] = m.whirl; assert.ok(sample(doc, 'whirl', from).rootYaw < 1 && sample(doc, 'whirl', to).rootYaw > 5.9 && Math.abs(sample(doc, 'whirl', len('whirl')).rootYaw - 2 * Math.PI) < 1e-5)
-  for (const c of clips.filter(c => !['whirl', 'reap'].includes(c))) for (const t of [0, .3, .6]) assert.equal(sample(doc, c, t).rootYaw, 0)
+  for (const c of clips.filter(c => !['whirl', 'reap'].includes(c) && !(c === 'surge' && doc.class === 'warden'))) for (const t of [0, .3, .6]) assert.equal(sample(doc, c, t).rootYaw, 0)
   // The turn brings the blade back to the front, higher than a whirl, for the neck.
   const neck = sample(doc, 'reap', m.reap[1]); assert.ok(neck.rootYaw > 5.6 && neck.rootYaw < 6.4, `reap has turned ${neck.rootYaw}`); assert.ok(neck.by > sample(doc, 'whirl', m.whirl[1]).by + .1); assert.ok(neck.trail > .4)
   // The point goes in level and forward, then leaves by the top.
@@ -87,4 +88,16 @@ for (const doc of docs) test(`${doc.class}: both arms work in every strike, and 
     for (let t = 0; t < duration; t += 1 / 60) { const p = sample(doc, clip, t); ['gx', 'gy', 'gz'].forEach((k, i) => { lo[i] = Math.min(lo[i], p[k]); hi[i] = Math.max(hi[i], p[k]) }) }
     const span = Math.hypot(...hi.map((v, i) => v - lo[i])); assert.ok(span > (clip === 'walk' ? .15 : .3), `${clip}: the gun arm only travels ${span.toFixed(2)} m`) }
   for (const clip of clips) { const { duration } = sample(doc, clip, 0); for (let t = 0; t < duration; t += 1 / 60) { const p = sample(doc, clip, t); assert.ok(p.by + Math.sin(p.bpitch) * doc.blade.length > .03 && p.gy + Math.sin(p.gpitch) * doc.gun.length > .03, `${clip} at ${t.toFixed(2)}`) } }
+})
+for (const doc of docs) test(`${doc.class}: the ring and both specials land where the rules say, and last as long`, () => {
+  const { tap, hold } = specials[doc.class], long = lengths(doc), tip = p => p.by + Math.sin(p.bpitch) * doc.blade.length; for (const c of extra) assert.ok(Math.abs(sample(doc, c, 0).duration - long[c]) < 1e-3, `${c} lasts ${sample(doc, c, 0).duration}`)
+  // How fast the hands are going, so a blow can be told from a wave.
+  const speed = (c, t, k = 'b') => { const a = sample(doc, c, t - .02), b = sample(doc, c, t); return Math.hypot(b[k + 'x'] - a[k + 'x'], b[k + 'y'] - a[k + 'y'], b[k + 'z'] - a[k + 'z']) / .02 }
+  const fist = sample(doc, 'cast', ring.at); assert.ok(fist.gy < .75 && sample(doc, 'cast', ring.at - .1).gy > fist.gy + .5, `the fist is ${fist.gy.toFixed(2)} m up`)
+  if (doc.class !== 'stoker') assert.ok(Math.max(...[.02, .05, .08].map(d => speed('special', tap.at - d))) > 2.5, 'the special drifts')
+  const wait = sample(doc, 'surge', hold.hang), rest = sample(doc, 'surge', 0); assert.ok(Math.hypot(wait.bx - rest.bx, wait.by - rest.by, wait.bz - rest.bz) > .2 || rest.py - wait.py > .15, 'a charge does not show')
+  if (doc.class === 'sexton') { assert.ok(tip(sample(doc, 'surge', hold.hang + hold.at)) < .5, 'the glaive is not in the floor'); assert.ok(sample(doc, 'special', tap.at).by < .95) }
+  if (doc.class === 'vesper') { const top = Math.max(...Array.from({ length: 40 }, (_, i) => sample(doc, 'surge', hold.hang + hold.at * i / 40).py)); assert.ok(top > 2); assert.ok(sample(doc, 'surge', hold.hang + hold.at).py < .85) }
+  if (doc.class === 'stoker') assert.ok(sample(doc, 'special', tap.throws + .04).bz < sample(doc, 'special', tap.throws - .08).bz - .3, 'nothing is thrown')
+  if (doc.class === 'warden') assert.ok(sample(doc, 'special', tap.at).bz < sample(doc, 'special', tap.at - .09).bz - .4)
 })

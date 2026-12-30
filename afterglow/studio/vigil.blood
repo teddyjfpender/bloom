@@ -1258,6 +1258,312 @@ priv fn stoker_won(k: VigilPacket, t: f32) -> WardenPose {
     p
 }
 
+// ---- The ring, the specials and what they grow into. Clip seconds here are the
+// rules' own (design/moves.js): a charge waits at `hang`, and motion.test.js holds
+// each blow to its mark.
+
+/// The gun fist is thrown up, then driven at the floor. It stays there while the
+/// ring takes the coals, and warden_burst picks the body up from the same crouch.
+priv fn warden_cast(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,0.0)
+    let wide = k.input[18]-1.0
+    let at = [0.0f32,0.06,0.13,0.22,0.28,0.34,0.44,0.54,0.64,0.75]
+    let c = t+0.010
+    p.py += key(c,at,[0.0,0.0,0.02,-0.30,-0.32,-0.31,-0.20,-0.10,-0.03,0.0])
+    p.pz += key(c,at,[0.0,0.03,0.05,-0.08,-0.09,-0.08,-0.05,-0.02,0.0,0.0])
+    p.pyaw += key(c,at,[0.0,0.08,0.16,-0.18,-0.20,-0.18,-0.10,-0.04,0.0,0.0])
+    p.ppitch += key(c,at,[0.0,0.03,0.05,-0.18,-0.20,-0.19,-0.12,-0.05,0.0,0.0])
+    p.spitch += key(t,at,[0.0,0.08,0.16,-0.36,-0.42,-0.40,-0.24,-0.10,-0.02,0.0])
+    p.syaw += key(t,at,[0.0,0.20,0.34,-0.36,-0.42,-0.40,-0.22,-0.08,0.0,0.0])
+    p.sroll += key(t,at,[0.0,-0.03,-0.06,0.10,0.12,0.11,0.06,0.02,0.0,0.0])
+    p.hpitch += key(t,at,[0.0,-0.08,-0.14,0.36,0.42,0.40,0.24,0.10,0.02,0.0])
+    p.gx += key(t,at,[0.0,-0.12,-0.20,-0.24,-0.24,-0.24,-0.22,-0.12,-0.04,0.0])-0.12*wide*motion_beat(t,0.05,0.20)*(1.0-motion_beat(t,0.40,0.66))
+    p.gy += key(t,at,[0.0,0.10,0.20,-0.28,-0.32,-0.31,-0.18,-0.06,0.0,0.0])
+    p.gz += key(t,at,[0.0,-0.04,-0.10,-0.34,-0.36,-0.35,-0.20,-0.06,0.0,0.0])
+    p.gpitch += key(t,at,[0.0,0.10,0.16,-0.55,-0.62,-0.60,-0.34,-0.12,0.0,0.0])
+    p.gyaw += key(t,at,[0.0,0.05,0.10,0.10,0.10,0.10,0.06,0.02,0.0,0.0])
+    // The weapon goes out behind to pay for it.
+    p.bx += key(t,at,[0.0,0.02,0.06,0.24,0.26,0.25,0.14,0.05,0.0,0.0])
+    p.by += key(t,at,[0.0,0.0,-0.04,0.16,0.18,0.17,0.08,0.02,0.0,0.0])
+    p.bz += key(t,at,[0.0,-0.04,-0.06,0.26,0.28,0.27,0.14,0.04,0.0,0.0])
+    p.byaw += key(t,at,[0.0,0.0,0.06,-0.60,-0.66,-0.64,-0.32,-0.10,0.0,0.0])
+    p.bpitch += key(t,at,[0.0,0.05,0.10,-0.50,-0.54,-0.52,-0.28,-0.08,0.0,0.0])
+    right_boot(mut p,if t < 0.40 { step_boot(t,0.17,-0.12,0.03,0.21,0.16,0.4*motion_beat(t,0.0,0.03)) } else { step_boot(t,-0.12,0.17,0.42,0.58,0.08,0.2*motion_beat(t,0.38,0.42)) })
+    left_boot(mut p,if t < 0.40 { step_boot(t,-0.17,0.08,0.0,0.14,0.05,0.0) } else { step_boot(t,0.08,-0.17,0.54,0.73,0.07,0.2*motion_beat(t,0.44,0.54)) })
+    p.dust = thud(t,0.22,6.0)
+    p.heat = 0.30+0.7*motion_beat(t,0.02,0.20)*(1.0-motion_beat(t,0.45,0.75))
+    p.trail = 0.0
+    close_move(mut p,t,0.75)
+    p
+}
+/// Warden, tap. The cleaver leaves the hand at .30 on its chain; the arm stays out
+/// after it, then the whole back hauls it home. Whoever draws it hides the blade.
+priv fn warden_haul(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,0.0)
+    let at = [0.0f32,0.10,0.21,0.30,0.38,0.52,0.66,0.84,0.96,1.10]
+    let h = t+0.025
+    p.py += key(h,at,[0.0,-0.08,-0.10,-0.20,-0.22,-0.18,-0.26,-0.22,-0.08,0.0])
+    p.pz += key(h,at,[0.0,0.06,0.09,-0.10,-0.12,-0.06,0.12,0.10,0.02,0.0])
+    p.pyaw += key(h,at,[0.0,-0.14,-0.28,0.26,0.32,0.22,-0.16,-0.24,-0.08,0.0])
+    p.ppitch += key(h,at,[0.0,0.0,0.06,-0.16,-0.18,-0.08,0.13,0.14,0.03,0.0])
+    p.spitch += key(t,at,[0.0,0.06,0.16,-0.28,-0.34,-0.18,0.18,0.20,0.04,0.0])
+    p.syaw += key(t,at,[0.0,-0.30,-0.54,0.44,0.62,0.48,-0.40,-0.54,-0.14,0.0])
+    p.sroll += key(t,at,[0.0,0.04,0.08,-0.10,-0.12,-0.06,0.06,0.08,0.02,0.0])
+    p.hpitch += key(t,at,[0.0,-0.04,-0.12,0.34,0.38,0.22,-0.14,-0.16,-0.02,0.0])
+    p.bx += key(t,at,[0.0,0.24,0.36,-0.06,-0.14,-0.08,0.06,0.16,0.05,0.0])
+    p.by += key(t,at,[0.0,0.22,0.54,0.30,0.24,0.20,0.10,0.04,0.02,0.0])
+    p.bz += key(t,at,[0.0,0.08,0.0,-0.30,-0.50,-0.44,0.04,0.18,0.05,0.0])
+    p.bpitch += key(t,at,[0.0,0.16,0.44,-0.92,-1.00,-0.90,-0.60,-0.34,-0.10,0.0])
+    p.byaw += key(t,at,[0.0,-0.10,-0.22,0.30,0.36,0.30,0.12,0.02,0.0,0.0])
+    p.gx += key(t,at,[0.0,-0.06,-0.08,-0.22,-0.24,-0.18,-0.06,-0.02,0.0,0.0])
+    p.gy += key(t,at,[0.0,0.14,0.26,0.0,-0.04,0.02,0.14,0.14,0.03,0.0])
+    p.gz += key(t,at,[0.0,-0.08,-0.16,0.32,0.36,0.24,-0.10,-0.16,-0.04,0.0])
+    p.gyaw += key(t,at,[0.0,0.08,0.16,0.42,0.44,0.34,0.14,0.08,0.02,0.0])
+    left_boot(mut p,if t < 0.60 { step_boot(t,-0.17,-0.42,0.10,0.30,0.16,0.3*motion_beat(t,0.02,0.10)) } else { step_boot(t,-0.42,-0.17,0.78,1.02,0.08,0.3*motion_beat(t,0.70,0.80)) })
+    p.dust = std.f32.max(thud(t,0.30,7.0),0.7*thud(t,0.84,8.0))
+    p.heat = 0.30+0.6*motion_beat(t,0.05,0.28)*(1.0-motion_beat(t,0.80,1.05))
+    p.trail = motion_beat(t,0.22,0.28)*(1.0-motion_beat(t,0.32,0.40))
+    close_move(mut p,t,1.10)
+    p
+}
+/// Warden, hold. The whirl's boots and turn, sunk lower with the arm further out:
+/// the chain has to be leant against all the way round.
+priv fn warden_bell(k: VigilPacket, t: f32) -> WardenPose {
+    let f = heft(k)
+    let p = warden_whirl(k,f*key(t,[0.0,0.14,0.30,0.38,0.53,0.67,0.82,0.96,1.18,1.42],[0.0,0.12,0.24,0.31,0.46,0.61,0.76,0.91,1.09,1.3]))
+    let out = motion_beat(t,0.10,0.34)*(1.0-motion_beat(t,1.02,1.36))
+    p.py -= 0.10*out
+    p.spitch += 0.10*out
+    p.sroll += 0.10*out
+    p.by += 0.12*out
+    p.bx += 0.06*out
+    p.gx -= 0.10*out
+    p.heat = 0.30+0.7*out
+    p.dust = std.f32.max(0.6*out,thud(t,0.96,5.0))
+    p.duration = 1.42
+    p.phase = clamp01(t/1.42)
+    p
+}
+/// Sexton, tap. The glaive goes up in a short grip and its butt comes down on the
+/// stone, with a boot stamped beside it.
+priv fn sexton_toll(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,0.0)
+    let at = [0.0f32,0.10,0.22,0.32,0.38,0.47,0.57,0.67,0.76,0.85]
+    let h = t+0.015
+    p.py += key(h,at,[0.0,-0.02,0.01,-0.27,-0.30,-0.24,-0.16,-0.08,-0.02,0.0])
+    p.pz += key(h,at,[0.0,0.01,0.01,-0.05,-0.05,-0.04,-0.02,0.0,0.0,0.0])
+    p.ppitch += key(h,at,[0.0,0.03,0.08,-0.12,-0.14,-0.10,-0.06,-0.02,0.0,0.0])
+    p.spitch += key(t,at,[0.0,0.10,0.24,-0.30,-0.36,-0.26,-0.16,-0.07,0.0,0.0])
+    p.syaw += key(t,at,[0.0,-0.06,-0.14,0.18,0.20,0.16,0.10,0.04,0.0,0.0])
+    p.hpitch += key(t,at,[0.0,-0.08,-0.20,0.32,0.36,0.26,0.16,0.06,0.0,0.0])
+    p.bx += key(t,at,[0.0,0.05,0.12,0.24,0.25,0.21,0.12,0.04,0.0,0.0])
+    p.by += key(t,at,[0.0,0.26,0.66,-0.18,-0.22,-0.16,-0.08,-0.03,0.0,0.0])
+    p.bz += key(t,at,[0.0,-0.08,-0.22,-0.38,-0.38,-0.32,-0.18,-0.07,0.0,0.0])
+    p.bpitch += key(t,at,[0.0,0.22,0.36,0.62,0.62,0.52,0.32,0.14,0.02,0.0])
+    p.byaw += key(t,at,[0.0,0.12,0.28,0.30,0.30,0.26,0.16,0.06,0.0,0.0])
+    p.broll += key(t,at,[0.0,-0.06,-0.14,-0.16,-0.16,-0.12,-0.08,-0.03,0.0,0.0])
+    // The gun arm is thrown wide as the shock goes out.
+    p.gx += key(t,at,[0.0,0.02,0.02,-0.30,-0.38,-0.32,-0.18,-0.08,0.0,0.0])
+    p.gy += key(t,at,[0.0,0.10,0.26,0.10,0.12,0.12,0.08,0.03,0.0,0.0])
+    p.gz += key(t,at,[0.0,-0.02,-0.04,0.18,0.24,0.20,0.12,0.05,0.0,0.0])
+    p.gyaw += key(t,at,[0.0,0.06,0.10,0.70,0.90,0.76,0.42,0.16,0.0,0.0])
+    right_boot(mut p,step_boot(t,0.17,0.10,0.08,0.32,0.26,0.25*motion_beat(t,0.0,0.08)))
+    if t >= 0.32 { right_boot(mut p,step_boot(t,0.10,0.17,0.62,0.80,0.05,0.12*motion_beat(t,0.54,0.62))) }
+    p.dust = thud(t,0.32,4.5)
+    p.heat = 0.30+0.6*motion_beat(t,0.05,0.30)*(1.0-motion_beat(t,0.50,0.85))
+    p.trail = 0.0
+    close_move(mut p,t,0.85)
+    p
+}
+/// Sexton, hold. Drawn up to its full height, then the head of the glaive is buried
+/// in the paving and leant on while the stones come up.
+priv fn sexton_graves(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,0.0)
+    let at = [0.0f32,0.10,0.21,0.30,0.37,0.43,0.62,0.80,0.97,1.15]
+    let h = t+0.020
+    p.py += key(h,at,[0.0,-0.06,0.0,0.02,-0.08,-0.36,-0.38,-0.24,-0.08,0.0])
+    p.pz += key(h,at,[0.0,0.03,0.07,0.09,0.0,-0.14,-0.14,-0.06,0.0,0.0])
+    p.pyaw += key(h,at,[0.0,-0.08,-0.20,-0.26,0.0,0.18,0.20,0.10,0.02,0.0])
+    p.ppitch += key(h,at,[0.0,0.02,0.08,0.10,-0.06,-0.24,-0.26,-0.12,-0.02,0.0])
+    p.spitch += key(t,at,[0.0,0.04,0.18,0.24,-0.06,-0.46,-0.50,-0.26,-0.06,0.0])
+    p.syaw += key(t,at,[0.0,-0.10,-0.34,-0.42,-0.04,0.30,0.34,0.18,0.04,0.0])
+    p.hpitch += key(t,at,[0.0,0.0,-0.18,-0.24,0.10,0.48,0.52,0.28,0.06,0.0])
+    p.bx += key(t,at,[0.0,0.08,0.24,0.30,0.28,0.16,0.18,0.26,0.10,0.0])
+    p.by += key(t,at,[0.0,0.22,0.70,0.86,0.62,0.02,-0.04,0.06,0.03,0.0])
+    p.bz += key(t,at,[0.0,0.02,0.10,0.14,-0.22,-0.52,-0.52,-0.30,-0.05,0.0])
+    p.bpitch += key(t,at,[0.0,-0.10,-0.50,-0.80,-1.00,-1.22,-1.24,-0.84,-0.22,0.0])
+    p.byaw += key(t,at,[0.0,0.0,0.34,0.44,0.24,0.02,0.0,0.0,0.0,0.0])
+    p.gx += key(t,at,[0.0,-0.04,-0.06,-0.08,-0.22,-0.28,-0.28,-0.16,-0.03,0.0])
+    p.gy += key(t,at,[0.0,0.10,0.28,0.32,0.18,0.0,-0.02,0.02,0.0,0.0])
+    p.gz += key(t,at,[0.0,-0.02,-0.12,-0.16,0.08,0.34,0.36,0.20,0.03,0.0])
+    p.gyaw += key(t,at,[0.0,0.06,0.18,0.22,0.30,0.42,0.42,0.24,0.04,0.0])
+    p.gpitch += key(t,at,[0.0,0.04,0.16,0.20,0.0,-0.28,-0.30,-0.16,-0.02,0.0])
+    left_boot(mut p,if t < 0.60 { step_boot(t,-0.17,-0.46,0.22,0.42,0.24,0.25*motion_beat(t,0.10,0.22)) } else { step_boot(t,-0.46,-0.17,0.84,1.08,0.10,0.3*motion_beat(t,0.74,0.85)) })
+    right_boot(mut p,if t < 0.60 { step_boot(t,0.17,0.38,0.02,0.20,0.10,0.0) } else { step_boot(t,0.38,0.17,0.70,0.88,0.09,0.3*motion_beat(t,0.60,0.71)) })
+    p.dust = thud(t,0.43,3.0)
+    p.heat = 0.30+0.7*motion_beat(t,0.05,0.28)*(1.0-motion_beat(t,0.75,1.10))
+    p.trail = motion_beat(t,0.32,0.36)*(1.0-motion_beat(t,0.44,0.54))
+    close_move(mut p,t,1.15)
+    p
+}
+/// Vesper, tap. A cut at the knees from a deep crouch, and the same turn throws her
+/// back off both feet. The rules carry the body.
+priv fn vesper_backcut(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,0.0)
+    let at = [0.0f32,0.08,0.18,0.28,0.35,0.43,0.52,0.60,0.70,0.80]
+    p.py += key(t,at,[0.0,-0.12,-0.28,-0.16,0.03,0.07,-0.08,-0.20,-0.07,0.0])
+    p.pz += key(t,at,[0.0,0.0,-0.03,-0.02,0.04,0.06,0.04,0.02,0.0,0.0])
+    p.pyaw += key(t,at,[0.0,-0.18,-0.32,0.12,0.36,0.34,0.20,0.10,0.03,0.0])
+    p.ppitch += key(t,at,[0.0,-0.08,-0.16,-0.10,0.10,0.14,0.02,-0.08,-0.02,0.0])
+    p.spitch += key(t,at,[0.0,-0.10,-0.28,-0.26,-0.08,0.0,-0.10,-0.18,-0.05,0.0])
+    p.syaw += key(t,at,[0.0,-0.30,-0.62,0.26,0.66,0.60,0.36,0.18,0.05,0.0])
+    p.hpitch += key(t,at,[0.0,0.14,0.36,0.32,0.06,-0.04,0.10,0.20,0.05,0.0])
+    p.bx += key(t,at,[0.0,0.14,0.28,0.04,-0.16,-0.14,-0.08,-0.04,0.0,0.0])
+    p.by += key(t,at,[0.0,-0.12,-0.24,-0.32,-0.10,0.04,0.06,0.06,0.02,0.0])
+    p.bz += key(t,at,[0.0,0.10,0.16,-0.36,-0.32,-0.20,-0.10,-0.04,0.0,0.0])
+    p.bpitch += key(t,at,[0.0,-0.55,-1.00,-1.06,-0.98,-0.66,-0.36,-0.16,-0.03,0.0])
+    p.byaw += key(t,at,[0.0,-0.35,-0.85,0.30,1.30,1.25,0.72,0.34,0.08,0.0])
+    p.broll += key(t,at,[0.0,0.40,1.05,1.20,1.15,0.80,0.40,0.16,0.03,0.0])
+    // The long gun is brought up level on the way back.
+    p.gx += key(t,at,[0.0,-0.10,-0.18,-0.12,-0.02,0.04,0.06,0.04,0.0,0.0])
+    p.gy += key(t,at,[0.0,0.04,0.10,0.14,0.20,0.24,0.20,0.10,0.02,0.0])
+    p.gz += key(t,at,[0.0,0.14,0.24,0.10,-0.10,-0.18,-0.16,-0.08,-0.02,0.0])
+    p.gyaw += key(t,at,[0.0,0.10,0.20,0.10,0.0,0.0,0.0,0.0,0.0,0.0])
+    let up = key(t,at,[0.0,0.0,0.0,0.10,0.24,0.24,0.08,0.0,0.0,0.0])
+    let lean = key(t,at,[0.0,0.0,0.0,0.10,0.55,0.50,0.12,0.0,0.0,0.0])
+    p.ly += up+0.04*lean
+    p.ry += up
+    p.lz -= 0.30*lean
+    p.rz += 0.16*lean
+    p.lp = 0.50*lean
+    p.rp = -0.45*lean
+    p.dust = std.f32.max(thud(t,0.26,9.0),thud(t,0.56,6.0))
+    p.heat = 0.30+0.5*motion_beat(t,0.04,0.26)*(1.0-motion_beat(t,0.55,0.80))
+    p.trail = motion_beat(t,0.19,0.24)*(1.0-motion_beat(t,0.36,0.46))
+    close_move(mut p,t,0.80)
+    p
+}
+/// Vesper, hold. Coiled right down, then up over their heads and down behind the
+/// point. The rules carry the body across; the height is in the clip.
+priv fn vesper_starfall(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,0.0)
+    let at = [0.0f32,0.12,0.22,0.30,0.41,0.54,0.69,0.80,1.06,1.42]
+    p.py += key(t,at,[0.0,-0.20,-0.32,-0.35,0.62,1.20,0.80,-0.40,-0.36,0.0])
+    p.pz += key(t,at,[0.0,0.03,0.05,0.05,0.0,0.0,0.0,-0.10,-0.10,0.0])
+    p.pyaw += key(t,at,[0.0,-0.12,-0.24,-0.26,-0.10,0.0,0.06,0.14,0.12,0.0])
+    p.ppitch += key(t,at,[0.0,-0.08,-0.16,-0.18,0.14,0.06,-0.30,-0.28,-0.22,0.0])
+    p.spitch += key(t,at,[0.0,-0.12,-0.28,-0.30,0.22,0.30,-0.26,-0.42,-0.36,0.0])
+    p.syaw += key(t,at,[0.0,-0.16,-0.40,-0.44,-0.46,-0.44,0.10,0.26,0.22,0.0])
+    p.hpitch += key(t,at,[0.0,0.14,0.36,0.40,-0.20,-0.06,0.44,0.56,0.46,0.0])
+    p.bx += key(t,at,[0.0,0.10,0.18,0.20,0.32,0.38,0.32,0.18,0.24,0.0])
+    p.by += key(t,at,[0.0,-0.04,-0.12,-0.12,0.60,0.98,0.66,0.02,0.0,0.0])
+    p.bz += key(t,at,[0.0,0.10,0.20,0.22,0.10,0.06,-0.34,-0.44,-0.40,0.0])
+    p.bpitch += key(t,at,[0.0,-0.30,-0.62,-0.66,-0.60,-1.05,-1.44,-1.34,-1.28,0.0])
+    p.byaw += key(t,at,[0.0,-0.10,-0.10,-0.10,0.30,0.50,0.10,0.0,0.0,0.0])
+    p.gx += key(t,at,[0.0,-0.16,-0.36,-0.38,-0.36,-0.36,-0.34,-0.28,-0.22,0.0])
+    p.gy += key(t,at,[0.0,0.08,0.16,0.18,0.24,0.24,0.14,0.04,0.0,0.0])
+    p.gz += key(t,at,[0.0,0.08,0.16,0.18,0.02,0.02,0.20,0.32,0.28,0.0])
+    p.gyaw += key(t,at,[0.0,0.08,0.16,0.18,0.44,0.54,0.46,0.40,0.34,0.0])
+    let up = key(t,at,[0.0,0.0,0.0,0.0,0.66,1.28,0.92,0.0,0.0,0.0])
+    let tuck = key(t,at,[0.0,0.0,0.0,0.0,0.50,1.0,0.60,0.0,0.0,0.0])
+    p.ly += up+0.14*tuck
+    p.ry += up
+    p.lz -= 0.14*tuck
+    p.rz += 0.24*tuck+0.22*motion_beat(t,0.54,0.76)*(1.0-motion_beat(t,1.10,1.36))
+    p.ry += 0.08*std.f32.sin(std.f32.PI*clamp01((t-1.08)/0.30))
+    p.lp = 0.30*tuck
+    p.rp = -0.90*tuck
+    p.dust = std.f32.max(0.8*thud(t,0.33,7.0),thud(t,0.80,3.5))
+    p.heat = 0.30+0.7*motion_beat(t,0.05,0.28)*(1.0-motion_beat(t,0.95,1.35))
+    p.trail = motion_beat(t,0.55,0.64)*(1.0-motion_beat(t,0.82,0.94))
+    close_move(mut p,t,1.42)
+    p
+}
+/// Stoker, tap. The fist closes on somebody at .26, swings them up past the
+/// shoulder, and lets go of them at .50 with the whole body behind it.
+priv fn stoker_hurl(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,0.0)
+    let at = [0.0f32,0.12,0.26,0.32,0.41,0.50,0.58,0.70,0.80,0.92]
+    let h = t+0.015
+    p.py += key(h,at,[0.0,-0.12,-0.24,-0.19,-0.11,-0.23,-0.27,-0.16,-0.05,0.0])
+    p.pz += key(h,at,[0.0,0.05,-0.08,-0.05,0.01,-0.10,-0.12,-0.05,0.0,0.0])
+    p.pyaw += key(h,at,[0.0,-0.18,0.18,0.02,-0.28,0.28,0.34,0.18,0.04,0.0])
+    p.ppitch += key(h,at,[0.0,-0.04,-0.14,-0.03,0.05,-0.18,-0.22,-0.10,-0.02,0.0])
+    p.spitch += key(t,at,[0.0,-0.06,-0.22,-0.02,0.11,-0.30,-0.38,-0.18,-0.03,0.0])
+    p.syaw += key(t,at,[0.0,-0.36,0.36,0.02,-0.42,0.42,0.64,0.34,0.08,0.0])
+    p.sroll += key(t,at,[0.0,0.02,-0.06,0.04,0.12,-0.10,-0.12,-0.05,0.0,0.0])
+    p.hpitch += key(t,at,[0.0,0.08,0.26,0.02,-0.16,0.36,0.42,0.20,0.03,0.0])
+    p.bx += key(t,at,[0.0,0.10,-0.06,0.14,0.38,0.12,-0.08,-0.05,0.0,0.0])
+    p.by += key(t,at,[0.0,-0.10,0.14,0.36,0.62,0.36,0.12,0.04,0.0,0.0])
+    p.bz += key(t,at,[0.0,0.20,-0.38,-0.33,-0.21,-0.33,-0.44,-0.20,-0.04,0.0])
+    p.bpitch += key(t,at,[0.0,-0.30,-0.92,-0.40,0.30,-1.00,-1.36,-0.80,-0.18,0.0])
+    p.byaw += key(t,at,[0.0,0.0,0.24,0.24,0.10,0.30,0.30,0.14,0.02,0.0])
+    p.gx += key(t,at,[0.0,-0.20,-0.24,-0.16,-0.08,-0.26,-0.28,-0.14,-0.02,0.0])
+    p.gy += key(t,at,[0.0,0.16,0.04,0.06,0.18,-0.02,-0.06,-0.02,0.0,0.0])
+    p.gz += key(t,at,[0.0,-0.04,0.24,0.10,-0.14,0.30,0.36,0.18,0.03,0.0])
+    p.gyaw += key(t,at,[0.0,0.06,0.32,0.24,0.10,0.42,0.46,0.24,0.03,0.0])
+    left_boot(mut p,if t < 0.60 { step_boot(t,-0.17,-0.42,0.08,0.26,0.13,0.25*motion_beat(t,0.0,0.08)) } else { step_boot(t,-0.42,-0.17,0.66,0.86,0.08,0.25*motion_beat(t,0.60,0.67)) })
+    p.dust = std.f32.max(0.7*thud(t,0.26,8.0),thud(t,0.50,7.0))
+    p.heat = 0.30+0.6*motion_beat(t,0.05,0.26)*(1.0-motion_beat(t,0.60,0.90))
+    p.trail = motion_beat(t,0.42,0.46)*(1.0-motion_beat(t,0.54,0.62))
+    close_move(mut p,t,0.92)
+    p
+}
+/// Stoker, hold. The arms are locked across the door, then thrown wide, and the
+/// suit leans into its own fire as if into a gale.
+priv fn stoker_blaze(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,0.0)
+    let load = motion_beat(t,0.0,0.32)*(1.0-motion_beat(t,0.37,0.47))
+    let open = motion_beat(t,0.37,0.47)*(1.0-motion_beat(t,1.32,1.72))
+    let pour = open*(1.0-motion_beat(t,1.26,1.40))
+    let shake = 0.008*pour*std.f32.sin(t*71.0)
+    let wide = k.input[18]-1.0
+    p.py -= 0.20*load+0.20*open
+    p.px = shake
+    p.pz += 0.06*load-0.10*open+0.4*shake
+    p.ppitch += 0.06*load-0.10*open
+    p.pyaw += 0.04*load+0.12*open
+    p.spitch += -0.30*load+0.22*open+0.5*shake
+    p.syaw -= 0.06*open
+    p.hpitch += 0.26*load-0.04*open
+    p.gx += (0.02-0.06*wide)*load-0.34*open
+    p.gy += 0.10*load+0.06*open
+    p.gz += 0.24*open-0.06*load
+    p.gyaw += 0.14*load+1.05*open
+    p.gpitch += -0.05*load-0.20*open
+    p.bx += 0.05*load+0.32*open
+    p.by += 0.16*load+0.08*open
+    p.bz += 0.26*open-0.10*load
+    p.byaw += 0.12*load-0.95*open
+    p.bpitch += -0.20*load-0.80*open
+    left_boot(mut p,if t < 0.9 { step_boot(t,-0.17,-0.40,0.24,0.45,0.10,0.2*motion_beat(t,0.12,0.24)) } else { step_boot(t,-0.40,-0.17,1.42,1.66,0.08,0.3*motion_beat(t,1.32,1.43)) })
+    p.heat = 0.30+0.7*std.f32.max(load,open)
+    p.dust = std.f32.max(0.75*pour,thud(t,0.45,5.0))
+    p.trail = 0.0
+    close_move(mut p,t,1.72)
+    p
+}
+/// Whose special to play: the weapon decides, as formOf does in moves.js.
+priv fn special_form(k: VigilPacket) -> u32 {
+    if k.input[17] > 2.5 { 3 } else if k.input[17] > 1.5 { if k.input[21] > 1.5 && k.input[21] < 2.5 { 2 } else { 1 } } else { 0 }
+}
+priv fn special_tap(k: VigilPacket, t: f32) -> WardenPose {
+    match special_form(k) {
+        1 => sexton_toll(k,t)
+        2 => vesper_backcut(k,t)
+        3 => stoker_hurl(k,t)
+        _ => warden_haul(k,t)
+    }
+}
+priv fn special_hold(k: VigilPacket, t: f32) -> WardenPose {
+    match special_form(k) {
+        1 => sexton_graves(k,t)
+        2 => vesper_starfall(k,t)
+        3 => stoker_blaze(k,t)
+        _ => warden_bell(k,t)
+    }
+}
+
 @export("vigil")
 pub fn vigil(mut m: VigilPacket) {
     let clip = m.input[0].to_u32()
@@ -1292,6 +1598,9 @@ pub fn vigil(mut m: VigilPacket) {
         16 => warden_reap(m,t)
         17 => warden_skewer(m,t)
         18 => warden_kneel(m,t)
+        19 => warden_cast(m,t)
+        20 => special_tap(m,t)
+        21 => special_hold(m,t)
         _ => warden_idle(m,t)
     }
     let blade = ride(p,v3(p.bx,p.by,p.bz),p.byaw,p.bpitch,p.broll,p.blade_ride)

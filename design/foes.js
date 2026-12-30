@@ -120,9 +120,10 @@ export function createDirector({ s, rnd, tell, map, squad, react, bled, solid, s
     if (far(f) < room() + kinds[f.kind].body + .30) { blow(f, a); f.landed = true; f.t = 0; f.glow = 0; return }
     if (t > a.run) { f.landed = true; f.t = 0; f.glow = 0 }
   }
-  // Shots are led, but not perfectly: change direction and they miss.
+  // Shots are led, but not perfectly: change direction and they miss. Nobody leads for more
+  // than a run, so what is thrown at a sprinter falls behind them.
   function throwAt(f, a) {
-    const n = f.kind === 'prior' ? a.shots + 2 * (f.phase - 1) : 1, speed = f.kind === 'prior' ? 9.5 : 10.5, t = far(f) / speed, x = s.x + s.vx * t * .8, z = s.z + s.vz * t * .8, yaw = Math.atan2(x - f.x, z - f.z); tell('bolt', { x: f.x, z: f.z })
+    const n = f.kind === 'prior' ? a.shots + 2 * (f.phase - 1) : 1, speed = f.kind === 'prior' ? 9.5 : 10.5, t = far(f) / speed, lead = t * .8 * (s.sprinting ? .5 : 1), x = s.x + s.vx * lead, z = s.z + s.vz * lead, yaw = Math.atan2(x - f.x, z - f.z); tell('bolt', { x: f.x, z: f.z })
     for (let i = 0; i < n; i++) { const b = yaw + (i - (n - 1) / 2) * .20; loose({ x: f.x + Math.sin(b) * .6, y: 1.5 * kinds[f.kind].tall, z: f.z + Math.cos(b) * .6, vx: Math.sin(b) * speed, vz: Math.cos(b) * speed, mine: false, hit: a.hit, from: f }) }
   }
   // Where to stand and which way to face comes from the squad (design/squad.js).

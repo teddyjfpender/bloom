@@ -19,6 +19,7 @@ export const footing = {
 // their right), and how much it drags the body that way. down: driven to earth.
 export const blows = {
   slash: { force: 1, high: .78, across: .75 }, return: { force: 1, high: .68, across: -.75 }, whirl: { force: 1.5, high: .62, across: .9 }, cleave: { force: 2.4, high: .95, across: 0, down: .9 },
+  haul: { force: 1.2, high: .6, across: 0 }, bell: { force: 2.3, high: .60, across: .9 }, backcut: { force: 1.5, high: .34, across: .8 }, starfall: { force: 2.6, high: .95, across: 0, down: 1 }, toll: { force: 1.8, high: .1, across: 0 }, blaze: { force: .95, high: .62, across: 0 },
   shot: { force: .34, high: .74, across: 0 }, charge: { force: 2.8, high: .60, across: 0 }, thrown: { force: 2.3, high: .50, across: 0 }, burst: { force: 2.8, high: .55, across: 0 },
   blast: { force: 2.3, high: .52, across: 0 }, stone: { force: 1.6, high: .80, across: 0 }, parry: { force: 1.5, high: .84, across: -.3 }, execute: { force: 1.5, high: .56, across: 0 }, fire: { force: .2, high: .3, across: 0 }
 }
@@ -44,7 +45,7 @@ export function createReactions({ seed = 7, rnd, tell = () => {} } = {}) {
     // blow: { by, clip, style, slug, dx, dz } with dx, dz the way it pushes.
     // Says what it did: null, 'flinch', 'reel', 'stagger' or 'floor'.
     hit(f, { by, clip, style = 0, slug = 1, dx = 0, dz = 1, splash = false }) {
-      const cut = by === 'cut', kind = splash || blasts.includes(by) ? 'blast' : by === 'returned' || by === 'wake' ? 'parry' : cut ? clip : by, b = blows[kind] ?? blows.shot, k = footing[f.kind], d = Math.hypot(dx, dz) || 1, ax = dx / d, az = dz / d
+      const cut = by === 'cut', kind = splash && by === 'shot' || blasts.includes(by) ? 'blast' : by === 'returned' || by === 'wake' ? 'parry' : cut ? clip : by, b = blows[kind] ?? blows.shot, k = footing[f.kind], d = Math.hypot(dx, dz) || 1, ax = dx / d, az = dz / d
       let { force, high, across } = b
       if (kind === 'shot') { force *= Math.min(3, slug); const at = rnd(); high = at < .22 ? .28 : at > .86 ? .93 : .62 + .22 * rnd(); across = (rnd() - .5) * .3 }
       // A spear goes in at the belt, a fist finds the jaw.

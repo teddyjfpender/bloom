@@ -313,11 +313,28 @@ export function createCinders(ember, code) {
     howl(e, x, z) { if (e.show) return calls[e.show](x, z)
       mark(front, x, tall(e.kind) * 1.4, z, e.kind === 'prior' ? 3 : 1.2, .4, coal(e.kind)); spray(10, x, .15, z, looks.roll, allRound()); if (e.kind === 'prior') lamp(x, 2.4, z, hot, 26, 8, .9, .2) },
     chosen(e, x, z) { spray(50, x, .3, z, looks.wisp); mark(front, x, .12, z, 2.4, .5, gold, 1, 0, 0, 0, 0, 1); lamp(x, 1.2, z, gold, 22, 6, .9) },
+    // ---- The moves of the suit. What is yours is pale steel; what a coal paid for is fire.
+    ringlaid(e, x, z) { const r = e.radius ?? 3.5; spray(26, x, .12, z, coolRing, allRound()); spray(16, x, .1, z, looks.roll, allRound()); for (let i = 0; i < 10; i++) { const a = i * .628; spray(3, x + Math.cos(a) * r, .1, z + Math.sin(a) * r, cold) } mark(front, x, .10, z, r * 1.15, .34, steel, 1, 0, 0, 0, 0, 1); lamp(x, .6, z, steel, 16, r + 2, .5) },
+    ringend(e, x, z) { spray(16, x, .2, z, cold) },
+    caught(e, x, z) { const y = tall(e.kind); spray(12, x, .15, z, looks.crumbs); spray(14, x, y * .7, z, cold); mark(front, x, y * .6, z, .9, .24, steel, 1, 0, 0, 0, 0, 1) },
+    shackled(e, x, z) { spray(20, x, 1, z, looks.glitter); mark(star, x, 1.1, z, .8, .14, steel) },
+    haul(e, x, z) { spray(8, x, .15, z, looks.haze) },
+    hauled(e, x, z) { spray(12, x, .2, z, looks.roll, allRound()); spray(12, x, 1.1, z, looks.nick) },
+    stamp(e, x, z) { const r = e.radius ?? 3; fracture(x, z, r * .8, 2.6); spray(16, x, .15, z, looks.chips); spray(30, x, .15, z, looks.crumbs, allRound()); spray(40, x, .15, z, looks.roll, allRound()); mark(front, x, .12, z, r * 1.2, .34, dust, 1, 0, 0, 0, 0, 1); mark(front, x, .9, z, r * .8, .26, steel, 1, 0, 0, 0, 0, 1); lamp(x, .6, z, steel, 15, r + 2, .35) },
+    grave(e, x, z) { spray(10, x, .15, z, looks.chips); spray(12, x, .15, z, looks.crumbs); spray(8, x, .2, z, looks.roll, allRound()); spray(10, x, .2, z, looks.fountain); if (!(e.n % 2)) fracture(x, z, 1, 1.8); lamp(x, .4, z, hot, 12, 3.4, .4) },
+    backcut(e, x, z) { const s = Math.sin(e.yaw ?? 0), c = Math.cos(e.yaw ?? 0), px = x - s * 1.6, pz = z - c * 1.6; mark(sliver, px, .55, pz, 1.7, .20, steel, c, .10, -s, -s, 0, -c, .4); spray(26, px, .35, pz, looks.shower, fan(c, .4, -s, 0, 1, 0, 1.4, .2)); spray(10, x, .1, z, looks.jet, fan(-s, .1, -c, 0, 1, 0, .8, .2)); scar(groove, px, pz, .34, { yaw: (e.yaw ?? 0), long: 3.4, life: 40 }); lamp(px, .6, pz, steel, 9, 3.6, .2) },
+    leapt(e, x, z) { fracture(x, z, 1.2, 1.6); spray(20, x, .12, z, looks.roll, allRound()); spray(22, x, .2, z, looks.fountain); lamp(x, .5, z, hot, 14, 4, .3) },
+    starfall(e, x, z) { const r = e.radius ?? 2.6; fracture(x, z, r, 4); spray(20, x, .15, z, looks.chips); spray(44, x, .2, z, looks.fountain); spray(30, x, .2, z, looks.roll, allRound()); spray(30, x, .5, z, looks.glitter); mark(sliver, x, 1.8, z, 2.6, .26, white, 0, 1, 0, 1, 0, 0, .3); mark(front, x, .14, z, r * 1.5, .34, hot, 1, 0, 0, 0, 0, 1); lamp(x, .9, z, hot, 34, 7, .45) },
+    seized(e, x, z) { spray(12, x, tall(e.kind), z, looks.nick); spray(4, x, .2, z, looks.haze) },
+    hurled(e, x, z) { away(x, z); spray(16, x, 1, z, looks.jet, ahead(.4, .1)); spray(24, x, 1.1, z, looks.spatter, ahead(.35, .15)); mark(front, x, 1.1, z, 1.2, .24, dust, -oz, 0, ox, 0, 1, 0, .4); lamp(x, 1, z, hot, 14, 4.5, .28) },
+    bell(e, x, z) { spray(26, x, .12, z, looks.roll, allRound()); spray(20, x, .1, z, looks.crumbs, allRound()) },
+    blaze(e, x, z) { fracture(x - Math.sin(e.yaw) * 1.2, z - Math.cos(e.yaw) * 1.2, 1.4, 3); spray(14, x, .2, z, looks.roll, allRound()) },
+    coal(e, x, z) { spray(5 + 3 * e.n, x, 1.3, z, looks.drift) },
     silence(e, x, z) { spray(40, x, .3, z, looks.wisp) }
   }
   const pale = rgb(1, .80, .52), heavy_ = kind => kind === 'prior' || kind === 'bearer'
-  const coolRing = { ...looks.ring, hue: steel }, furnace = { ...looks.blaze, speed: 19, up: 1.2, life: .75, size: .075, fall: 5 }, hurt = { ...looks.spatter, speed: 5, life: .5, hue: blood }
-  let stood = 0, kicked = false, boss = null, drawn = 0
+  const cold = { ...looks.wisp, hue: steel, life: .8, size: .030 }, pour = { ...looks.blaze, speed: 12, up: .6, life: .55, size: .085, spread: .22, fall: 1 }, tongue = { ...looks.fireball, speed: 8, up: 1.6, life: .70, size: .46, spread: .40 }, coolRing = { ...looks.ring, hue: steel }, furnace = { ...looks.blaze, speed: 19, up: 1.2, life: .75, size: .075, fall: 5 }, hurt = { ...looks.spatter, speed: 5, life: .5, hue: blood }
+  let poured = 0, stood = 0, kicked = false, boss = null, drawn = 0
   const lampHue = rgb(1, .4, .1)
   return {
     root, ember, spray, fracture, mark, scar, smoke: smoke.scene,
@@ -334,6 +351,8 @@ export function createCinders(ember, code) {
       // The dash leaves torn flame behind it, laid by distance rather than by frame.
       if (wake > 0) { wake -= dt; let dx = me.x - last.x, dz = me.z - last.z, d = Math.hypot(dx, dz); if (d > 4) { last.x = me.x; last.z = me.z; d = 0 } dx /= d || 1; dz /= d || 1; if (!kicked && d > .05) { kicked = true; scar(skid, me.x + dx * 1.1, me.z + dz * 1.1, .46, { yaw: Math.atan2(-dz, dx), long: 3.6, life: 40 }) }
         for (; d > .34; d -= .34) { last.x += dx * .34; last.z += dz * .34; const h = .35 + ((seed * .618) % 1) * 1.25; mark(wisp, last.x - dx * .3, h, last.z - dz * .3, .62, .34, hot, dx, .05, dz, 0, .42, 0, .25); spray(7, last.x, .9, last.z, looks.torn, fan(1, 0, 0, 0, -1, 0, Math.PI, .2, dx * 2.2, 0, dz * 2.2)); spray(1, last.x, .2, last.z, looks.haze) } }
+      // The open door: fire pours out ahead for as long as it stands open, and lights the hall as one steady glow.
+      const m = state?.mouth; if (m) { const sn = -Math.sin(m.yaw), cs = -Math.cos(m.yaw); poured += dt * 60; for (; poured > 1; poured--) { spray(5, m.x + sn * .7, 1.15, m.z + cs * .7, pour, fan(sn, -.02, cs, 0, 1, 0, .42, .16)); spray(2, m.x + sn * 1.2, 1.0, m.z + cs * 1.2, tongue, fan(sn, .10, cs, 0, 1, 0, .62, .18)); if (seed % 5 === 0) spray(1, m.x + sn * 4, .15, m.z + cs * 4, looks.thick) } const k = state.calm ? .4 : 1; keepLit(m.x + sn * 2.2, 1.2, m.z + cs * 2.2, hot, 16 * k, 6); keepLit(m.x + sn * 5, .9, m.z + cs * 5, hot, 9 * k, 5) } else poured = 0
       const live = embers.step(dt); motes.show(live, px); smoke.show(live)
       // Beds of embers, and fire in flight, light the ground they pass over.
       for (let i = 0; i < 6; i++) { const o = i * 8, q = embers.lamps, k = q[o + 3]; if (k < 1.2) break; lampHue.r = q[o + 4]; lampHue.g = q[o + 5]; lampHue.b = q[o + 6]; keepLit(q[o], Math.max(.25, q[o + 1]), q[o + 2], lampHue, Math.min(15, k * .75) * (.92 + .08 * Math.sin(clock * 23 + i * 9)), 4) }

@@ -2,7 +2,7 @@
 // each joint's speed through a change of clip, hangs loose parts on springs,
 // leans the suit into its own movement and keeps boots where they were put.
 // Call blend once per drawn frame, just before the rig is posed.
-const ids = Object.fromEntries(['idle', 'walk', 'fire', 'slash', 'hit', 'death', 'combo', 'return', 'charge', 'burst', 'run', 'cleave', 'whirl', 'parry', 'rend', 'crush', 'reap', 'skewer', 'kneel'].map((c, i) => [c, i]))
+const ids = Object.fromEntries(['idle', 'walk', 'fire', 'slash', 'hit', 'death', 'combo', 'return', 'charge', 'burst', 'run', 'cleave', 'whirl', 'parry', 'rend', 'crush', 'reap', 'skewer', 'kneel', 'cast', 'special', 'surge'].map((c, i) => [c, i]))
 // The clip's channels in Blood's order. rootYaw came later, so it goes last.
 const names = ['rootZ', 'px', 'py', 'pz', 'pyaw', 'ppitch', 'proll', 'spitch', 'syaw', 'sroll', 'hpitch', 'hyaw',
   'lx', 'ly', 'lz', 'lp', 'rx', 'ry', 'rz', 'rp', 'bx', 'by', 'bz', 'bpitch', 'byaw', 'broll',

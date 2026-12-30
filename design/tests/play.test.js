@@ -124,16 +124,17 @@ test('a brute warns before it slams, a dash gets clear, and the dash has to rest
   const r = only('pilgrim', 0, 20, { daze: 99 }); run(r, .02, { y: 1, charge: true }); run(r, charge.moving + .1, { y: 1 }); assert.equal(r.state.clip, 'run'); run(r, .02, { y: 1, charge: true }); assert.equal(r.state.clip, 'run', 'dashed again too soon')
 })
 test('a brute that charges into stone stuns itself', () => { const [x, z] = tombs[0], p = only('bearer', x, z - 6); p.state.x = x; p.state.z = z + 5; p.state.foes[0].yaw = 0; begin(p, 0, 'rush'); const told = run(p, 2, {}); assert.ok(told.some(e => e.type === 'wallhit')); assert.ok(p.state.foes[0].reel > 0) })
-test('the furnace opens only when full and clears the ring around the suit', () => {
-  const p = only('pilgrim', 2, 2); run(p, .1, { burst: true }); assert.notEqual(p.state.clip, 'burst'); p.state.furnace = 1; run(p, .7, { burst: true }); assert.equal(p.state.clip, 'burst'); assert.equal(p.state.felled, 1); assert.ok(p.state.furnace < .2)
+test('a burst needs two coals, and clears the ring it stands in', () => {
+  const p = only('pilgrim', 0, -2, { daze: 9 }); run(p, .1, { ring: true }); run(p, .9); assert.ok(p.state.ring); p.state.furnace = .25; run(p, 1.2, { ring: true }); assert.notEqual(p.state.clip, 'burst'); assert.equal(p.state.felled, 0)
+  p.state.furnace = 1; run(p, .1); run(p, 1.1, { ring: true }); run(p, .6); assert.equal(p.state.felled, 1); assert.ok(p.state.furnace < .7, `${p.state.furnace} left`); assert.equal(p.state.ring, null)
 })
 test('a wick shot in a crowd takes its neighbours with it', () => {
   const p = only('wick', -.4, -8, { daze: 9 }); place(p, 1, 'pilgrim', .9, -8.4, { hp: 6, daze: 9 }); run(p, .3 + 3 / doc.gun.rate, { fire: true }); assert.equal(p.state.felled, 2)
 })
 test('moments given by the animation move the blow', () => { const at = moments => { const p = createPlay({ code, timing, contact: clip => contactTime(doc, clip), moments }); p.step(1 / 60, still, doc); p.state.foes.forEach(f => Object.assign(f, { out: true, idle: -1e9 })); place(p, 0, 'bearer', 0, -2.2, { hp: 1e6, daze: 99 }); let t = 0; for (; t < 200 && p.state.foes[0].hp === 1e6; t++) p.step(1 / 60, { ...still, slash: t < 20 }, doc); return t }; const base = beatsOf(doc); assert.ok(at(() => ({ ...base, cleave: base.cleave * .7 })) < at(undefined)) })
-test('a heavy strike straight after a heavy strike lands soft', () => {
-  const hit = keen => { const p = only('bearer', 0, -2.2, { hp: 900, max: 900, daze: 99 }); p.state.keen = keen; run(p, 1.6, { slash: true }); const f = p.state.foes[0]; return [900 - f.hp, p.state.keen] }
-  const [fresh, left] = hit(3), [tired] = hit(0); assert.ok(tired < fresh * .85, `${tired} against ${fresh}`); assert.ok(left < 2)
+test('a heavy strike with a coal in it lands far harder than one without', () => {
+  const hit = furnace => { const p = only('bearer', 0, -2.2, { hp: 900, max: 900, daze: 99 }); p.state.furnace = furnace; run(p, 1.05, { slash: true }); run(p, .8); return 900 - p.state.foes[0].hp }
+  const fed = hit(1), plain = hit(0); assert.ok(plain > 0); assert.ok(plain < fed * .7, `${plain} against ${fed}`)
 })
 test('the Prior gathers his ring before it runs, and whoever got clear has the dash back', () => {
   const p = only('prior', 0, -9, { hp: 4900, max: 4900 }), s = p.state; begin(p, 0, 'quake'); s.dashed = s.clock + .5; s.ready = .9; let slam = 0, ran = 0, back = 9, k

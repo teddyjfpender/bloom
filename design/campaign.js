@@ -29,6 +29,7 @@
 //   stout (an execution takes a third, not all), mother, elite, rush (run at the
 //   player), flee and dig (seconds of each).
 const of = (kind, n = 1) => Array(n).fill(kind), p = n => of('pilgrim', n), w = n => of('wick', n), s = n => of('warder', n), c = n => of('cantor', n), b = n => of('bearer', n), v = n => of('vastling', n)
+import { specials } from './moves.js'
 const clamp = (x, a = 0, z = 1) => Math.max(a, Math.min(z, x)), far = (a, x, z) => Math.hypot(a.x - x, a.z - z)
 
 // ---- The seven stages
@@ -93,18 +94,24 @@ export const whyYouFell = last => answers[last] ?? 'Too many at once. Dash out, 
 // ---- Teaching
 // The same shape as the lessons in hud.js. k holds the names of the player's own
 // buttons. late ones wait for their moment and need not be met to be finished.
+const near = (s, r) => s.foes.filter(f => !f.out && far(f, s.x, s.z) < r).length
 export const lessons = [
   { id: 'move', say: k => `Move with ${k.move}. The lamp is ahead.`, met: s => s.speed > 2 },
   { id: 'look', say: k => `Look around with ${k.pad ? 'the right stick' : 'the mouse'}`, met: (s, n, turned) => turned > 40 },
   { id: 'strike', say: k => `Strike with ${k.strike}`, met: (s, n) => n.swing >= 2 },
-  { id: 'cleave', say: k => `Hold ${k.strike} to cut them in half`, met: (s, n) => n.cleave >= 1 },
+  { id: 'cleave', say: k => `Hold ${k.strike}. Let go when the ring turns gold`, met: (s, n) => n.fed >= 1 || n.cleave >= 2 },
+  { id: 'special', say: (k, s) => `${k.special}: ${specials[s?.form ?? 'warden'].tap.line}`, met: (s, n) => n['special.tap'] >= 1, due: s => near(s, 7) > 0 },
+  { id: 'ring', say: k => `${k.ring}: a ring on the floor that holds them`, met: (s, n) => n['ring.tap'] >= 1, due: s => near(s, 6) > 1 && !s.ringWait },
+  { id: 'burst', say: k => `Hold ${k.ring} to burst the ring. It burns two coals`, met: (s, n) => n['ring.hold'] >= 1, due: s => s.furnace >= .5 && !!s.ring && near(s, 6) > 1 },
+  { id: 'great', say: (k, s) => `Hold ${k.special}: ${specials[s?.form ?? 'warden'].hold.line}`, met: (s, n) => n['special.hold'] >= 1, due: s => s.furnace >= .25 && !s.ring && near(s, 7) > 1 },
+  { id: 'sprint', say: k => `Keep ${k.dash} held to run on`, met: (s, n) => n['dash.hold'] >= 1, due: s => near(s, 9) < 1 && s.speed > 2 && s.stageClock > 12 },
   { id: 'parry', say: k => `Gold: parry with ${k.parry}`, met: (s, n) => n.parried >= 1, due: s => s.cues?.some(c => !c.red) },
   { id: 'dash', say: k => `Red: dash with ${k.dash}`, met: (s, n) => n.charge >= 1, due: s => s.cues?.some(c => c.red) },
   { id: 'execute', say: k => `Glowing: get close, ${k.strike} to execute`, met: (s, n) => n.execute >= 1, due: s => !!s.prey || s.foes.some(f => !f.out && f.glow > 0) },
   { id: 'returned', late: true, say: k => `Parry the fire back with ${k.parry}`, met: (s, n) => n.returned >= 1, due: s => s.bolts?.some(b => !b.mine) },
   { id: 'shield', late: true, say: k => `Hold ${k.strike} to break shields`, met: (s, n) => n.guard >= 1, due: s => s.foes.some(f => !f.out && f.kind === 'warder' && !f.bare && far(f, s.x, s.z) < 6) },
   { id: 'heat', late: true, say: () => 'Too hot. Cut to cool it.', met: (s, n) => n.cooled >= 1, due: s => s.locked },
-  { id: 'furnace', late: true, say: k => `Furnace ready: ${k.special}`, met: (s, n) => n.burst >= 1, due: s => s.furnace >= 1 }
+  { id: 'furnace', late: true, say: k => `Furnace full. Hold ${k.strike}, ${k.ring} or ${k.special}`, met: (s, n) => n.poured >= 1, due: s => s.furnace >= 1 }
 ]
 
 // ---- Ways to play it again
@@ -132,7 +139,7 @@ function luckOf(seed) { let q = seed % 2147483646 + 1; for (let i = 0; i < 3; i+
 // ---- Goals for each class
 // Try it this way. Each one met opens a trim colour and nothing else.
 // on(type, event, m, s) answers true once it is done; m is that goal's own memory.
-const perBlow = (m, type) => { if (type === 'swing' || type === 'charge') m.n = 0; m.n ??= 0 }
+const perBlow = (m, type) => { if (['swing', 'charge', 'special', 'poured'].includes(type)) m.n = 0; m.n ??= 0 }
 export const deeds = {
   warden: [
     { id: 'sixfold', trim: '#d8a24a', line: 'Cut six with one sweep.', on(type, e, m) { perBlow(m, type); return type === 'landed' && (m.n += e.hits) >= 6 } },

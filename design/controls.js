@@ -1,27 +1,28 @@
 // Mouse, keyboard and controller for the Vigil. The studio and the game share it.
 // The layout is the usual one for a third-person fight: triggers aim and fire,
-// the square face button strikes, cross or circle dashes, the left shoulder parries.
-// Strike is one button: tap for a combo, hold for a cleave. The rules time it.
+// and each face button has one job with a tap and a hold: cross dashes and runs on,
+// square strikes, circle lays the ring, triangle is the class's special. The left
+// shoulder parries. This only says which buttons are down; the rules time the rest.
 import { executions } from './motion.js'
 import { buttonNames } from '../afterglow/preferences.js'
 import { readPad } from '../afterglow/input.js'
 export { readPad }
 const walk = { KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
-const presses = { KeyE: 'slash', KeyV: 'slash', Space: 'charge', KeyC: 'charge', KeyX: 'charge', KeyQ: 'burst', KeyR: 'parry' }
+const presses = { KeyE: 'slash', Space: 'charge', KeyF: 'ring', KeyQ: 'special', KeyR: 'parry' }
 const typing = e => /^(INPUT|SELECT|BUTTON)$/.test(e.target.tagName)
-const bit = (...list) => list.reduce((m, i) => m | 1 << i, 0), STRIKE = bit(2, 5, 11), DASH = bit(0, 1), PARRY = bit(4), SPECIAL = bit(3), AIM = bit(6), FIRE = bit(7), SPRINT = bit(10)
+const bit = (...list) => list.reduce((m, i) => m | 1 << i, 0), AIM = bit(6), FIRE = bit(7), buttons = { slash: bit(2), charge: bit(0), ring: bit(1), special: bit(3), parry: bit(4) }
 // Right looks right and down looks down. Azimuth is the camera's bearing from
 // the body, so it grows as the view swings right.
 export function steer(view, x, y, invert = false) { view.azimuth += x; view.elevation = Math.min(38, Math.max(-12, view.elevation + (invert ? -y : y))) }
 export function labels(pad, id = '') {
-  if (!pad) return { pad, move: 'W A S D', look: 'Mouse', strike: 'E', parry: 'R', fire: 'Left click', aim: 'Right click', dash: 'Space', special: 'Q', sprint: 'Shift', pause: 'Esc' }
-  const n = buttonNames('auto', id); return { pad, move: 'Left stick', look: 'Right stick', strike: n[2], parry: n[4], fire: n[7], aim: n[6], dash: n[0], special: n[3], sprint: n[10], pause: n[9] }
+  if (!pad) return { pad, move: 'W A S D', look: 'Mouse', strike: 'E', parry: 'R', fire: 'Left click', aim: 'Right click', dash: 'Space', ring: 'F', special: 'Q', pause: 'Esc' }
+  const n = buttonNames('auto', id); return { pad, move: 'Left stick', look: 'Right stick', strike: n[2], parry: n[4], fire: n[7], aim: n[6], dash: n[0], ring: n[1], special: n[3], pause: n[9] }
 }
 export function takeControls(canvas, { stage, live, onLock = () => {}, onLost = () => {}, look = () => ({ mouse: 1, stick: 1, invert: false, rumble: true }) }) {
-  const held = new Set(), rest = new Map(); let once = {}, was = 0, quiet = true, onPad = false, name = '', device = null, mine = null, running = false, rested = 9, words = labels(false)
+  const held = new Set(), rest = new Map(); let once = {}, was = 0, quiet = true, onPad = false, name = '', device = null, mine = null, rested = 9, words = labels(false)
   const aiming = () => document.pointerLockElement === canvas
   const use = (pad, id = '') => { if (pad !== onPad || id !== name) { onPad = pad; name = id; words = labels(pad, id) } }
-  const clear = () => { held.clear(); once = {}; quiet = true; running = false }
+  const clear = () => { held.clear(); once = {}; quiet = true }
   addEventListener('keydown', e => {
     if (!live() || typing(e) || e.metaKey || e.ctrlKey) return
     if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault()
@@ -54,7 +55,6 @@ export function takeControls(canvas, { stage, live, onLock = () => {}, onLost = 
     steer(stage().view, lx * gain * 230 * dt, ly * gain * 120 * dt, look().invert)
     // Running with no hand on the camera lets it drift round behind.
     rested = l ? 0 : rested + dt; if (rested > .6 && m > .4 && !(down & (AIM | FIRE)) && !executions.includes(s.clip)) stage().view.azimuth += mx * m * 42 * dt
-    if (edge & SPRINT) running = !running; if (m < .5) running = false
     return { down, edge, x: mx * m, y: -my * m }
   }
   return {
@@ -63,10 +63,11 @@ export function takeControls(canvas, { stage, live, onLock = () => {}, onLost = 
     rumble(time, strong, weak) { if (onPad && look().rumble) try { device?.vibrationActuator?.playEffect?.('dual-rumble', { duration: time, strongMagnitude: strong, weakMagnitude: weak })?.catch(() => {}) } catch { } },
     // Call once a frame, before the stage ticks. Returns the pad's new presses.
     sample(dt) {
-      const p = pad(dt); if (!live()) { once = {}; return p }
-      const i = stage().input; let x = p.x, y = p.y; for (const c of held) { x += walk[c]?.[0] ?? 0; y += walk[c]?.[1] ?? 0 } const k = Math.max(1, Math.hypot(x, y)); i.x = x / k; i.y = y / k
-      i.fire = held.has('KeyF') || held.has('mouse0') || !!(p.down & FIRE); i.hold = held.has('mouse2') || !!(p.down & AIM); i.sprint = held.has('ShiftLeft') || held.has('ShiftRight') || running
-      i.slash = !!once.slash || held.has('KeyE') || held.has('KeyV') || held.has('mouse1') || !!(p.down & STRIKE); i.charge ||= !!once.charge || !!(p.edge & DASH); i.burst ||= !!once.burst || !!(p.edge & SPECIAL); i.parry ||= !!once.parry || !!(p.edge & PARRY); once = {}; return p
+      const p = pad(dt); const i = stage().input; if (!live()) { once = {}; for (const k in buttons) i[k] = false; return p }
+      let x = p.x, y = p.y; for (const c of held) { x += walk[c]?.[0] ?? 0; y += walk[c]?.[1] ?? 0 } const k = Math.max(1, Math.hypot(x, y)); i.x = x / k; i.y = y / k
+      i.fire = held.has('mouse0') || !!(p.down & FIRE); i.hold = held.has('mouse2') || !!(p.down & AIM)
+      // A tap between two frames still counts for one.
+      for (const [code, k] of Object.entries(presses)) i[k] = !!once[k] || held.has(code) || !!(p.down & buttons[k]); once = {}; return p
     }
   }
 }

@@ -12,7 +12,7 @@ export const boons = [
   { id: 'riposte', name: 'Riposte', line: 'A parry blasts back everything near you.' },
   { id: 'backdraft', name: 'Backdraft', line: 'Bolts you bat back explode, and they fly at whoever is nearest.' },
   { id: 'piercing', name: 'Long Nails', line: 'Your shots pass through bodies and shields.' },
-  { id: 'stokehold', name: 'Stokehold', line: 'Each execution fills a third of the furnace.' },
+  { id: 'stokehold', name: 'Stokehold', line: 'Each execution earns a whole coal.' },
   { id: 'pyre', name: 'Pyre', line: 'Executed enemies explode.' },
   { id: 'ram', name: 'Battering Ram', line: 'Light enemies you dash into stone or each other burst.' },
   { id: 'trance', name: 'Killing Calm', line: 'Time slows for a moment after an execution.' },

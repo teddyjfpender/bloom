@@ -182,6 +182,9 @@ export function createArmFx({ doc, code, map }) {
   // A round you can follow: a short bright dash that covers the ground to d.
   function streak(d, wide, power, speed, length) { if (power <= 0) return; const o = card(TRACER, ALONG, muzzle, { axis: A.copy(aim).multiplyScalar(Math.min(length, d)), tall: wide * big, life: Math.max(.03, (d - Math.min(length, d)) / speed), power: 1.5 * power, tint: warmTint.copy(hot).lerp(white, .3) }); o.vel.copy(aim).multiplyScalar(speed) }
 
+  // Where a charge is held: the edge of the weapon, or the furnace door when the fist opens it or a ring is fed.
+  let grip = null; const heldAt = to => grip === 'ring' || grip === 'special' && doc.kit.weapon === 'fist' ? worn.joints.spine.localToWorld(to.set(0, .32, -.34)) : to.lerpVectors(heel, tip, .72)
+  let coalRing = 0, spill = 0
   const later = []
   const reacts = {
     shot(e, foes) {
@@ -199,6 +202,10 @@ export function createArmFx({ doc, code, map }) {
     reloaded() { card(GLINT, FACE, port, { life: .2, wide: .34, extra: 1.2, roll: 0 }) },
     momentum(e) { if (e.n > 1) card(GLINT, FACE, tip, { life: .16, wide: .16 + .07 * e.n, extra: 1.4, power: .9 + .2 * e.n }) },
     vented(e) { const k = e.power; cuff = .10 + .30 * k; card(RING, ACROSS, tip, { axis: A.subVectors(tip, heel).normalize(), wide: .34 * big * (.6 + k), grow: 3.2 * k, life: .16 + .22 * k, extra: .7, power: .7 + 1.2 * k }); if (k > .4) { card(TONGUE, ALONG, heel, { axis: A.subVectors(tip, heel).multiplyScalar(1.6 + 1.6 * k), tall: .40 * k * big, life: .13, power: 1.3 * k, extra: 1.6, tint: warmTint.copy(hot).lerp(white, .3 * k) }); sparks(26 * k, tip, A.subVectors(tip, heel).normalize(), 9, .03, .6) } },
+    // A charge kept until it is ready winks where it is held; let go, it goes out with a breath of steam.
+    ready() { heldAt(C); card(GLINT, FACE, C, { life: .22, wide: .75 * big, extra: 2.4, roll: 0, power: 1.8, tint: warmTint.copy(hot).lerp(white, .3) }); card(RING, FACE, C, { life: .26, wide: .24 * big, grow: 2, extra: 0, power: 1.5 }) },
+    poured() { heldAt(C); card(RING, FACE, C, { life: .20, wide: .30 * big, grow: 2.2, extra: .4, power: 1.5 }); steam(7, C, up, 2.2, .2, .7, .6); sparks(14, C, up, 3.5, .026, .5) },
+    dry() { heldAt(C); steam(6, C, up, 1.2, .16, .6, .5); sparks(3, C, up, 1.2, .018, .3) },
     stuck(e) { A.set(e.x, e.y, e.z); card(GLINT, FACE, A, { life: .12, wide: .34, extra: 1.2 }); sparks(8, A, up, 1.5, .02, .4) },
     shellhop(e) { A.set(e.x, e.y, e.z); sparks(5, A, up, 1, .018, .3); steam(2, A, up, .5, .16, .7, .5) }
   }
@@ -207,21 +214,27 @@ export function createArmFx({ doc, code, map }) {
     root, dress,
     hear(events) { for (const e of events) if (e.type in reacts) heard.push(e) },
     // warden: the rig, already posed. arms: createArms().state. foes only say where tracers end.
-    update(dt, { warden, arms, clock, px, foes = [], calm = false }) {
+    update(dt, { warden, arms, clock, px, foes = [], calm = false, moves = null }) {
       if (worn !== warden) dress(warden); points.material.uniforms.px.value = px; points.material.uniforms.clock.value = warmth.clock.value = clock
       const gun = warden.joints.gun, kind = doc.kit.gun; warden.muzzle.getWorldPosition(muzzle); aim.set(0, 0, -1).applyQuaternion(gun.getWorldQuaternion(turnTo)); side.set(-1, 0, 0).applyQuaternion(turnTo)
       port.set(-.13, .06, kind === 'longgun' ? -.05 : -.02); gun.localToWorld(port); pipe.set(-.16, .17, .05); gun.localToWorld(pipe); warden.tip.getWorldPosition(tip); warden.joints.blade.getWorldPosition(heel)
-      const heat = arms?.heat ?? 0, locked = !!arms?.locked, charge = arms?.charge ?? 0, loaded = (arms?.loaded ?? 0) > 0, run = arms?.run ?? 0, e = heard; heard = []
+      const heat = arms?.heat ?? 0, locked = !!arms?.locked, charge = arms?.charge ?? 0, loaded = (arms?.loaded ?? 0) > 0, run = arms?.run ?? 0, e = heard; heard = []; if (moves?.winding) grip = moves.winding.slot
       for (const x of e) reacts[x.type](x, foes, arms)
       for (let i = later.length; i--;) if ((later[i] -= dt) <= 0) { later.splice(i, 1); eject(); steam(3, port, side, 1.6, .12, .7, .6) }
       // Barrels take a while to warm and longer to cool.
       const want = locked ? 1 : kind === 'rotary' ? Math.max(heat * .95, (arms?.spin ?? 0) * .35) : kind === 'mortar' ? heat * .8 : heat * .55, b = warmth.barrel; b.value += (want - b.value) * (1 - Math.exp(-dt * (want > b.value ? 5 : .9)))
       coil += ((loaded ? 1 : charge) - coil) * (1 - Math.exp(-dt * 22)); warmth.wire.value = coil; warmth.coals.value = .75 + .9 * heat + .15 * Math.sin(clock * 5.3) * Math.sin(clock * 2.1)
       // The blade: momentum for the cleaver, banked heat for the fist, a loaded gun for the glaive.
-      const edge = doc.kit.weapon === 'fist' ? heat * 1.15 : loaded ? .7 : run / 4; blade += (edge - blade) * (1 - Math.exp(-dt * (edge > blade ? 12 : 2.2))); warmth.blade.value = blade * 1.5
+      const wound = moves?.winding, fed = moves && (moves.fed || moves.mouth || moves.leap || moves.bell > 0 && moves.bell < 1), edge = Math.max(wound && wound.slot !== 'ring' ? .25 + .85 * wound.k : fed ? 1 : 0, doc.kit.weapon === 'fist' ? heat * 1.15 : loaded ? .7 : run / 4); blade += (edge - blade) * (1 - Math.exp(-dt * (edge > blade ? 12 : 2.2))); warmth.blade.value = blade * 1.5
       if (blade > .45 && (drip -= dt) <= 0) { drip = .10 / blade; sparks(1, A.lerpVectors(heel, tip, rnd(.45, 1)), B.set(0, -.3, 0), .5, .020, .6) }
       // Charging draws light in to the muzzle, and winks when it is ready to let go.
       if (charge > .02 && (ring -= dt) <= 0) { ring = .05; card(GATHER, FACE, muzzle, { life: .16, wide: (.42 - .14 * charge) * big, extra: .35 + .75 * charge, power: .8 + .7 * charge }) }
+      // So does a charged move, wherever it is held, and the metal on its chain throws sparks as it flies.
+      if (wound && (coalRing -= dt) <= 0) { coalRing = .05; heldAt(C); card(GATHER, FACE, C, { life: .18, wide: (.62 - .20 * wound.k) * big, extra: .4 + .8 * wound.k, power: .8 + .8 * wound.k }); if (wound.ready) sparks(2, C, up, 1.4, .02, .4) } if (wound) { heldAt(C); keepLit(C.x, C.y, C.z, hot, (calm ? .5 : 1) * (2 + 9 * wound.k), 4) }
+      if (moves && (moves.haul || moves.bell > 0 && moves.bell < 1) && (spill -= dt) <= 0) { spill = .016; sparks(moves.haul ? 1 : 3, A.lerpVectors(heel, tip, rnd(.3, 1)), B.set(rnd(-1, 1), .1, rnd(-1, 1)), 2, .026, .5) }
+      // The furnace door open: tongues thrown out one over another in the shape of
+      // what they burn. They climb as they go, or the suit would hide them all from behind.
+      if (moves?.mouth) for (spill -= dt; spill <= 0; spill += .018) { const far = rnd(0, 1), a = moves.yaw + rnd(-.66, .66), long = rnd(2.2, 4.2); A.set(-Math.sin(a), .02 + .34 * far * rnd(.4, 1), -Math.cos(a)); C.set(moves.x, rnd(.7, 1.2), moves.z).addScaledVector(A, .75 + 3.0 * far); card(TONGUE, ALONG, C, { axis: A.multiplyScalar(long), tall: rnd(.6, 1.0) * (1 + .7 * far), life: rnd(.18, .34), power: calm ? .5 : .9, extra: 1.3, vel: S.copy(A).multiplyScalar(.9), tint: hot }) }
       // Overheated: three pipes shriek until it cools. Hot barrels go on smoking after.
       if (locked && venting < 1) venting = 1; if (!locked) venting = Math.max(0, venting - dt * 3)
       if (venting > 0 && (vent -= dt) <= 0) { vent = .024; const k = locked ? .45 + .55 * heat : venting * .3; steam(3, pipe, A.copy(side).multiplyScalar(.55).addScaledVector(aim, -.45).setY(1), 5.2 * k, .15 + .10 * k, .8, k); steam(1, B.copy(muzzle).addScaledVector(aim, -rnd(.1, .7)), up, 1.1, .16, .9, .6 * k) }

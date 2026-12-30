@@ -11,6 +11,7 @@ import { createWardenMotion, clips, executions, moments } from './motion.js'
 import { contactTime, resolve, shotsPerBurst, weapons } from './schema.js'
 import { createEdge, createFlow, createStride, firing } from './flow.js'
 import { kinds } from './foes.js'
+import { formOf, ring as graveRing, specials } from './moves.js'
 import { createPlay } from './play.js'
 import { heavy } from './foes.js'
 import { createCinders, glare } from './cinders.js'
@@ -23,6 +24,7 @@ import { casting, mapNames } from './casting.js'
 import { acts, builds, createHorde, fates, foeCastings } from './horde.js'
 import { createImpact } from './impact.js'
 import { createArmFx } from './armfx.js'
+import { createRelics, throwBlade } from './relics.js'
 import { maps } from '../afterglow/maps.js'
 export const subjects = ['character', 'roster', 'foes', 'blade', 'gun', 'world', 'combat', 'play', 'cast', 'map']
 // What an enemy can be shown doing: its moves, then the ways it can die.
@@ -54,7 +56,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   let worn, lens, warden, ghost, world, fx, skeleton, clock = 0, horde, selection = null, width = 1280, height = 720
   // The rig and its effects ride one carrier, so play can move them together.
   const carrier = new T.Group(); scene.add(carrier)
-  const spot = new V(), input = { x: 0, y: 0, aim: 0, hold: false, sprint: false, fire: false, slash: false, charge: false, burst: false, parry: false }, eye = new V(), heard = []; let cinders, armfx, dazzle = 0, lastStep = 1 / 60, moved = 0, eyeSet = false
+  const spot = new V(), input = { x: 0, y: 0, aim: 0, hold: false, sprint: false, fire: false, slash: false, charge: false, ring: false, special: false, parry: false }, eye = new V(), heard = []; let cinders, armfx, relics, dazzle = 0, lastStep = 1 / 60, moved = 0, eyeSet = false
   const play = createPlay({ code, night: () => ({ class: doc.class, ...view.night }), timing: () => Object.fromEntries(clips.map(c => [c, sample(doc, c, 0).duration])), contact: clip => contactTime(doc, clip), moments: () => moments(doc), travel: (d, clip, t) => -sample(d, clip, t).rootZ * scale() })
   // A fresh run must not inherit the last one's dead.
   const impact = createImpact(code), renew = play.reset; let frame = null, ended = 0
@@ -65,6 +67,8 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   // frequency (Hz) and half-life (s).
   const mount = createCarriage(code), still = mount.pose.slice(), feels = {
     landed: e => e.heavy ? [.04, -.07, .15 + .02 * Math.min(4, e.hits), 1.3, 4.4, .085] : [.02, -.02, .06 + .015 * Math.min(4, e.hits), .5, 5.2, .05], wounded: e => [-.05, -.04, -.07, e.n > 15 ? -1.8 : -1, 3.6, .09], slam: () => [0, .09, -.05, .5, 4.2, .09],
+    // The moves of the suit itself: a throw pulls the view after it, and a haul pulls it back.
+    poured: () => [0, -.03, .05, 0, 4, .07], ringlaid: () => [.01, -.09, .02, .4, 4.2, .08], haul: () => [.02, .01, -.12, .5, 3.4, .09], hauled: () => [-.03, -.03, .11, -.7, 3.8, .09], stamp: () => [0, -.13, .02, .6, 3.8, .10], backcut: () => [-.04, .02, -.09, -1, 4.2, .08], seized: () => [.02, -.02, .05, .4, 5, .06], hurled: () => [-.05, .02, -.15, -1.3, 3.6, .09], bell: () => [.06, -.02, .10, 1.5, 2.2, .20], grave: e => [e.n % 2 ? .02 : -.02, .04, 0, .3, 5, .05], leapt: () => [0, .10, -.06, .3, 3, .12], starfall: () => [0, -.18, .08, 1, 3.4, .11], blaze: () => [0, .03, -.12, .2, 2.6, .20],
     execute: () => [.02, -.06, .10, .8, 3.4, .11], severed: () => [.05, -.05, .13, 1.6, 4, .10], parried: () => [-.03, .03, -.10, -1.1, 6, .07], guard: () => [.02, -.02, .07, .6, 5, .06], blocked: () => [-.02, .01, -.05, -.4, 7, .04], rammed: () => [0, -.03, .08, .5, 5, .06], wallhit: () => [.02, -.03, .04, .5, 5, .06], howl: e => e.show ? [.03, .13, -.10, 1.1, 2.4, .26] : e.kind === 'prior' ? [0, .05, -.05, .3, 2.2, .22] : [0, 0, 0, 0, 3, .05],
     // A footfall is felt low and to one side, and only while the suit is running.
     boot: e => { const n = Math.max(0, (e.n ?? 0) - .5); return [.010 * n * (e.side ?? 1), -.034 * n, .010 * n, .30 * n * (e.side ?? 1), 6, .05] },
@@ -121,7 +125,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     const land = JSON.stringify([doc.world, doc.palette.ember]), sameLand = world && land === landKey; landKey = land
     for (const o of [warden, ghost, sameLand ? null : world, fx, ...line.map(x => x.rig)]) if (o) { o.root.removeFromParent(); retired.push(o) }
     warden = createWarden(doc, foundry, worn = fine(view.subject)); ghost = createWarden(doc); if (!sameLand) world = createWorld(doc, foundry); fx = createVfx(doc)
-    carrier.add(warden.root, fx.root); scene.add(world.root); if (cinders?.ember !== doc.palette.ember) { if (cinders) { cinders.root.removeFromParent(); retired.push(cinders) } cinders = createCinders(doc.palette.ember, code); scene.add(cinders.root); lens.soft = cinders.smoke
+    carrier.add(warden.root, fx.root); scene.add(world.root); if (cinders?.ember !== doc.palette.ember) { if (cinders) { cinders.root.removeFromParent(); retired.push(cinders) } cinders = createCinders(doc.palette.ember, code); scene.add(cinders.root); if (relics) { relics.root.removeFromParent(); retired.push(relics) } relics = createRelics(doc.palette.ember); scene.add(relics.root); lens.soft = cinders.smoke
     if (armfx) { armfx.root.removeFromParent(); retired.push(armfx) } armfx = createArmFx({ doc, code, map: { hall: maps.necropolis.hall, get stones() { return play.state.arena.stones }, get walls() { return play.state.arena.walls } } }); armfx.dress(warden); scene.add(armfx.root) }
     // The roster stands every class side by side at true scale.
     line = []; if (view.subject === 'roster') buildLine()
@@ -171,7 +175,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     const now = sampleAt(view.time), playing = view.subject === 'play'
     let p = now.pose
     if (playing) { if (shown?.clip === view.clip && shown.time === view.time) p = shown.pose; carrier.position.set(play.state.x, 0, play.state.z); carrier.rotation.y = play.state.yaw }
-    warden.pose(p)
+    warden.pose(p); if (playing) throwBlade(warden, play.state)
     if (view.subject === 'roster') for (const o of line) { const { duration: d } = sample(o.doc, view.clip, 0), q = sample(o.doc, view.clip, view.time % d); o.rig.pose(q); if (!roaming()) o.rig.root.position.z = q.rootZ * o.doc.body.height / 2.34 }
     // In the studio a walk stays on its plinth; in the world it covers ground.
     const travel = p.rootZ * scale(), shift = playing ? carried.includes(view.clip) ? -travel : 0 : !inWorld() && roaming() ? -travel : 0
@@ -186,7 +190,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
       for (const [a, b] of [['pelvis', 'spine'], ['spine', 'head'], ['upperL', 'lowerL'], ['lowerL', 'handL'], ['upperR', 'lowerR'], ['lowerR', 'handR'], ['thighL', 'shinL'], ['shinL', 'footL'], ['thighR', 'shinR'], ['shinR', 'footR']]) skeleton.add(new T.Line(new T.BufferGeometry().setFromPoints([at(a), at(b)]), new T.LineBasicMaterial({ color: 0x69ffd0, depthTest: false, transparent: true })))
     }
     armfx.root.visible = playing
-    if (playing) { armfx.hear(heard); const { clink } = armfx.update(moved, { warden, arms: play.state.arms, clock, px, foes: play.state.foes, calm: view.calm }); if (clink > 1 && view.playing) onEvents?.([{ type: 'clink', power: clink }], doc); cinders.hear(heard, carrier.position); cinders.update(moved, clock, px, { rings: play.state.rings ?? [], goal: play.state.goal ?? null, bolts: play.state.bolts, boss: play.state.boss, calm: view.calm }); heard.length = 0; moved = 0 } else burn(lastStep, 0, 0)
+    if (playing) { armfx.hear(heard); const { clink } = armfx.update(moved, { warden, arms: play.state.arms, clock, px, foes: play.state.foes, calm: view.calm, moves: play.state }); if (clink > 1 && view.playing) onEvents?.([{ type: 'clink', power: clink }], doc); cinders.hear(heard, carrier.position); cinders.update(moved, clock, px, { rings: play.state.rings ?? [], goal: play.state.goal ?? null, bolts: play.state.bolts, boss: play.state.boss, calm: view.calm, mouth: play.state.mouth ? play.state : null }); heard.length = 0; moved = 0 } else burn(lastStep, 0, 0); relics.update(clock, play.state, warden, playing)
     aimCamera()
   }
   // The dead tumble, so a scrubbed moment is played up to from the start.
@@ -214,16 +218,20 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
       if (was < .3 && t >= .3) { f.out = true; f.fell = { fate: view.act, blow: [1.6, 1.8, 2.4], plane: [.35, .9, .2, 1.2] } }
     })
   }
-  const carried = ['walk', 'run', 'slash', 'return', 'cleave', 'whirl', 'rend', 'crush', 'reap', 'skewer'], bound = (x, k) => Math.max(-k, Math.min(k, x))
+  const carried = ['walk', 'run', 'slash', 'return', 'cleave', 'whirl', 'rend', 'crush', 'reap', 'skewer', 'cast', 'special', 'surge'], bound = (x, k) => Math.max(-k, Math.min(k, x))
+  // The thrown cleaver as the hidden rig sees it, which stands at the origin and faces ahead.
+  const flat = s => { const dx = s.haul.x - s.x, dz = s.haul.z - s.z, c = Math.cos(s.yaw), n = Math.sin(s.yaw); return { ...s.haul, x: c * dx - n * dz, z: n * dx + c * dz } }
   // The weight between clips. Solved once a frame of play, even one never drawn.
   function carry(dt) {
-    const s = play.state, g = geared(), fire = view.clip === 'fire', b = s.beats ?? {}, foe = s.victim ?? s.mark, kind = foe && kinds[foe.kind]; let p = sampleAt(view.time).pose
+    const s = play.state, g = geared(), fire = view.clip === 'fire', b = s.beats ?? {}, spec = specials[formOf(doc)], foe = s.victim ?? s.mark, kind = foe && kinds[foe.kind]; let p = sampleAt(view.time).pose
     // Legs follow the travel, whatever the arms are doing.
     if (['walk', 'run', 'fire'].includes(view.clip) && s.speed > .4) p = stride(p, { walk: (c, u) => sample(g, c, u / g.gait.cadence), clip: fire ? firing(s.speed) : view.clip, girth: doc.body.bulk - 1, phase: s.phase, aside: s.course - s.yaw, share: fire ? Math.min(1, s.speed / 1.6) : 1 })
-    const land = { slash: contactTime(doc), return: contactTime(doc), cleave: b.cleave, whirl: b.whirl?.[0], rend: b.rend?.[0], crush: b.crush?.[0], reap: b.reap?.[0], skewer: b.skewer?.[0] }[view.clip] ?? 0
+    const land = { slash: contactTime(doc), return: contactTime(doc), cleave: b.cleave, whirl: b.whirl?.[0], rend: b.rend?.[0], crush: b.crush?.[0], reap: b.reap?.[0], skewer: b.skewer?.[0], cast: graveRing.at, special: spec.tap.at, surge: spec.hold.hang + spec.hold.at }[view.clip] ?? 0
     p = flow.blend(p, { clip: view.clip, time: view.time, dt, x: s.x, z: s.z, yaw: s.yaw, scale: scale(), doc, ...felt, land, foe: foe && !foe.out ? { x: foe.x, y: 1.05 * (kind?.tall ?? 1), z: foe.z, room: kind?.body ?? .4 } : null })
     if (s.arms) p.spin = s.arms.turn // The arms lane's barrels turn at the speed the rules say.
-    ghost.pose(p); ghost.root.position.z = 0; ghost.root.updateMatrixWorld(true); drawn.add(view.clip, view.time, ghost.tip, ghost.joints.blade, p.trail, s)
+    // Holding a charge is work: the furnace brightens, and the whole suit shakes as it nears the ready moment, then steadies.
+    const w = s.winding; if (w) { const k = w.k, q = (w.ready ? .3 : 1) * .011 * k * k * (view.calm ? .4 : 1), a = Math.sin(clock * 71) * q, c = Math.sin(clock * 89 + 1) * q; p = { ...p, heat: Math.max(p.heat, .35 + .65 * k), spitch: p.spitch + a, sroll: p.sroll + c, hpitch: p.hpitch - a, bx: p.bx + c * .8, by: p.by + a * .8, gy: p.gy + c * .6 } } else if (s.fed || s.mouth || s.bell > 0 || s.leap) p = { ...p, heat: Math.max(p.heat, .9) }
+    ghost.pose(p); ghost.root.position.z = 0; ghost.root.updateMatrixWorld(true); if (throwBlade(ghost, { ...s, x: 0, z: 0, yaw: 0, haul: s.haul && flat(s) })) p = { ...p, trail: s.haul ? .5 : 1 }; drawn.add(view.clip, view.time, ghost.tip, ghost.joints.blade, p.trail, s)
     shown = { clip: view.clip, time: view.time, pose: p }; Object.assign(felt, { landed: 0, shot: 0, boot: 0, wounded: null })
   }
   // When the fighting stops the view turns, unasked, to what has just changed: a
@@ -306,7 +314,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     const due = killing ? [] : p.foes.filter(f => !f.out && f.move && !f.landed && !f.move.far && !f.move.call && near(f) < 6.5 && f.move.wind * f.pace + (f.move.air ?? 0) - f.t < .95).sort((a, b) => near(a) - near(b)).slice(0, 2)
     // The Prior's great calls are worth standing out of the way of.
     const herald = !killing && p.boss && !p.boss.out && (p.boss.rise > 0 || p.boss.move?.show && !p.boss.landed)
-    const watch = due.length ? due : herald ? [p.boss] : !killing && p.clip === 'cleave' && p.mark && !p.mark.out ? [p.mark] : []
+    const watch = due.length ? due : herald ? [p.boss] : !killing && (p.clip === 'cleave' || p.clip === 'surge') && p.mark && !p.mark.out ? [p.mark] : []
     let lift = 0; const flat = { room: 1.12, limit: view.calm ? 12 : 40, step: 5, side: view.shoulder }
     // Side on for an execution, on whichever side is the shorter way round and has room.
     if (killing) { if (prey && prey !== shot.prey) { shot.prey = prey; shot.seat = view.calm ? null : sit(p, prey) } shot.turned = shot.seat === null ? 0 : degrees(shot.seat - view.azimuth) }
@@ -362,7 +370,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
       }
       if (near < 1) camera.position.copy(c).addScaledVector(back, near)
     }
-    camera.fov += ((playing ? p.clip === 'charge' ? 62 : 54 + Math.max(0, p.speed - doc.gait.run) * 3 - 12 * p.aiming * (1 - shot.close) - (shot.rise ? 0 : 5) * shot.close + 16 * tight - (view.calm ? 0 : 5 * punch) : 34) - camera.fov) * (playing && !snap ? 1 - Math.exp(-lastStep * 9) : 1); camera.aspect = width / height; camera.updateProjectionMatrix(); camera.lookAt(gaze)
+    camera.fov += ((playing ? p.clip === 'charge' || p.leap ? 62 : p.bell > 0 ? 60 : 54 + Math.max(0, p.speed - doc.gait.run) * 3 - 12 * p.aiming * (1 - shot.close) - (shot.rise ? 0 : 5) * shot.close + 16 * tight - (view.calm ? 0 : 5 * punch) : 34) - camera.fov) * (playing && !snap ? 1 - Math.exp(-lastStep * 9) : 1); camera.aspect = width / height; camera.updateProjectionMatrix(); camera.lookAt(gaze)
     if (playing) {
       const k = mount.step({ sprint: Math.min(1, Math.max(0, p.speed / doc.gait.run - 1) * 3), dash: p.clip === 'charge' ? Math.min(1, p.time / .3) : 0, vx: p.vx, vz: p.vz, crouch: 0, slide: 0 }, { aim: false, side: 1, yaw: input.aim }, lastStep, view.calm ? 0 : 1)
       camera.translateX(k[0] - still[0]); camera.translateY(k[1] - still[1]); camera.translateZ(k[3] - still[3]); camera.rotateZ(k[4] * rad)
@@ -508,14 +516,14 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   }
   // Fixed steps make an agent's test drive repeatable from a reset. A held cut
   // is a tap every third of a second; cleave holds the button down.
-  function drive({ seconds = 1, forward = 0, strafe = 0, fire = false, slash = false, cleave = false, charge = false, burst = false, parry = false, choose, stage, sprint = false, aim: hold = false, turn = 0, reset = false } = {}) {
+  function drive({ seconds = 1, forward = 0, strafe = 0, fire = false, slash = false, cleave = false, charge = false, ring = false, burst = false, special = false, surge = false, parry = false, choose, stage, sprint = false, aim: hold = false, turn = 0, reset = false } = {}) {
     if (view.subject !== 'play') set({ subject: 'play' })
     if (reset) { play.reset(); view.azimuth = 180 }
     if (stage !== undefined) { if (!Number.isInteger(stage) || stage < 1 || stage > play.state.stages) throw Error(`stage must be 1 to ${play.state.stages}`); play.reset(); play.begin(stage) }
     if (choose !== undefined) { if (!play.state.offer) throw Error('No upgrade is on offer'); if (!(Number.isInteger(choose) && play.state.offer[choose - 1])) throw Error(`choose must be 1 to ${play.state.offer.length}`); play.choose(choose - 1) }
     const p = play.state, was = { felled: p.felled, health: p.health }, all = [], seen = [], told = {}
     view.azimuth += turn; const n = Math.round(Math.min(10, Math.max(.1, seconds)) * 60)
-    for (let i = 0; i < n && !p.offer && !p.over; i++) { play.step(1 / 60, { x: strafe, y: forward, aim: Math.PI - view.azimuth * rad, fire, slash: cleave || slash && i % 20 === 0, charge: charge && !i, burst: burst && !i, parry: parry && !i, sprint, hold }, doc); lastStep = 1 / 60; const now = p.events.splice(0); for (const e of now) { told[e.type] = (told[e.type] ?? 0) + 1; heard.push(e); all.push(e) } jolt(now); follow(1 / 60); if (seen.at(-1) !== p.clip) seen.push(p.clip) }
+    for (let i = 0; i < n && !p.offer && !p.over; i++) { play.step(1 / 60, { x: strafe, y: forward, aim: Math.PI - view.azimuth * rad, fire, slash: cleave || slash && i % 20 === 0, charge: sprint || charge && i < 3, ring: burst || ring && i < 3, special: surge || special && i < 3, parry: parry && i < 3, hold }, doc); lastStep = 1 / 60; const now = p.events.splice(0); for (const e of now) { told[e.type] = (told[e.type] ?? 0) + 1; heard.push(e); all.push(e) } jolt(now); follow(1 / 60); if (seen.at(-1) !== p.clip) seen.push(p.clip) }
     view.playing = false; onEvents?.(all.slice(-6), doc); draw(); const { type, title, line, progress } = p.goal ?? {}
     return { position: [r3(p.x), r3(p.z)], yaw: r3(p.yaw / rad), health: p.health, felled: p.felled, change: { felled: p.felled - was.felled, health: p.health - was.health }, clips: seen, events: told, stage: p.stage, stages: p.stages, goal: p.goal && { type, title, line, progress: r3(progress ?? 0) }, boss: p.boss && { kind: p.boss.kind, hp: p.boss.hp, max: p.boss.max, phase: p.boss.phase }, left: play.left(), heat: r3(p.heat), locked: p.locked, furnace: r3(p.furnace), combo: p.combo, prey: p.prey?.kind ?? null, score: p.score, clock: r3(p.clock ?? 0), boons: p.boons, lesson: p.lesson?.text ?? null, night: { phase: p.tale.phase, lamps: p.tale.lamps, said: p.tale.say?.text ?? null, hint: p.tale.hint }, offer: p.offer?.map((o, i) => ({ choose: i + 1, name: o.name, line: o.line })) ?? null, over: p.over ?? null, rank: p.rank ?? null,
       foes: p.foes.filter(f => !f.out).map(f => ({ kind: f.kind, x: r3(f.x), z: r3(f.z), hp: f.hp, act: f.act, u: r3(f.u ?? 0), ...(f.reel > 0 && { staggered: true }), ...(f.mark && { target: true }) })), note: p.offer ? `Waiting for an upgrade: call drive with choose 1 to ${p.offer.length}.` : p.over ? 'The run is over: call drive with reset.' : 'Paused on the last frame. Use view with playing true to hand control back to the user.' }
@@ -531,7 +539,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
       lastStep = dt; keepPace(dt); if (view.subject !== 'play') { clock += dt; if (view.playing) view.time = (view.time + dt * view.speed) % duration(); return }
       if (!view.playing) { clock += dt; return }
       input.aim = Math.PI - view.azimuth * rad; input.look = middle(); const real = Math.min(.1, dt * view.speed)
-      let own = 0; for (let left = real; left > 1e-6;) { const h = Math.min(left, 1 / 60 + 1e-4); play.step(h, input, doc); own += play.state.own; input.charge = input.burst = input.parry = false; left -= h }
-      input.slash = false; const now = play.state.events.splice(0); heard.push(...now); jolt(now); follow(real, own); if (now.length) onEvents?.(now, doc)
+      let own = 0; for (let left = real; left > 1e-6;) { const h = Math.min(left, 1 / 60 + 1e-4); play.step(h, input, doc); own += play.state.own; left -= h }
+      const now = play.state.events.splice(0); heard.push(...now); jolt(now); follow(real, own); if (now.length) onEvents?.(now, doc)
     } }
 }

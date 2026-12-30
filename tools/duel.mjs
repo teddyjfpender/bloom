@@ -9,6 +9,7 @@ import { availableParallelism } from 'node:os'
 import { contactTime, resolve } from '../design/schema.js'
 import { createPlay, kinds, suitRadius } from '../design/play.js'
 import { heavy } from '../design/foes.js'
+import { coalsIn, formOf } from '../design/moves.js'
 import { clear, createWays } from '../design/arena.js'
 import { maps } from '../afterglow/maps.js'
 const around = createWays(maps.necropolis)
@@ -18,6 +19,30 @@ const code = new WebAssembly.Module(readFileSync(new URL('../afterglow/studio/st
 const sample = motion.moments && await motion.createWardenMotion(code), rigs = new Map()
 const rig = (name, doc) => { if (!sample) return {}; if (!rigs.has(name)) { const t = Object.fromEntries(motion.clips.map(c => [c, sample(doc, c, 0).duration])), m = motion.moments(doc); rigs.set(name, { timing: () => t, moments: () => m, travel: (d, clip, s) => -sample(d, clip, s).rootZ * d.body.height / 2.34 }) } return rigs.get(name) }
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
+// What a player does with the ring, the special and the two holds, once nothing has to
+// be dodged. Shared by every bot that thinks. NOT=ring,burst leaves moves out, so that
+// what each is worth can be measured; only is the list a one-trick bot is allowed.
+const moveNames = ['ring', 'burst', 'heavy', 'special', 'great', 'sprint'], banned = (process.env.NOT ?? '').split(',')
+export function craft(only = moveNames, { late = .3 } = {}) {
+  const may = k => only.includes(k) && !banned.includes(k); let key = null, since = 0, think = 0
+  return (s, n, a, t, room, rnd) => {
+    if (a.charge || a.parry) { key = null; return true }
+    // The button stays down until the ready mark, and a moment of human delay after it.
+    if (key) { since++; if (since > 8 && !s.winding && !['cast', 'special', 'slash', 'return', 'whirl', 'cleave'].includes(s.clip) || since > 75) key = null; else if (s.winding?.ready && rnd() < .2) { key = null; return true } else { a[key] = true; a.fire = false; return true } }
+    if (s.prey || !n || s.clock < think) return false; think = s.clock + .08 + rnd() * late
+    const coals = coalsIn(s.furnace), live = s.foes.filter(f => !f.out && !(f.rise > .3)), far = f => Math.hypot(f.x - s.x, f.z - s.z), near = r => live.filter(f => far(f) < room + r), press = k => { key = k; since = 0; a[k] = true; a.fire = false; if (k !== 'slash') a.slash = false; return true }, tap = k => { a[k] = true; a.slash = a.fire = false; return true }
+    const caught = s.ring ? live.filter(f => Math.hypot(f.x - s.ring.x, f.z - s.ring.z) < s.ring.r) : [], form = formOf({ kit: rigsOf(s.klass).kit, class: s.klass }), big = heavy(n.f) && !shut(n.f), front = (r, cone) => live.filter(f => far(f) < room + r && Math.cos(Math.atan2(s.x - f.x, s.z - f.z) - s.aim) > cone), open = !s.winding && ['idle', 'walk', 'run', 'fire', 'slash', 'return', 'whirl'].includes(s.clip); if (!open) return false
+    if (may('burst') && coals >= 2 && (caught.length > 3 || near(3.2).length > 4 || caught.some(heavy) && caught.length > 2 && s.health < s.full * .5)) return press('ring')
+    if (may('ring') && !s.ringWait && !s.ring && (near(5).length > 3 || near(3).length > 2 || big && n.d < 6)) return tap('ring')
+    const great = { warden: () => near(5.2).length > 3, sexton: () => front(9, .985).length > 2 || big && n.d < 8, vesper: () => n.d < 9 && (big || live.filter(f => Math.hypot(f.x - n.f.x, f.z - n.f.z) < 2.6).length > 2), stoker: () => front(6, .82).length > 2 }[form], light = { warden: () => n.d > 3.2 + room * .5 && n.d < 8 && !shut(n.f) && !heavy(n.f), sexton: () => near(3).length > 1, vesper: () => near(1.8).length > 1 || n.d < 2.3 && !s.arms?.loaded, stoker: () => n.d < room + 1.7 && !heavy(n.f) && near(6).length > 1 }[form]
+    if (may('great') && coals >= (may('burst') && caught.length > 2 ? 3 : 1) && great()) return press('special')
+    if (may('heavy') && n.d < 3.4 && (shut(n.f) || coals && (big || n.f.bound > 0 && n.f.hp > 6))) return press('slash')
+    if (may('special') && !s.specialWait && light()) return tap('special')
+    if (may('sprint') && n.d > 11 && a.y > .5) a.sprint = true
+    return false
+  }
+}
+const rigsOf = name => resolve(file, name), shut = f => f.kind === 'warder' && !f.bare
 export const bots = {
   still: () => () => ({}),
   mash: () => (s, n, t) => ({ slash: t % 9 < 3, y: n && n.d > 3 ? 1 : 0 }),
@@ -28,7 +53,7 @@ export const bots = {
   dasher: () => (s, n, t) => ({ charge: t % 20 < 2, slash: t % 14 < 3, y: 1 }),
   skilled: rnd => {
     // One decision per warning: when it will be answered, and whether rightly.
-    const seen = new Map(); let hold = 0, dodge = null, pause = 0
+    const seen = new Map(), moves = craft(); let hold = 0, dodge = null, pause = 0
     return (s, n, t, room) => {
       const a = {}, now = s.clock; for (const c of s.cues) {
         const f = s.foes[c.i]; if (seen.get(c.i)?.until > now) continue
@@ -39,7 +64,7 @@ export const bots = {
       for (const b of s.bolts) if (!b.mine && !b.read) { const d = Math.hypot(b.x - s.x, b.z - s.z); if (d < 3.1) { b.read = true; if (rnd() < .55) a.parry = true } }
       for (const r of s.rings) if (r.wave && !(r.hold > 0) && !r.read) { const d = Math.hypot(r.x - s.x, r.z - s.z); if (d - r.r * r.k < 1.3 + rnd() * .4 && d > r.r * r.k) { r.read = true; if (rnd() < .8) { a.charge = true; dodge = r } } }
       if (a.charge && dodge) { const w = Math.atan2(s.x - dodge.x, s.z - dodge.z) + (dodge.wave ? Math.PI : dodge.move?.run ? 1.57 : (rnd() - .5) * 1.4), k = wrap(w + Math.PI - s.aim); a.x = -Math.sin(k); a.y = Math.cos(k); return a }
-      const near = s.foes.filter(f => !f.out && Math.hypot(f.x - s.x, f.z - s.z) < 5).length; if (s.furnace >= 1 && near > 3) a.burst = true
+      if (moves(s, n, a, t, room, rnd)) return a
       // Walk to the job first, then pick fights.
       const g = s.goal; if (g.type === 'hold' && Math.hypot(s.x - g.x, s.z - g.z) > g.r * .75 || g.type === 'ringers' && (!n || n.d > 3.4)) { const w = Math.atan2(s.x - g.x, s.z - g.z) - s.aim; a.x = -Math.sin(w); a.y = Math.cos(w); if (g.type === 'ringers' && n && n.d < 9) a.sprint = false }
       if (s.prey) { a.slash = t % 8 < 3; return a }
@@ -57,7 +82,6 @@ export const bots = {
 // tells each class to. casual is an ordinary player: slower, and wrong about as
 // often as anybody. Advice should beat plain, and cleave should not.
 const eye = { sharp: { delay: [.12, .08], miss: .05, wrong: 0 }, fair: { delay: [.17, .12], miss: .2, wrong: .07 }, casual: { delay: [.22, .16], miss: .32, wrong: .15 } }, close = (s, r) => s.foes.filter(f => !f.out && Math.hypot(f.x - s.x, f.z - s.z) < r)
-const shut = f => f.kind === 'warder' && !f.bare
 const advice = {
   // Four cuts to widen the sweep, then spend it on whoever is near.
   warden: m => (s, n, a) => { if (m.h > 0) { m.h--; a.slash = true; return true } if (s.arms?.run >= 4 && (close(s, 4.2).length > 1 || heavy(n.f)) && n.d < 4) { m.h = 22; a.slash = true; return true } },
@@ -72,8 +96,8 @@ const advice = {
   // Heat to the red at arm's length, then the fist.
   stoker: m => (s, n, a, t) => { if (m.h > 0) { m.h--; a.slash = true; return true } if (n.d < 3.8 && !shut(n.f)) { if (s.heat < .80 && !s.locked) { a.fire = true; return true } if (heavy(n.f)) { m.h = 22; a.slash = true; return true } a.slash = t % 11 < 3; return true } }
 }
-const reader = ({ delay, miss, wrong, light = false, cleave = false, skill = false }) => (rnd, name) => {
-  const seen = new Map(), way = skill ? advice[name]({}) : null; let hold = 0, dodge = null, rest = 0
+const reader = ({ delay, miss, wrong, light = false, cleave = false, skill = false, only }) => (rnd, name) => {
+  const seen = new Map(), way = skill ? advice[name]({}) : null, moves = craft(only ?? (light ? [] : undefined)); let hold = 0, dodge = null, rest = 0
   return (s, n, t, room) => {
     const a = {}, now = s.clock
     for (const c of s.cues) { const f = s.foes[c.i]; if (seen.get(c.i)?.until > now) continue; const reach = f.move?.ring ?? (f.move?.reach ?? 1) + 1.6, d = Math.hypot(f.x - s.x, f.z - s.z); if (d > room + 1 + reach + (f.move?.run || f.move?.air ? 4 : .4)) continue; seen.set(c.i, { until: now + .9, at: now + delay[0] + rnd() * delay[1], red: c.red, f, skip: rnd() < miss }) }
@@ -82,7 +106,7 @@ const reader = ({ delay, miss, wrong, light = false, cleave = false, skill = fal
     for (const r of s.rings) if (r.wave && !(r.hold > 0) && !r.read) { const d = Math.hypot(r.x - s.x, r.z - s.z); if (d - r.r * r.k < 1.5 && d > r.r * r.k) { r.read = true; if (rnd() > miss) { a.charge = true; dodge = r } } }
     // Away from red, as the help says, and through a ring.
     if (a.charge && dodge) { const w = Math.atan2(s.x - dodge.x, s.z - dodge.z) + (dodge.wave ? Math.PI : dodge.move?.run ? 1.57 : 0), k = wrap(w + Math.PI - s.aim); a.x = -Math.sin(k); a.y = Math.cos(k); return a }
-    if (s.furnace >= 1 && close(s, 5).length > 3) a.burst = true
+    if (!cleave && moves(s, n, a, t, room, rnd)) return a
     const g = s.goal; if (g.type === 'hold' && Math.hypot(s.x - g.x, s.z - g.z) > g.r * .75 || g.type === 'ringers' && (!n || n.d > 3.4)) { const w = Math.atan2(s.x - g.x, s.z - g.z) - s.aim; a.x = -Math.sin(w); a.y = Math.cos(w) }
     if (s.prey) { a.slash = t % 8 < 3; return a }
     if (!n || way?.(s, n, a, t)) return a
@@ -95,6 +119,10 @@ const reader = ({ delay, miss, wrong, light = false, cleave = false, skill = fal
 // Fair eyes lose often enough to tell the habits apart. EYE=sharp for a master, EYE=casual for a beginner.
 const look = eye[process.env.EYE ?? 'fair']
 Object.assign(bots, { plain: reader(look), light: reader({ ...look, light: true }), cleave: reader({ ...look, cleave: true }), advice: reader({ ...look, skill: true }), casual: reader(eye.casual) })
+// One trick each, with sound defence: none of these should win a night alone. bash does it blind.
+const trick = only => (rnd, name) => { const base = reader({ ...look, light: true, only })(rnd, name); return (s, n, t, room) => { const a = base(s, n, t, room); if (!s.prey && !a.charge && !a.parry && !(only.includes('heavy') && a.slash)) { if (!only.includes('heavy')) a.slash = false; a.fire = false; if (a.y === undefined && n?.d > 2.6) a.y = 1 } return a } }
+for (const m of ['ring', 'heavy', 'special', 'great']) bots['only-' + m] = trick(m === 'ring' ? ['ring', 'burst'] : [m])
+bots.bash = () => (s, n, t) => ({ slash: t % 48 < 3, ring: t % 60 > 20 && t % 60 < 50, special: t % 70 < 40, y: n && n.d > 3 ? 1 : 0 })
 // Bots say where they would walk if nothing stood in the way. This finds the way
 // round, holds fire at walls and steps off a red strip about to be hit.
 function steer(s, n, a, room) {
@@ -104,7 +132,7 @@ function steer(s, n, a, room) {
   for (const r of s.arena.rings) if (r.k > .3) { const [x, z, w, d, yaw] = r.box ?? [r.x, r.z, r.r, r.r, 0], c = Math.cos(yaw), e = Math.sin(yaw), u = c * (s.x - x) - e * (s.z - z), v = e * (s.x - x) + c * (s.z - z); if (Math.abs(u) < w + room * .5 && Math.abs(v) < d + room * .5) { const k = w > d ? [0, v < 0 ? -1 : 1] : [u < 0 ? -1 : 1, 0]; head(s.x + c * k[0] + e * k[1], s.z - e * k[0] + c * k[1]) } }
 }
 export function duel(name, act, { seed = 1, stage = 1, limit = 1200, night, log, tries = 0 } = {}) {
-  const doc = resolve(file, name), p = createPlay({ code, ...rig(name, doc), contact: clip => contactTime(doc, clip), seed: seed * 7919, ...(night && { night: () => night }) }), s = p.state; let q = seed * 48271; const rnd = () => (q = q * 16807 % 2147483647) / 2147483647
+  const doc = resolve(file, name), p = createPlay({ code, ...rig(name, doc), contact: clip => contactTime(doc, clip), seed: seed * 7919, ...(night && { night: () => night }) }), s = p.state; s.klass = name; let q = seed * 48271; const rnd = () => (q = q * 16807 % 2147483647) / 2147483647
   const bot = act(rnd, name), room = suitRadius(doc), times = [], base = { x: 0, y: 0, aim: 0 }; let aim = 0, t = 0, last = 0, low = 1; if (stage > 1) { p.begin(stage); s.boons.push('ram', 'pyre') }
   // tries: how often a fallen bot may stand up again. Where it fell is kept.
   const falls = []
@@ -113,7 +141,7 @@ export function duel(name, act, { seed = 1, stage = 1, limit = 1200, night, log,
     if (s.offer) { times.push(s.clock - last); last = s.clock; p.choose(Math.floor(rnd() * 3)) }
     let n = null; for (const f of s.foes) if (!f.out) { const d = Math.hypot(f.x - s.x, f.z - s.z), w = d + (clear({ stones: [], walls: s.arena.walls }, s.x, s.z, f.x, f.z) ? 0 : 6) - (f.kind === 'cantor' ? 2 : 0) + (f.kind === 'warder' && !f.bare ? 1 : 0); if (!n || w < n.w) n = { f, d, w } }
     if (n) aim = wrap(aim + wrap(Math.atan2(s.x - n.f.x, s.z - n.f.z) - aim) * .10)
-    const a = { ...base, aim, ...bot(s, n, t, room) }; if (['walk', 'lamp'].includes(s.goal?.type)) { const g = s.goal, d = Math.hypot(g.x - s.x, g.z - s.z), w = Math.atan2(s.x - g.x, s.z - g.z) - aim, go = d > g.r * .6; Object.assign(a, { x: go ? -Math.sin(w) : 0, y: go ? Math.cos(w) : 0, slash: g.type === 'lamp' && t % 20 < 3, fire: false, charge: false }) } steer(s, n, a, room); p.step(1 / 60, a, doc); if (log) for (const e of s.events) log(e, s); s.events.length = 0; low = Math.min(low, s.health / s.full)
+    const a = { ...base, aim, ...bot(s, n, t, room) }; if (['walk', 'lamp'].includes(s.goal?.type)) { const g = s.goal, d = Math.hypot(g.x - s.x, g.z - s.z), w = Math.atan2(s.x - g.x, s.z - g.z) - aim, go = d > g.r * .6; Object.assign(a, { x: go ? -Math.sin(w) : 0, y: go ? Math.cos(w) : 0, slash: g.type === 'lamp' && t % 20 < 3, fire: false, charge: false, ring: false, special: false }) } steer(s, n, a, room); p.step(1 / 60, a, doc); if (log) for (const e of s.events) log(e, s); s.events.length = 0; low = Math.min(low, s.health / s.full)
   }
   if (!s.over || s.over === 'lost' || times.length < 7) times.push(s.clock - last); return { won: s.over === 'won', falls, stage: s.stage, clock: s.clock, times, s }
 }

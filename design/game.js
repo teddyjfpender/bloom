@@ -5,6 +5,7 @@ import { startForge } from './forge.js'
 import { createSound } from './sound.js'
 import { clockText, createHud, guide } from './hud.js'
 import { takeControls } from './controls.js'
+import { formOf } from './moves.js'
 import { resolve } from './schema.js'
 import { toNextRank } from './run.js'
 import { deeds, defeatLine, endings, modifiers, secondWatch, secretLine, seedFor, steady, whyYouFell } from './campaign.js'
@@ -99,19 +100,21 @@ async function man() { const mine = casting; await stage.rest(); if (mine !== ca
 function open() { ready = true; el('start').disabled = false; lobby(); man() }
 async function choose(name) {
   const mine = ++casting; manned = false; eager = null; chosen = name; remember('class', name); for (const b of el('classes').children) b.setAttribute('aria-pressed', String(b.dataset.name === name))
-  ready = false; el('start').disabled = true; portrait(name); setMode('intro'); foundry?.open([name]); if (!stage) return
+  ready = false; teach(); el('start').disabled = true; portrait(name); setMode('intro'); foundry?.open([name]); if (!stage) return
   try {
     // The new armour's shaders are built here too, never in the first fight.
     await stage.rebuild(dress(name)); if (mine === casting) open()
   } catch (error) { if (mine === casting) fail(error) }
 }
+// The help names the moves of the class that is standing there.
+const teach = () => { el('guide').innerHTML = guide(words ?? controls.labels(), formOf(resolve(file, chosen))) }
 const choices = () => playing() ? [] : [...el('menu').querySelectorAll('button')].filter(b => !b.disabled && b.getClientRects().length)
 arrowKeys(choices)
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, Math.max(0, now - last) / 1000); last = now
   // While the cards are up the mouse is free and the fight's buttons are off.
   const upgrade = !!stage.play.state.offer; if (playing() && upgrade !== choosing) { choosing = upgrade; controls.clear(); upgrade ? document.exitPointerLock?.() : controls.grab() }
-  const pad = controls.sample(dt), keys = controls.labels(); if (words !== keys && !playing()) { words = keys; el('guide').innerHTML = guide(keys); el('device').textContent = keys.pad ? 'Controller connected' : 'Keyboard and mouse. To use a controller, press any button on it.' }
+  const pad = controls.sample(dt), keys = controls.labels(); if (words !== keys && !playing()) { words = keys; teach(); el('device').textContent = keys.pad ? 'Controller connected' : 'Keyboard and mouse. To use a controller, press any button on it.' }
   if (pad.edge & 512) playing() ? pause() : go()
   else if (mode() === 'pause' && pad.edge & 2) begin(false)
   else if (!playing() && pad.edge & 1) { const b = document.activeElement; b?.tagName === 'BUTTON' ? b.click() : el('start').click() }
@@ -135,7 +138,7 @@ el('audio').onclick = () => { cfg.audio = !cfg.audio; book.save(); listen() }
 el('full').hidden = !document.fullscreenEnabled; el('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
 el('world').addEventListener('click', () => { if (playing() && !controls.aiming()) controls.grab() })
 addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat) pause() }); addEventListener('blur', pause); document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
-const shakes = { charged: [40, .1, .5], onbeat: [35, .15, .5], vented: [160, .8, .5], loaded: [40, .3, .2], knock: [60, .25, 0], lamp: [160, .3, .2], doorshut: [400, 1, .4], pound: [600, .9, .3], tombcrack: [200, .8, .4], crash: [300, 1, .5], toll: [350, .5, .3], breach: [200, .6, .3], turned: [260, .2, .5], swept: [120, .8, .4], maimed: [70, .4, .5], kneel: [200, .3, .1], slab: [900, .3, .1], landed: [70, .55, .3], parried: [90, .9, .9], execute: [120, .5, .5], severed: [160, 1, .6], rammed: [80, .8, .3], wallhit: [60, .5, .3], guard: [80, .7, .4], blocked: [50, .2, .6], evaded: [70, .1, .6], howl: [200, .15, .3], won: [500, .6, .6], wounded: [130, .8, .5], burst: [260, 1, .8], charge: [60, .3, .3], slam: [120, .5, .2], locked: [90, .1, .6] }
+const shakes = { ready: [45, .2, .8], coal: [25, 0, .35], dry: [30, .15, .1], ringlaid: [140, .7, .3], haul: [60, .3, .5], hauled: [90, .8, .3], stamp: [180, 1, .4], backcut: [60, .2, .6], seized: [60, .6, .3], hurled: [110, .9, .4], bell: [260, .5, .7], grave: [60, .6, .3], leapt: [80, .4, .5], starfall: [220, 1, .7], blaze: [700, .5, .6], charged: [40, .1, .5], onbeat: [35, .15, .5], vented: [160, .8, .5], loaded: [40, .3, .2], knock: [60, .25, 0], lamp: [160, .3, .2], doorshut: [400, 1, .4], pound: [600, .9, .3], tombcrack: [200, .8, .4], crash: [300, 1, .5], toll: [350, .5, .3], breach: [200, .6, .3], turned: [260, .2, .5], swept: [120, .8, .4], maimed: [70, .4, .5], kneel: [200, .3, .1], slab: [900, .3, .1], landed: [70, .55, .3], parried: [90, .9, .9], execute: [120, .5, .5], severed: [160, 1, .6], rammed: [80, .8, .3], wallhit: [60, .5, .3], guard: [80, .7, .4], blocked: [50, .2, .6], evaded: [70, .1, .6], howl: [200, .15, .3], won: [500, .6, .6], wounded: [130, .8, .5], burst: [260, 1, .8], charge: [60, .3, .3], slam: [120, .5, .2], locked: [90, .1, .6] }
 function feel(events, doc) { for (const e of events) { const s = e.type === 'landed' && e.heavy ? [130, 1, .6] : e.type === 'shot' ? [45, doc.combat.slug > 2 ? .7 : .12, .35] : shakes[e.type]; if (s) controls.rumble(...s) } }
 el('crest').setAttribute('d', vigil.emblem)
 for (const t of [...themes, vigil]) { const card = worldCard(t, () => { if (t === vigil) return; cfg.theme = t.id; book.save(); location.assign('/') }); card.setAttribute('aria-pressed', String(t === vigil)); el('themes').append(card) }
@@ -149,7 +152,7 @@ async function run() {
   // The menu works at once; only the big button waits.
   file = await design; chosen = Object.hasOwn(file.classes, recall('class') ?? '') ? recall('class') : file.class; portrait(chosen)
   for (const name of Object.keys(file.classes)) { const b = document.createElement('button'); b.type = 'button'; b.dataset.name = b.textContent = name; b.onclick = () => { if (name !== chosen) choose(name) }; el('classes').append(b); b.setAttribute('aria-pressed', String(name === chosen)) }
-  words = controls.labels(); el('guide').innerHTML = guide(words); setMode('intro')
+  words = controls.labels(); teach(); setMode('intro')
   foundry = await making; foundry.open([chosen]); const code = await compiled; let worn = chosen
   const built = await createStage(el('world'), code, dress(worn), foundry, { game: true }), size = () => built.resize(Math.max(1, innerWidth), Math.max(1, innerHeight)); size(); addEventListener('resize', size)
   built.listen((events, doc) => { sound.hear(events, doc, { ...stage.play.state, aim: stage.input.aim }); hud.hear(events, stage.play.state); feel(events, doc) }); built.view.calm = cfg.steady

@@ -1,6 +1,6 @@
 // Typed view of the Blood pose solver in afterglow/studio/vigil.blood.
 import { weapons } from './schema.js'
-export const clips = ['idle', 'walk', 'fire', 'slash', 'hit', 'death', 'combo', 'return', 'charge', 'burst', 'run', 'cleave', 'whirl', 'parry', 'rend', 'crush', 'reap', 'skewer', 'kneel']
+export const clips = ['idle', 'walk', 'fire', 'slash', 'hit', 'death', 'combo', 'return', 'charge', 'burst', 'run', 'cleave', 'whirl', 'parry', 'rend', 'crush', 'reap', 'skewer', 'kneel', 'cast', 'special', 'surge']
 // The moves that finish a glowing enemy. Everything that treats them alike reads this.
 export const executions = ['rend', 'crush', 'reap', 'skewer']
 const channels = ['rootZ', 'px', 'py', 'pz', 'pyaw', 'ppitch', 'proll', 'spitch', 'syaw', 'sroll', 'hpitch', 'hyaw',
