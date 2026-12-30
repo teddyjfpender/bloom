@@ -120,10 +120,12 @@ const reader = ({ delay, miss, wrong, light = false, cleave = false, skill = fal
 const look = eye[process.env.EYE ?? 'fair']
 Object.assign(bots, { plain: reader(look), light: reader({ ...look, light: true }), cleave: reader({ ...look, cleave: true }), advice: reader({ ...look, skill: true }), casual: reader(eye.casual) })
 // One trick each, with sound defence and nothing else: none of these should win a night alone.
-// melee is the combo and the heavy without the rest, for asking what the rest is worth beside plain.
+// melee is the combo and the heavy without the rest, and blade has every
+// move but the gun: the gap between them is what the ring and the specials are worth.
 const trick = (only, combo) => (rnd, name) => { const base = reader({ ...look, light: true, only })(rnd, name); return (s, n, t, room) => { const a = base(s, n, t, room); if (!s.prey && !a.charge && !a.parry) { if (!a.held && !combo) a.slash = false; a.fire = false; if (a.y === undefined && n?.d > 2.6) a.y = 1 } return a } }
 for (const m of ['ring', 'heavy', 'special', 'great']) bots['only-' + m] = trick(m === 'ring' ? ['ring', 'burst'] : [m])
 bots.melee = trick(['heavy', 'shield'], true)
+bots.blade = trick(moveNames, true)
 bots.bash = () => (s, n, t) => ({ slash: t % 48 < 3, ring: t % 60 > 20 && t % 60 < 50, special: t % 70 < 40, y: n && n.d > 3 ? 1 : 0 })
 // Bots say where they would walk if nothing stood in the way. This finds the way
 // round, holds fire at walls and steps off a red strip about to be hit.

@@ -44,7 +44,7 @@ export const beatsOf = ({ blade: { windup: w, strike: s } }) => ({ cleave: 1.45 
 const lengthsOf = doc => { const { windup: w, strike: s, recover: r } = doc.blade; return { slash: w + s + r, return: w + s + r, cleave: 1.45 * w + s + 1.1 * r, whirl: .7 * w + 2.2 * s + .9 * r, parry: .5, rend: 1.15, crush: 1.2, reap: 1, skewer: 1.1, charge: charge.time, burst: 1.15, hit: .7, death: 2.6, ...lengths(doc) } }
 // Blows land harder as the night goes on. They also bite deeper into thick armour,
 // so no class is safe or hopeless. Set with tools/duel.mjs, for the weapons as they are.
-const harm = [.9, 1.25, 1.35, 1.5, 1.8, 1.9, 1.05]
+const harm = [.9, 1.25, 1.35, 1.5, 1.8, 1.9, 1.1]
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 // code is the compiled studio module: Blood keeps the bodies apart.
 export function createPlay({ code, map = maps.necropolis, timing = () => ({}), contact, moments = beatsOf, travel = glide, seed = 5, night = () => ({}) }) {

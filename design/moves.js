@@ -11,15 +11,16 @@ export const slots = ['dash', 'attack', 'ring', 'special', 'gun', 'parry'], kind
 // How long a button is down before the tap grows into its hold.
 export const grows = .22
 // at: when the ring is on the floor. hang: where the body waits while it charges.
-export const ring = { name: 'Grave ring', at: .22, hang: .34, long: .75, r: 3.5, life: 4.5, wait: 7, holds: { light: 3.4, warder: 2.6, bearer: 1.6, prior: .8 }, burst: { from: .36, opens: .45, damage: 10, poise: 60 } }
+export const ring = { name: 'Grave ring', at: .22, hang: .34, long: .75, r: 3.5, life: 4.5, wait: 7, holds: { light: 3.4, warder: 2.6, bearer: 1.6, prior: .8 }, burst: { from: .36, opens: .45, damage: 12, poise: 70 } }
 // Seconds from the tap growing into its hold to the ready moment, and how long it may be kept after that.
 export const fills = { attack: .62, ring: .55, special: .50 }, keeps = 1.1, costs = { attack: 1, ring: 2, special: 1 }
 // What fighting well puts in the furnace, on top of what each enemy is worth dead (foes.js).
+// special: for each body the tap of a special touches, so clearing space also pays.
 // spoils: the share of that a kill made with a hold pays, so holds cannot feed themselves.
-export const earns = { parry: .10, execute: .06, evade: .06, cut: .008, stokehold: coal }, spoils = .5
+export const earns = { parry: .10, execute: .06, evade: .06, cut: .008, special: .02, stokehold: coal }, spoils = .5
 // A heavy blow, by whether a coal went into it and whether the class did what it is good at
 // (a red fist, a loaded thrust, a shell set off). shackled: more again on whoever the ring holds.
-export const heavies = { plain: { damage: .7, poise: .45 }, skilled: { damage: 1, poise: .95 }, fed: { damage: 1.35, poise: 1.3 }, master: { damage: 1.5, poise: 1.5 }, shackled: { damage: 1.3, poise: 1.4 } }
+export const heavies = { plain: { damage: .7, poise: .45 }, skilled: { damage: 1, poise: .95 }, fed: { damage: 1.2, poise: 1.2 }, master: { damage: 1.35, poise: 1.35 }, shackled: { damage: 1.3, poise: 1.4 } }
 // The strike out of a dash or a sprint skips part of its wind-up and hits its first body harder.
 export const driven = { skips: .38, power: 1.5, within: .28 }
 // Clip seconds. at: the blow. hang: where a charge waits; later marks count from there.
@@ -27,11 +28,11 @@ export const driven = { skips: .38, power: 1.5, within: .28 }
 export const specials = {
   warden: {
     tap: { id: 'haul', name: 'Haul', line: 'Throw the cleaver and drag them to you.', at: .30, long: 1.10, reach: 8.5, wide: .5, out: 34, back: 27, cut: .9, poise: 10, rest: 2.6 },
-    hold: { id: 'bell', name: 'Bell swing', line: 'The cleaver goes right round you.', hang: .30, at: .08, to: .66, long: 1.12, reach: 5.4, cut: 2, poise: 44 }
+    hold: { id: 'bell', name: 'Bell swing', line: 'The cleaver goes right round you.', hang: .30, at: .08, to: .66, long: 1.12, reach: 5.4, cut: 2.5, poise: 50 }
   },
   sexton: {
     tap: { id: 'stamp', name: 'Toll', line: 'Strike the stone. Everyone near falls flat.', at: .32, long: .85, reach: 3.4, cut: .3, poise: 24, rest: 3.2 },
-    hold: { id: 'graves', name: 'Graves', line: 'Headstones break up in a line.', hang: .30, at: .13, long: .85, first: 1.5, gap: 1.35, count: 7, speed: 20, wide: 1.05, cut: 2.3, poise: 62 }
+    hold: { id: 'graves', name: 'Graves', line: 'Headstones break up in a line.', hang: .30, at: .13, long: .85, first: 1.5, gap: 1.35, count: 7, speed: 20, wide: 1.05, cut: 2.9, poise: 66 }
   },
   vesper: {
     tap: { id: 'backcut', name: 'Backcut', line: 'Cut, leap back, and load the gun.', at: .28, long: .80, reach: 2.3, cone: .1, cut: 1.1, poise: 12, rest: 2.4 },
@@ -39,7 +40,7 @@ export const specials = {
   },
   stoker: {
     tap: { id: 'hurl', name: 'Hurl', line: 'Seize one and throw it.', at: .26, throws: .50, long: .92, reach: 1.5, cut: 1.1, poise: 46, speed: 27, rest: 2.4 },
-    hold: { id: 'blaze', name: 'Open door', line: 'The furnace pours fire ahead.', hang: .34, at: .12, to: 1.0, long: 1.38, reach: 6.4, cone: .80, ticks: 6, cut: .42, poise: 9 }
+    hold: { id: 'blaze', name: 'Open door', line: 'The furnace pours fire ahead.', hang: .34, at: .12, to: 1.0, long: 1.38, reach: 6.4, cone: .80, ticks: 6, cut: .55, poise: 11 }
   }
 }
 // A class carrying another's weapon fights its way, as in arsenal.js. Blood numbers them alike.
@@ -55,7 +56,7 @@ export function createMoves(w) {
   const cost = slot => tuned(slot, 'hold').cost ?? costs[slot] ?? 0, coals = () => coalsIn(s.furnace), can = slot => coals() >= cost(slot)
   // The one place every move goes through as it lands.
   // quiet: rounds from the gun, too many to tell of one by one.
-  function done(slot, kind, more = {}, quiet = false) { const move = { slot, kind, x: s.x, z: s.z, yaw: s.yaw, foes: [], coals: 0, ...more }; if (!quiet) tell('move', { slot, kind, x: move.x, z: move.z, n: move.foes.length }); for (const f of hooks.get(`${slot}.${kind}`) ?? []) f(move); return move }
+  function done(slot, kind, more = {}, quiet = false) { if (slot === 'special' && kind === 'tap') stoke(earns.special * Math.min(5, more.foes?.length ?? 0)); const move = { slot, kind, x: s.x, z: s.z, yaw: s.yaw, foes: [], coals: 0, ...more }; if (!quiet) tell('move', { slot, kind, x: move.x, z: move.z, n: move.foes.length }); for (const f of hooks.get(`${slot}.${kind}`) ?? []) f(move); return move }
   function stoke(n) { const was = coals(); s.furnace = Math.max(0, Math.min(1, s.furnace + n)); if (coals() > was) tell('coal', { n: coals() }) }
   const spec = () => specials[form], open = (x, z) => clear({ stones: [], walls: w.solid.walls }, s.x, s.z, x, z)
   // Whoever the camera points at, near before far; failing that, whoever is closest by.
