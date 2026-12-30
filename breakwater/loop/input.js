@@ -46,6 +46,8 @@ export function takeControls(canvas, { live, settings, onPage, onLost }) {
         const [mx, my, m] = stick(o.raw.axes[0], o.raw.axes[1], s.deadzone / 100 + .04), [lx, ly, l] = stick(o.raw.axes[2], o.raw.axes[3], s.deadzone / 100)
         if (!live() && m > .5) now |= 1 << (Math.abs(mx) > Math.abs(my) ? mx > 0 ? 15 : 14 : my > 0 ? 13 : 12)
         edge = now & ~was; was = now
+        // The stick and the d-pad both move about in menus. Bit 18 says it was the d-pad: that button opens the log, so it shuts it.
+        if (!playing && edge & 1 << 13 && logic[13] > .3) edge |= 1 << 18
         if (live()) {
           // Buttons still down from the menu wait to be let go; the sticks do not.
           if (quiet && now) now = 0; else quiet = false

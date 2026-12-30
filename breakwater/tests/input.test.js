@@ -17,3 +17,8 @@ test('stick up looks up, stick right looks right, unless the player turns it rou
 })
 test('the log, the pause and the camera are one press each', () => { for (const [b, name] of [[13, 'log'], [9, 'pause'], [12, 'view'], [17, 'log']]) { press(b, 1); run(3); press(b, 0); run(2); assert.equal(pages.pop(), name); assert.equal(pages.length, 0) } })
 test('in a menu the stick is a D-pad, and the press that opened it is not a press in it', () => { live = true; press(9, 1); run(1); live = false; assert.equal(c.sample(1 / 60).edge & 1 << 9, 0); press(9, 0); c.sample(1 / 60); pad.axes[1] = 1; assert.ok(c.sample(1 / 60).edge & 1 << 13); pad.axes[1] = 0; c.sample(1 / 60); live = true })
+test('d-pad down opens the log and shuts it, the stick only moves the page, and the press that opened it does not shut it', async () => {
+  globalThis.document.getElementById = () => null; const { createLog } = await import('../loop/log.js'); const box = { scrollTop: 0 }, log = createLog({ querySelector: q => q === 'section' ? box : null, addEventListener() {}, set innerHTML(v) {}, hidden: true }, { keep: { deeds: 0 }, sound: null })
+  live = true; press(13, 1); run(1); live = false; assert.ok(!log.press(c.sample(1 / 60).edge)); press(13, 0); c.sample(1 / 60)
+  pad.axes[1] = 1; assert.ok(!log.press(c.sample(1 / 60).edge)); assert.equal(box.scrollTop, 160); pad.axes[1] = 0; c.sample(1 / 60); press(13, 1); assert.ok(log.press(c.sample(1 / 60).edge)); press(13, 0); c.sample(1 / 60); live = true
+})

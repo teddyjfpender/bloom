@@ -34,8 +34,8 @@ export function createLog(root, { keep, sound } = {}) {
     get isOpen() { return open }, get tab() { return at }, open(s, w = {}) { state = s; words = w; draw(); sound?.play?.('paper', { to: 'menu', loud: .7 }) }, close() { root.hidden = true; open = false },
     turn(by) { at = (at + by + tabs.length) % tabs.length; draw(); sound?.play?.('paper', { to: 'menu', loud: .5 }) },
     scroll(by) { const s = root.querySelector('section'); if (s) s.scrollTop += by },
-    // The pad's presses: L1 and R1 or left and right turn the page, up and down move it. True if it should shut.
-    press(edge) { if (edge & (1 << 4 | 1 << 14)) api.turn(-1); if (edge & (1 << 5 | 1 << 15)) api.turn(1); if (edge & 1 << 12) api.scroll(-160); if (edge & 1 << 13) api.scroll(160); return !!(edge & (1 << 17 | 1 << 9 | 1 << 8 | 3)) }
+    // The pad's presses: L1 and R1 or left and right turn the page, the stick moves it, d-pad down shuts it as it opened it. True if it should shut.
+    press(edge) { if (edge & (1 << 4 | 1 << 14)) api.turn(-1); if (edge & (1 << 5 | 1 << 15)) api.turn(1); if (edge & 1 << 12) api.scroll(-160); if (edge & 1 << 13 && !(edge & 1 << 18)) api.scroll(160); return !!(edge & (1 << 18 | 1 << 17 | 1 << 9 | 1 << 8 | 3)) }
   }
   return api
 }
