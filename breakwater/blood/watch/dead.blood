@@ -759,9 +759,9 @@ priv fn dead_think(mut w: Watch, i: u32) {
             let g = std.f32.max(0.01,hyp2(gx,gz))
             let v = pace
             // The last step to the player is taken slower, so they press and do not bounce.
-            if s.direct > 0 { v = std.f32.min(pace,std.f32.max(0.0,(d-0.86)*5.0)) }
+            if s.direct > 0 { v = std.f32.clamp((d-1.10)*5.0,-1.0,pace) }
             // Without a turn to take, go round him rather than stand behind the next one.
-            if s.direct > 0 && d < 3.4 && d > 1.0 && s.rest+w.dead.lull > 0.0 && f.kind == 0 {
+            if s.direct > 0 && d < 3.4 && d > 1.2 && s.rest+w.dead.lull > 0.0 && f.kind == 0 {
                 let m = 0.75*s.side*s.seat
                 let bx = gx/g-gz/g*m
                 let bz = gz/g+gx/g*m

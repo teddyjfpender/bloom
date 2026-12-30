@@ -150,12 +150,12 @@ pub fn sculpt(mut out: Cast) {
             let at = m.indices.len()
             for i in 0..n { skin[i].drift = 0.0 }
             // Iron shines, so a bent normal shows on it sooner than on cloth or bone.
-            thin(mut m.indices,m.positions,m.normals,mut skin,Limit { off: 0.006, turn: if f.layer == STEEL { 0.50 } else { 1.2 }, tone: 0.42, long: 0.16, fold: 0.6, passes: 16 })
+            thin(mut m.indices,m.positions,m.normals,mut skin,Limit { off: 0.009, turn: if f.layer == STEEL { 0.50 } else { 1.2 }, tone: 0.42, long: 0.16, fold: 0.6, passes: 16 })
             out.lean = m.indices.len().to_u32()
             for i in 0..m.indices.len() { out.triangles[at+i] = name[m.indices[i]] }
             at += m.indices.len()
             for i in 0..n { skin[i].drift = 0.0 }
-            thin(mut m.indices,m.positions,m.normals,mut skin,Limit { off: 0.018, turn: if f.layer == STEEL { 1.1 } else { 2.2 }, tone: 0.85, long: 0.40, fold: 0.35, passes: 16 })
+            thin(mut m.indices,m.positions,m.normals,mut skin,Limit { off: 0.034, turn: if f.layer == STEEL { 1.4 } else { 3.2 }, tone: 1.1, long: 0.60, fold: 0.10, passes: 26 })
             out.far = m.indices.len().to_u32()
             for i in 0..m.indices.len() { out.triangles[at+i] = name[m.indices[i]] }
         }

@@ -21,7 +21,7 @@ export function lookOf(kind, seed) {
     const crown = d(8); if (head === 3) may(.35, 9, 'hat'); else if (crown < .16) on.add(bit.knit); else if (crown < .28) on.add(bit.hat); else if (crown < .58) { on.add(bit.hair); may(.7, 9, 'locks') } else if (crown < .74) on.add(bit.weedcap); else if (crown < .84 && head !== 2) on.add(bit.hood)
     may(.24, 13, 'shoulder'); may(.26, 14, 'ridge'); if (crown > .84 || crown < .58 && crown >= .28) may(.30, 15, 'temple'); may(.24, 16, 'forearm'); may(.24, 17, 'thigh')
   } else { if (d(4) < .5) on.add(0); on.add(0); may(.8, 5, 'shortR'); may(.5, 6, 'shortL'); may(.5, 14, 'ridge'); may(.5, 16, 'forearm'); may(.5, 17, 'thigh'); may(.5, 13, 'shoulder'); on.add(bit.locks); may(.6, 7, 'skirts'); if (kind === 4 || kind === 6) { on.add(bit.sleeveR); on.add(bit.sleeveL); on.delete(bit.shortR); on.delete(bit.shortL); dye = pick(kind === 4 ? oils : coats, d(1)) } on.add(bit.ironR); on.add(bit.ironL) }
-  for (const s of ['R', 'L']) { const n = s === 'R' ? 20 : 21, r = d(n) * .5 + d(22) * .5; if (r < .52) { on.add(bit['boot' + s]) } else { on.add(bit['foot' + s]); on.add(bit['leg' + s]) } }
+  for (const s of ['R', 'L']) { const n = s === 'R' ? 20 : 21, r = d(n) * .5 + d(22) * .5; if (r < .52) { on.add(bit['boot' + s]); on.add(bit['leg' + s]) } else { on.add(bit['foot' + s]); on.add(bit['leg' + s]) } }
   if (kind === 2 || kind === 5) { may(.6, 20, 'legR'); may(.5, 21, 'legL'); on.delete(bit.bootR); on.delete(bit.bootL) }
   const hang = d(23); if (hang < .30) on.add(bit.weed); else if (hang < .40) on.add(bit.scrap); may(.26, 24, 'rope')
   let lo = 0, hi = 0; for (const b of on) if (b < 24) lo += 2 ** b; else hi += 2 ** (b - 24)
