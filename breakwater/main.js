@@ -43,8 +43,8 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap; ren
 function begin(n = (Math.random() * 2 ** 31 | 0) + 1) { seed = n; state.u.fill(0); packDeck(deck, seed); watch.boot(state.ptr, deck.ptr); recall.keep(); before = taps = carry = gone = 0; controls.look.yaw = state.me.yaw; controls.look.pitch = 0; controls.clear(); parts?.gore.clear(); hud.reset() }
 const shut = () => { log.close(); document.body.dataset.view = 'play'; controls.clear() }
 function go() { if (!ready) return; sound.wake(); listen(); if (mode() === 'end') begin(); document.body.dataset.view = 'play'; document.activeElement?.blur(); controls.clear(); controls.grab(); last = performance.now() }
-function pause() { if (!live()) return; menu.show('pause', { title: 'Paused', go: 'Resume', line: `Round ${state.world.round}`, pad: controls.onPad }); document.exitPointerLock?.() }
-function finish() { const m = state.me, t = state.world.clock, a = parts.tale.over(state.world.over); menu.show('end', { title: a.title, go: 'Stand up again', line: `Round ${state.world.round}. ${m.kills} put down, ${m.heads} by the head, ${m.gaffs} with the boathook. ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')} on watch.`, pad: controls.onPad }); document.exitPointerLock?.() }
+function pause() { if (!live()) return; menu.show('pause', { title: 'Paused', go: 'Resume', line: `Round ${state.world.round}`, words: controls.labels() }); document.exitPointerLock?.() }
+function finish() { const m = state.me, t = state.world.clock, a = parts.tale.over(state.world.over); menu.show('end', { title: a.title, go: 'Stand up again', line: `Round ${state.world.round}. ${m.kills} put down, ${m.heads} by the head, ${m.gaffs} with the boathook. ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')} on watch.`, words: controls.labels() }); document.exitPointerLock?.() }
 
 // The scene is drawn at a share of the screen's own points and rebuilt over several frames.
 const ratio = () => Math.min(2, devicePixelRatio || 1), share = () => Number(ask.get('share')) || (ratio() > 1.4 ? .62 : .85) * speed.share
@@ -90,10 +90,10 @@ async function open() {
   const kit = Object.fromEntries([['dead', 'DeadPack'], ['hands', 'HandsPack'], ['spray', 'SprayPack'], ['sea', 'SeaPack']].map(([name, pack], i) => { const [p] = rooms(codes[i], [pack]); return [name, { pack: p, run: () => codes[i][name](p.ptr) }] }))
   recall = createRecall(state); eye = createEye(camera); lens = createLens(renderer, scene, camera); const flares = createFlares(scene), foundry = createFoundry(), ctx = { T, scene, camera, renderer, lens, flash, flares, foundry, calm, state, deck, ...kit }
   parts = { flares, foundry, world: createWorld(ctx), light: createLight(ctx), water: createWater(ctx), weather: createWeather(ctx), horde: createHorde(ctx), hands: createHands(ctx), sparks: createSparks(ctx), gore: createGore(ctx), impact: createImpact(ctx), voice: createVoice(ctx), tale: createTale(ctx) }; lens.after.push(parts.impact)
-  begin(Number(ask.get('seed')) || undefined); resize(); await Promise.all([lens.compile(), lens.glaze()]); await Promise.all([parts.world.ready, parts.horde.ready, parts.hands.ready])
+  sound.prepare(); begin(Number(ask.get('seed')) || undefined); resize(); await Promise.all([lens.compile(), lens.glaze()]); await Promise.all([parts.world.ready, parts.horde.ready, parts.hands.ready])
   // Draw a few frames behind the menu, so that nothing is made for the first time in a fight.
   ready = true; for (let i = 0; i < 3; i++) { draw(1 / 60); await new Promise(r => setTimeout(r)) } times.length = 0; document.documentElement.dataset.ready = Math.round(performance.now())
-  menu.show('intro', { go: 'Take the watch', line: 'Hold Outpost 44 against what comes up with the tide. Shoot, buy, mend, open the way, and keep moving.', pad: controls.onPad }); if (ask.has('go')) go()
+  menu.show('intro', { go: 'Take the watch', line: 'Hold Outpost 44 against what comes up with the tide. Shoot, buy, mend, open the way, and keep moving.', words: controls.labels() }); if (ask.has('go')) go()
 }
 requestAnimationFrame(frame)
 // For the tools that drive the page; nothing in the game reads it.

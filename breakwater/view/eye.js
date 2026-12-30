@@ -27,7 +27,7 @@ export function createEye(camera) {
       const ex = me.x, ey = me.y + me.eye - me.dip, ez = me.z, k = ease(third)
       if (k > 0) {
         // Out to the side first, then back, stopping where the place does.
-        const near = aside * k, far = (back - 1 * me.aim) * k, up = .12 * k; let side = near, got = far
+        const near = (aside + .15 * me.aim) * k, far = (back - 1 * me.aim) * k, up = .12 * k; let side = near, got = far
         while (side > .05 && !clearAt(ex + right.x * side, ey + up, ez + right.z * side, open)) side -= .08
         const ox = ex + right.x * side, oy = ey + up, oz = ez + right.z * side; for (let t = .15; t <= far + .01; t += .15) if (!clearAt(ox - dir.x * t, oy - dir.y * t, oz - dir.z * t, open)) { got = Math.max(.1, t - .2); break }
         reach = got < reach ? got : reach + (got - reach) * (1 - Math.exp(-dt * 5)); reach = Math.min(reach, far)

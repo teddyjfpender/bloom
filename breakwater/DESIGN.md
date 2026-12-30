@@ -352,7 +352,7 @@ Each room also has an inner loop round its own centre block. 1,632 m² is open t
  ],
  "spawns": [
   { "id": "yardWall", "kind": "climb", "at": [-6, 16.4] }, { "id": "yardWall2", "kind": "climb", "at": [6, 16.4] },
-  { "id": "yardDrain", "kind": "hatch", "at": [-9, 1.2] }, { "id": "yardRocks", "kind": "climb", "at": [9.2, 9.5] },
+  { "id": "yardDrain", "kind": "hatch", "at": [-9, 1.2] }, { "id": "yardRocks", "kind": "climb", "at": [9.2, 9.5] }, { "id": "yardStore", "kind": "shutter", "at": [-9.3, 14.8] },
   { "id": "slipGate", "kind": "water", "at": [-28.5, 14.2] }, { "id": "boatWindow", "kind": "shutter", "at": [-29.2, 8] }, { "id": "boatRafters", "kind": "drop", "at": [-15.5, 2] },
   { "id": "messWindow", "kind": "shutter", "at": [-29.2, -12] }, { "id": "messWindow2", "kind": "shutter", "at": [-19, -19.2] }, { "id": "messHatch", "kind": "hatch", "at": [-16, -9.5] },
   { "id": "hallWindow", "kind": "shutter", "at": [-7.2, -19.5] }, { "id": "hallWindow2", "kind": "shutter", "at": [7.2, -8.5] }, { "id": "hallDuct", "kind": "drop", "at": [0, -8.4] },
@@ -402,7 +402,7 @@ Spots marked `shutter` are windows with five boards. `rings` are white rescue-li
 | Torch | D-pad left | L |
 | Pause | Options | Esc |
 
-One job a button. The one double is △ held, which only does anything in slack water and only after the weapon has visibly not swapped. Up is up on every device; inversion is an option and starts off. Presses are remembered 0.12 s. Slide, jump and gaff cut a reload short and keep the rounds already in. Aim help on a pad only: the stick slows 35% over a body and drifts at most 12° a second, never through walls, with a setting from 0 to 100. The page reads the bindings, dead zone and speeds saved by `afterglow/preferences.js`. Menus are grids moved by D-pad, stick or arrows, with the focus always visible.
+One job a button. The one double is △ held, which only does anything in slack water and only after the weapon has visibly not swapped. Up is up on every device; inversion is an option and starts off. Presses are remembered 0.12 s. The gaff, firing and swapping cut a reload short and keep the rounds already in; sprint, slide and jump do not. Aim help on a pad only: the stick slows 35% over a body and drifts at most 12° a second, never through walls, with a setting from 0 to 100. The page reads the bindings, dead zone and speeds saved by `afterglow/preferences.js`. Menus are grids moved by D-pad, stick or arrows, with the focus always visible.
 
 **First minute.** You start at the west of the yard looking east: the mast, the dark lighthouse beyond it, and one Hand climbing the rocks 17 m ahead between you and it. Four prompts, each shown until done once: move, gaff, aim and fire, use. Nothing else is ever explained by a panel.
 
@@ -705,6 +705,6 @@ Cut in this order, whole, never half-made: wreck gun, oaths, second book, Deep F
 
 ## 10. What was checked, and what was not
 
-Checked on 30 Dec 2026 by scripts kept outside the project (`shared/siege/map.mjs`, `econ.mjs`, `abi.mjs`): the plan's rooms do not overlap; every passage is at least 3.5 m wide and at most 33°; the loop lengths; which rooms flood; all 26 ways in and 32 places stand on open floor; from every open spot sampled (2,182) ways in lie 9 to 34 m off in clearly different directions, **with every door open and every tide's spots counted** (core must repeat this per round and per set of open doors); crowd, health, pay and blow counts in section 2 and 3; the memory layout, all fields at the ends of their arrays.
+Checked on 30 Dec 2026 by scripts kept outside the project (`shared/siege/map.mjs`, `econ.mjs`, `abi.mjs`): the plan's rooms do not overlap; every passage is at least 3.5 m wide and at most 33°; the loop lengths; which rooms flood; all 26 ways in (core added a 27th, the yard window) and 32 places stand on open floor; from every open spot sampled (2,182) ways in lie 9 to 34 m off in clearly different directions, **with every door open and every tide's spots counted** (core must repeat this per round and per set of open doors); crowd, health, pay and blow counts in section 2 and 3; the memory layout, all fields at the ends of their arrays.
 
 Not checked: that any of it is fun, the millisecond budget, the bot results, whether the Bloodshot files newly named here slice cleanly, sight lines (planned, not traced), and whether the invented names are already in use somewhere. A person should do a name search before release, as for the Vigil.

@@ -2,13 +2,14 @@
 // struck without hearing it come. The systems' owner replaces them.
 export function createSound() {
   let ctx, out, hiss, level = .7; const lately = new Map()
-  const wake = () => { if (!ctx) try { ctx = new AudioContext(); out = ctx.createDynamicsCompressor(); const g = ctx.createGain(); g.gain.value = level; out.connect(g).connect(ctx.destination); out.gain_ = g; hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = hiss.getChannelData(0); let q = 7; for (let i = 0; i < d.length; i++) d[i] = (q = q * 16807 % 2147483647) / 1073741823.5 - 1 } catch { } ctx?.resume?.() }
+  // Opening the sound device can take a quarter of a second, so it is done while loading and only woken by the first press.
+  const prepare = () => { if (!ctx) try { ctx = new AudioContext(); out = ctx.createDynamicsCompressor(); const g = ctx.createGain(); g.gain.value = level; out.connect(g).connect(ctx.destination); out.gain_ = g; hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = hiss.getChannelData(0); let q = 7; for (let i = 0; i < d.length; i++) d[i] = (q = q * 16807 % 2147483647) / 1073741823.5 - 1 } catch { } }, wake = () => { prepare(); ctx?.resume?.() }
   const env = (g, t, gain, time, rise = .002) => { g.gain.setValueAtTime(1e-4, t); g.gain.linearRampToValueAtTime(gain, t + rise); g.gain.exponentialRampToValueAtTime(1e-4, t + time) }
   const at = pan => { const p = ctx.createStereoPanner(); p.pan.value = pan; p.connect(out); return p }
   const air = (to, f, f2, q, time, gain, type = 'bandpass', rise) => { const t = ctx.currentTime, s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = hiss; s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); b.frequency.exponentialRampToValueAtTime(f2, t + time); env(g, t, gain, time, rise); s.connect(b).connect(g).connect(to); s.start(t, Math.random() * .9); s.stop(t + time) }
   const tone = (to, f, f2, time, gain, type = 'sine', rise) => { const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f2, t + time); env(g, t, gain, time, rise); o.connect(g).connect(to); o.start(t); o.stop(t + time) }
   return {
-    wake, volume(v) { level = v; if (out) out.gain_.gain.value = v }, ready: () => ctx?.state === 'running',
+    prepare, wake, volume(v) { level = v; if (out) out.gain_.gain.value = v }, ready: () => ctx?.state === 'running',
     step({ events, me, look }) {
       if (ctx?.state !== 'running') return; const now = ctx.currentTime
       for (const e of events) {
