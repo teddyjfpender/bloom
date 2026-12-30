@@ -72,9 +72,12 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {} 
       if (e.type === 'silence') banner(e.title ?? 'Stage cleared', '')
       if (e.type === 'prize') banner('Trouble answered', 'Four upgrades to choose from next time'); if (e.type === 'tombcrack') banner('The hollow tomb', 'Armour mended. Furnace full.'); if (e.type === 'deed' && p?.tale?.phase !== 'dawn') banner('Goal met', e.line)
       if (e.type === 'parried') { on('#combo', 'flash', false); void get('#combo').offsetWidth; on('#combo', 'flash', true) } } },
-    show(p, { left = 0, keys, aim = 0, project }) {
+    show(p, { left = 0, keys, aim = 0, project, calm = false }) {
       const now = performance.now(), dt = Math.min(.1, (now - then) / 1000); then = now
       if (shown !== keys) { shown = keys; get('#moves').innerHTML = actions.map(([id, what]) => `<div data-id="${id}"><kbd>${esc(keys[id])}</kbd><span>${what}</span></div>`).join(''); chips = Object.fromEntries([...get('#moves').children].map(c => [c.dataset.id, c])); text('#prompt kbd', keys.strike); text('#offer p', keys.pad ? `Left stick to pick, ${keys.dash} to take it` : 'Press 1, 2 or 3, or click a card') }
+      // A drawing is not written over: titles and prompts wait for a small one, and
+      // everything steps aside for a great one.
+      const drawn = calm ? null : p.staged; root.classList.toggle('drawn', !!drawn); root.classList.toggle('bare', !!drawn && drawn.size !== 'medium')
       // Once the last lamp is lit there is nothing left to read or press.
       root.classList.toggle('still', p.tale?.phase === 'dawn'); if (p.tale?.phase === 'dawn') get('#banner').classList.remove('on')
       const health = p.health / p.full; ghost = Math.max(health, ghost - dt * .35); fill('#health', health); get('#health').style.setProperty('--g', ghost.toFixed(3)); fill('#heat', p.heat); fill('#furnace', p.furnace)

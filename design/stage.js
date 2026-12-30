@@ -22,6 +22,7 @@ import { createCarriage } from '../afterglow/studio/mount.js'
 import { casting, mapNames } from './casting.js'
 import { acts, builds, createHorde, fates, foeCastings } from './horde.js'
 import { createImpact } from './impact.js'
+import { toBox } from './arena.js'
 import { createArmFx } from './armfx.js'
 import { maps } from '../afterglow/maps.js'
 export const subjects = ['character', 'roster', 'foes', 'blade', 'gun', 'world', 'combat', 'play', 'cast', 'map']
@@ -58,7 +59,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   const play = createPlay({ code, night: () => ({ class: doc.class, ...view.night }), timing: () => Object.fromEntries(clips.map(c => [c, sample(doc, c, 0).duration])), contact: clip => contactTime(doc, clip), moments: () => moments(doc), travel: (d, clip, t) => -sample(d, clip, t).rootZ * scale() })
   // A fresh run must not inherit the last one's dead.
   const impact = createImpact(code), renew = play.reset; let frame = null, ended = 0
-  const wipe = () => { horde?.kin.clear(); replayed.id = ''; ended = 0; frame = null; armfx?.clear(); impact.clear?.() }, again = play.retry
+  const wipe = () => { horde?.kin.clear(); replayed.id = ''; ended = 0; frame = null; punch = 0; grip.x = grip.y = 0; armfx?.clear(); impact.clear() }, again = play.retry
   play.reset = () => { renew(); flow.reset(); drawn.clear(); shown = null; wipe() }; play.retry = () => { const yes = again(); if (yes) wipe(); return yes }
   // Blows, shots and footfalls reach the camera through the same Bloodshot
   // carriage as the other worlds: sideways, lift, push (m), bank (degrees),
@@ -67,12 +68,21 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     landed: e => e.heavy ? [.04, -.07, .15 + .02 * Math.min(4, e.hits), 1.3, 4.4, .085] : [.02, -.02, .06 + .015 * Math.min(4, e.hits), .5, 5.2, .05], wounded: e => [-.05, -.04, -.07, e.n > 15 ? -1.8 : -1, 3.6, .09], slam: () => [0, .09, -.05, .5, 4.2, .09],
     execute: () => [.02, -.06, .10, .8, 3.4, .11], severed: () => [.05, -.05, .13, 1.6, 4, .10], parried: () => [-.03, .03, -.10, -1.1, 6, .07], guard: () => [.02, -.02, .07, .6, 5, .06], blocked: () => [-.02, .01, -.05, -.4, 7, .04], rammed: () => [0, -.03, .08, .5, 5, .06], wallhit: () => [.02, -.03, .04, .5, 5, .06], howl: e => e.show ? [.03, .13, -.10, 1.1, 2.4, .26] : e.kind === 'prior' ? [0, .05, -.05, .3, 2.2, .22] : [0, 0, 0, 0, 3, .05],
     // A footfall is felt low and to one side, and only while the suit is running.
+    release: e => { const k = { medium: .5, big: 1, final: 1.4 }[e.size] ?? 0; return [.02 * k, .07 * k, -.24 * k, 1.5 * k, 3.2, .13] },
     boot: e => { const n = Math.max(0, (e.n ?? 0) - .5); return [.010 * n * (e.side ?? 1), -.034 * n, .010 * n, .30 * n * (e.side ?? 1), 6, .05] },
     crash: () => [.03, .10, -.06, .9, 3.4, .14], doorshut: () => [0, .12, -.05, .5, 2.4, .2], pound: () => [0, .09, 0, .4, 3, .2], tombcrack: () => [.02, .05, 0, .5, 4, .1], toll: () => [.02, .02, -.04, .4, 2.6, .16], breach: () => [.02, .05, 0, .4, 3.2, .14],
     blast: () => [.03, .06, -.09, .8, 4.4, .08], burst: () => [0, .10, -.28, 0, 2.9, .12], charge: () => [0, -.04, .12, 0, 3, .08], shot: () => [-.004, .008, -.02 - .02 * doc.combat.slug, .14 + .1 * doc.combat.slug, 8, .03] }
   const jolt = events => { for (const e of events) { const far = e.x === undefined || e.type === 'wounded' ? 1 : Math.max(0, 1 - Math.hypot(e.x - play.state.x, e.z - play.state.z) / 14), k = feels[e.type]?.(e); if (k && far) mount.impact(k[0] * far, k[1] * far, k[2] * far, k[3] * far * (Math.sin(clock * 9) < 0 ? -1 : 1), k[4], k[5])
     if (e.type === 'landed') felt.landed = Math.max(felt.landed, e.heavy ? 1.4 : 1); if (e.type === 'shot') felt.shot = 1 + .5 * doc.combat.slug; if (e.type === 'boot') felt.boot = Math.min(1.4, .5 + .6 * (e.n ?? .8)); if (e.type === 'wounded') felt.wounded = e
-    if (e.type === 'impact') { impact.hit(e); punch = Math.max(punch, e.power ?? .6) } } }
+    // The view tightens on a small blow, and springs back as a great one lets go.
+    if (e.type === 'impact') { impact.hit(e); if (e.size === 'small') punch = Math.max(punch, .5) } if (e.type === 'release') punch = e.size === 'medium' ? -.5 : -1.3 } }
+  // While a great blow is held the camera stands still too. Whatever the hand on it
+  // asked for meanwhile is paid back smoothly as the fight goes on.
+  const grip = { az: 0, el: 0, x: 0, y: 0 }
+  function steadyHand(real) {
+    if (play.state.staged) { grip.x = T.MathUtils.clamp(grip.x + view.azimuth - grip.az, -35, 35); grip.y = T.MathUtils.clamp(grip.y + view.elevation - grip.el, -12, 12); view.azimuth = grip.az; view.elevation = grip.el; return }
+    if (!grip.x && !grip.y) return; const k = Math.abs(grip.x) + Math.abs(grip.y) < .05 ? 1 : 1 - Math.exp(-real * 9); view.azimuth += grip.x * k; view.elevation = Math.min(38, Math.max(-20, view.elevation + grip.y * k)); grip.x -= grip.x * k; grip.y -= grip.y * k
+  }
   let punch = 0, stood = -1
   // In play the legs turn over at the speed the body is really going.
   const roaming = () => view.clip === 'walk' || view.clip === 'run', geared = () => view.subject === 'play' && play.state.gait ? { ...doc, gait: { ...doc.gait, ...play.state.gait } } : doc
@@ -167,6 +177,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   }
   function draw() {
     if (inCast() || view.subject === 'map') return drawGame()
+    if (view.subject === 'play' && view.playing && frame?.still && lens.held) return lens.hold(frame)
     if (view.subject === 'foes') { parade(); horde.light(height / (2 * Math.tan(camera.fov * rad / 2)), [], []); return aimCamera() }
     const now = sampleAt(view.time), playing = view.subject === 'play'
     let p = now.pose
@@ -239,15 +250,18 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   // One rendered frame of a fight, after the rules have moved.
   // own: how much of it was the suit's own time, over every step since.
   let knelt = 0; const SALUTE = -138, SLAB = 112
-  function follow(real, own = play.state.own) {
-    const p = play.state, h = real * (p.over ? .5 : p.offer ? .35 : p.slow ?? 1); clock += h; moved += h
+  // turned: how far the world moved on in it.
+  function follow(real, own = play.state.own, turned = real * (play.state.slow ?? 1)) {
+    const p = play.state, h = p.staged && !turned ? 0 : p.over ? real * .5 : p.offer ? real * .35 : turned; clock += h; moved += h; impact.calm = view.calm; frame = impact.step(real)
+    // A blow is being held: nothing moves, not even the fires.
+    if (!h) { dazzle = 1; glare.value = view.calm ? .16 : .28; return }
     // The rules stop at the end of a run, but the last blow plays out.
     if (p.over) { ended += real; for (const f of p.foes) f.fwd = f.side = 0 }
     // The thrown fetch up against whatever stands now.
     if (p.arena.turn !== stood) { stood = p.arena.turn; horde.kin.lay(p.arena.stones, p.arena.walls) }
-    horde.step(Math.min(.05, h), p.foes); horde.press(Math.min(.05, h), p.tale.phase === 'fight' && !p.over); impact.calm = view.calm; frame = impact.step(real); dazzle = frame?.amount ? 1 : Math.max(executions.includes(p.clip) ? .5 : 0, dazzle - real * 1.5)
+    horde.step(Math.min(.05, h), p.foes); horde.press(Math.min(.05, h), p.tale.phase === 'fight' && !p.over); dazzle = frame?.amount ? 1 : Math.max(executions.includes(p.clip) ? .5 : 0, dazzle - real * 1.5)
     // An inked picture is a flash of its own, so the lights around it come back slowly instead of making a second one.
-    glare.value = view.calm ? .16 : 1 - .72 * dazzle; punch = Math.max(0, punch - real * 5)
+    glare.value = view.calm ? .16 : 1 - .72 * dazzle; punch = punch > 0 ? Math.max(0, punch - real * 5) : Math.min(0, punch + real * 4)
     attend(p, real)
     // Once the Warden kneels the view draws back to the right, far enough for the
     // sun to come clear of the gate house, with the altar and the lamps below it.
@@ -369,7 +383,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     }
     ticks++; jog.value.set(ticks & 3, ticks >> 2 & 3); tint(lastStep)
     camera.updateMatrixWorld(); if (inWorld()) world.part(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null, posts); if (horde.root.visible) { horde.clear(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null); horde.shade(playing ? shot.hidden : [], p.foes) }
-    key.target.position.set(c.x, 0, c.z); key.position.copy(key.target.position).addScaledVector(sunward, view.subject === 'map' ? 55 : 26); surfaceClock.value = clock; hall.hallOn.value = inWorld() ? 1 : 0; if (inWorld()) { world.cull(camera, key.target.position); glow.render(world.hues, world.held); glow.tread(playing ? walkers() : [], c.x, c.z) } lens.render((inWorld() ? .5 : .28) * (view.calm ? .3 : 1), inWorld() ? world.veil : null, playing ? p.hurt * .8 : 0, playing && view.playing ? frame : null, { bodies: playing ? walkers() : [], keyDir: sunward, clock, ...tone })
+    key.target.position.set(c.x, 0, c.z); key.position.copy(key.target.position).addScaledVector(sunward, view.subject === 'map' ? 55 : 26); surfaceClock.value = clock; hall.hallOn.value = inWorld() ? 1 : 0; if (inWorld()) { world.cull(camera, key.target.position); glow.render(world.hues, world.held); glow.tread(playing ? walkers() : [], c.x, c.z) } lens.render((inWorld() ? .5 : .28) * (view.calm ? .3 : 1), inWorld() ? world.veil : null, playing ? p.hurt * .8 : 0, playing && view.playing ? frame : null, { bodies: playing ? walkers() : [], keyDir: sunward, clock, ...tone, fallen: playing && frame?.size !== 'small' && frame ? play.state.foes.flatMap((f, i) => f.out && f.idle < .8 ? [{ id: 'gone' + i, x: f.x, z: f.z, r: .75, h: 2.2 * kinds[f.kind].tall }] : []) : [] })
     for (const o of retired.splice(0)) o.dispose()
   }
   // The line through the middle of the picture, for the gun to follow. Not while an
@@ -379,7 +393,14 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     const p = play.state, o = camera.position, d = camera.getWorldDirection(new V()), from = Math.max(0, (p.x - o.x) * d.x + (1.2 - o.y) * d.y + (p.z - o.z) * d.z), start = new V().copy(o).addScaledVector(d, from), floor = d.y < -1e-3 ? -start.y / d.y : 40
     const far = Math.max(2.5, Math.min(40, floor)); return { x: o.x, y: o.y, z: o.z, dx: d.x, dy: d.y, dz: d.z, from, to: from + Math.max(2.5, inWorld() ? world.reach(start, d, far, true, .02) : far) }
   }
-  const walkers = () => [{ id: 'you', x: play.state.x, z: play.state.z, r: .9, h: 2.3 }, ...play.state.foes.flatMap((f, i) => f.out ? [] : [{ id: i, x: f.x, z: f.z, r: kinds[f.kind].body, h: kinds[f.kind].tall * 1.6 }])]
+  // How far the suit's own shape can reach before the nearest stone begins, so an
+  // impact frame never inks a pillar in as part of it.
+  function elbow({ x, z, arena: { stones, walls } }) {
+    let d = 1.7; for (const [a, b] of stones) d = Math.min(d, Math.hypot(a - x, b - z) - .95)
+    for (const w of walls) d = Math.min(d, toBox(x, z, w))
+    return Math.max(1.05, d)
+  }
+  const walkers = () => [{ id: 'you', x: play.state.x, z: play.state.z, r: .9, h: 2.3, room: elbow(play.state) }, ...play.state.foes.flatMap((f, i) => f.out ? [] : [{ id: i, x: f.x, z: f.z, r: kinds[f.kind].body, h: kinds[f.kind].tall * 1.6 }])]
   // Outdoors has a fixed budget of pixels, whatever the screen. Past that,
   // pace.js makes the picture coarser when frames run late.
   let outdoors = null, warming = false; const speed = createPace()
@@ -530,8 +551,8 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     tick(dt) {
       lastStep = dt; keepPace(dt); if (view.subject !== 'play') { clock += dt; if (view.playing) view.time = (view.time + dt * view.speed) % duration(); return }
       if (!view.playing) { clock += dt; return }
-      input.aim = Math.PI - view.azimuth * rad; input.look = middle(); const real = Math.min(.1, dt * view.speed)
-      let own = 0; for (let left = real; left > 1e-6;) { const h = Math.min(left, 1 / 60 + 1e-4); play.step(h, input, doc); own += play.state.own; input.charge = input.burst = input.parry = false; left -= h }
-      input.slash = false; const now = play.state.events.splice(0); heard.push(...now); jolt(now); follow(real, own); if (now.length) onEvents?.(now, doc)
+      const real = Math.min(.1, dt * view.speed); steadyHand(real); input.aim = Math.PI - view.azimuth * rad; input.look = middle()
+      let own = 0, turned = 0; for (let left = real; left > 1e-6;) { const h = Math.min(left, 1 / 60 + 1e-4); play.step(h, input, doc); own += play.state.own; turned += h * play.state.slow; input.charge = input.burst = input.parry = false; left -= h }
+      input.slash = false; const now = play.state.events.splice(0); heard.push(...now); jolt(now); if (play.state.staged) lastStep = turned; follow(real, own, turned); grip.az = view.azimuth; grip.el = view.elevation; if (now.length) onEvents?.(now, doc)
     } }
 }

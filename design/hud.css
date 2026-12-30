@@ -36,3 +36,4 @@ kbd{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 
 @media(min-width:1400px) and (min-height:850px){#hud{zoom:1.15}}
 @media(min-width:1800px) and (min-height:950px){#hud{zoom:1.35}#guide{zoom:1.25}}
 #bars,#moves,#tally,#centre{transition:opacity 1.2s}.still :is(#bars,#moves,#tally,#centre,#aim,#edges){opacity:0}
+#hud{transition:opacity .18s}#hud.bare{opacity:0;transition-duration:.06s}#hud.drawn :is(#banner,#voice,#hint,#lesson,#centre,#marks,#edges,#aim){opacity:0;transition-duration:.06s}

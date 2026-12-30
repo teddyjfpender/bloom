@@ -22,6 +22,7 @@ import { createRun, stages, summons } from './run.js'
 import { hand, lineTo, sightOn } from './aim.js'
 import { createArms, ease, pinDrag, press as pin, splashOn, touches, trace } from './arsenal.js'
 import { rulesOf } from './campaign.js'
+import { createBeat } from './impact.js'
 export { attacks, kinds, warn } from './foes.js'
 export { boons, stages } from './run.js'
 export const places = 20
@@ -48,8 +49,9 @@ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 export function createPlay({ code, map = maps.necropolis, timing = () => ({}), contact, moments = beatsOf, travel = glide, seed = 5, night = () => ({}) }) {
   const solids = createSolids(code, map), arena = createArena({ map, seed }), solid = arena.state, [half, near, end] = map.hall, suit = { mass: 0, slip: 0, solid: 1, girth: 1.75 }, bodies = [suit, ...Array.from({ length: places }, () => ({}))]
   let q = seed; const rnd = () => (q = q * 16807 % 2147483647) / 2147483647
-  let laid = -1, arms, full = 100, doc = null, girth = .8, scale = 1, sworn = 0, hinted = 0, down = {}
+  let laid = -1, arms, full = 100, doc = null, girth = .8, scale = 1, sworn = 0, vowed = 0, hinted = 0, down = {}, kept = {}
   const s = { foes: Array.from({ length: places }, (_, i) => ({ i, kind: 'pilgrim', out: true, x: 0, z: -40, idle: 9, blow: [0, 0, 0] })), best: 0 }
+  const beat = createBeat(code)
   // What stands, swings and burns, for the view, the squad and the bots.
   s.arena = solid
   const has = id => s.boons.includes(id), live = () => s.foes.filter(f => !f.out), far = f => Math.hypot(f.x - s.x, f.z - s.z), toward = f => Math.atan2(s.x - f.x, s.z - f.z), is = (...list) => list.includes(s.clip)
@@ -58,14 +60,28 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     // The hall changes as each stage begins, and once more when the sun comes up.
     if (type === 'vesper') hear(arena.stage(more.n)); if (type === 'daybreak') hear(arena.stage(8)) }
   const react = createReactions({ seed, tell })
-  // The whole picture turns to ink only for brutes, ringers, the Prior, three at
-  // once and the last of a group. Everything else gets a lite one: the strokes
-  // and the ring of bent light, without the ink.
-  const impact = (power, kind, x, y, z, dir, lite = false) => {
-    const since = s.clock - sworn; if (since < 1.1) return; if (since < (kind === 'boss' ? 1.1 : power > .9 ? 3.2 : 6.5)) lite = true
-    if (lite) { if (s.clock - hinted < .7) return; hinted = s.clock } else sworn = s.clock
-    tell('impact', { power, kind, x, y, z, dir, lite })
+  // A staged blow: impact(kind, size, [x, y, z], dir), as impact.js describes. The
+  // fight stands still while it is drawn: nobody can be hurt, and whatever is
+  // pressed waits for the release. Big ones are kept apart so that each one
+  // counts. What comes too soon goes a size down, so a crowd cannot ask for one
+  // after another. Returns the size it was given, or null.
+  const impact = (kind, size, [x, y, z], dir = 0) => {
+    if (beat.busy) return null
+    const inked = s.clock - sworn, grand = s.clock - vowed, own = kind === 'boss' || kind === 'burst', often = kind === 'parry' || kind === 'slam' // What the Prior and the furnace do is rare enough as it is.
+    if (size === 'big' && grand < (own ? .5 : often ? 9 : 6)) size = 'medium'
+    if (size !== 'small' && inked < (own ? size === 'medium' ? 1.1 : .5 : size === 'medium' ? often ? 5 : 2 : 1.1)) size = 'small'
+    if (size !== 'small' && !beat.hit(kind, size)) size = 'small'
+    if (size === 'small') { if (s.clock - hinted < .7 || inked < .5) return null; hinted = s.clock } else {
+      sworn = s.clock; if (size !== 'medium') vowed = s.clock; s.staged = { kind, size, stage: 'gather', x, y, z, dir }; s.grace = Math.max(s.grace, .1)
+      // The dead leave harder than any light blow would send them.
+      if (size !== 'medium') for (const f of s.foes) if (f.out && f.fell && !f.idle && !f.fell.sped) { f.fell.sped = true; f.fell.blow = f.fell.blow.map((v, i) => v * (i === 1 ? 1.35 : 1.8)) }
+    }
+    tell('impact', { kind, size, x, y, z, dir, power: { small: .5, medium: .65, big: .95, final: 1 }[size], lite: size === 'small', ...(size !== 'small' && { gather: beat.gather, hold: beat.hold }) }); return size
   }
+  // Has it been long enough since a great one for a lesser blow to earn it?
+  const due = wait => s.clock - vowed > wait
+  // Buttons pressed while a blow is held are kept and answered as it lets go.
+  function keep(input) { for (const k in input) if (typeof input[k] === 'boolean' && k !== 'hold' && k !== 'sprint' && k !== 'fire') { if (!input[k]) down[k] = false; else if (!down[k]) kept[k] = down[k] = true } }
   // The way a blade travels, from right, up and ahead of the suit to the world.
   const way = (right, up, ahead) => { const sn = Math.sin(s.yaw), cs = Math.cos(s.yaw); return [right * cs - ahead * sn, up, -right * sn - ahead * cs] }
   const jar = freeze => { s.freeze = Math.max(s.freeze, freeze) }
@@ -88,7 +104,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
         if (h.push) { shove(f, way.dx, way.dz, h.push); if (kinds[f.kind].mass < 3) { f.flung = .45; f.struck = null } }
         if (h.daze) { f.daze = Math.max(f.daze, h.daze); f.move = null; f.wait = Math.max(f.wait, .3) }
         if (h.foes) hurt(f, h.foes, type === 'scorch' ? 'fire' : 'stone', { ...way, poise: type === 'scorch' ? 4 : 60 }) }
-      if (type === 'crash') { jar(.05); if (h.caught.foes.length > 1) impact(.7, 'slam', e.x, 1, e.z, e.yaw ?? 0) }
+      if (type === 'crash') { jar(.05); if (h.caught.foes.length > 1) impact('slam', h.caught.foes.length > 2 ? 'big' : 'medium', [e.x, 1, e.z], e.yaw ?? 0) }
     }
   }
   // ---- Bodies coming and going
@@ -137,13 +153,13 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     if (f.hp > 0) take(f, by, hit)
     if (f.kind === 'prior') {
       // Each third of its life ends in an execution, never in a stray shot.
-      const floor = f.max * (3 - f.phase) / 3; if (f.hp <= floor && by !== 'execute') { f.hp = Math.max(1, floor); if (!(f.reel > 0)) { stagger(f, 7); impact(.7, 'boss', f.x, 2.4, f.z, 0) } return true }
+      const floor = f.max * (3 - f.phase) / 3; if (f.hp <= floor && by !== 'execute') { f.hp = Math.max(1, floor); if (!(f.reel > 0)) { stagger(f, 7); impact('boss', 'big', [f.x, 2.4, f.z]) } return true }
     }
     if (f.vow && f.hp <= 0 && by !== 'execute') { f.hp = 1; stagger(f, 6); return true }
     if (f.hp <= 0) { if (f.kind === 'wick') { if (blade && !untouchable()) wound(8, f.x, f.z, 5, 'wick'); pop(f) } else die(f, by, hit); return true }
     if (f.reel > 0) return true
     f.poise += hit.poise ?? 0
-    if (f.poise >= k.poise) { stagger(f, heavy(f) ? 3.4 : 2.8, by === 'cut' ? hit.clip : by); if (f.kind === 'prior') impact(.6, 'boss', f.x, 2.4, f.z, 0) }
+    if (f.poise >= k.poise) { stagger(f, heavy(f) ? 3.4 : 2.8, by === 'cut' ? hit.clip : by); if (f.kind === 'prior') impact('boss', 'medium', [f.x, 2.4, f.z]) }
     // Close to death a light enemy sometimes loses its feet: finish it by hand.
     else if (!heavy(f) && !f.spent && f.hp <= f.max * .5 && by !== 'wick') { f.spent = true; if (rnd() < run.mercy()) stagger(f, 2.4, 'mercy') }
     // A real blow spoils a light enemy's swing, but nothing cheap stops a brute.
@@ -189,8 +205,10 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     wound(a.hit, f.x, f.z, a.push, f.name); return 'hit'
   }
   const parrying = () => { if (!is('parry')) return false; const [from, to] = s.beats.parry; return s.time >= from - .02 && s.time <= Math.max(to, from + .22) }
+  // Perfect: the guard came up in the last moment before the blow.
   function parried(x, z, great = false) {
-    s.parries++; s.keen = Math.min(3, s.keen + 1); s.grace = Math.max(s.grace, .45); s.parryWait = 0; s.open = true; if (!arms.identity.strike.ring) s.heat = Math.max(0, s.heat - .15); tell('parried', { x, z }); jar(.08); const a = Math.atan2(s.x - x, s.z - z); s.yaw = a; impact(.55, 'parry', s.x + (x - s.x) * .55, 1.5, s.z + (z - s.z) * .55, a, !great)
+    const perfect = s.time - s.beats.parry[0] < .10
+    s.parries++; s.keen = Math.min(3, s.keen + 1); s.grace = Math.max(s.grace, .45); s.parryWait = 0; s.open = true; if (!arms.identity.strike.ring) s.heat = Math.max(0, s.heat - .15); const a = Math.atan2(s.x - x, s.z - z); s.yaw = a; tell('parried', { x, z, perfect }); jar(.08); impact('parry', perfect && due(great ? 8 : 16) ? 'big' : (great || perfect) && due(5) ? 'medium' : 'small', [s.x + (x - s.x) * .55, 1.5, s.z + (z - s.z) * .55], a)
     if (has('riposte')) { blast(s.x, s.z, 4); ring(s.x, s.z, 4, 5, 'riposte', 11) }
   }
   // A dash that beats a blow by a hair slows the world for a moment.
@@ -213,22 +231,27 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   function reset() {
     Object.assign(s, { x: 0, z: 0, yaw: 0, aim: 0, vx: 0, vz: 0, speed: 0, phase: 0, gait: null, course: 0, aiming: 0, sight: null, point: null, line: null, grace: 0, gunWait: 0, clip: 'idle', time: 0, health: full, full, lull: 0, stirred: false, swung: false, finisher: '', entry: 0, stale: 0, dashed: -9, killed: -9, battered: 0, tried: 0, ease: 0, retries: 0, felled: 0, gone: 0, shots: 0, blasts: [], fires: [], bolts: [], cues: [], rings: [], blendFrom: 0, heat: 0, locked: false, furnace: 0, ready: 0, dashes: 1, streak: 0, chain: 0, score: 0, freeze: 0, slow: 1, calm: 0, calmAt: -9, hurt: 0, dash: 0, events: [],
       tap: 0, big: 0, parryAsk: 0, dashAsk: 0, trail: 0, swept: 0, keen: 3, rammed: null, held: 0, combo: 0, link: 0, cut: null, mark: null, prey: null, victim: null, takes: 1, parryWait: 0, open: false, evaded: false, arms: arms?.state ?? null, lesson: null, told: {}, habits: { gun: 0, blade: 0, still: 0, time: 0, early: 0, late: 0 }, boons: [], offer: null, over: null, rank: null, clock: 0, stageClock: 0, stage: 1, stages: stages.length, goal: null, boss: null, wounds: 0, executions: 0, parries: 0, evades: 0, beats: { parry: [.03, .25] } })
-    sworn = hinted = -9; down = {}; for (const f of s.foes) Object.assign(f, { out: true, idle: 9, fell: null, move: null, reel: 0 }); arms?.reset(); director.reset(); arena.reset({ cracked: rulesOf(night()).cracked }); run.begin(1); lamps(); relay()
+    sworn = vowed = hinted = -9; down = {}; kept = {}; beat.clear(); s.staged = null; for (const f of s.foes) Object.assign(f, { out: true, idle: 9, fell: null, move: null, reel: 0 }); arms?.reset(); director.reset(); arena.reset({ cracked: rulesOf(night()).cracked }); run.begin(1); lamps(); relay()
   }
   // After a defeat: the same stage from its start, with every upgrade kept and
   // the furnace half full. The Prior keeps most of what you did to him. Bells already answered stay answered. It costs rank, and the stage leans on you less.
   function retry() {
     if (s.over !== 'lost') return false
     const n = s.stage, boss = s.boss && { phase: s.boss.phase, hp: s.boss.hp }, { answered, said } = s.tale, { boons, clock, felled, wounds, executions, parries, evades, retries, entry, told } = s; reset(); s.events.length = 0; for (const f of s.foes) Object.assign(f, { out: true, idle: 9 })
-    Object.assign(s, { boons: [...boons], clock, felled, wounds, executions, parries, evades, retries: retries + 1, score: entry, told, furnace: .5 }); sworn = hinted = s.calmAt = s.dashed = s.killed = clock - 9; run.begin(n, { boss, said }); s.tale.answered = answered; lamps(); relay(); return true
+    Object.assign(s, { boons: [...boons], clock, felled, wounds, executions, parries, evades, retries: retries + 1, score: entry, told, furnace: .5 }); sworn = vowed = hinted = s.calmAt = s.dashed = s.killed = clock - 9; run.begin(n, { boss, said }); s.tale.answered = answered; lamps(); relay(); return true
   }
   // ---- One tick
   function step(real, input, now) {
     doc = now; arms ??= createArms(doc, { rnd }); s.arms = arms.state; if (doc.combat.health !== full) { s.health = Math.max(1, Math.round(s.health / full * doc.combat.health)); full = s.full = doc.combat.health }
+    // A great blow holds the whole fight still, then lets it go all at once.
+    const pace = beat.step(real), was = s.staged?.stage; if (s.staged) s.staged.stage = beat.stage
+    const held = pace < 1; if (held) { keep(input); input = { ...input, slash: false, charge: false, burst: false, parry: false } }
+    if (pace <= 0) { s.own = 0; s.slow = 0; return s }
+    if (was && beat.stage !== 'gather' && beat.stage !== 'ink') { const { stage, ...e } = s.staged; s.staged = null; s.freeze = 0; s.grace = Math.max(s.grace, .3); tell('release', e); input = { ...input, ...kept }; for (const k in kept) down[k] = false; kept = {} }
     if (s.over || s.offer) { s.own = 0; return s }
     // Weight and near misses bend time. The suit keeps more of its speed than
     // the world does, so a perfect dash is a chance to act and not just a sight.
-    const drag = s.freeze > 0 ? .22 : 1; s.freeze = Math.max(0, s.freeze - real); s.calm = Math.max(0, s.calm - real); s.slow = drag * (s.calm > 0 ? .35 : 1)
+    const drag = pace < 1 ? pace : s.freeze > 0 ? .22 : 1; s.freeze = Math.max(0, s.freeze - real); s.calm = Math.max(0, s.calm - real); s.slow = drag * (s.calm > 0 ? .35 : 1)
     const dt = real * s.slow, own = s.own = real * drag * (s.calm > 0 ? .75 : 1); s.clock += dt; s.hurt = Math.max(0, s.hurt - real * 1.8); s.aim = input.aim; s.warned = s.cues.length > 0; s.cues = []; s.rings = s.rings.filter(r => r.wave)
     // The first moments of a run belong to the player: nobody swings until they
     // have moved and struck, or six seconds have gone.
@@ -245,7 +268,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     const rate = cutting ? is('cleave') ? Math.max(tempo, beats.cleave / .85) : tempo : is('hit') ? tempo : is(...kills) ? Math.max(1, length / s.takes) : is('parry') ? Math.max(1, length / .55) : 1
     if (!is('walk', 'run', 'fire')) s.time += own * rate
     // Presses. A tap swings at once and turns into a cleave if the button stays down.
-    const press = input.slash && !down.slash, guard = input.parry && !down.parry, go = input.charge && !down.charge; down = { slash: input.slash, parry: input.parry, charge: input.charge }
+    const press = input.slash && !down.slash, guard = input.parry && !down.parry, go = input.charge && !down.charge; if (!held) down = { slash: input.slash, parry: input.parry, charge: input.charge }
     s.tap = Math.max(0, s.tap - own); s.big = Math.max(0, s.big - own); s.parryAsk = guard ? .16 : Math.max(0, s.parryAsk - own); s.dashAsk = go ? .20 : Math.max(0, s.dashAsk - own)
     if (press) { s.tap = .32; s.held = 0 } else if (input.slash) { s.held += real; if (s.held >= heavyAfter) { s.held = -.2; s.tap = 0; if (is(...lights) && s.time < (is('whirl') ? beats.whirl[0] : lands[s.clip]) * .9) { const m = s.mark; start('cleave'); s.mark = m; tell('swing', { clip: 'cleave' }) } else s.big = .45 } }
     for (const k of ['grace', 'gunWait', 'parryWait']) s[k] = Math.max(0, s[k] - own)
@@ -293,7 +316,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     const stride = strideFor(doc, s.speed), old = s.phase; s.phase += s.speed / stride * own; s.gait = { stride: stride / scale, cadence: Math.max(.2, s.speed / stride) }; s.course = s.speed > .1 ? Math.atan2(-s.vx, -s.vz) : s.yaw
     if (is('walk', 'run')) s.time = (s.phase % 1) / s.gait.cadence; if (s.speed > .5 && Math.floor(s.phase * 2) !== Math.floor(old * 2)) { const left = Math.floor(s.phase * 2) % 2 === 0 ? -1 : 1, out = .24 * scale * left; tell('boot', { x: s.x + Math.cos(s.yaw) * out - Math.sin(s.course) * .4 * scale, z: s.z - Math.sin(s.yaw) * out - Math.cos(s.course) * .4 * scale, side: left, n: s.speed / doc.gait.run * (.55 + .45 * doc.body.bulk) }) }
     if (is('charge') && s.time < charge.moving) rush(own, push, all)
-    if (is('burst') && before < burst.opens && s.time >= burst.opens) { s.blasts.push({ x: s.x, z: s.z, age: 0, radius: burst.radius }); tell('burst', { x: s.x, z: s.z, radius: burst.radius }); jar(.06); s.heat = 0; s.locked = false; s.bolts = s.bolts.filter(b => b.mine); impact(.9, 'slam', s.x, 1.2, s.z, 0); for (const f of all) if (far(f) < burst.radius) { shove(f, f.x - s.x, f.z - s.z, 15); f.flung = kinds[f.kind].mass < 3 ? .5 : 0; hurt(f, burst.damage, 'burst', { poise: 60 }) } }
+    if (is('burst') && before < burst.opens && s.time >= burst.opens) { s.blasts.push({ x: s.x, z: s.z, age: 0, radius: burst.radius }); tell('burst', { x: s.x, z: s.z, radius: burst.radius }); jar(.06); s.heat = 0; s.locked = false; s.bolts = s.bolts.filter(b => b.mine); for (const f of all) if (far(f) < burst.radius) { shove(f, f.x - s.x, f.z - s.z, 15); f.flung = kinds[f.kind].mass < 3 ? .5 : 0; hurt(f, burst.damage, 'burst', { poise: 60 }) } impact('burst', 'big', [s.x, 1.2, s.z]) }
     const seen = f => { const dx = f.x - s.x, dz = f.z - s.z; return { ahead: -dx * Math.sin(s.yaw) - dz * Math.cos(s.yaw), side: dx * Math.cos(s.yaw) - dz * Math.sin(s.yaw), far: Math.hypot(dx, dz) } }
     // ---- The blade
     if (swinging) bite(seen, jogged, land, beats, edge, all)
@@ -359,7 +382,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
       if (was < from && s.time >= from) s.force = arms.blow(clip, scale); const f0 = s.force
       if (f0 && was < to && s.time >= to) smite(s.x, s.z, (girth + f0.reach) * .8, 1, 'player')
       if (b > a && f0) for (const f of all) if (!f.out && !s.cut?.has(f) && far(f) < girth + f0.reach + (has('fullcircle') ? 1 : .25) + kinds[f.kind].body) { let w = wrap(toward(f) - base); while (w < a) w += Math.PI * 2; if (w <= b) cut(f, has('fullcircle') && !heavy(f) ? 99 : arms.share(f0, 0, f), { push: f0.shove, poise: f0.poise }) }
-      s.swept = (was < from ? 0 : s.swept ?? 0) + fell; if (s.swept > 2) { impact(.8, 'cut', s.x, 1.3, s.z, way(-1, 0, 0)); s.swept = -9 }
+      s.swept = (was < from ? 0 : s.swept ?? 0) + fell; if (s.swept > 2) { impact('sweep', 'big', [s.x, 1.1, s.z], way(-1, 0, 0)); s.swept = -9 }
       if (was < to && s.time >= to && f0) arms.landed(f0, s.cut?.size ?? 0)
     } else if (was < land && s.time >= land) {
       const cleave = clip === 'cleave', b = arms.blow(clip, scale), first = f => f.x === undefined ? 0 : far(f); let n = 0
@@ -369,8 +392,8 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
       for (const f of [...all].sort((p, q) => first(p) - first(q))) if (!f.out && touches(b, me, { x: f.x, z: f.z, body: kinds[f.kind].body })) { met.push(f); cut(f, arms.share(b, n++, f), { push: b.shove, poise: b.poise }) }
       const won = arms.earned(b, met, set); if (won) { mend(won); s.furnace = Math.min(1, s.furnace + .012 * won) }
       arms.landed(b, hits); if (b.lance) loose(arms.volley(), me, all)
-      if (b.heat > .5) { s.blasts.push({ x: s.x - Math.sin(s.yaw), z: s.z - Math.cos(s.yaw), age: 0, radius: b.shape === 'ring' ? b.reach : 2 }); jar(.05); if (b.red) impact(.6 + .3 * b.heat, 'slam', s.x - Math.sin(s.yaw) * 1.6, 1.2, s.z - Math.cos(s.yaw) * 1.6, way(0, 0, 1)) }
-      if (cleave) { const reach = girth + b.reach; tell('slam', { x: s.x - Math.sin(s.yaw) * reach * .7, z: s.z - Math.cos(s.yaw) * reach * .7, radius: 1.6 }); if (fell && big || fell > 1) impact(.8, 'cut', s.x - Math.sin(s.yaw) * 1.8, 1.2, s.z - Math.cos(s.yaw) * 1.8, way(0, -1, .3))
+      if (b.heat > .5) { s.blasts.push({ x: s.x - Math.sin(s.yaw), z: s.z - Math.cos(s.yaw), age: 0, radius: b.shape === 'ring' ? b.reach : 2 }); jar(.05); if (b.red) impact('slam', b.heat > .85 && hits > 1 ? 'big' : 'medium', [s.x - Math.sin(s.yaw) * 1.6, 1.2, s.z - Math.cos(s.yaw) * 1.6], way(0, 0, 1)) }
+      if (cleave) { const reach = girth + b.reach; tell('slam', { x: s.x - Math.sin(s.yaw) * reach * .7, z: s.z - Math.cos(s.yaw) * reach * .7, radius: 1.6 }); if (fell) impact('cut', big || fell > 1 || due(12) ? 'big' : 'medium', [s.x - Math.sin(s.yaw) * 1.8, 1.2, s.z - Math.cos(s.yaw) * 1.8], way(0, -1, .3))
         // Three blades from a heavy strike that was earned, one from any other.
         if (has('wake')) for (const i of b.keen > 2 ? [-1, 0, 1] : [0]) { const a = s.yaw + i * .16; s.bolts.push({ x: s.x - Math.sin(a) * 1.6, y: 1, z: s.z - Math.cos(a) * 1.6, vx: -Math.sin(a) * 15, vz: -Math.cos(a) * 15, mine: true, wake: true, hit: edge * 1.1, met: new Set(), life: .75 }) } }
     }
@@ -391,8 +414,8 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     if (was < first && s.time >= first) { jar(.05); tell('struck', { x: f.x, z: f.z, kind: f.kind, by: 'execute', n: 1 }); f.blow[0] += dx * 4; f.blow[2] += dz * 4; f.hit = { push: [dx * 1.8, 0, dz * 1.8], high: .56, side: 0 } }
     if (was >= last || s.time < last) return
     const { x, z } = f, big = heavy(f), great = big || f.mark || live().length === 1; f.gripped = false; s.victim = null; jar(.09); if (!arms.identity.strike.ring) s.heat = 0; s.locked = false; if (has('stokehold')) s.furnace = Math.min(1, s.furnace + .34)
-    impact(f.kind === 'prior' ? 1 : great ? .95 : .6, f.kind === 'prior' ? 'boss' : 'execute', x, 1.3 * kinds[f.kind].tall, z, way(...drives[s.clip]), !great && s.clock - sworn < 12)
     if (f.kind === 'prior') lay(f); else if (f.vow && f.hp > 1 || f.stout && f.hp > f.max * .3) { f.hp = Math.max(1, f.hp - f.max * .24); f.reel = 0; f.poise = 0; f.wait = .8; shove(f, dx, dz, 9); mend(.1 * full); tell('struck', { x, z, kind: f.kind, by: 'execute', n: 24 }) } else { f.reel = 0; hurt(f, 999, 'execute', { clip: s.clip, side: 1, dx, dz }); mend((big ? .14 : .06) * full) }
+    impact(f.kind === 'prior' ? 'boss' : 'execute', f.kind === 'prior' && f.out ? 'final' : great || due(18) ? 'big' : 'medium', [x, 1.3 * kinds[f.kind].tall, z], way(...drives[s.clip]))
     for (const o of live()) if (o !== f && far(o) < 3.2) shove(o, o.x - s.x, o.z - s.z, 7)
     react.startle(s.foes, x, z, { but: f })
     if (has('pyre')) { blast(x, z, 3.2); ring(x, z, 3.2, 6, 'pyre', 9, f); if (f.kind === 'prior' && !f.out) hurt(f, 60, 'pyre') } if (has('trance')) { s.calm = 1.1; s.calmAt = s.clock }
@@ -458,5 +481,5 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     const ease = 1 - Math.exp(-dt * 14); s.foes.forEach((f, i) => { if (f.out) return; f.x = bodies[i + 1].x; f.z = bodies[i + 1].z; if (dt < 1e-6) return
       const vx = (f.x - f.ox - f.kx) / dt, vz = (f.z - f.oz - f.kz) / dt, sn = Math.sin(f.yaw), cs = Math.cos(f.yaw), cap = v => Math.max(-12, Math.min(12, v)); f.fwd += (cap(vx * sn + vz * cs) - f.fwd) * ease; f.side += (cap(vx * cs - vz * sn) - f.side) * ease })
   }
-  reset(); return { state: s, step, reset, retry, left: () => run.left(), choose: i => run.choose(i), begin: (n, again) => { for (const f of s.foes) Object.assign(f, { out: true, idle: 9 }); s.offer = s.over = null; run.begin(n, again) } }
+  reset(); return { state: s, step, reset, retry, impact, left: () => run.left(), choose: i => run.choose(i), begin: (n, again) => { for (const f of s.foes) Object.assign(f, { out: true, idle: 9 }); s.offer = s.over = null; run.begin(n, again) } }
 }
