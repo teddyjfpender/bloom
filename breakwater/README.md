@@ -64,3 +64,30 @@ folders, so a new `.js`, `.bin` or still is served without editing `site.js`.
 - Bindings from the main menu are followed for the pad, dead zone, speeds and inversion; the keyboard uses the table in DESIGN.md section 6.
 - Not there yet: benches, refits, tattoos, tins, line, hauls, traps, the lift, the bulkhead,
   the generator's effect on anything but lamps, specials, every kind of dead but Hands, all six machines, the story, the endings.
+
+## When the four parts are joined
+
+An early join of these parts showed three faults that no test notices:
+
+- **The dead were invisible.** Castings carry the stamp of the `forge.wasm` that made them, and a joined
+  `forge.wasm` has a new stamp, so every pack is ignored in silence. After any merge that touches
+  `blood/forge`, run `sh breakwater/build.sh` to its end, then `node breakwater/tools/cast.mjs` for all packs,
+  and look at a crowd from close by. Add a test that every pack's stamp matches.
+- **The bodies' shader needs a sky light.** `dead/skin.js` uses three.js hemisphere lights; `place/light.js` has none.
+- **Nights are too dark to play** until `light.bin` exists. Bake it, and check that the dead stand out at night.
+
+The player has tried that early join and called it "a good start, lots of work to do". First on their list
+will be the guns and hands, which were still blocks.
+
+A second early join (siege 316287d, place fb7bac4, arms 4ef60e5, dead 9324963, loop 2627571) is committed at
+`../try`, 4c6d717. Take its fixes, or start from it and merge what is newer:
+
+- `LINK` and `LINKS` were in both `watch/cable.blood` and `watch/dead_diver.blood`: the Diver's are now `HOSE_LINK(S)`.
+- The uniform `now` was in both `place/glow.js` and `arms/skin.js`: the arms' is now `armNow`.
+- Night light and the stand-in sky light were raised. The dead are still dark against dark walls at night. Fix that
+  properly: rim light, wet highlights, eyes and lamps, so that they read at 15 m.
+- Four tests fail there and need the rules reconciled: the Diver at round ten, two of a kind inside six seconds,
+  the shark tattoo doubling the hook, and what eight in a row leave behind.
+- With 24 up it draws 5.9 to 7.7 million triangles against 2.4 to 3.2 in the first join, and a frame takes about
+  a quarter longer. Castings are 28 MB (`yard` alone 11). Bring both down: under 20 MB, and 60 fps with 24 on screen.
+- One `load` run did not finish inside 60 s on a busy machine. Check that it was only the machine.
