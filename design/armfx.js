@@ -132,9 +132,7 @@ export function createArmFx({ doc, code, map }) {
   // ---- Muzzles
   const muzzle = new V(), aim = new V(), side = new V(), port = new V(), tip = new V(), heel = new V(), pipe = new V(), turnTo = new T.Quaternion(), white = new T.Color(1, .86, .66), warmTint = new T.Color()
   // How far a round goes before stone, the wall or a body stops it.
-  let ends = 0, met = false
   function far(from, dir, foes, through) {
-    if (ends && met && !through) return ends
     const [half, near, end] = map.hall, wall = half + .8; let d = 34; if (dir.x) d = Math.min(d, ((dir.x > 0 ? wall : -wall) - from.x) / dir.x); if (dir.z) d = Math.min(d, ((dir.z > 0 ? end + 1 : near - 1) - from.z) / dir.z)
     const meet = (x, z, r) => { const dx = x - from.x, dz = z - from.z, a = dx * dir.x + dz * dir.z, off = Math.abs(dx * dir.z - dz * dir.x); if (a > 0 && off < r) d = Math.min(d, a - Math.sqrt(r * r - off * off)) }
     // Walls are boxes turned by yaw: where the line first enters one.
@@ -142,7 +140,7 @@ export function createArmFx({ doc, code, map }) {
       const c = Math.cos(yaw), e = Math.sin(yaw), ox = from.x - x, oz = from.z - z, u = c * ox - e * oz, v = e * ox + c * oz, du = c * dir.x - e * dir.z || 1e-6, dv = e * dir.x + c * dir.z || 1e-6
       const a = Math.max(Math.min((-w - u) / du, (w - u) / du), Math.min((-h - v) / dv, (h - v) / dv)), b = Math.min(Math.max((-w - u) / du, (w - u) / du), Math.max((-h - v) / dv, (h - v) / dv)); if (b > a && a > .3) d = Math.min(d, a)
     }
-    if (from.y < 1.35) for (const [x, z] of map.stones) meet(x, z, .95); if (!through && !ends) for (const f of foes) if (!f.out) meet(f.x, f.z, .62); return Math.max(.6, ends && !through ? Math.min(d, ends) : d)
+    if (from.y < 1.35) for (const [x, z] of map.stones) meet(x, z, .95); if (!through) for (const f of foes) if (!f.out) meet(f.x, f.z, .62); return Math.max(.6, d)
   }
   const small = Math.sqrt(doc.gun.bore / .055)
   const blast = {
@@ -185,11 +183,11 @@ export function createArmFx({ doc, code, map }) {
   const later = []
   const reacts = {
     shot(e, foes) {
-      // A round leaves the barrel for the spot the rules say it hit, and stops there.
-      const barrel = C2.copy(aim); ends = 0; met = !!e.met; if (e.to) { A.set(e.to.x, e.to.y, e.to.z).sub(muzzle); const d = A.length(); A.normalize(); if (A.dot(aim) > .2) { aim.copy(A); ends = d } }
+      // A round leaves toward whoever the rules say it hit, a hair off the barrel's line at most.
+      const barrel = C2.copy(aim); if (e.to) { A.set(e.to.x, e.to.y, e.to.z).sub(muzzle).normalize(); if (A.dot(aim) > .75) aim.copy(A) }
       (blast[e.gun] ?? blast.rotary)(e, foes); flash = Math.max(flash, .35 + .65 * (e.power ?? .5))
       // The mortar throws its case out a moment later, once the breech has opened.
-      aim.copy(barrel); ends = 0; if (e.gun === 'mortar') later.push(.26); else eject()
+      aim.copy(barrel); if (e.gun === 'mortar') later.push(.26); else eject()
     },
     locked() { venting = 1.4; steam(10, pipe, A.copy(side).setY(1.2), 3, .24, .9, .9); card(RING, ACROSS, pipe, { axis: A.copy(side).multiplyScalar(.6).setY(1), wide: .16, grow: 2, life: .3, extra: 1 }) },
     // The wink: let go now.

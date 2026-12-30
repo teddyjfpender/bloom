@@ -5,6 +5,7 @@
 import * as T from 'three'
 import { forms, layers } from './forge.js'
 import { jog, noise, surface } from './surface.js'
+import { pathFragment, pathVertex, paths } from './trace.js'
 export const builds = ['pilgrim', 'wick', 'warder', 'cantor', 'bearer', 'prior', 'vastling']
 export const acts = ['roam', 'claw', 'pounce', 'slam', 'rush', 'throw', 'reel', 'sweep', 'roar', 'gripped', 'bash'], fates = ['alive', 'fall', 'part', 'burst', 'behead']
 export const statures = { pilgrim: 1.16, wick: .96, warder: 1.24, cantor: 1.30, bearer: 1.62, prior: 2.30, vastling: 1.22 }
@@ -25,16 +26,19 @@ export function createKin(code, half = 6, stones = [], walls = []) {
   return {
     lay, rows: f.subarray(OUT, OUT + ROWS * ROW), first: b => u[4 + b], many: b => u[12 + b],
     head: i => f.subarray(MARKS + i * 6, MARKS + i * 6 + 3), hand: i => f.subarray(MARKS + i * 6 + 3, MARKS + i * 6 + 6),
+    // Where a hand closes on one that is gripped.
+    neck: i => f.subarray(MARKS + i * 6 + 3, MARKS + i * 6 + 6),
     // Forget the dead as well as the living.
     clear() { f.fill(0, HEAD, STONES); f.fill(0, MARKS); u[3] = 0; f[2] = half + .2 },
     // foe: kind, act, u, x, z, yaw, fwd, side, heat, rise, glow, seed, fresh, bare, blow [x, y, z], fell { fate, blow, plane [x, y, z, height] }.
     // Also hit { push [x, y, z], high 0..1, side -1..1 } and shy [x, z], used up here; and limp -1..1, lost (see limbs), down 1..0, which stay.
+    // pull [x, y, z]: how far a hand has moved it from where the rules have it, in metres (grip.js).
     step(dt, foes) {
       if (foes.length > FOES) throw RangeError('Too many foes'); u[0] = foes.length; f[1] = dt
       foes.forEach((o, i) => {
         const at = HEAD + i * FOE, fell = o.fell, on = !o.out || !!fell; f[at] = on ? 1 : 0; if (!on) return
         const blow = fell?.blow ?? o.blow ?? [0, 0, 0], plane = fell?.plane ?? [0, 1, 0, 0]
-        f.set([1, builds.indexOf(o.kind), acts.indexOf(o.act ?? 'roam'), fell ? fates.indexOf(fell.fate) : 0, o.x, o.z, o.yaw, (o.size ?? 1) * statures[o.kind], o.u ?? 0, o.fwd ?? 0, o.side ?? 0, o.fresh ? 1 : 0, o.heat ?? .3, o.rise ?? 0, o.glow ?? 0, o.seed ?? i, blow[0], blow[1], blow[2], o.bare ? 1 : 0, ...plane, ...(o.hit?.push ?? [0, 0, 0]), o.hit ? o.hit.high ?? .74 : 0, o.hit?.side ?? 0, o.limp ?? 0, o.lost ?? 0, o.down ?? 0, o.shy?.[0] ?? 0, o.shy?.[1] ?? 0, o.act === 'roar' ? o.move?.show ?? o.show ?? 0 : 0, o.phase ?? 1], at)
+        f.set([1, builds.indexOf(o.kind), acts.indexOf(o.act ?? 'roam'), fell ? fates.indexOf(fell.fate) : 0, o.x + (o.pull?.[0] ?? 0), o.z + (o.pull?.[2] ?? 0), o.yaw, (o.size ?? 1) * statures[o.kind], o.u ?? 0, o.fwd ?? 0, o.side ?? 0, o.fresh ? 1 : 0, o.heat ?? .3, o.rise ?? 0, o.glow ?? 0, o.seed ?? i, blow[0], blow[1], blow[2], o.bare ? 1 : 0, ...plane, ...(o.hit?.push ?? [0, 0, 0]), o.hit ? o.hit.high ?? .74 : 0, o.hit?.side ?? 0, o.limp ?? 0, o.lost ?? 0, o.down ?? 0, o.shy?.[0] ?? 0, o.shy?.[1] ?? 0, o.act === 'roar' ? o.move?.show ?? o.show ?? 0 : o.act === 'gripped' ? o.pull?.[1] ?? 0 : 0, o.phase ?? 1], at)
         o.fresh = false; o.fell = o.hit = o.shy = null; if (o.blow) o.blow = [0, 0, 0]
       })
       e.kin(base)
@@ -137,15 +141,15 @@ const glow = `{ vec3 q=vAt,V=normalize(vViewPosition),N=normalize(vNormal); bool
     #if NUM_DIR_LIGHTS > 1
       // Skin and web let the sun through from behind.
       if(vLayer>6.5){ float back=max(0.,-dot(N*faceDirection,directionalLights[0].direction)),side=max(0.,-dot(N*faceDirection,directionalLights[1].direction)); float net=smoothstep(.045,.0,abs(fbm(q*13.)-.5)); totalEmissiveRadiance+=mix(mix(vec3(.17,.40,.33),vec3(.36,.12,.17),smoothstep(.42,.62,fbm(q*5.))),vec3(.20,.03,.05),net)*(.05+.16*back*directionalLights[0].color+.14*side*directionalLights[1].color)*(1.-.45*net)+hot*(.020+.10*vHeat)*(1.-net); }
-      float behind=smoothstep(-.2,.9,-dot(V,directionalLights[0].direction)); vec3 edge=mix(vec3(.26,.38,.52),directionalLights[1].color*.22+directionalLights[0].color*.05,.35+.5*behind);
-      totalEmissiveRadiance+=edge*rim*(.30+.70*clamp(vUp.y*faceDirection*.6+.5,0.,1.))*mix(.35,1.,cavity)*(vLayer>4.5&&vLayer<5.5?0.:.85);
+      float behind=smoothstep(-.2,.9,-dot(V,directionalLights[0].direction)); vec3 edge=mix(vec3(.26,.38,.52)*hour,directionalLights[1].color*.22+directionalLights[0].color*.05,.35+.5*behind);
+      totalEmissiveRadiance+=edge*rim*(.30+.70*clamp(vUp.y*faceDirection*.6+.5,0.,1.))*mix(.35,1.,cavity)*(vLayer>4.5&&vLayer<5.5?0.:1.5)*(1.-.75*vDead);
     #endif
     // Off its balance, a body burns from the inside: its own coals flare and light
     // the ribs and arms, with a thin edge on skin and bone. Cloth has too many
     // folds to carry an edge, so it only catches the light.
     rim=pow(1.-face,3.); float drum_=.78+.22*sin(clock*9.4+vSeed); totalEmissiveRadiance+=(vGlow>0.?vec3(1.,.40,.085):vec3(1.,.10,.04))*abs(vGlow)*(min(.8,rim*1.5)*(vLayer<.5?.22:vLayer>4.5?.0:2.)*(vGlow>0.?drum_:1.)+(vGlow>0.?(.055+dot(diffuseColor.rgb,vec3(1.1)))*(1.6*vLit+.45)*mix(.4,1.,cavity)*drum_*3.4:0.));
     // Far off, the sky behind the hall edges them and lifts their cloth off the haze.
-    { float off_=smoothstep(4.5,15.,vViewPosition.z); totalEmissiveRadiance+=off_*(vec3(.20,.29,.40)*pow(1.-face,2.)*.85*mix(.4,1.,cavity)*(vLayer>4.5&&vLayer<5.5?0.:1.)+(diffuseColor.rgb+.010)*vec3(.17,.20,.25)); }
+    { float off_=smoothstep(2.5,13.,vViewPosition.z)*(1.-.8*vDead); totalEmissiveRadiance+=off_*hour*(vec3(.20,.29,.40)*pow(1.-face,2.)*.85*mix(.4,1.,cavity)*(vLayer>4.5&&vLayer<5.5?0.:1.)+(diffuseColor.rgb+.014)*vec3(.22,.26,.32)); }
     // A fresh cut is white-hot at the lip, and the heat runs a hand's breadth into the body. It dulls to red, then goes out.
     if(vPart>.5){ float left=pow(vCool,.42),lip_=smoothstep(.010+.012*left,.0,vCut),soak=smoothstep(.02+.15*left,.0,vCut); totalEmissiveRadiance+=mix(hot*vec3(.8,.45,.35),mix(hot,mix(vec3(1.,.74,.36),vec3(.75,1.,.92),alien),left),left)*(lip_*(.12+4.2*left*left)+soak*soak*left*left*.75)*coal; } if(vFade>0.) totalEmissiveRadiance+=hot*4.*smoothstep(.14,.0,fbm(q*11.)*1.15-vFade); }`
 // Where the blade went through, the body is solid: the picture there is worked
@@ -173,7 +177,7 @@ const SHADES = 4
 const RIM = 1.18, sides = { west: [-1, 0, 16.5, 0], east: [1, 0, 16.5, 0], north: [0, -1, 28.4, 0], south: [0, 1, 23.4, 0], gate: [0, 1, 36, 0] }
 const throng = [...[-22, -19.6, -17.8, -14.4, -12.6, -9.7, -7.4, -3.2, -1.5].map(z => ['west', z]), ...[-21, -18.2, -15.6, 9.6, 12, 14.7].map(z => ['east', z]), ...[-13, -10.6, -7.6, 7.2, 9.4, 12.6].map(x => ['north', x]), ...[-13.2, -11, 11.4, 13.4].map(x => ['south', x]), ...[0, 1, 2, 3, 4].map(() => ['gate', 0])].filter((_, i) => i % 5 !== 3)
 export function createHorde(code, foundry, { half = 6, ember = 0xff5a1c, stones = [], walls = [] } = {}) {
-  const root = new T.Group(), kin = createKin(code, half, stones, walls), hot = new T.Color(ember); root.name = 'cinderkin'; const hero = { value: new T.Vector3() }
+  const root = new T.Group(), kin = createKin(code, half, stones, walls), hot = new T.Color(ember); root.name = 'cinderkin'; const hero = { value: new T.Vector3() }, hour = { value: new T.Color(1, 1, 1) }
   const bones = new T.DataTexture(kin.rows, ROW / 4, ROWS, T.RGBAFormat, T.FloatType); bones.needsUpdate = true
   const flames = { value: Array.from({ length: FLAMES }, () => new T.Vector4()) }
   // Cloth, skin and coals, all in one shader; own says whose.
@@ -181,18 +185,18 @@ export function createHorde(code, foundry, { half = 6, ember = 0xff5a1c, stones 
     const m = surface('kin', { color: 0xffffff, roughness: .9, wear: 1, side: T.DoubleSide }), dress = m.onBeforeCompile
     m.onBeforeCompile = s => {
       dress(s); Object.assign(s.uniforms, own)
-      s.vertexShader = skin.head + 'uniform float alien; varying float vLayer,vHeat,vGlow,vLit,vHood,vCool; uniform float cowled; flat varying float vBone; flat varying vec3 vShift,vEye,vFace; flat varying vec4 vPlane;\n' + s.vertexShader.replace('vAt=position;', 'vAt=position+vShift;').replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+      s.vertexShader = skin.head + 'uniform float alien; varying float vLayer,vHeat,vGlow,vLit,vHood,vCool,vDead; uniform float cowled; flat varying float vBone; flat varying vec3 vShift,vEye,vFace; flat varying vec4 vPlane;\n' + s.vertexShader.replace('vAt=position;', 'vAt=position+vShift;').replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         draw(); vSeed=texel(${BONES * 4 + 1}).x; { int j=int(made.x+.5)*4; objectNormal=normalize(vec3(dot(texel(j).xyz,objectNormal),dot(texel(j+1).xyz,objectNormal),dot(texel(j+2).xyz,objectNormal))); }`)
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + skin.place + `vLayer=made.y; vHeat=state.x; vGlow=state.y; vCool=state.w; vLit=made.w/127.; vBone=made.x; vHood=made.x==2.&&made.y==4.&&(cowled>1.5||cowled>.5&&dice(vSeed,11.)*2.999<1.)?smoothstep(.045,.105,abs(position.x)+max(0.,position.y-.135)*.9+max(0.,.10-position.z)*.6):0.; vShift=vec3(dice(vSeed,31.),dice(vSeed,32.),dice(vSeed,33.))*7.; vPlane=plane;
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + skin.place + `vLayer=made.y; vHeat=state.x; vGlow=state.y; vCool=state.w; vDead=texel(${BONES * 4 + 1}).z; vLit=made.w/127.; vBone=made.x; vHood=made.x==2.&&made.y==4.&&(cowled>1.5||cowled>.5&&dice(vSeed,11.)*2.999<1.)?smoothstep(.045,.105,abs(position.x)+max(0.,position.y-.135)*.9+max(0.,.10-position.z)*.6):0.; vShift=vec3(dice(vSeed,31.),dice(vSeed,32.),dice(vSeed,33.))*7.; vPlane=plane;
           { vec3 far=cameraPosition-vec3(rx.w,ry.w,rz.w); vEye=(rx.xyz*far.x+ry.xyz*far.y+rz.xyz*far.z)/max(1e-6,dot(rx.xyz,rx.xyz)); vFace=-(viewMatrix*vec4(dot(rx.xyz,plane.xyz),dot(ry.xyz,plane.xyz),dot(rz.xyz,plane.xyz),0.)).xyz; }`)
-      s.fragmentShader = `varying float vCut,vFade,vPart,vBlend,vLayer,vHeat,vGlow,vLit,vHood,vCool; varying vec3 vOwn; flat varying float vBone,vSeed; flat varying vec3 vShift,vEye,vFace; flat varying vec4 vPlane; uniform vec3 hot,hero,dye,hide; uniform vec2 jog; uniform float alien,mail,gilt; uniform vec4 flames[${FLAMES}];
+      s.fragmentShader = `varying float vCut,vFade,vPart,vBlend,vLayer,vHeat,vGlow,vLit,vHood,vCool,vDead; varying vec3 vOwn; flat varying float vBone,vSeed; flat varying vec3 vShift,vEye,vFace; flat varying vec4 vPlane; uniform vec3 hot,hero,dye,hide,hour; uniform vec2 jog; uniform float alien,mail,gilt; uniform vec4 flames[${FLAMES}];
         #define vCutEdge vCut\n${dice}\n` + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + gone + thin + blend + holes)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + glow).replace('#include <opaque_fragment>', '#include <opaque_fragment>\n' + inside)
     }
     m.customProgramCacheKey = () => 'forge-kin'; return m
   }
   const bodies = builds.map(name => {
-    const suit = suits[name], shared = { hero, jog, bones: { value: bones }, base: { value: 0 }, hot: { value: suit.hot ? new T.Color(suit.hot) : hot }, alien: { value: suit.hot ? 1 : 0 }, dye: { value: new T.Color(suit.dye) }, hide: { value: new T.Color(suit.hide) }, mail: { value: suit.mail ?? 0 }, gilt: { value: suit.gilt ?? 0 }, cowled: { value: suit.heads ? 1 : suit.cowl ? 2 : 0 }, flames }
+    const suit = suits[name], shared = { hero, hour, jog, bones: { value: bones }, base: { value: 0 }, hot: { value: suit.hot ? new T.Color(suit.hot) : hot }, alien: { value: suit.hot ? 1 : 0 }, dye: { value: new T.Color(suit.dye) }, hide: { value: new T.Color(suit.hide) }, mail: { value: suit.mail ?? 0 }, gilt: { value: suit.gilt ?? 0 }, cowled: { value: suit.heads ? 1 : suit.cowl ? 2 : 0 }, flames }
     const forms = sew(foundry, suit), levels = Array.from({ length: LEVELS }, (_, level) => {
       const own = { ...shared, level: { value: level } }, shade = level === LEVELS - 1
       const m = tailor(own)
@@ -272,8 +276,22 @@ export function createHorde(code, foundry, { half = 6, ember = 0xff5a1c, stones 
     fragmentShader: `varying vec4 c; uniform vec3 hot; void main(){ vec2 p=gl_PointCoord*2.-1.; float r=length(p); if(r>1.) discard; vec3 v;
       if(c.y>.5){ float a=c.w; vec2 q=mat2(cos(a),-sin(a),sin(a),cos(a))*p; float s=max(0.,1.-r)*(.012/(abs(q.x*q.y)+.012))*c.z; v=(c.y>1.5?vec3(1.,.12,.05):vec3(1.,.74,.26))*s*3.; }
       else { float core=smoothstep(.34,.12,r); v=(c.w>.5?vec3(.35,.75,1.):hot)*(pow(1.-r,2.)*1.6*c.z)+vec3(1.,.9,.7)*core*2.2*c.z; } gl_FragColor=vec4(v,1.); }` })); motes.frustumCulled = false; motes.renderOrder = 4; root.add(motes)
+  // Where every bone was a frame ago, for the lens. A body is known again by its
+  // seed; when a blade has made two of one, each half goes with the nearer.
+  const past = new Float32Array(kin.rows.length), pastBones = new T.DataTexture(past, ROW / 4, ROWS, T.RGBAFormat, T.FloatType), before = builds.map(() => [0, 0]), track = { root: new T.Group(), of: root }
+  const ghosts = bodies.map((b, n) => {
+    const g = new T.InstancedBufferGeometry(), from = b.levels[1].mesh.geometry; g.instanceCount = 0; for (const [k, a] of Object.entries(from.attributes)) g.setAttribute(k, a); g.setIndex(from.index)
+    const mesh = new T.Mesh(g, new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { ...paths, bones: { value: bones }, olds: { value: pastBones }, base: b.base, alien: b.own.alien }, vertexShader: skin.head + pathVertex + `uniform float alien; uniform highp sampler2D olds; void main(){ lot=ivec2(base+gl_InstanceID,0); vec4 who=texel(${BONES * 4 + 1}); vSeed=who.x; vec3 transformed=position;\n` + skin.place + `vec3 was=transformed; int r=int(who.y+.5)-1; if(r>=0) was=vec3(dot(texelFetch(olds,ivec2(j,r),0),own),dot(texelFetch(olds,ivec2(j+1,r),0),own),dot(texelFetch(olds,ivec2(j+2,r),0),own)); trace(transformed,was); }`,
+      fragmentShader: 'varying float vCut;\n' + pathFragment + 'void main(){ if(vCut<0.) discard; leave(); }' })); mesh.frustumCulled = false; track.root.add(mesh); return mesh
+  })
+  pastBones.needsUpdate = true
+  track.before = () => { const rows = kin.rows; bodies.forEach((_, b) => { const first = kin.first(b), many = kin.many(b), [was, n] = before[b]; ghosts[b].geometry.instanceCount = many; ghosts[b].visible = many > 0
+    for (let i = first; i < first + many; i++) { const at = i * ROW; let best = -1, least = 1; for (let k = was; k < was + n; k++) { const o = k * ROW; if (past[o + 324] !== rows[at + 324]) continue; const d = Math.hypot(past[o + 3] - rows[at + 3], past[o + 7] - rows[at + 7], past[o + 11] - rows[at + 11]); if (d < least) { least = d; best = k } } rows[at + 325] = best + 1 } }); bones.needsUpdate = true }
+  track.after = () => { past.set(kin.rows); pastBones.needsUpdate = true; bodies.forEach((_, b) => { before[b] = [kin.first(b), kin.many(b)] }) }
   return {
-    root, kin, bodies,
+    // How the sky of the hour colours the light behind them.
+    hour: hour.value,
+    root, kin, bodies, track,
     step(dt, foes) { kin.step(dt, foes); bones.needsUpdate = true; bodies.forEach(({ levels, base }, b) => { base.value = kin.first(b); const n = kin.many(b); for (const { mesh } of levels) { mesh.geometry.instanceCount = n; mesh.visible = n > 0 } }); kindle(foes) },
     // The crowd outside the walls, on or going home.
     press,
@@ -293,6 +311,6 @@ export function createHorde(code, foundry, { half = 6, ember = 0xff5a1c, stones 
       for (const c of cues) { const [x, y, z] = kin.head(c.i); put(x, y, z, 1.5 * Math.sin(Math.PI * Math.min(1, c.k)) + .1, c.red ? 2 : 1, 1, c.k * 1.4) }
       at.needsUpdate = look.needsUpdate = true; g.setDrawRange(0, n)
     },
-    dispose() { crowd.geometry.dispose(); crowd.material.dispose(); mobBones.dispose(); for (const { mesh, g } of shades) { g.dispose(); mesh.material.dispose() } for (const { levels } of bodies) for (const { mesh, m, d } of levels) { mesh.geometry.dispose(); m.dispose(); d.dispose() }; pools.geometry.dispose(); pools.material.dispose(); bones.dispose(); g.dispose(); motes.material.dispose() }
+    dispose() { pastBones.dispose(); for (const m of ghosts) { m.geometry.dispose(); m.material.dispose() } crowd.geometry.dispose(); crowd.material.dispose(); mobBones.dispose(); for (const { mesh, g } of shades) { g.dispose(); mesh.material.dispose() } for (const { levels } of bodies) for (const { mesh, m, d } of levels) { mesh.geometry.dispose(); m.dispose(); d.dispose() }; pools.geometry.dispose(); pools.material.dispose(); bones.dispose(); g.dispose(); motes.material.dispose() }
   }
 }

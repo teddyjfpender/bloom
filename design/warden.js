@@ -28,6 +28,8 @@ export function outfit(doc) {
     put('upper arm', 'upper' + side, 'upperArm', { scale: flip(limb) })
     put('vambrace', 'lower' + side, 'forearm', { scale: flip(limb), voxel: .0085 })
     if (side === 'L' || kit.weapon !== 'fist') put('gauntlet', 'hand' + side, 'gauntlet', { scale: flip([1.22, 1.22, 1.22]), voxel: .0065 })
+    // The hand that takes hold of an enemy (grip.js). It stands in for the left fist.
+    if (side === 'L') put('grasp', 'grasp', 'gauntlet', { a: 1, scale: flip([1.22, 1.22, 1.22]), voxel: .0065 })
     put('cuisse', 'thigh' + side, 'thigh', { scale: flip(limb) })
     put('greave', 'shin' + side, 'greave', { a: mark, scale: flip([k, 1, 1.02 * k]) })
     put('boot', 'foot' + side, 'boot', { scale: flip([k, 1, 1]), voxel: .009 })
@@ -79,7 +81,7 @@ export function createWarden(doc, foundry, level = 1) {
   const bell = joint('bell', j.spine, 0, .40, .34 * k); bell.scale.setScalar(body.bell)
   joint('tower', j.spine, -wide - .02, SHOULDER.y + .05, 0).scale.setScalar(body.shoulders); joint('lames', j.spine, wide + .02, SHOULDER.y + .05, 0).scale.setScalar(body.shoulders)
   for (const side of ['L', 'R']) for (const name of ['upper', 'lower', 'hand', 'thigh', 'shin', 'foot']) joint(name + side, root)
-  joint('blade', root); joint('gun', root); joint('barrels', j.gun, 0, .05, 0)
+  joint('grasp', root).scale.setScalar(.001); joint('blade', root); joint('gun', root); joint('barrels', j.gun, 0, .05, 0)
   const tag = (mesh, part, name, material, settings) => { mesh.castShadow = mesh.receiveShadow = true; mesh.name = part; mesh.userData = { part, joint: name, material, settings: [...settings, ...(['steel', 'glass'].includes(material) ? [] : ['palette.' + (material === 'edge' ? 'ember' : material)]), ...(material === 'glass' ? [] : ['ember', 'edge'].includes(material) ? ['finish.emberGlow'] : ['finish.wear'])], source: 'design/forge' }; j[name].add(mesh); return mesh }
   const pieces = new Map()
   if (foundry) {
@@ -119,6 +121,15 @@ export function createWarden(doc, foundry, level = 1) {
     lift.x = s * Math.max(s * lift.x, .12); lift.normalize(); j[name].quaternion.identity().slerp(whole.setFromUnitVectors(lift.clone().set(s * .35, -.94, 0).normalize(), lift), share)
   }
   const up = new V(0, 1, 0), start = new V(), goal = new V(), hint = new V(), toRoot = new T.Matrix4()
+  // Taking hold: the gun swings out of the way on its strap, clear of the forearm,
+  // and the open hand closes on whatever p.palm points along.
+  const palm = new T.Quaternion(), slung = new T.Quaternion().setFromUnitVectors(new V(0, 0, -1), new V(-.55, -.82, .12).normalize()), aside = new V()
+  function seize(p) {
+    const k = p.grasp ?? 0, open = k > .5; j.grasp.scale.setScalar(open ? 1 : .001); j.handL.scale.setScalar(open ? .001 : 1); if (!(k > 0)) return
+    Y.fromArray(p.palm).negate(); Z.set(0, -1, 0).addScaledVector(Y, Y.y).normalize(); X.crossVectors(Y, Z); palm.setFromRotationMatrix(basis.makeBasis(X, Y, Z))
+    j.grasp.position.copy(j.handL.position); j.grasp.quaternion.copy(j.gun.quaternion).slerp(palm, Math.min(1, k * 1.5)); j.handL.quaternion.copy(j.grasp.quaternion)
+    j.gun.quaternion.slerp(slung, k); j.gun.position.add(aside.copy(X).multiplyScalar(-.42).addScaledVector(Y, .22).addScaledVector(up, -.34).multiplyScalar(k))
+  }
   function pose(p) {
     root.rotation.y = p.rootYaw ?? 0
     j.pelvis.position.set(p.px, p.py, p.pz); j.pelvis.rotation.set(p.ppitch, p.pyaw, p.proll, 'YXZ')
@@ -132,7 +143,7 @@ export function createWarden(doc, foundry, level = 1) {
       const wrist = reach(j['upper' + side], j['lower' + side], start, goal.set(x, y, z), UPPER, LOWER, hint.set(s * 1.1, -.55, .40))
       j['hand' + side].position.copy(wrist); tool.position.copy(wrist); j['hand' + side].quaternion.copy(tool.quaternion)
     }
-    chest.setFromRotationMatrix(toRoot).invert(); shoulder('lames', j.upperR, .42); shoulder('tower', j.upperL, .42)
+    seize(p); chest.setFromRotationMatrix(toRoot).invert(); shoulder('lames', j.upperR, .42); shoulder('tower', j.upperL, .42)
     for (const [side, s, x, y, z, pitch, toe] of [['L', -1, p.lx, p.ly, p.lz, p.lp, p.lyaw ?? 0], ['R', 1, p.rx, p.ry, p.rz, p.rp, p.ryaw ?? 0]]) {
       start.set(s * HIP.x, HIP.y, 0).applyMatrix4(j.pelvis.matrix)
       const ankle = reach(j['thigh' + side], j['shin' + side], start, goal.set(x, y, z), THIGH, SHIN, hint.set(s * .22, .1, -1).applyAxisAngle(up, toe * .5))

@@ -33,8 +33,11 @@ export function createStory({ map, spot, put, braziers }) {
         vertexShader: 'attribute vec4 spot; attribute float live; varying vec2 u; varying float l; void main(){ u=uv*2.-1.; l=live; vec4 q=viewMatrix*vec4(spot.xyz,1.); q.xy+=(position.xy-vec2(0.,.5))*spot.w; gl_Position=live<.01?vec4(2.,2.,2.,1.):projectionMatrix*q; }',
         fragmentShader: 'varying vec2 u; varying float l; uniform vec3 hot; void main(){ float r=length(u); if(r>1.) discard; float a=pow(1.-r,2.4)*l; gl_FragColor=vec4(hot*a*.8,a); }' })
       halo = cards(list, glow, 'halo'); lamps = cards(rest.map(([x, y, z]) => ({ at: [x, y, z, .46] })), flame, 'lamps')
-      // Each is a lantern on a pole, of the sort a watchman carries.
-      const bits = [[.020, .020, 2.6, 5, .17, -1.32, 0], [.012, .012, .46, 4, .085, -.02, .085], [.012, .012, .46, 4, -.085, -.02, .085], [.012, .012, .46, 4, .085, -.02, -.085], [.012, .012, .46, 4, -.085, -.02, -.085], [.13, .15, .05, 6, 0, -.25, 0], [.035, .17, .16, 6, 0, .28, 0], [.010, .010, .14, 4, 0, .41, 0]].map(([a, b, h, n, x, y, z]) => new T.CylinderGeometry(a, b, h, n).translate(x, y, z))
+      // Each is a lantern on a watchman's staff: ash wood, thicker at the foot, shod
+      // and banded with iron, bound where the hand goes, and crooked over at the top
+      // so the lantern hangs from it.
+      const crook = new T.TorusGeometry(.115, .016, 5, 12, Math.PI * 1.08).rotateZ(-.08).translate(.115, .60, 0)
+      const bits = [[.019, .024, 1.30, 7, .228, -.05, 0], [.024, .029, 1.30, 7, .232, -1.32, .006], [.030, .006, .16, 7, .234, -2.03, .006], [.031, .031, .05, 8, .229, -.68, 0], [.026, .026, .04, 8, .228, .56, 0], [.034, .036, .30, 8, .230, -.98, .003], [.030, .030, .04, 8, .230, .10, 0], [.007, .007, .13, 4, 0, .53, 0], [.032, .032, .012, 6, 0, .475, 0], [.012, .012, .46, 4, .085, -.02, .085], [.012, .012, .46, 4, -.085, -.02, .085], [.012, .012, .46, 4, .085, -.02, -.085], [.012, .012, .46, 4, -.085, -.02, -.085], [.13, .15, .05, 6, 0, -.25, 0], [.035, .17, .16, 6, 0, .28, 0], [.010, .010, .14, 4, 0, .41, 0]].map(([a, b, h, n, x, y, z]) => new T.CylinderGeometry(a, b, h, n).translate(x, y, z)); bits.push(crook)
       cages = new T.InstancedMesh(join(bits), new T.MeshStandardMaterial({ color: 0x2a2420, roughness: .6, metalness: .7 }), LIGHTS); cages.name = 'lanterns'; cages.frustumCulled = false; cages.visible = false; cages.castShadow = true; for (let i = 0; i < LIGHTS; i++) cages.setMatrixAt(i, frame.makeTranslation(0, -60, 0)); return [halo, lamps, cages]
     },
     // tale is s.tale; without one the hall stands as the arena alone has it.

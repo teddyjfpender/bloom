@@ -63,7 +63,9 @@ const recipes = {
   under: `
     Leaf a=leaf(q,bare,5.,.05),b=leaf(q,bare,4.,.3); float tone=fbm(q*8.); colour*=.55+.6*tone+.35*(b.tone-.5); rough+=(tone-.5)*.25+(b.tone-.5)*.3; slope=b.slope*.8+a.slope*.35; colour=mix(colour,colour*1.8+.012,smoothstep(.15,.6,edge)*.6);`,
   bone: `
-    Leaf a=leaf(q,bare,7.,.34); float tone=fbm(q*9.); colour*=(.60+.45*tone)*(.55+.80*a.tone); colour=mix(colour,colour*vec3(.36,.27,.18),smoothstep(.40,.12,a.tone)*wear); rough+=(tone-.5)*.2-.25*smoothstep(.2,.6,edge); slope=a.slope*.85;`,
+    Leaf a=leaf(q,bare,7.,.34); float tone=fbm(q*9.); colour*=(.60+.45*tone)*(.55+.80*a.tone); colour=mix(colour,colour*vec3(.36,.27,.18),smoothstep(.40,.12,a.tone)*wear); rough+=(tone-.5)*.2-.25*smoothstep(.2,.6,edge); slope=a.slope*.85;
+    // Bones the size of trees: split along the grain, streaked by rain, and overgrown from the ground up.
+    if(laid>.5){ float run=n31(vec3(q.x*3.4,q.y*.38,q.z*3.4)),low=smoothstep(5.,.4,vGround.y+3.*(fbm(q*1.1)-.5)),split_=1.-smoothstep(.0,.045,abs(fbm(q*vec3(2.2,.5,2.2)+4.)-.5)); colour*=.62+.7*fbm(q*.8+5.); colour=mix(colour,colour*vec3(.34,.30,.24),smoothstep(.46,.70,run)*.85); colour*=1.-.75*split_; height-=split_*.03; float grown_=low*smoothstep(.36,.58,fbm(q*1.7+9.)); colour=mix(colour,vec3(.026,.050,.044)*(.5+1.2*tone),grown_*.9); rough=mix(rough,.55,grown_); }`,
   cloth: `
     Leaf a=leaf(q,bare,5.,.075); float tone=fbm(q*7.),fade=fbm(q*2.3+9.); colour*=(.40+.62*tone)*(.55+.85*a.tone); colour=mix(colour,colour*1.5+.012,smoothstep(.2,.7,edge)*fade); height=tone*.0012; slope=a.slope*.75; colour=mix(colour,colour*.25+.006,smoothstep(.45,.75,fbm(q*4.+3.))*wear*.85);`,
   char: `
@@ -85,7 +87,11 @@ const recipes = {
       // Wet shell: ringed, oily, with ridges worn to a dull horn.
       float ring=.5+.5*sin(q.y*140.+5.*tone+20.*q.x),scale=1.-abs(2.*n31(q*vec3(58.,30.,58.))-1.),slime=fbm(q*vec3(16.,5.,16.)+3.),face=abs(dot(normalize(vNormal),normalize(vViewPosition)));
       colour=mix(vec3(.012,.026,.034),vec3(.030,.070,.070),tone); colour=mix(colour,vec3(.055,.022,.060),smoothstep(.48,.72,fbm(q*5.+9.))*.8); colour+=mix(vec3(.02,.09,.10),vec3(.10,.03,.12),face)*.35*pow(1.-face,1.5);
-      colour=mix(colour,vec3(.20,.21,.165),smoothstep(.16,.75,edge+(mid-.5)*.4)*.75); rough=mix(.42,.13,smoothstep(.42,.60,slime)); metal=.20; height=ring*.0007+scale*scale*.0016*smoothstep(.006,.002,px)+slime*.0024; wear=.75; }
+      colour=mix(colour,vec3(.20,.21,.165),smoothstep(.16,.75,edge+(mid-.5)*.4)*.75); rough=mix(.46,.17,smoothstep(.46,.60,slime)); metal=.12; height=ring*.0007+scale*scale*.0016*smoothstep(.006,.002,px)+slime*.0024; wear=.75;
+      // Dead, the light goes out of it: the slime dries in patches, the skin
+      // sinks to livid purple and black, and its own cold blood dries on it.
+      if(vDead>.01){ float pool_=smoothstep(.44,.62,fbm(q*9.+21.)),vein=smoothstep(.05,.0,abs(fbm(q*17.+6.)-.5)); vec3 flesh=mix(vec3(.050,.030,.040),vec3(.012,.014,.018),pool_)*(.45+1.1*tone); flesh=mix(flesh,vec3(.014,.050,.044),vein*.6); flesh+=vec3(.060,.055,.045)*smoothstep(.45,.95,edge)*(.4+mid);
+        colour=mix(colour,flesh,vDead*.92); rough=mix(rough,mix(.82,.34,smoothstep(.56,.68,slime)),vDead); metal*=1.-vDead; height+=(tone*.004-vein*.0016)*vDead; } }
     else if(vLayer<2.5){
       // Charred skin pulled over sinew: a dull crust split by raw, wet lines.
       float strand=n31(vec3(q.x*95.,q.y*8.,q.z*95.)),crust=smoothstep(.40,.60,fbm(q*13.+5.)),split=smoothstep(.055,.0,abs(fbm(q*10.+1.)-.5));
@@ -99,9 +105,9 @@ const recipes = {
     else if(vLayer<4.5){
       float crack=(1.-smoothstep(.0,.022,abs(fbm(q*16.+2.)-.5)))*smoothstep(.50,.62,fbm(q*5.+4.)),stain=smoothstep(.44,.66,fbm(q*7.+9.)),grainy=n31(vec3(q.x*120.,q.y*14.,q.z*120.)); colour=vec3(.62,.52,.385)*(.62+.55*tone)*(.90+.2*grainy);
       colour=mix(colour,vec3(.115,.070,.042),max(crack*.75,stain*.80*min(1.,grime))); colour=mix(colour,vec3(.74,.66,.52),smoothstep(.20,.75,edge)*.45); rough=.48+.30*tone; height=tone*.0008-crack*.0011+grainy*.0003; wear=.85; if(mail>.5&&vBone>10.5&&vBone<11.5){ colour=vec3(.235,.225,.215)*(.50+.75*tone)*(.75+.5*mid); colour=mix(colour,vec3(.36,.345,.32),smoothstep(.15,.7,edge)*.6); colour=mix(colour,vec3(.050,.042,.038),max(crack*.8,smoothstep(.50,.72,n31(vec3(q.x*18.,q.y*2.2,q.z*18.)))*.6)); rough=.9; height=mid*.0022+tone*.004-crack*.003; } colour*=1.-.72*vHood; rough+=.2*vHood;
-      if(alien>.5){ float tip=smoothstep(.15,.85,edge); colour=mix(vec3(.50,.52,.43),vec3(.050,.070,.066),smoothstep(.30,.72,fbm(q*vec3(9.,5.,9.))+.15-.35*tip)*(vBone==2.||vBone>15.5&&vBone!=17.&&vBone!=18.?.35:1.)); colour*=.65+.6*tone; rough=.20+.18*tone; } }
+      if(alien>.5){ float tip=smoothstep(.15,.85,edge); colour=mix(vec3(.50,.52,.43),vec3(.050,.070,.066),smoothstep(.30,.72,fbm(q*vec3(9.,5.,9.))+.15-.35*tip)*(vBone==2.||vBone>15.5&&vBone!=17.&&vBone!=18.?.35:1.)); colour*=.65+.6*tone; rough=.20+.18*tone; colour*=1.-vDead*.72*(.55+.45*smoothstep(.35,.6,fbm(q*12.+4.))); rough=mix(rough,.72,vDead); } }
     else if(vLayer<5.5){ colour=vec3(.03,.012,.006); rough=.9; }
-    else { float net=smoothstep(.045,.0,abs(fbm(q*13.)-.5)); colour=mix(vec3(.060,.110,.100),vec3(.13,.030,.045),max(net,smoothstep(.45,.70,tone)*.5))*(.6+.7*tone); rough=.16+.2*tone; height=net*.0016; wear=.3; }`,
+    else { float net=smoothstep(.045,.0,abs(fbm(q*13.)-.5)); colour=mix(vec3(.060,.110,.100),vec3(.13,.030,.045),max(net,smoothstep(.45,.70,tone)*.5))*(.6+.7*tone); rough=.16+.2*tone; height=net*.0016; wear=.3; colour*=1.-.7*vDead; rough=mix(rough,.6,vDead); }`,
   stone: `
     // Dressed stone. Long walls are laid in courses; carving is left as it was cut.
     float broad=fbm(q*.55),mid=fbm(q*3.1+2.),side_=1.-smoothstep(.55,.80,abs(bare.y)); Leaf a=leaf(q,bare,0.,1.6); float laid_=laid*side_;
