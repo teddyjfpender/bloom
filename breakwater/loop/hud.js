@@ -1,0 +1,90 @@
+// What the player is told while playing: at most eight words at once, and
+// nothing that the place itself already shows. The lines of the crosshair stand
+// exactly as far out as a round can stray.
+import * as T from 'three'
+import { guns } from '../data/guns.js'
+import { inks } from '../data/ink.js'
+import { left as leavings, machines, oaths, refits, traps } from '../data/shop.js'
+import { deeds, steps } from '../data/lines.js'
+import { boat, inkMarks, leftMarks, tideMark, tideNames } from './signs.js'
+const el = (id, html = '') => { const d = document.createElement('div'); d.id = id; d.innerHTML = html; return d }
+export const doorNames = ['', 'Boathouse', 'Generator Hall', 'Bunk steps', 'Pipe run', 'Lighthouse', 'Ice Cellar', 'Radio Terrace', 'Mole stairs', 'Sea gate']
+const steps50 = { 1: 'Swing the crane over', 2: 'Break the shackle', 3: 'Lift the prism', 4: 'Set the prism', 5: 'Open the hut', 6: 'Tap his sign', 7: 'Light the lamp', 8: 'Ring the bell', 9: 'Fire the flare', 10: 'Get aboard', 11: 'Take the page', 12: 'Take the key', 13: 'Take the part' }
+export const hauled = id => id === 20 ? 'Everything loaded' : id === 21 ? 'Carbide tins' : guns[id]?.name ?? ''
+// What the use button would do here, and why not. [what, reason, cost]
+export function offerOf(state) {
+  const m = state.me, id = m.use_id, holds = state.arms[0].id === id || state.arms[1].id === id
+  const what = { 3: 'Board the window', 10: 'Throw the turbines', 12: `Refit ${guns[id]?.name}`, 20: holds ? `${guns[id]?.name} rounds` : guns[id]?.name, 21: `Build ${guns[id]?.name}`, 22: inks[id - 1]?.name, 23: 'Rescue line', 24: 'Carbide tins', 25: 'Winch up a net', 26: traps[id], 30: `Open ${doorNames[id]}`, 31: 'Drop the bulkhead', 40: hauled(id), 50: steps50[id] }[m.use_kind]
+  const why = [null, `${m.use_cost - m.salvage} short`, 'no current', `needs the ${machines[id]?.part}`, 'needs a storm strike', 'no bare skin left', 'full', 'in slack water', 'at ebb tide', 'needs the tower key', 'raise the bell first', 'sign Tam off first', 'from round 12', 'wait for Edda'][m.use_why]
+  return what && [m.use_kind === 24 && m.use_why === 6 ? 'Tins' : what, m.use_kind === 26 && m.use_why === 6 ? 'running' : why, m.use_cost]
+}
+const sub = state => { const m = state.me, id = m.use_id; return m.use_kind === 22 ? inks[id - 1]?.short : m.use_kind === 21 ? machines[id]?.line : '' }
+const lessons = [['move', c => `<kbd>${c.move}</kbd>Move`], ['gaff', c => `<kbd>${c.gaff}</kbd>Boathook, up close`], ['fire', c => `<kbd>${c.aim}</kbd>Aim<kbd class="two">${c.fire}</kbd>Fire`], ['use', c => `Hold <kbd class="two">${c.use}</kbd>to buy, open and mend`], ['sprint', c => `<kbd>${c.sprint}</kbd>Run round them`]]
+export function createHud(root, { keep } = {}) {
+  root.innerHTML = ''; const need = { cross: '<i class="dot"></i><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i>', block: '✕', tick: '<i></i><i></i><i></i><i></i>', round: '', tides: '', left: '', cash: '', gain: '', gun: '', other: '', belt: '', inks: '', luck: '', use: '', say: '', lesson: '', where: '', sense: '', chief: '<b></b><u><i></i><em></em></u>', task: '<b></b><u><i></i></u>', down: '<b></b><u><i></i></u>', streak: '', goal: '', words: '', deed: '', carry: '', fps: '' }, o = {}
+  for (const k in need) root.append(o[k] = el(k, need[k])); const [, up, dn, lt, rt] = o.cross.children, was = {}, v = new T.Vector3(); o.fps.hidden = true
+  const set = (k, text) => { if (was[k] !== text) o[k].innerHTML = was[k] = text }, show = (k, on) => { if (o[k].hidden === !!on) o[k].hidden = !on }, wide = (node, k) => { const s = (Math.max(0, Math.min(1, k)) * 100).toFixed(1) + '%'; if (node.style.width !== s) node.style.width = s }
+  let mark = 0, call = 0, blows = [], told = '', sensed = '', queue = [], praise = 0, lag = 1, speech = 0, fired = 0
+  const learnt = i => { if (keep && keep.taught === i) { keep.taught++; keep.save() } }, shout = (text, small = '', time = 3) => { o.say.innerHTML = text + (small ? `<small>${small}</small>` : ''); call = time }
+  const pop = (text, cls = '') => { const d = document.createElement('div'); d.className = cls; d.textContent = text; o.gain.append(d); setTimeout(() => d.remove(), 1000); while (o.gain.children.length > 5) o.gain.firstChild.remove() }
+  return {
+    shout, fps: o.fps,
+    // A line from the wireless. Off by a setting; the voice is still heard.
+    subtitle(name, text, time) { if (keep && !keep.settings.subs) return; o.words.innerHTML = `<b>${name}</b>${text}`; speech = time },
+    reset() { blows = []; queue = []; mark = call = praise = speech = fired = 0; lag = 1; for (const k of ['say', 'deed', 'words']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
+    step({ dt, state, me, events, look, camera, view, words, foes, fine }) {
+      const { me: now, world: w } = state, arm = state.arms[now.slot], g = guns[arm.id] ?? guns[1], other = state.arms[1 - now.slot], left = w.spare[0]
+      for (const e of events) {
+        if (e.tag === 1) fired = .1; if (e.tag === 30 && e.a >= 0 && (mark < .16 || e.kind === 1)) { mark = .16; o.tick.className = e.kind === 1 ? 'head' : '' }
+        if (e.tag === 31) { mark = .28; o.tick.className = 'kill' + (state.foes[e.who]?.lost & 16 ? ' head' : '') } if (e.tag === 50) blows.push({ x: e.nx, z: e.nz, t: 1.4 })
+        if (e.tag === 80) { const s = { 1: ['Blackout', 'Every lamp is out. Trust none you see'], 2: ['Big Water', 'Get above it'], 3: ['The Hush', 'They cannot see. Walk'], 4: ['The Diver', 'Cut her hose'] }[w.special]; shout(`<i>${e.value}</i>${s?.[0] ?? ''}`, s?.[1] ?? ['The sea is out', '', 'The water is coming up', 'Get above the water'][e.kind], 3.6) }
+        if (e.tag === 81) shout('Slack water', e.value < 4 ? 'Mend, buy, open the way' : '', 2.6); if (e.tag === 84 && e.value > 9) pop('+' + e.value, e.kind === 10 ? 'big' : ''); if (e.tag === 61) shout('Wave!', 'Off the mole', 2)
+        if (e.tag === 45) shout('They know your way round', 'Turn, or take another road', 2.6); if (e.tag === 43) shout('She has no air', 'Now!', 2.6); if (e.tag === 83 && e.kind > 19) pop('Something washed up', 'big')
+        if (e.tag === 86 && e.kind === 60) shout(leavings[e.value]?.[0] ?? '', leavings[e.value]?.[1] ?? '', 2.2); if (e.tag === 86 && e.kind === 61) shout(`The ${machines[e.value]?.part}`, `For ${machines[e.value]?.name}, ${machines[e.value]?.room}`, 3.4)
+        if (e.tag === 89) shout(inks[e.kind - 1].name, inks[e.kind - 1].short, 2.8); if (e.tag === 91) shout(guns[e.kind].name, machines[e.kind].line, 3.4); if (e.tag === 92) shout(refits[e.kind], guns[e.kind].name, 3); if (e.tag === 93) shout('A page', `Read it: ${words.log}`, 3)
+        if (e.tag === 96) { const s = { 1: ['A boat stands off', 'Flare gun, west end of the mole'], 2: ['Hold the landing', ''], 3: ['The boat is in', 'Go!'] }[e.kind]; if (s) shout(...s, 3.4) }
+        if (e.tag === 98) { if (e.kind >= 100) shout(oaths[e.kind - 100].name, oaths[e.kind - 100].line, 3.4); else { const d = keep?.deed(e.kind); if (d) queue.push(d) } }
+        if (e.tag === 94) { const s = { 1: ['Hold the hall', 'Twelve seconds'], 3: ['The tower key', ''], 21: ['One chain gone', ''], 22: ['Hold the reef', 'One minute'], 28: ['The bell is up', 'Room for a fifth tattoo'], 30: ['The Long Tide', 'Aim the light. Stay in the court'], 33: ['Edda', 'She cannot be killed'], 34: ['Ring the bell', 'East of the tower'], 36: ['The watch goes on', ''] }[e.kind] ?? (e.kind > 10 && e.kind < 17 ? [steps[e.kind - 11].title, 'Done'] : null); if (s) shout(...s, 3.2) }
+        if (e.tag === 5) learnt(1); if (e.tag === 1) learnt(2); if (e.tag === 86 || e.tag === 87) learnt(3); if (e.tag === 66 && e.kind === 1) shout('Current', 'Traps, lift, tank and lamps', 3)
+      }
+      if (Math.hypot(me.vx, me.vz) > 3) learnt(0); if (Math.hypot(me.vx, me.vz) > 5.6) learnt(4)
+      // The cross.
+      const px = innerHeight / 2 / Math.tan(camera.fov * Math.PI / 360), gap = Math.max(3, Math.tan(now.spread) * px + 2), put = (n, x, y) => { n.style.transform = `translate(${x}px,${y}px)` }; put(up, 0, -gap - 9); put(dn, 0, gap); put(lt, -gap - 9, 0); put(rt, gap, 0)
+      const cls = (now.target === 3 ? 'head on' : now.target === 2 ? 'on' : '') + (me.aim > .6 && !view.body ? ' aim' : ''); if (o.cross.className !== cls) o.cross.className = cls; const stopped = view.third > .5 && now.muzzle_blocked; show('cross', !stopped); show('block', stopped)
+      mark = Math.max(0, mark - dt); o.tick.style.opacity = Math.min(1, mark * 9); o.tick.style.setProperty('--out', (9 + (mark > .2 ? (mark - .2) * 60 : 0)).toFixed(1) + 'px')
+      // Where the night has got to.
+      set('round', w.phase === 3 ? '' : w.round ? String(w.round) : ''); set('tides', tideMark(w.tide, true) + [...w.next].map(t => tideMark(t)).join('') + `<span>${tideNames[w.tide]}</span>`)
+      const slack = w.phase === 0; set('left', w.phase === 1 ? (w.left + w.alive > 5 ? `${w.left + w.alive}` : `${w.left + w.alive} left`) : slack && w.round ? `<b>${Math.max(0, Math.ceil(w.phase_t))}</b> hold <kbd>${words.tide}</kbd>` : slack ? 'They are coming' : '')
+      set('cash', String(now.salvage)); o.cash.classList.toggle('double', (left & 255) === 4)
+      // In the hand, on the back, on the belt.
+      const name = arm.refit ? refits[arm.id] : g.name, reload = now.act === 2, machine = g.machine; set('gun', !arm.id ? '' : machine ? `<b>${Math.floor(arm.mag)}</b><small>${name}</small><u><i style="width:${Math.round(Math.min(1, arm.charge) * 40) * 2.5}%"></i></u>` : `<b>${arm.mag}</b><span>${arm.reserve}</span><small>${name}${reload ? '' : arm.mag === 0 && arm.reserve ? ` <kbd>${words.reload}</kbd>` : ''}</small>`); o.gun.className = !machine && arm.mag <= Math.ceil(g.mag * .2) ? 'low' : ''
+      set('other', other.id ? `${other.refit ? refits[other.id] : guns[other.id].name}${guns[other.id].machine ? '' : ` ${other.mag + other.reserve}`}` : ''); set('belt', now.belts ? (now.belt === 1 ? `<kbd>${words.belt}</kbd>Line${now.line_cool > 0 ? ` ${Math.ceil(now.line_cool)}` : ''}` : `<kbd>${words.belt}</kbd>Tins ${now.tins}`) : ''); o.belt.classList.toggle('off', now.belt === 1 ? now.line_cool > 0 : !now.tins)
+      set('inks', [...now.ink].filter(Boolean).map(i => inkMarks[i - 1]).join('')); set('luck', leftMarks[left & 255] ? `${leftMarks[left & 255]}<b>${Math.ceil((left >>> 8) / 60)}</b>` : ''); set('carry', now.carry ? 'Hands full' : '')
+      set('streak', now.streak > 2 ? `<b>${now.streak}</b>${[...Array(8)].map((_, i) => `<i class="${i < now.streak % 8 || now.streak % 8 === 0 ? 'on' : ''}"></i>`).join('')}` : ''); if (now.streak > 2) o.streak.style.opacity = Math.min(1, now.streak_t)
+      // What is in reach.
+      const offer = offerOf(state); show('use', offer && !(now.down > 0)); if (offer) { const [what, why, cost] = offer, more = sub(state); set('use', `<kbd>${words.use}</kbd>${what}${why ? `<em>${why}</em>` : cost ? `<b>${cost}</b>` : ''}${more && !why ? `<small>${more}</small>` : ''}<u></u>`); o.use.className = why ? 'no' : ''; wide(o.use.lastChild, now.use_k) }
+      // The three bars: her, the job in hand, the last seconds.
+      const boss = w.boss ? state.foes[w.boss - 1] : null; show('chief', boss); if (boss) { const k = boss.hp / boss.hp_max; lag = Math.max(k, lag - dt * .25); set('goal', ''); o.chief.firstChild.textContent = w.phase === 3 ? 'Edda' : 'The Diver'; wide(o.chief.querySelector('i'), k); wide(o.chief.querySelector('em'), lag) } else lag = 1
+      const job = w.phase === 3 && w.quest_bits & 1 << 17 ? null : w.spare[5] === 1 ? ['Turbines', w.quest_t] : w.spare[5] === 2 ? [me.z > 17 && me.z < 28 ? 'The bell' : 'Get back to the reef', w.quest_t] : w.spare[5] === 3 ? [Math.hypot(me.x - 27, me.z - 3) < 17 ? 'The lamp' : 'Back to the light', w.quest_t / 180] : w.boat === 2 ? [Math.hypot(me.x + 33, me.z - 28.5) < 20 ? 'The boat' : 'Back to the landing', 1 - w.boat_t / 75] : w.haul_at && w.haul_t > 0 && !w.haul_a ? ['The net', 1 - w.haul_t / 6] : null
+      show('task', job); if (job) { if (was.job !== job[0]) o.task.firstChild.textContent = was.job = job[0]; wide(o.task.querySelector('i'), job[1]) } show('down', now.down > 0 && !w.over); if (now.down > 0) { o.down.firstChild.textContent = 'Shoot one to stand up'; wide(o.down.querySelector('i'), now.down / 12) }
+      call -= dt; o.say.style.opacity = call > 0 ? 1 : 0; speech -= dt; o.words.style.opacity = speech > 0 ? 1 : 0; praise -= dt; if (praise < -.4 && queue.length) { const d = queue.shift(); o.deed.innerHTML = `<b>${d.name}</b>${d.how}`; praise = 4 } o.deed.className = praise > 0 ? 'on' : ''
+      const l = lessons[keep?.taught ?? 9]; show('lesson', l && w.clock > 0 && !offer && call <= 0); if (l) set('lesson', l[1](words))
+      // Where the last blows came from, and who is close behind.
+      let marks = ''; const bearing = (x, z) => { const a = Math.atan2(-x, -z) - look.yaw; return Math.atan2(Math.sin(a), Math.cos(a)) }; for (const b of blows) { b.t -= dt; if (b.t > 0) marks += `<i style="transform:rotate(${(-bearing(b.x - now.x, b.z - now.z)).toFixed(2)}rad);opacity:${Math.min(1, b.t * 2).toFixed(1)}"></i>` } blows = blows.filter(b => b.t > 0)
+      // The Star shows who is about to strike, through anything.
+      const star = [...now.ink].includes(6); let sense = ''
+      for (const f of foes) { const x = f.x - now.x, z = f.z - now.z, d = Math.hypot(x, z), a = bearing(x, z), strikes = f.state === 3; if (f.state === 0) continue; if (Math.abs(a) > .82 && (d < 3.4 || strikes && d < 9)) marks += `<i class="${strikes ? 'back strike' : 'back'}" style="transform:rotate(${(-a).toFixed(1)}rad);opacity:${strikes ? 1 : (1.2 - d / 3.4).toFixed(1)}"></i>`
+        if (star && strikes && d < 14) { v.set(f.x, f.y + 1.9 * (f.size || 1), f.z).project(camera); if (v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) sense += `<i style="left:${((v.x + 1) * 50).toFixed(1)}%;top:${((1 - v.y) * 50).toFixed(1)}%"></i>` } }
+      if (marks !== told) o.where.innerHTML = told = marks; if (sense !== sensed) o.sense.innerHTML = sensed = sense
+      // In slack water, once the basics are known, one line on what is worth doing next.
+      if (!boss) set('goal', slack && w.round && call < 0 && !offer ? goalOf(state, keep) : '')
+    }
+  }
+}
+// The next thing worth doing, in five words. The same order a good player would take.
+export function goalOf(state, keep) {
+  const m = state.me, w = state.world, r = w.round, s = m.salvage, part = [5, 6, 7, 8, 9, 10].find(id => m.parts & 1 << id - 5)
+  if (w.quest === 5 && r >= 10) return 'Tam is waiting. Open the hut'; if (w.quest === 6 && r >= 11) return 'Light the lamp'; if (w.boat === 1) return `${boat}Leave, or stay`
+  if (r === 1 && !w.open) return s >= 750 ? 'Open a door' : 'Mend the shutter'; if (!w.power && r > 1) return w.open & 2 ? 'Start the turbines' : 'The hall has power'; if (part && s >= 1500) return `Build ${guns[part].name}`; if (w.tank >= 1 && s >= 4000) return 'Refit in the Ice Cellar'
+  if (r > 8 && ![...m.ink].includes(1) && s >= 500 && !m.lifelines) return 'Buy a life in the yard'; if (![...m.ink].some(Boolean) && s >= 2000) return 'Get a tattoo'; if (w.quest === 3 && w.tide === 0) return 'The wreck is bare'; return ''
+}

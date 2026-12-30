@@ -1,0 +1,149 @@
+/// Blood, sparks and what they leave behind: 3,072 motes and 512 stains.
+/// task 0 is a frame, 1 clears everything.
+/// CORE'S WORKING VERSION, for the effects' owner to replace; the packet stays.
+/// Gore kinds in: 0 blood, 1 pieces, 2 a pool, 3 sparks and grit, 4 water.
+/// Mote kinds out: 0 blood, 1 a piece, 2 a spark, 3 dust, 4 water.
+namespace breakwater
+priv const MOTES: u32 = 3072
+priv const STAINS: u32 = 512
+
+@overflow(wrap)
+priv fn chance(n: u32) -> f32 {
+    let t = n*747796405+2891336453
+    t = ((t>>((t>>28)+4))^t)*277803737
+    (((t>>22)^t)&65535).to_f32()/65536.0
+}
+priv fn floor_under(p: SprayPack, x: f32, z: f32) -> f32 {
+    for i in 0..p.floors_n {
+        let f = p.floors[i]
+        if f.reach > 0.0 || x < f.x0 || x > f.x1 || z < f.z0 || z > f.z1 { continue }
+        if f.axis == 0 { return f.h0 }
+        let t = if f.axis == 1 { (x-f.x0)/(f.x1-f.x0) } else { (z-f.z0)/(f.z1-f.z0) }
+        return f.h0+(f.h1-f.h0)*t
+    }
+    -50.0
+}
+priv fn stain(mut p: SprayPack, x: f32, y: f32, z: f32, nx: f32, ny: f32, nz: f32, size: f32, long: f32, turn: f32) {
+    // The oldest gives way. A drop on a stain already there only makes it bigger.
+    let k = 0u32
+    let old = -1.0f32
+    for i in 0..STAINS {
+        let s = p.stains[i]
+        if s.size <= 0.0 { k = i
+            old = 99999.0
+            break }
+        let dx = s.x-x
+        let dy = s.y-y
+        let dz = s.z-z
+        if dx*dx+dy*dy+dz*dz < s.size*s.size*0.10 && s.nx*nx+s.ny*ny+s.nz*nz > 0.9 {
+            p.stains[i].size = std.f32.min(1.3,std.f32.sqrt(s.size*s.size+size*size*0.35))
+            p.stains[i].wet = 1.0
+            return
+        }
+        if s.age > old {
+            old = s.age
+            k = i
+        }
+    }
+    p.stains[k] = Stain { x, y, z, nx, ny, nz, size, turn, kind: 0, wet: 1.0, age: 0.0, stretch: long }
+    p.stains_n = std.num.max<u32>(p.stains_n,k+1)
+}
+
+@export("spray")
+pub fn spray(mut p: SprayPack) {
+    if p.task == 1 {
+        for i in 0..MOTES { p.motes[i].life = 0.0 }
+        for i in 0..STAINS { p.stains[i].size = 0.0 }
+        p.motes_n = 0
+        p.stains_n = 0
+        return
+    }
+    let dt = std.f32.clamp(p.dt,0.0,0.05)
+    let seed = p.motes_n*7919+(p.dt*1000000.0).to_u32()
+    // Motes keep their speed in the second half of the list, which is never drawn.
+    let half = MOTES/2
+    let next = 0u32
+    for i in 0..half {
+        let m = p.motes[i]
+        if m.life <= 0.0 { continue }
+        let v = p.motes[half+i]
+        let heavy = if m.kind == 3 { 0.6f32 } else { 9.8 }
+        let drag = if m.kind == 3 { 2.6f32 } else { 0.5 }
+        v.y = v.y-heavy*dt
+        let k = std.f32.max(0.0,1.0-drag*dt)
+        v.x = v.x*k+p.wind[0]*dt*0.6
+        v.z = v.z*k+p.wind[1]*dt*0.6
+        v.y = v.y*k
+        let x = m.x+v.x*dt
+        let y = m.y+v.y*dt
+        let z = m.z+v.z*dt
+        m.life = m.life-dt*v.life
+        m.spin = m.spin+v.spin*dt
+        let h = floor_under(p,x,z)
+        if y < h+0.015 && m.kind != 3 {
+            if m.kind == 0 && h > -40.0 && p.water < h {
+                let s = std.f32.sqrt(v.x*v.x+v.z*v.z)
+                stain(mut p,x,h+0.012,z,0.0,1.0,0.0,m.size*(5.0+4.0*chance(seed+i)),1.0+std.f32.min(1.6,s*0.22),std.f32.atan2(v.x,v.z))
+            }
+            if m.kind == 1 && v.y < -1.0 {
+                y = h+0.02
+                v.y = -v.y*0.28
+                v.x = v.x*0.5
+                v.z = v.z*0.5
+                v.spin = v.spin*0.4
+            } else { if m.kind == 1 { y = h+0.02
+                v.y = 0.0
+                v.x = v.x*0.8
+                v.z = v.z*0.8
+                v.spin = 0.0 } else { m.life = 0.0 } }
+        }
+        if m.kind == 0 && m.life > 0.0 {
+            for q in 0..p.walls_n {
+                let a = p.walls[q]
+                if a.door > 0 || y > a.top || y < a.base { continue }
+                let was = (m.x-a.x0)*a.nx+(m.z-a.z0)*a.nz
+                let now = (x-a.x0)*a.nx+(z-a.z0)*a.nz
+                if was < 0.0 || now >= 0.0 { continue }
+                if x < a.x0-0.02 || x > a.x1+0.02 || z < a.z0-0.02 || z > a.z1+0.02 { if a.nx != 0.0 { if z < a.z0 || z > a.z1 { continue } } else { if x < a.x0 || x > a.x1 { continue } } }
+                stain(mut p,if a.nx != 0.0 { a.x0+a.nx*0.012 } else { x },y,if a.nz != 0.0 { a.z0+a.nz*0.012 } else { z },a.nx,0.0,a.nz,m.size*(5.0+4.0*chance(seed+i)),1.35,0.0)
+                m.life = 0.0
+                break
+            }
+        }
+        m.x = x
+        m.y = y
+        m.z = z
+        p.motes[i] = m
+        p.motes[half+i] = v
+    }
+    for g in 0..std.num.min<u32>(p.gore_n,128) {
+        let e = p.gore[g]
+        if e.kind == 2 {
+            stain(mut p,e.x,floor_under(p,e.x,e.z)+0.011,e.z,0.0,1.0,0.0,0.55+0.35*chance(seed+g),1.0,chance(seed+g+9)*6.28)
+            continue
+        }
+        let n = if e.kind == 0 { (6.0+e.amount*26.0).to_u32() } else { if e.kind == 1 { (2.0+e.amount*8.0).to_u32() } else { (4.0+e.amount*10.0).to_u32() } }
+        for j in 0..n {
+            while next < half && p.motes[next].life > 0.0 { next += 1 }
+            if next >= half { break }
+            let r = seed+g*131+j*17
+            let wide = if e.kind == 3 { 0.9f32 } else { 0.55 }
+            let v = e.speed*(0.35+0.9*chance(r))
+            let kind = if e.kind == 3 { if j%3 == 0 { 2u32 } else { 3 } } else { if e.kind == 4 { 4 } else { e.kind } }
+            let size = if kind == 0 { 0.012+0.030*chance(r+1)*chance(r+6) } else { if kind == 1 { 0.035+0.05*chance(r+1) } else { if kind == 3 { 0.10+0.16*chance(r+1) } else { 0.012 } } }
+            p.motes[next] = Mote { x: e.x, y: e.y, z: e.z, size, spin: chance(r+7)*6.28, life: 1.0, kind, tone: chance(r+2) }
+            p.motes[half+next] = Mote { x: e.nx*v+(chance(r+3)-0.5)*wide*e.speed, y: e.ny*v+(chance(r+4)-0.35)*wide*e.speed, z: e.nz*v+(chance(r+5)-0.5)*wide*e.speed, size: 0.0, spin: (chance(r+8)-0.5)*16.0, life: if kind == 1 { 0.12 } else { if kind == 2 { 3.2 } else { if kind == 3 { 1.7 } else { 0.8 } } }, kind: 0, tone: 0.0 }
+            next += 1
+        }
+    }
+    p.gore_n = 0
+    p.motes_n = half
+    for i in 0..STAINS {
+        if p.stains[i].size <= 0.0 { continue }
+        p.stains[i].age = p.stains[i].age+dt
+        p.stains[i].wet = std.f32.max(0.25,p.stains[i].wet-dt*0.02)
+        // The rain takes them in the end, and the sea at once.
+        if p.stains[i].age > 60.0 { p.stains[i].size = p.stains[i].size-dt*0.12 }
+        if p.stains[i].y < p.water-0.02 { p.stains[i].size = p.stains[i].size-dt*0.5 }
+    }
+}

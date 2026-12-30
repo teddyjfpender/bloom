@@ -1,0 +1,302 @@
+/// The lie of the land for feet: which half-metre squares can be walked, and
+/// two fields that say how far each is from the player, and from where the
+/// player will soon be. The fields grow a few hundred squares a tick, so a
+/// door opening or a tide turning never costs a frame.
+/// CORE'S WORKING VERSION. The dead's owner may replace everything here but the names in DESIGN.md section 8.
+namespace breakwater
+
+pub const COLS: u32 = 144
+pub const ROWS: u32 = 116
+pub const CELLS: u32 = 16704
+pub const CELL: f32 = 0.5
+pub const WEST: f32 = -36.0
+pub const NORTH: f32 = -24.0
+pub const AWAY: f32 = 100000.0
+priv const POOL: u32 = 32768
+
+@repr(C)
+pub struct NavMind {
+    /// Which floor a square is on, counting from 1; 0 is no floor.
+    area: [u32; 16704]
+    high: [f32; 16704]
+    /// How far the middle of a square is from anything solid.
+    free: [f32; 16704]
+    /// Metres to the player, and to where the player is going.
+    near: [f32; 16704]
+    ahead: [f32; 16704]
+    work: [f32; 16704]
+    bucket: [u32; 128]
+    link: [u32; 32768]
+    item: [u32; 32768]
+    job: u32, cursor: u32, queued: u32, spare: u32
+    used: u32, turns: u32, ready: u32, runs: u32
+    soon_x: f32, soon_z: f32
+}
+
+@inline pub fn cell_of(x: f32, z: f32) -> u32 {
+    let c = std.f32.clamp((x-WEST)/CELL,0.0,COLS.to_f32()-1.0).to_u32()
+    let r = std.f32.clamp((z-NORTH)/CELL,0.0,ROWS.to_f32()-1.0).to_u32()
+    r*COLS+c
+}
+@inline pub fn cell_x(c: u32) -> f32 { WEST+((c%COLS).to_f32()+0.5)*CELL }
+@inline pub fn cell_z(c: u32) -> f32 { NORTH+((c/COLS).to_f32()+0.5)*CELL }
+
+/// Work out the ground once. Doors and water are looked up as they change.
+pub fn nav_boot(mut w: Watch) {
+    for c in 0..CELLS {
+        let x = cell_x(c)
+        let z = cell_z(c)
+        let i = floor_of(w,x,z)
+        w.nav.near[c] = AWAY
+        w.nav.ahead[c] = AWAY
+        if i == NONE {
+            w.nav.area[c] = 0
+            w.nav.free[c] = 0.0
+            continue
+        }
+        let h = floor_height(w.deck.floors[i],x,z)
+        let d = 4.0f32
+        for k in 0..w.deck.walls_n {
+            let a = w.deck.walls[k]
+            if a.door > 0 { continue }
+            d = std.f32.min(d,hyp2(x-std.f32.clamp(x,a.x0,a.x1),z-std.f32.clamp(z,a.z0,a.z1)))
+        }
+        let low = low_block(w,x,z)
+        for k in 0..w.deck.blocks_n {
+            let b = w.deck.blocks[k]
+            if b.top-b.base <= MANTLE { continue }
+            let (gap,_,_) = block_gap(b,x,z)
+            d = std.f32.min(d,gap)
+        }
+        w.nav.area[c] = i+1
+        w.nav.high[c] = if low > h { low } else { h }
+        w.nav.free[c] = std.f32.max(0.0,d)
+    }
+    w.nav.spare = NONE
+    // The first field is grown at once, so the first of the dead know the way.
+    nav_begin(mut w,1,w.s.me.x,w.s.me.z)
+    let _ = nav_grow(mut w,CELLS*4)
+    nav_keep(mut w)
+}
+/// Can a body stand on this square now?
+@inline pub fn nav_walk(w: Watch, c: u32) -> bool {
+    let a = w.nav.area[c]
+    if a == 0 || w.nav.free[c] < 0.3 { return false }
+    if w.s.world.water-w.nav.high[c] > DEEP { return false }
+    !door_shut(w,w.deck.floors[a-1].door)
+}
+@inline priv fn is_low(w: Watch, c: u32) -> bool {
+    let f = w.deck.floors[w.nav.area[c]-1]
+    f.axis == 0 && w.nav.high[c] > f.h0+0.3
+}
+priv fn nav_push(mut w: Watch, c: u32, d: f32) {
+    let slot = w.nav.spare
+    if slot != NONE { w.nav.spare = w.nav.link[slot] } else {
+        if w.nav.used >= POOL { return }
+        slot = w.nav.used
+        w.nav.used += 1
+    }
+    let b = (d*8.0).to_u32()&127
+    w.nav.item[slot] = c
+    w.nav.link[slot] = w.nav.bucket[b]
+    w.nav.bucket[b] = slot
+    w.nav.queued += 1
+}
+/// kind 1 grows from the player, 2 from where the player is heading.
+priv fn nav_begin(mut w: Watch, kind: u32, x: f32, z: f32) {
+    for c in 0..CELLS { w.nav.work[c] = AWAY }
+    for i in 0..128u32 { w.nav.bucket[i] = NONE }
+    w.nav.spare = NONE
+    w.nav.used = 0
+    w.nav.queued = 0
+    w.nav.cursor = 0
+    w.nav.job = kind
+    // The squares round the goal, so that one with its back to a wall is found too.
+    let at = cell_of(x,z)
+    for j in 0..3u32 {
+        for i in 0..3u32 {
+            let c = at+j*COLS+i
+            if c < COLS+1 { continue }
+            c = c-COLS-1
+            if c >= CELLS || (c != at && !nav_walk(w,c)) { continue }
+            if std.f32.abs(w.nav.high[c]-w.nav.high[at]) > 1.4 { continue }
+            let d = hyp2(cell_x(c)-x,cell_z(c)-z)
+            w.nav.work[c] = d
+            nav_push(mut w,c,d)
+        }
+    }
+}
+priv fn nav_relax(mut w: Watch, from: u32, c: u32, d: f32, step: f32) {
+    if !nav_walk(w,c) { return }
+    let rise = std.f32.abs(w.nav.high[c]-w.nav.high[from])
+    let cost = step*(1.0+1.6*clamp01((0.8-w.nav.free[c])*2.0))
+    if rise > 0.42 {
+        // Up on to a low block, or down off it: slow, but there are no perches.
+        if rise > MANTLE+0.05 || !(is_low(w,c) || is_low(w,from)) { return }
+        cost += 1.4
+    }
+    // Those sent ahead do not cut past the player's own feet to get there.
+    if w.nav.job == 2 {
+        let r = hyp2(cell_x(c)-w.s.me.x,cell_z(c)-w.s.me.z)
+        cost += step*3.0*clamp01((5.0-r)/4.0)
+    }
+    let t = d+cost
+    if t < w.nav.work[c]-0.001 {
+        w.nav.work[c] = t
+        nav_push(mut w,c,t)
+    }
+}
+/// Carry a field on by at most n squares. True once it is finished.
+priv fn nav_grow(mut w: Watch, n: u32) -> bool {
+    let done = 0u32
+    while w.nav.queued > 0 {
+        if done >= n { return false }
+        while w.nav.bucket[w.nav.cursor&127] == NONE { w.nav.cursor += 1 }
+        let b = w.nav.cursor&127
+        let slot = w.nav.bucket[b]
+        w.nav.bucket[b] = w.nav.link[slot]
+        w.nav.link[slot] = w.nav.spare
+        w.nav.spare = slot
+        w.nav.queued -= 1
+        let c = w.nav.item[slot]
+        let d = w.nav.work[c]
+        if (d*8.0).to_u32() != w.nav.cursor { continue }
+        done += 1
+        let col = c%COLS
+        let row = c/COLS
+        let l = col > 0
+        let r = col+1 < COLS
+        let u = row > 0
+        let o = row+1 < ROWS
+        if l { nav_relax(mut w,c,c-1,d,CELL) }
+        if r { nav_relax(mut w,c,c+1,d,CELL) }
+        if u { nav_relax(mut w,c,c-COLS,d,CELL) }
+        if o { nav_relax(mut w,c,c+COLS,d,CELL) }
+        let s = CELL*1.41421
+        if u && l && nav_walk(w,c-1) && nav_walk(w,c-COLS) { nav_relax(mut w,c,c-COLS-1,d,s) }
+        if u && r && nav_walk(w,c+1) && nav_walk(w,c-COLS) { nav_relax(mut w,c,c-COLS+1,d,s) }
+        if o && l && nav_walk(w,c-1) && nav_walk(w,c+COLS) { nav_relax(mut w,c,c+COLS-1,d,s) }
+        if o && r && nav_walk(w,c+1) && nav_walk(w,c+COLS) { nav_relax(mut w,c,c+COLS+1,d,s) }
+    }
+    true
+}
+priv fn nav_keep(mut w: Watch) {
+    if w.nav.job == 1 { for c in 0..CELLS { w.nav.near[c] = w.nav.work[c] } } else { for c in 0..CELLS { w.nav.ahead[c] = w.nav.work[c] } }
+    w.nav.job = 0
+    w.nav.runs += 1
+}
+/// Where the player will be in about three seconds: straight on, and round
+/// whatever is in the way by the opener side, as legs would go.
+priv fn nav_soon(mut w: Watch) {
+    let x = w.s.me.x
+    let z = w.s.me.z
+    let v = hyp2(w.s.me.vx,w.s.me.vz)
+    if v > 1.5 {
+        let a = std.f32.atan2(w.s.me.vx,w.s.me.vz)
+        let steps = (v*3.4/CELL).to_u32()
+        for _ in 0..steps {
+            let best = 99.0f32
+            let turn = 0.0f32
+            for k in 0..9u32 {
+                let t = (k.to_f32()-4.0)*0.42
+                let c = cell_of(x+std.f32.sin(a+t)*0.9,z+std.f32.cos(a+t)*0.9)
+                if !nav_walk(w,c) || is_low(w,c) { continue }
+                let cost = std.f32.abs(t)+0.5*clamp01(1.2-w.nav.free[c])
+                if cost < best {
+                    best = cost
+                    turn = t
+                }
+            }
+            if best > 90.0 { break }
+            a += turn*0.6
+            x += std.f32.sin(a+turn*0.4)*CELL
+            z += std.f32.cos(a+turn*0.4)*CELL
+        }
+    }
+    w.nav.soon_x = x
+    w.nav.soon_z = z
+}
+pub fn nav_step(mut w: Watch) {
+    if w.nav.job == 0 {
+        w.nav.turns += 1
+        if w.nav.turns%2 == 0 {
+            nav_soon(mut w)
+            nav_begin(mut w,2,w.nav.soon_x,w.nav.soon_z)
+        } else { nav_begin(mut w,1,w.s.me.x,w.s.me.z) }
+        return
+    }
+    if nav_grow(mut w,1400) { nav_keep(mut w) }
+}
+@inline pub fn nav_far(w: Watch, field: u32, c: u32) -> f32 { if field == 2 { w.nav.ahead[c] } else { w.nav.near[c] } }
+
+/// Can a body walk straight from a to b?
+pub fn nav_line(w: Watch, ax: f32, az: f32, bx: f32, bz: f32) -> bool {
+    let d = hyp2(bx-ax,bz-az)
+    let n = std.f32.ceil(d/0.3).to_u32()+1
+    let was = w.nav.high[cell_of(ax,az)]
+    for i in 1..(n+1) {
+        let k = i.to_f32()/n.to_f32()
+        let c = cell_of(mix(ax,bx,k),mix(az,bz,k))
+        if !nav_walk(w,c) { if i == n && w.nav.area[c] > 0 { continue }
+            return false }
+        let h = w.nav.high[c]
+        if std.f32.abs(h-was) > 0.5 { return false }
+        was = h
+    }
+    true
+}
+/// The square next to c that is nearest the goal, or c itself.
+priv fn nav_down(w: Watch, field: u32, c: u32) -> u32 {
+    let best = c
+    let own = nav_far(w,field,c)
+    let low = own
+    let col = c%COLS
+    let row = c/COLS
+    for j in 0..3u32 {
+        if (row == 0 && j == 0) || row+j > ROWS { continue }
+        for i in 0..3u32 {
+            if (col == 0 && i == 0) || col+i > COLS || (i == 1 && j == 1) { continue }
+            let at = (row+j-1)*COLS+col+i-1
+            if i != 1 && j != 1 && (!nav_walk(w,row*COLS+col+i-1) || !nav_walk(w,(row+j-1)*COLS+col)) { continue }
+            let d = nav_far(w,field,at)
+            if d >= AWAY { continue }
+            let fair = if i != 1 && j != 1 && own < AWAY { own+(d-own)*0.7071 } else { d }
+            if fair < low {
+                low = fair
+                best = at
+            }
+        }
+    }
+    best
+}
+/// The furthest point down the field that can be walked to in a straight line.
+pub fn nav_aim(w: Watch, field: u32, x: f32, z: f32) -> (f32,f32) {
+    let c = cell_of(x,z)
+    let tx = x
+    let tz = z
+    for j in 0..12u32 {
+        let n = nav_down(w,field,c)
+        if n == c { break }
+        c = n
+        let nx = cell_x(c)
+        let nz = cell_z(c)
+        if j > 1 && !nav_line(w,x,z,nx,nz) { break }
+        tx = nx
+        tz = nz
+    }
+    (tx,tz)
+}
+/// The nearest dry, open square, for whoever the tide has caught.
+pub fn nav_shore(w: Watch, x: f32, z: f32) -> u32 {
+    let best = NONE
+    let far = 1000000.0f32
+    for c in 0..CELLS {
+        if !nav_walk(w,c) || w.nav.free[c] < 0.5 || w.s.world.water-w.nav.high[c] > 0.45 || is_low(w,c) { continue }
+        let d = hyp2(cell_x(c)-x,cell_z(c)-z)
+        if d < far {
+            far = d
+            best = c
+        }
+    }
+    best
+}

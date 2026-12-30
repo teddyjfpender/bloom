@@ -1,0 +1,177 @@
+/// The forge sculpts armour as solids, one mesh per material, and bakes how
+/// enclosed and how exposed each vertex is so that grime and wear sit right.
+namespace bloodshot
+
+@repr(C)
+pub struct Cast {
+    form: u32
+    layer: u32
+    voxel: f32
+    a: f32
+    b: f32
+    c: f32
+    vertices: u32
+    indices: u32
+    // Two leaner sets of triangles over the same vertices, for things far away.
+    lean: u32
+    far: u32
+    data: [f32; 2400000]
+    triangles: [u32; 1800000]
+}
+
+@derive(Copy)
+priv struct Form { id: u32, layer: u32, a: f32, b: f32, c: f32 }
+impl SdfField for Form { fn dist(f: Form, p: V3) -> f32 { form(f, f.layer, p) } }
+
+/// Which materials a form has at all. Those it lacks answer NONE everywhere.
+priv fn present(f: Form, lo: V3, hi: V3) -> u32 {
+    let mask = 0u32
+    for l in 0..8u32 { for i in 0..45u32 {
+        let k = i.to_f32()
+        let p = v3(lo.x+(hi.x-lo.x)*fract(0.5+k*0.7549),lo.y+(hi.y-lo.y)*fract(0.5+k*0.5698),lo.z+(hi.z-lo.z)*fract(0.5+k*0.4302))
+        if form(f,l,p) != NONE { mask = mask | (1u32 << l); break }
+    } }
+    mask
+}
+priv fn fract(x: f32) -> f32 { x-std.f32.floor(x) }
+priv fn whole(f: Form, mask: u32, p: V3) -> f32 {
+    let d = NONE
+    for i in 0..8u32 { if (mask & (1u32 << i)) != 0 { d = sdf_min(d,form(f,i,p)) } }
+    d
+}
+
+/// The surface normal at p, or `was` where the form has none.
+priv fn facing(f: Form, p: V3, h: f32, was: V3) -> V3 {
+    let a = f.dist(v3(p.x+h,p.y-h,p.z-h))
+    let b = f.dist(v3(p.x-h,p.y-h,p.z+h))
+    let c = f.dist(v3(p.x-h,p.y+h,p.z-h))
+    let d = f.dist(v3(p.x+h,p.y+h,p.z+h))
+    let g = v3(a-b-c+d,-a-b+c+d,-a+b-c+d)
+    if g.length() > 0.02*h { g.unit() } else { was }
+}
+priv fn cells(x: f32, s: f32) -> u32 { std.f32.ceil(x/s).to_u32() }
+
+@export("sculpt")
+pub fn sculpt(mut out: Cast) {
+    out.vertices = 0
+    out.indices = 0
+    out.lean = 0
+    out.far = 0
+    let f = Form { id: out.form, layer: out.layer, a: out.a, b: out.b, c: out.c }
+    let (lo, hi) = extent(f)
+    let s = out.voxel
+    let mask = present(f,lo,hi)
+    if (mask & (1u32 << f.layer)) == 0 { return () }
+    let foe = f.id >= 200 && f.id < 240
+    let burning = foe && f.layer != EMBER && (mask & (1u32 << EMBER)) != 0
+    let span = hi.sub(lo)
+    let grid = SdfGrid { min: lo, max: hi, nx: cells(span.x,s), ny: cells(span.y,s), nz: cells(span.z,s), lipschitz: 1.35, mesher: SdfMesher.SurfaceNets }
+    try {
+        let r = sdf_mesh_field(f,grid)?
+        let m = move r.mesh
+        if m.positions.len() == 0 { return () }
+        if m.positions.len() > 300000 || m.indices.len() > 1800000 { out.vertices = 0xffffffff; return () }
+        // Pull every vertex onto the true surface: cubes alone leave a stair.
+        // The mesher's own normals are good enough to aim the first pull.
+        for pass in 0..2u32 {
+            if pass == 1 { sdf_recompute_normals(mut m,f,sdf_max(s*0.16,0.0025)) }
+            for i in 0..m.positions.len() {
+                let p = m.positions[i]
+                m.positions[i] = p.sub(m.normals[i].mul(std.f32.clamp(f.dist(p),-0.45*s,0.45*s)))
+            }
+        }
+        let n = m.positions.len()
+        let skin = Vec.with_capacity<Skin>(n)
+        for i in 0..n {
+            let p = m.positions[i]
+            let u = m.normals[i]
+            let t = if std.f32.abs(u.y) < 0.8 { u.cross(v3(0.0,1.0,0.0)).unit() } else { u.cross(v3(1.0,0.0,0.0)).unit() }
+            let w = u.cross(t)
+            let e = 0.011*(s/0.008)
+            let bend = f.dist(p.add(t.mul(e)))+f.dist(p.sub(t.mul(e)))+f.dist(p.add(w.mul(e)))+f.dist(p.sub(w.mul(e)))
+            skin.push(Skin { bare: std.f32.clamp(-bend/e,-1.0,1.0), shade: 1.0, drift: 0.0 })
+        }
+        // Flat stretches need few points. A light thinning comes first, so that
+        // the costly question of what is enclosed is asked of fewer.
+        thin(mut m.indices,m.positions,m.normals,mut skin,Limit { off: 0.04*s, turn: 0.17, tone: 0.16, long: 3.6*s, fold: 1.0, passes: 4 })
+        let kept = Vec.with_capacity<u8>(n)
+        for i in 0..n { kept.push(0) }
+        for i in 0..m.indices.len() { kept[m.indices[i]] = 1 }
+        for i in 0..n {
+            if kept[i] == 0 { continue }
+            let p = m.positions[i]
+            let u = facing(f,p,sdf_max(s*0.16,0.0016),m.normals[i])
+            m.normals[i] = u
+            // Enclosure looks at every material; exposure only at this one.
+            let shade = 0.0
+            let weight = 1.0
+            for j in 1..5u32 {
+                let h = 0.014*j.to_f32()*j.to_f32()*(s/0.008)
+                shade += weight*clamp01((h-whole(f,mask,p.add(u.mul(h))))/h)
+                weight *= 0.72
+            }
+            skin[i].shade = clamp01(1.0-0.42*shade)
+            skin[i].drift = 0.0
+        }
+        // Bodies move and are many: they are held a little less tightly.
+        thin(mut m.indices,m.positions,m.normals,mut skin,Limit { off: if foe { 0.13 } else { 0.07 }*s, turn: if foe { 0.46 } else { 0.32 }, tone: if foe { 0.34 } else { 0.20 }, long: 14.0*s, fold: if foe { 0.8 } else { 1.0 }, passes: 10 })
+        // Only what is still in use goes out.
+        let name = Vec.with_capacity<u32>(n)
+        let count = 0u32
+        for i in 0..n { name.push(0xffffffff) }
+        for i in 0..m.indices.len() {
+            let v = m.indices[i]
+            if name[v] == 0xffffffff {
+                name[v] = count
+                let p = m.positions[v]
+                let u = m.normals[v]
+                let k = count.to_u64()*8
+                // Firelight reaching this point goes in whole numbers above the shade.
+                let lit = 0.0
+                if burning {
+                    let d = form(f,EMBER,p)
+                    if d < 0.30 { lit = std.f32.exp(-11.0*sdf_max(d,0.0))*(0.25+0.75*clamp01((d-form(f,EMBER,p.add(u.mul(0.02))))/0.02)) }
+                }
+                out.data[k] = p.x
+                out.data[k+1] = p.y
+                out.data[k+2] = p.z
+                out.data[k+3] = u.x
+                out.data[k+4] = u.y
+                out.data[k+5] = u.z
+                out.data[k+6] = sdf_min(skin[v].shade,0.998)+std.f32.floor(clamp01(lit)*127.0)
+                out.data[k+7] = skin[v].bare
+                count += 1
+            }
+            out.triangles[i] = name[v]
+        }
+        out.vertices = count
+        out.indices = m.indices.len().to_u32()
+        if foe {
+            let at = m.indices.len()
+            for i in 0..n { skin[i].drift = 0.0 }
+            // Iron shines, so a bent normal shows on it sooner than on cloth or bone.
+            thin(mut m.indices,m.positions,m.normals,mut skin,Limit { off: 0.006, turn: if f.layer == STEEL { 0.50 } else { 1.2 }, tone: 0.42, long: 0.16, fold: 0.6, passes: 16 })
+            out.lean = m.indices.len().to_u32()
+            for i in 0..m.indices.len() { out.triangles[at+i] = name[m.indices[i]] }
+            at += m.indices.len()
+            for i in 0..n { skin[i].drift = 0.0 }
+            thin(mut m.indices,m.positions,m.normals,mut skin,Limit { off: 0.018, turn: if f.layer == STEEL { 1.1 } else { 2.2 }, tone: 0.85, long: 0.40, fold: 0.35, passes: 16 })
+            out.far = m.indices.len().to_u32()
+            for i in 0..m.indices.len() { out.triangles[at+i] = name[m.indices[i]] }
+        }
+    } catch { Error { .. } => { out.vertices = 0xffffffff } }
+}
+
+/// How far each of `vertices` points lies outside a form (negative inside),
+/// counting every material. Points come in as x, y, z from the start of data;
+/// distances go out from the middle of it.
+@export("feel")
+pub fn feel(mut out: Cast) {
+    let f = Form { id: out.form, layer: 0, a: out.a, b: out.b, c: out.c }
+    let (lo, hi) = extent(f)
+    let mask = present(f,lo,hi)
+    for i in 0..out.vertices {
+        let k = i
+        out.data[1200000+k] = whole(f,mask,v3(out.data[3*k],out.data[3*k+1],out.data[3*k+2]))
+    }
+}

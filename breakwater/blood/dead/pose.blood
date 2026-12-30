@@ -1,0 +1,329 @@
+/// Hangs 22 bones on each of the dead, living and fallen, from the row the
+/// rules keep for it. A bone is a place and a direction: its own y runs along it.
+/// CORE'S GREY-BOX VERSION. The dead's owner replaces this; the packet stays.
+/// Bones: 0 hips, 1 trunk, 2 neck, 3 head, 4 5 6 right arm and hand, 7 8 9 left,
+/// 10 11 12 right leg and foot, 13 14 15 left, 16 to 21 spare.
+/// A row is 368 words: 22 bones of 16 (three rows of a matrix, then a cutting
+/// plane), then kind, look, fade, wet, burn, shock, light, detail and 8 spare.
+namespace breakwater
+
+priv const ROW: u32 = 368
+priv const STATE: u32 = 352
+priv const LIVING: u32 = 32
+priv const FALLEN: u32 = 40
+
+@repr(C)
+@derive(Copy)
+pub struct V3 { x: f32, y: f32, z: f32 }
+@inline priv fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+@inline priv fn add(a: V3, b: V3, k: f32) -> V3 { v3(a.x+b.x*k,a.y+b.y*k,a.z+b.z*k) }
+@inline priv fn sub(a: V3, b: V3) -> V3 { v3(a.x-b.x,a.y-b.y,a.z-b.z) }
+@inline priv fn dot(a: V3, b: V3) -> f32 { a.x*b.x+a.y*b.y+a.z*b.z }
+@inline priv fn cross(a: V3, b: V3) -> V3 { v3(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x) }
+priv fn unit(a: V3) -> V3 { let l = std.f32.max(0.00001,std.f32.sqrt(dot(a,a)))
+    v3(a.x/l,a.y/l,a.z/l) }
+@inline priv fn mix(a: f32, b: f32, t: f32) -> f32 { a+(b-a)*t }
+@inline priv fn clamp01(x: f32) -> f32 { std.f32.clamp(x,0.0,1.0) }
+@inline priv fn ease(t: f32) -> f32 { let k = clamp01(t)
+    k*k*(3.0-2.0*k) }
+@inline priv fn blend(a: V3, b: V3, t: f32) -> V3 { v3(mix(a.x,b.x,t),mix(a.y,b.y,t),mix(a.z,b.z,t)) }
+
+/// Everything about how one body stands, before it is turned into bones.
+@repr(C)
+@derive(Copy)
+priv struct Stand { hip: V3, neck: V3, head: V3, fwd: V3, right: V3, rh: V3, lh: V3, rf: V3, lf: V3 }
+
+/// Write a bone from a to b, its flat side towards front.
+priv fn bone(mut p: DeadPack, row: u32, k: u32, a: V3, b: V3, front: V3) {
+    let y = unit(sub(b,a))
+    let x = unit(cross(y,front))
+    let z = cross(x,y)
+    let o = row*ROW+k*16
+    p.rows[o] = x.x
+    p.rows[o+1] = y.x
+    p.rows[o+2] = z.x
+    p.rows[o+3] = a.x
+    p.rows[o+4] = x.y
+    p.rows[o+5] = y.y
+    p.rows[o+6] = z.y
+    p.rows[o+7] = a.y
+    p.rows[o+8] = x.z
+    p.rows[o+9] = y.z
+    p.rows[o+10] = z.z
+    p.rows[o+11] = a.z
+}
+/// The joint between two bones of length a and b that reach from s to e, bent towards way.
+priv fn joint(s: V3, e: V3, a: f32, b: f32, way: V3) -> (V3,V3) {
+    let d = sub(e,s)
+    let l = std.f32.sqrt(dot(d,d))
+    let far = std.f32.clamp(l,std.f32.abs(a-b)+0.01,a+b-0.004)
+    let u = unit(d)
+    let t = (a*a-b*b+far*far)/(2.0*far)
+    let h = std.f32.sqrt(std.f32.max(0.0,a*a-t*t))
+    let side = unit(add(way,u,-dot(way,u)))
+    (add(add(s,u,t),side,h),add(s,u,far))
+}
+/// A foot at phase t of its step: on the ground and going back, then up and forward.
+priv fn foot(t: f32, len: f32, lift: f32) -> (f32,f32) {
+    let k = t-std.f32.floor(t)
+    if k < 0.58 { return (len*(0.5-k/0.58),0.0) }
+    let s = (k-0.58)/0.42
+    (len*(ease(s)-0.5),std.f32.sin(s*std.f32.PI)*lift)
+}
+
+priv fn stand(p: DeadPack, f: Foe, phase: f32) -> Stand {
+    let b = frame_of(f)
+    let s = f.size
+    let sy = std.f32.sin(f.yaw)
+    let cy = std.f32.cos(f.yaw)
+    let fwd = v3(sy,0.0,cy)
+    let right = v3(cy,0.0,-sy)
+    let hip = v3(b.px,b.py,b.pz)
+    let neck = v3(b.nx,b.ny,b.nz)
+    let head = v3(b.hx,b.hy,b.hz)
+    let v = std.f32.sqrt(f.fwd*f.fwd+f.side*f.side)
+    let run = clamp01((v-1.6)/3.4)
+    let own = (f.seed%97).to_f32()/97.0
+    let sway = std.f32.sin(phase*std.f32.TAU)
+    let base = v3(f.x,f.y,f.z)
+    // Feet: longer and higher steps the faster it goes, along the way it is really moving.
+    let len = std.f32.min(1.35,0.55+v*0.19)*s*clamp01(v*3.0)
+    let (ra,rl) = foot(phase,len,0.08+0.20*run)
+    let (la,ll) = foot(phase+0.5,len,(0.05+0.03*own)+0.20*run)
+    let mx = if v > 0.05 { f.fwd/v } else { 1.0f32 }
+    let my = if v > 0.05 { f.side/v } else { 0.0f32 }
+    let wide = 0.13*s
+    let rf = add(add(add(base,right,wide+my*ra),fwd,mx*ra),v3(0.0,1.0,0.0),rl+0.05)
+    let lf = add(add(add(base,right,-wide+my*la),fwd,mx*la),v3(0.0,1.0,0.0),ll+0.05)
+    // Arms: one hangs and one reaches while it wades; both reach when it runs.
+    let reach = 0.25+0.35*own+0.35*run
+    let up = 0.10+0.30*run
+    let rh = add(add(add(neck,right,0.24*s+0.05*sway),fwd,(reach*0.8+0.16*sway)*s),v3(0.0,1.0,0.0),(-0.50+up*0.9)*s)
+    let lh = add(add(add(neck,right,-0.22*s+0.05*sway),fwd,(reach*0.45-0.16*sway)*s),v3(0.0,1.0,0.0),(-0.56+up*0.8+0.2*own)*s)
+    if f.state == 2 || f.state == 3 {
+        // Back and up, a held beat, then across and down.
+        let k = if f.state == 2 { ease(f.u/0.7) } else { 1.0f32 }
+        let hit = if f.state == 2 { ease((f.u-0.78)/0.22) } else { 1.0-0.7*ease(f.u-1.0) }
+        let back = add(add(add(neck,right,0.42*s),fwd,-0.12*s),v3(0.0,1.0,0.0),0.34*s)
+        let out = add(add(add(neck,right,-0.18*s),fwd,0.78*s),v3(0.0,1.0,0.0),-0.28*s)
+        rh = blend(blend(rh,back,k),out,hit)
+        lh = blend(lh,add(add(neck,right,-0.30*s),fwd,0.55*s),k)
+    }
+    if f.state == 0 {
+        // Hauling itself in: hands on the edge ahead and above, feet trailing.
+        let k = 1.0-ease((f.u-0.6)/0.4)
+        let beat = std.f32.sin(f.u*22.0)*0.10
+        rh = blend(rh,add(add(add(neck,right,0.2*s),fwd,0.35*s),v3(0.0,1.0,0.0),0.34*s+beat),k)
+        lh = blend(lh,add(add(add(neck,right,-0.2*s),fwd,0.35*s),v3(0.0,1.0,0.0),0.34*s-beat),k)
+    }
+    if f.state == 4 {
+        rh = add(rh,right,0.25*std.f32.min(1.0,f.reel*2.0))
+        lh = add(lh,right,-0.25*std.f32.min(1.0,f.reel*2.0))
+    }
+    if f.lost&12 != 0 {
+        rh = add(add(base,right,0.24*s),fwd,(0.75+0.22*sway)*s)
+        lh = add(add(base,right,-0.24*s),fwd,(0.75-0.22*sway)*s)
+        rh.y = f.y+0.05
+        lh.y = f.y+0.05
+        rf = add(add(base,right,0.12*s),fwd,-0.95*s)
+        lf = add(add(base,right,-0.12*s),fwd,-0.95*s)
+        rf.y = f.y+0.06
+        lf.y = f.y+0.06
+    }
+    let _ = p.count
+    Stand { hip, neck, head, fwd, right, rh, lh, rf, lf }
+}
+
+priv fn hang(mut p: DeadPack, row: u32, t: Stand, s: f32, lost: u32) {
+    for k in 0..STATE { p.rows[row*ROW+k] = 0.0 }
+    let up = unit(sub(t.neck,t.hip))
+    bone(mut p,row,0,add(t.hip,up,-0.10*s),add(t.hip,up,0.12*s),t.fwd)
+    bone(mut p,row,1,add(t.hip,up,0.08*s),t.neck,t.fwd)
+    bone(mut p,row,2,t.neck,t.head,t.fwd)
+    if lost&16 == 0 { bone(mut p,row,3,add(t.head,unit(sub(t.head,t.neck)),-0.13*s),add(t.head,unit(sub(t.head,t.neck)),0.13*s),t.fwd) }
+    let down = v3(0.0,-0.6,0.0)
+    for k in 0..2u32 {
+        let side = if k == 0 { 1.0f32 } else { -1.0 }
+        let gone = if k == 0 { 1u32 } else { 2 }
+        if lost&gone == 0 {
+            let sh = add(add(t.neck,t.right,0.20*side*s),up,-0.05*s)
+            let hand = if k == 0 { t.rh } else { t.lh }
+            let (el,ha) = joint(sh,hand,0.30*s,0.29*s,add(down,t.right,0.5*side))
+            bone(mut p,row,4+k*3,sh,el,t.fwd)
+            bone(mut p,row,5+k*3,el,ha,t.fwd)
+            bone(mut p,row,6+k*3,ha,add(ha,unit(sub(ha,el)),0.17*s),t.fwd)
+        }
+        let leg = if k == 0 { 4u32 } else { 8 }
+        let hj = add(add(t.hip,t.right,0.10*side*s),up,-0.06*s)
+        let to = if k == 0 { t.rf } else { t.lf }
+        let (kn,an) = joint(hj,to,0.44*s,0.44*s,t.fwd)
+        bone(mut p,row,10+k*3,hj,kn,t.fwd)
+        if lost&leg == 0 {
+            bone(mut p,row,11+k*3,kn,an,t.fwd)
+            bone(mut p,row,12+k*3,an,add(add(an,t.fwd,0.20*s),up,-0.02),v3(0.0,1.0,0.0))
+        }
+    }
+}
+
+priv fn splash(mut p: DeadPack, kind: u32, foe: u32, at: V3, n: V3, amount: f32, speed: f32) {
+    if p.gore_n >= 64 { return }
+    p.gore[p.gore_n] = Gore { kind, foe, x: at.x, y: at.y, z: at.z, nx: n.x, ny: n.y, nz: n.z, amount, speed, wet: 0.0, spare: 0 }
+    p.gore_n += 1
+}
+
+/// Whoever falls is copied to a row of its own, where it topples the way it was hit.
+/// Spare words there: 0 phase, 1 age, 2 way, 3 speed, 4 where along, 5 size, 6 tip, 7 lost.
+priv fn fell(mut p: DeadPack, i: u32) {
+    let f = p.foes[i]
+    let row = 0u32
+    let old = -1.0f32
+    for k in LIVING..(LIVING+FALLEN) {
+        let age = if p.rows[k*ROW+STATE+2] <= 0.0 { 9999.0f32 } else { p.rows[k*ROW+STATE+9] }
+        if age > old {
+            old = age
+            row = k
+        }
+    }
+    for k in 0..STATE { p.rows[row*ROW+k] = p.rows[i*ROW+k] }
+    let o = row*ROW+STATE
+    p.rows[o] = f.kind.to_f32()
+    p.rows[o+1] = f.seed.to_f32()
+    p.rows[o+2] = 1.0
+    p.rows[o+3] = 1.0
+    p.rows[o+8] = f.fate.to_f32()
+    p.rows[o+9] = 0.0
+    p.rows[o+10] = std.f32.atan2(f.blow_x,f.blow_z)
+    p.rows[o+11] = std.f32.min(5.5,std.f32.sqrt(f.blow_x*f.blow_x+f.blow_z*f.blow_z))
+    p.rows[o+12] = f.y
+    p.rows[o+13] = f.x
+    p.rows[o+14] = f.z
+    p.rows[o+15] = 0.0
+    if f.fate == 4 { for k in 48..64u32 { p.rows[row*ROW+k] = 0.0 } }
+}
+/// Tip the whole body over its heels, a little faster every moment, and let it slide.
+priv fn topple(mut p: DeadPack, row: u32, dt: f32) {
+    let o = row*ROW+STATE
+    if p.rows[o+2] <= 0.0 { return }
+    p.rows[o+9] = p.rows[o+9]+dt
+    let age = p.rows[o+9]
+    if age > 20.0 { p.rows[o+2] = std.f32.max(0.0,p.rows[o+2]-dt*0.7) }
+    let was = p.rows[o+15]
+    let tip = 1.48*ease(age/0.62)*std.f32.min(1.0,age*3.4)
+    if age > 0.62 { tip = 1.48+0.05*std.f32.sin((age-0.62)*16.0)*std.f32.max(0.0,1.0-(age-0.62)*4.0) }
+    p.rows[o+15] = tip
+    let a = tip-was
+    let w = p.rows[o+10]
+    let sx = std.f32.sin(w)
+    let sz = std.f32.cos(w)
+    let v = p.rows[o+11]
+    p.rows[o+11] = v*std.f32.max(0.0,1.0-dt*(if age > 0.55 { 7.0f32 } else { 1.6 }))
+    if a == 0.0 && v < 0.02 { return }
+    let ca = std.f32.cos(a)
+    let sa = std.f32.sin(a)
+    // The axis lies flat, square to the way it falls: up goes over towards that way.
+    let ax = sz
+    let az = -sx
+    let bx = p.rows[o+13]
+    let by = p.rows[o+12]
+    let bz = p.rows[o+14]
+    let mx = sx*v*dt
+    let mz = sz*v*dt
+    for k in 0..16u32 {
+        let q = row*ROW+k*16
+        for c in 0..4u32 {
+            let x = p.rows[q+c]
+            let y = p.rows[q+4+c]
+            let z = p.rows[q+8+c]
+            if c == 3 {
+                x -= bx
+                y -= by
+                z -= bz
+            }
+            // Turning about a flat axis: u is how far along the fall, y how high.
+            let u = x*sx+z*sz
+            let along = x*ax+z*az
+            let nu = u*ca+y*sa
+            let ny = y*ca-u*sa
+            x = along*ax+nu*sx
+            z = along*az+nu*sz
+            y = ny
+            if c == 3 {
+                x += bx+mx
+                y += by
+                z += bz+mz
+                // Limbs give as they meet the floor, so the body lies on it and not in it.
+                if y < by+0.07 { y = by+0.07 }
+            }
+            p.rows[q+c] = x
+            p.rows[q+4+c] = y
+            p.rows[q+8+c] = z
+        }
+    }
+    p.rows[o+13] = bx+mx
+    p.rows[o+14] = bz+mz
+}
+
+@export("dead")
+pub fn dead(mut p: DeadPack) {
+    p.gore_n = 0
+    let dt = std.f32.clamp(p.dt,0.0,0.1)
+    for i in 0..LIVING {
+        let f = p.foes[i]
+        let o = i*ROW+STATE
+        if f.on == 0 {
+            p.rows[o+2] = 0.0
+            p.rows[o+15] = 0.0
+            continue
+        }
+        if f.state == 8 {
+            if p.rows[o+15] > 0.0 {
+                fell(mut p,i)
+                p.rows[o+15] = 0.0
+            }
+            p.rows[o+2] = 0.0
+            continue
+        }
+        let v = std.f32.sqrt(f.fwd*f.fwd+f.side*f.side)
+        let len = std.f32.min(1.35,0.55+v*0.19)*f.size
+        let phase = p.rows[o+8]+v*dt/std.f32.max(0.3,len/0.58)
+        if p.rows[o+15] == 0.0 { phase = (f.seed%100).to_f32()/100.0 }
+        phase = phase-std.f32.floor(phase)
+        let t = stand(p,f,phase)
+        hang(mut p,i,t,f.size,f.lost)
+        p.rows[o] = f.kind.to_f32()
+        p.rows[o+1] = f.seed.to_f32()
+        p.rows[o+2] = 1.0
+        p.rows[o+3] = f.wet
+        p.rows[o+4] = f.burn
+        p.rows[o+5] = f.shock
+        p.rows[o+6] = if f.state == 2 { f.u } else { 0.0 }
+        p.rows[o+8] = phase
+        p.rows[o+15] = 1.0
+        p.marks[i] = Mark { head_x: t.head.x, head_y: t.head.y, head_z: t.head.z, core_x: 0.5*(t.hip.x+t.neck.x), core_y: 0.5*(t.hip.y+t.neck.y), core_z: 0.5*(t.hip.z+t.neck.z), grip_x: t.rh.x, grip_y: t.rh.y, grip_z: t.rh.z, lamp: 0.0 }
+    }
+    // Where blood leaves the body: along the shot, and back out of the wound.
+    for i in 0..std.num.min<u32>(p.hits_n,64) {
+        let e = p.hits[i]
+        let at = v3(e.x,e.y,e.z)
+        let n = v3(e.nx,e.ny,e.nz)
+        if e.tag == 30 {
+            let k = std.f32.min(1.0,e.value/140.0)
+            splash(mut p,0,e.who,at,n,0.35+0.65*k,3.0+3.0*k)
+            splash(mut p,0,e.who,at,v3(-n.x*0.6,0.35,-n.z*0.6),0.25+0.3*k,1.8)
+        }
+        if e.tag == 31 {
+            let high = if e.value > 3.5 && e.value < 4.5 { 1.55f32 } else { 1.05 }
+            splash(mut p,0,e.who,v3(e.x,e.y+high,e.z),v3(n.x*0.5,0.9,n.z*0.5),1.0,3.6)
+            splash(mut p,1,e.who,v3(e.x,e.y+high,e.z),v3(n.x,0.8,n.z),if e.value > 2.5 { 1.0 } else { 0.4 },4.4)
+            splash(mut p,2,e.who,v3(e.x+n.x*0.9,e.y,e.z+n.z*0.9),v3(0.0,1.0,0.0),1.0,0.0)
+        }
+    }
+    p.hits_n = 0
+    for k in LIVING..(LIVING+FALLEN) { topple(mut p,k,dt) }
+    // Grouped by kind and by how near they are; here there is one kind, all in full.
+    for k in 0..8u32 {
+        p.first[k] = 0
+        p.many[k] = 0
+    }
+    p.many[0] = LIVING+FALLEN
+}
