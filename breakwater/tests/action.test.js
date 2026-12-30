@@ -192,6 +192,9 @@ test('a rescue goes to the left hand, yields to aim, and never fires the gun', a
   // A belt-line miss shares an event number with a Meridian dry fire.
   Object.assign(r.s.cables[1], { on: 1, kind: 2, count: 32 })
   frame([{ tag: 2, kind: 23 }, { tag: 14 }])
+  const axis = hands.place(56, new T.Vector3(0, 0, -1)).sub(hands.place(56, new T.Vector3()))
+  assert.ok(axis.distanceTo(new T.Vector3(0, 0, -1).applyMatrix3(hands.muzzle.axes)) < .00001)
+  assert.equal(hands.port.axes, hands.muzzle.axes)
   assert.equal(pack.parts[24], 0)
   assert.ok(pack.eye[2] > 1)
   assert.ok(gear.tubes.every(m => !m.visible))
@@ -214,4 +217,96 @@ test('a rescue goes to the left hand, yields to aim, and never fires the gun', a
   assert.equal(r.me.aim, 1)
   assert.equal(hands.lineHook, null)
   assert.ok(gear.tubes[0].visible)
+})
+
+// The receiver can turn through a large angle in a box change. Measure
+// the action and grips relative to it, independent of view and recoil.
+function inReceiver(p, bone) {
+  const here = point(p, bone), base = point(p, 56)
+  return [0, 1, 2].map(i => here.reduce((s, x, row) =>
+    s + (x - base[row]) * p.bones[56 * 12 + 4 * row + i], 0))
+}
+
+test('the carrier completes the same extraction stroke if reload follows the shot by one tick', async () => {
+  for (const id of modern) for (const mods of [0, 2]) {
+    const normal = await player(id), quick = await player(id)
+    const carrier = id === 21 || id === 24 ? 57 : 58
+    const rest = inReceiver(normal.p, carrier)
+    let peak = 0
+    for (const who of [normal, quick]) who.r.s.arms[0].mods = mods
+    for (let i = 0; i < 8; i++) {
+      normal.step(i === 0 ? ['fire'] : [])
+      quick.step(i === 0 ? ['fire'] : i === 1 ? ['reload'] : [])
+      if (i === 1) assert.equal(quick.r.me.act, 2)
+      const expected = inReceiver(normal.p, carrier)
+      peak = Math.max(peak, distance(expected, rest))
+      assert.ok(distance(expected, inReceiver(quick.p, carrier)) < .0001, guns[id].name)
+    }
+    assert.ok(peak > (id === 21 ? .031 : .056), guns[id].name)
+  }
+})
+
+test('a rushed box change releases the loading hand by the first Quickdraw sight tick', async () => {
+  for (const id of modern) for (const third of [0, 1]) {
+    const { r, p, step } = await player(id, third)
+    const hand = id === 24 ? 2 : 20
+    r.s.arms[0].mods = QUICKDRAW | 7
+    r.s.arms[0].mag--
+    step()
+    const grip = inReceiver(p, hand)
+    step(['reload'])
+    for (let i = 0; i < r.me.act_len * 60 * .4; i++) step()
+    assert.equal(r.me.act, 2)
+    let last = point(p, hand)
+    const mag = r.s.arms[0].mag
+    for (let i = 0; i <= 12; i++) {
+      const events = step(i ? ['aim'] : ['aim', 'fire'])
+      if (!i) assert.ok(events.some(shot))
+      assert.ok(distance(last, point(p, hand)) < .16, guns[id].name + ' wrist jump')
+      last = point(p, hand)
+      if (r.me.aim === 1) break
+    }
+    assert.equal(r.me.aim, 1)
+    assert.equal(r.s.arms[0].mag, mag - 1)
+    assert.ok(distance(grip, inReceiver(p, hand)) < .0001, guns[id].name)
+  }
+})
+
+test('a direct lunge clears the face at hip height and leaves the aimed ray undisturbed', async () => {
+  for (const id of modern) {
+    const { r, p, step } = await player(id)
+    const foe = { x: r.me.x, y: r.me.y, z: r.me.z - 1.1, hp: 100, state: 2, on: 1 }
+    const sample = f => probeClearance(p.parts, r.me, r.s.world, 0, 0, [f])
+    const x = p.muzzle[0]
+    for (const f of [{ state: 8 }, { hp: 0 }, { z: r.me.z + 1 }, { x: foe.x + .9 }, { y: 3 }]) {
+      sample({ ...foe, ...f })
+      assert.equal(p.parts[158], 0)
+    }
+    sample({ ...foe, z: r.me.z - 2 })
+    assert.ok(p.parts[158] > 0 && p.parts[158] < 1)
+    sample(foe)
+    for (let i = 0; i < 14; i++) step()
+    assert.ok(p.muzzle[0] > x + (id === 21 ? .04 : .14), guns[id].name)
+    assert.ok(step(['fire']).some(shot))
+    for (let i = 0; i < 12; i++) step(['aim'])
+    assert.equal(r.me.aim, 1)
+    const y = [.055, .072, .096, .081, .082, .073][id - 21]
+    for (const z of [-.4, .03]) assert.ok(Math.hypot(...point(p, 56, 0, y, z).slice(0, 2)) < .00001)
+  }
+})
+
+test('point-blank reports stay in front of the player and on their side of the wall', () => {
+  for (const id of modern) {
+    const r = yard(id, { x: 3, z: .44 })
+    const parts = new Float32Array(256)
+    const behind = { on: 1, state: 1, hp: 100, x: 3, y: 0, z: -.65 }
+    probeClearance(parts, r.me, r.s.world, 0, 0, [behind])
+    assert.equal(parts[158], 0)
+    const shots = r.tick(['fire']).filter(e => e.tag === 1)
+    assert.equal(shots.length, guns[id].pellets)
+    for (const e of shots) {
+      assert.ok(Math.abs(e.nz) < .0001, guns[id].name)
+      assert.ok(e.z > e.nz + .07 && e.z < r.me.z)
+    }
+  }
 })

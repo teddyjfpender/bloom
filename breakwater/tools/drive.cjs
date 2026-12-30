@@ -10,6 +10,7 @@
 //   node breakwater/tools/drive.cjs modern                    choose, aim, fire and verify swapped weapons on the walls
 //   node breakwater/tools/drive.cjs upgrades                  buy and fit the Picket with keys and a simulated pad
 //   node breakwater/tools/drive.cjs endurance 3600           sustained WebGL, visibility and frame pacing check
+//   node breakwater/tools/drive.cjs oaths                     late-round oath renewals and replacements
 //   node breakwater/tools/drive.cjs runs                      run list, branch, field prompts and replay
 //   node breakwater/tools/drive.cjs shell                     menu, pause, map, death and start over, by pad and keys
 // GUN=23 starts a normal night with the Meridian. OUT=folder keeps the pictures. VIEW=1 plays in third person. SIZE=1512x982 SCALE=2.
@@ -46,6 +47,7 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
     }))
     console.log('startup ms', await page.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').filter(m => m.name.startsWith('island-')).map(m => [m.name.slice(7), Math.round(m.startTime)]))))
     if (what === 'endurance') await require('./endurance.cjs')({ page, tap, shot, rest, seconds:+secs, skill:+skill })
+    if (what === 'oaths') await require('./oaths.cjs')({ page, tap, shot })
     if (what === 'runs') await require('./runs.cjs')({ page, tap, shot, rest })
     if (what === 'controls') await require('./controls.cjs')({ page, tap, shot })
     if (what === 'feel') await require('./feel.cjs')({ page, tap, shot, rest })

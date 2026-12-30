@@ -226,3 +226,37 @@ test('the Osprey carrier clears the thumb on recoil and during a charger exchang
     field.verify('Osprey ' + (fire ? 'shot' : 'reload') + ' mods ' + mods)
   }
 })
+
+test('interrupted reaches clear the moving receivers, chargers and extended magazines', async () => {
+  for (const id of [21, 22, 23, 24, 25, 26]) for (const mods of [6, 7]) {
+    const kit = kits[id], arm = id === 24 ? 0 : 18
+    const moving = [58, 57, 57, 57, 59, 57][id - 21]
+    const parts = [56, moving].map(b => kit.parts.find(([, bone]) => bone === b))
+    if (mods & 1 && id !== 24) {
+      // The Bastion palm lands entirely on the extension when fitted.
+      if (id === 25) parts.pop()
+      parts.push(kit.hardware.find(([, b]) => b === 69))
+    }
+    const fields = parts.map(piece => contactField(piece, b => b >= arm && b < arm + 18))
+    const e = await load(code), [p] = rooms(e, ['HandsPack'])
+    Object.assign(p.me, { hp: 100, hp_max: 100, eye: 1.62 })
+    Object.assign(p.arms[0], { id, mods, mag: guns[id].mag - 2 })
+    p.dt = 1 / 120
+    p.water = -3
+    for (const phase of [.04, .16, .26, .35, .42, .56, .62, .79, .86]) {
+      p.parts.fill(0)
+      p.eye.set([0, 0, 9, 9, 9, 0])
+      const len = guns[id].reload * .7
+      Object.assign(p.me, { act: 2, act_len: len, act_t: phase * len })
+      e.hands(p.ptr)
+      p.me.act = 1
+      p.me.act_len = 1 / guns[id].rate
+      for (let i = 0; i <= 12; i++) {
+        p.eye[2] = p.me.act_t = i * p.dt
+        e.hands(p.ptr)
+        for (const f of fields) f.sample(p)
+      }
+    }
+    fields.forEach((f, i) => f.verify(guns[id].name + ' mods ' + mods + ' part ' + parts[i][0]))
+  }
+})

@@ -17,10 +17,13 @@ pub struct ShopMind {
     lines: u32, dropped: u32, lying: f32, hauls: u32
     /// Kills in this one tick, and what did it, for the reward for many at once.
     tick_kills: u32, tick_how: u32, warm: f32, given: u32
+    /// Newest oath first, one-based so an empty place is zero. Daily rules stay in the deck.
+    terms: u32
 }
 /// World.spare, by what this module and its neighbours keep there.
 /// 0 what the tide left you (kind, and ticks left above bit 8). 1 a choice that
-/// is up: 1 an oath, 2 the ending. 2 its three answers, a byte each. 3 oaths
+/// is up: 1 an oath, 2 the ending, 3 a relay choice. 2 has three answers and
+/// the expiring oath plus one in the high byte. 3 oaths
 /// sworn, a bit each. 4 what has been tapped on the key. 5 what quest_t counts.
 /// 6 how the night was set: bits 0 to 1 how hard, 2 the day's own night, 3 the second book.
 /// Bits 8 to 15 hold the modern starting gun or zero for classic nights.
@@ -150,7 +153,6 @@ pub fn shop_boot(mut w: Watch) {
     w.s.world.spare[NIGHT] = w.deck.doors[10]
     w.s.world.spare[OATHS] = w.deck.doors[11]&255
     w.s.world.night = (w.deck.doors[10]>>3)&1
-    for o in 0..6u32 { if sworn(w,o) { oath_weight(mut w,o) } }
     if w.deck.inks[0] > 0 { w.s.me.salvage = w.deck.inks[0] }
     if kit == 1 {
         w.s.me.salvage -= 250
@@ -170,10 +172,10 @@ pub fn shop_boot(mut w: Watch) {
         w.s.me.act = 0
     }
 }
-/// What an oath does to the tables themselves.
-priv fn oath_weight(mut w: Watch, oath: u32) {
-    if oath == 4 { for k in 0..8u32 { w.deck.kin[k].harm = w.deck.kin[k].harm*1.34 } }
-    if oath == 5 { for k in 0..20u32 { w.deck.tally[k].cutters = std.f32.min(0.7,w.deck.tally[k].cutters+0.25) } }
+/// Apply Heavy water to enemy blows when they land. A renewal can never
+/// compound damage or leave the tables changed for the following watch.
+@inline pub fn oath_harm(w: Watch, harm: f32) -> f32 {
+    if sworn(w,4) { harm*1.34 } else { harm }
 }
 /// The page answers a choice: an oath, or how it ends.
 pub fn shop_choose(mut w: Watch, n: u32) {
@@ -181,14 +183,20 @@ pub fn shop_choose(mut w: Watch, n: u32) {
     if up == 0 { return }
     if up == 3 { mission_choose(mut w,n)
         return }
-    w.s.world.spare[CHOICE] = 0
     if up == 1 {
-        let oath = (w.s.world.spare[ANSWERS]>>(std.num.min<u32>(n,2)*8))&255
+        if n >= 3 { return }
+        let answers = w.s.world.spare[ANSWERS]
+        let oath = (answers>>(n*8))&255
+        let old = answers>>24
+        if oath >= 6 || (sworn(w,oath) && old != 1+oath) { return }
+        if old > 0 { w.s.world.spare[OATHS] = w.s.world.spare[OATHS]&~(1<<(old-1)) }
+        w.shop.terms = (w.shop.terms<<8)|(oath+1)
         w.s.world.spare[OATHS] = w.s.world.spare[OATHS]|(1<<oath)
-        oath_weight(mut w,oath)
+        w.s.world.spare[CHOICE] = 0
         emit(mut w,said(98,NOBODY,100+oath,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
         return
     }
+    w.s.world.spare[CHOICE] = 0
     quest_choose(mut w,n)
 }
 

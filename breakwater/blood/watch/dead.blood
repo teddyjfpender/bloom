@@ -129,7 +129,8 @@ pub fn dead_enter(mut w: Watch, kind: u32, spot: u32) -> u32 {
     f.hp = f.hp_max
     f.seed = (roll(mut w)*65535.0).to_u32()
     f.size = 0.94+0.12*roll(mut w)
-    f.role = if roll(mut w) < row.cutters { 1 } else { 0 }
+    let cutters = if sworn(w,5) { std.f32.min(0.7,row.cutters+0.25) } else { row.cutters }
+    f.role = if roll(mut w) < cutters { 1 } else { 0 }
     f.fresh = 1
     let nx = w.dead.in_x[spot]
     let nz = w.dead.in_z[spot]
@@ -906,7 +907,7 @@ priv fn dead_think(mut w: Watch, i: u32) {
                 }
                 w.s.foes[i] = f
                 w.dead.soul[i] = s
-                hurt_me(mut w,body.harm*(if crawls || f.lost&3 == 3 { 0.6f32 } else { 1.0 }),v3(f.x,f.y+1.2,f.z),0)
+                hurt_me(mut w,oath_harm(w,body.harm)*(if crawls || f.lost&3 == 3 { 0.6f32 } else { 1.0 }),v3(f.x,f.y+1.2,f.z),0)
             }
         }
     } else { if f.state == 3 {

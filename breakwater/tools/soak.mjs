@@ -49,7 +49,7 @@ for (; tick < ticks && !world.over; tick++) {
 
   let drawn = 0, shadows = 0
   for (const mesh of horde.mesh.children) {
-    if (!mesh.visible) continue
+    if (!mesh.visible || !mesh.userData.body) continue
     if (mesh.castShadow) mesh.onBeforeShadow()
     const g = mesh.geometry
     for (let j=0; j<g.instanceCount; j++) {

@@ -14,10 +14,11 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
     const weapon=s.arms[0].id
     bw.keep.taught=9
     const meta=window.check={frames:0,visible:0,shadowOnly:0,peak:0,missed:0,arrivals:0,recoveries:0,rallies:0,
-      overflows:0,checks:0,enemyPixels:0,pixelFrames:0,lost:0,errors:[],guns:[],oaths:0}
+      ingress:0,buoys:0,invalid:0,close:0,closePixels:0,overflows:0,checks:0,enemyPixels:0,pixelFrames:0,lost:0,errors:[],guns:[],oaths:0}
     renderer.domElement.addEventListener('webglcontextlost',()=>meta.lost++)
     const frustum=new Frustum(), view=new Matrix4(), pt=new Vector3()
-    let live = 0,probe=0, prior=0, block=null
+    const rows=horde.poses, target=new Vector3()
+    let live=0, probe=0, prior=0, block=null, near=0
     const step=horde.step, render=renderer.render
     horde.step=f=>{
       step(f)
@@ -30,7 +31,7 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
       }
       let drawn=0,shadow=0
       for (const mesh of horde.mesh.children) {
-        if (!mesh.visible) continue
+        if (!mesh.visible || !mesh.userData.body) continue
         const g=mesh.geometry,pick=g.attributes.pick
         if (!pick) continue
         if (g.instanceCount>pick.count) meta.overflows++
@@ -43,18 +44,42 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
       }
       frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
       live=0
+      near=0
       let rising=0
       for (let i=0;i<s.foes.length;i++) {
         const actor=f.shown.foes[i]
         if (!actor.on || actor.state===8) continue
         if (actor.state===7) rising|=1<<i
-        if (actor.state===0 || actor.kind===5) continue
-        // Check actors whose torsos are inside the view. The companion
-        // CPU soak includes joint bounds, Buoys, corpses and ingress.
-        pt.set(actor.x,actor.y+(actor.state>=6 ? .3 : 1)*actor.size,actor.z)
-        if (!frustum.containsPoint(pt)) continue
+        // Check every attached joint of the actual Blood pose, including the
+        // vault, emergence from the sea and the Buoy high above its anchor.
+        const row=i*368
+        let seen=false,invalid=!(rows[row+354]>0) || rows[row+352]!==actor.kind
+        for (let j=row;j<row+352;j+=16) {
+          if (rows[j+15]<-.5) continue
+          pt.set(rows[j+3],rows[j+7],rows[j+11])
+          if (!Number.isFinite(pt.x+pt.y+pt.z)) invalid=true
+          if (seen || !frustum.containsPoint(pt)) continue
+          seen=true
+        }
+        if (invalid) {
+          meta.invalid++
+          if (meta.errors.length<4) meta.errors.push({clock:w.clock,i,state:actor.state,kind:actor.kind,invalid})
+        }
+        if (!seen) continue
+        if (actor.state===0) meta.ingress++
+        if (actor.kind===5) meta.buoys++
         meta.visible++
         live++
+        if (w.clock>=probe && actor.state>0 && actor.state<6 && !actor.kind) {
+          // Project the midpoint from spine to skull. Nearby scenery, the
+          // player's gun or another body can still obscure it.
+          pt.set((rows[row+19]+rows[row+35])*.5,(rows[row+23]+rows[row+39])*.5,(rows[row+27]+rows[row+43])*.5)
+          const d=pt.distanceTo(camera.position)
+          if (d>1.3 && d<(near||7)) {
+            pt.project(camera)
+            if (Math.abs(pt.x)<.65 && Math.abs(pt.y)<.65) { target.copy(pt); near=d }
+          }
+        }
         if (drawn&(1<<i)) continue
         meta.missed++
         if (shadow&(1<<i)) meta.shadowOnly++
@@ -67,7 +92,7 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
       render.call(this,scene,cam)
       const rt=this.getRenderTarget()
       if (scene!==bw.scene || rt?.texture!==lens.air.colour.value || !live || s.world.clock<probe) return
-      probe=s.world.clock+15
+      probe=s.world.clock+6
       // Skin has negative alpha on this pass. An occluded enemy may be
       // submitted without leaving any pixels. Keep these counts separate.
       const {width,height}=rt
@@ -79,6 +104,14 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
       meta.checks++
       meta.enemyPixels+=n
       if(n) meta.pixelFrames++
+      if (near) {
+        meta.close++
+        const x=Math.floor((.5+.5*target.x)*width), y=Math.floor((.5+.5*target.y)*height)
+        const r=Math.min(x,y,width-1-x,height-1-y,Math.ceil(.14*height*camera.projectionMatrix.elements[5]/near))
+        let tagged=0
+        for(let j=y-r;j<=y+r;j++) for(let i=x-r;i<=x+r;i++) if(block[4*(j*width+i)+3]<0) tagged++
+        if(tagged>16) meta.closePixels++
+      }
     }
     s.world.open=511
     s.world.power=1
@@ -124,7 +157,7 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
       gaps.length=logic.length=0
       next+=60
     }
-    assert.equal(report.lost+report.missed+report.overflows,0,JSON.stringify(report.errors))
+    assert.equal(report.lost+report.missed+report.overflows+report.invalid,0,JSON.stringify(report.errors))
     assert.ok(report.seq>seq,'simulation stalled')
     seq=report.seq
     last=report

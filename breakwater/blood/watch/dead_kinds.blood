@@ -201,7 +201,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                     s.landed = 0
                     w.s.foes[i] = f
                     w.dead.soul[i] = s
-                    hurt_me(mut w,body.harm,v3(f.x,f.y+1.0,f.z),0)
+                    hurt_me(mut w,oath_harm(w,body.harm),v3(f.x,f.y+1.0,f.z),0)
                 }
                 if f.u > 1.45 { dead_drive(mut f,mut s,body.mass,0.0,0.0,f.yaw,0.0,20.0) }
                 if f.u >= 2.0 {
@@ -310,7 +310,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                     w.dead.soul[i] = s
                     w.legs.push_x += sx*5.0
                     w.legs.push_z += sz*5.0
-                    hurt_me(mut w,body.harm,v3(f.x,f.y+1.2,f.z),0)
+                    hurt_me(mut w,oath_harm(w,body.harm),v3(f.x,f.y+1.2,f.z),0)
                     return true
                 }
                 if f.u >= 2.0 || (s.landed == 0 && f.u > 1.8) {

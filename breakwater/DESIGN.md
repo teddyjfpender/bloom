@@ -67,7 +67,7 @@ Tam's lines change by round and by what you have found. Samples, to keep the ton
 | 15 | Blackout again, two lures, one of them kind to you | Raise the bell |
 | 16 to 19 | Everything at once, 18 is Big Water | Leave, finish, or push |
 | 20 | The Diver, two hoses | |
-| 21 on | The ten tides from 11 to 20 repeat; every fifth round adds one *oath* (a rule for both sides, chosen from three) | How far |
+| 21 on | Tides 11 to 20 repeat. Every fifth round choose an oath from three. At four active oaths, renew or replace the oldest. The daily oath stays in force. | How far |
 
 **The table** (`data/tally.js`; at once and health *checked* against section 10). Turns is how many may strike together. Cutters is the share of the crowd sent ahead of you instead of after you.
 

@@ -5,7 +5,6 @@
 import * as T from 'three'
 import { burst } from './gore.js'
 import { createGear } from './gear.js'
-import { createNoise } from './noise.js'
 import { strike } from './impact.js'
 import { air, room } from './skin.js'
 // flash: how big, how long, how many points, how much smoke, tracer, light.
@@ -30,15 +29,26 @@ const guns = { 1: { size: .30, life: .045, points: 5, smoke: .30, width: .010, h
 }
 const none = { size: 0, life: .01, points: 4, smoke: 0, width: .01, hue: [1, 1, 1], light: 0, plume: 0 }
 export function createSparks({ scene, camera, flares, foundry, calm }) {
-  const gear = createGear({ scene, foundry }), noise = createNoise(), later = [], v = new T.Vector3(), port = new T.Vector3(), glow = new T.Color()
+  const gear = createGear({ scene, foundry }), later = [], v = new T.Vector3(), port = new T.Vector3(), glow = new T.Color()
   const star = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: T.AdditiveBlending, uniforms: { ...room, k: { value: 0 }, turn: { value: 0 }, points: { value: 5 }, hue: { value: new T.Color() } }, vertexShader: 'varying vec2 v; void main(){ v=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: air + 'varying vec2 v; uniform float k,turn,points; uniform vec3 hue; void main(){ float r=length(v); if(r>1.) discard; float a=atan(v.y,v.x)+turn,jag=sp(vec3(cos(a)*3.+turn,sin(a)*3.,turn*3.)),arm=.24+.50*pow(abs(cos(a*points*.5+jag*1.6)),3.)*jag*1.5,n=fb(vec3(v*3.+turn,turn)); float f=smoothstep(arm,0.,r*(1.35-.75*n)),core=smoothstep(.30,.0,r); vec3 c=mix(hue*2.6,vec3(5.,3.6,2.2),core)*f*f*(1.2+n)+vec3(5.)*core*core; gl_FragColor=vec4(c*k,1.); }' })); star.visible = false; star.frustumCulled = false; star.renderOrder = 9; scene.add(star)
   let flash = 9, style = none, beat = 0, noisy = 0, spin = 0, previous, lastClock = 0
   const ring = b => { if (!calm()) gear.orb(b.x, b.y, b.z, .4, 1, .45, 5 * b.power, 1.6) }
   const lamp = (x, y, z, hue, power, life, far = 12) => flares.add({ x, y, z, hue, power, life, far }), arc = (ax, ay, az, bx, by, bz, w = .10, life = .27) => { for (let i = 0; i < 2; i++) gear.line(ax, ay, az, bx, by, bz, w * (i ? .5 : 1), 2, [.35, .75, 2.4], life) }
-  // Spent cases: down the port, a little up and back, with the owner's own speed.
-  const drop = (kind, at, me, look, wait = 0, back = .3) => later.push({ t: wait, go: () => { const c = Math.cos(look.yaw), s = Math.sin(look.yaw), out = 1.5 + Math.random() * .8; burst(6, at.x, at.y, at.z, c * out + s * back + me.vx, 1.7 + Math.random() * .8, -s * out + c * back + me.vz, kind, 1) } })
-  return { gear, noise, step(f) {
+  // Wait for extraction, then use the moving port as it is on that
+  // frame. Case velocity is local to the receiver plus the keeper's
+  // velocity. The Meridian sends its cases forward past the sight.
+  const drop = (kind, at, me, look, wait = 0, back = .3) => later.push({ t: wait, go: () => {
+    const out = 1.5 + Math.random() * .8, up = 1.7 + Math.random() * .8
+    if (at.axes) v.set(out, up, back).applyMatrix3(at.axes)
+    else {
+      const c = Math.cos(look.yaw), s = Math.sin(look.yaw)
+      v.set(c * out + s * back, up, -s * out + c * back)
+    }
+    burst(6, at.x, at.y, at.z, v.x + me.vx, v.y + (at.axes ? me.vy || 0 : 0), v.z + me.vz, kind, 1)
+  } })
+  let contact = false
+  return { gear, step(f) {
     const { dt, events, muzzle, state, me, look, view, clock } = f, gun = state.arms[state.me.slot], mx = muzzle.x, my = muzzle.y, mz = muzzle.z, dx = -Math.sin(look.yaw) * Math.cos(look.pitch), dy = Math.sin(look.pitch), dz = -Math.cos(look.yaw) * Math.cos(look.pitch), hand = f.port ?? port.copy(muzzle).addScaledVector(v.set(dx, dy, dz), -.35)
     if (clock < lastClock) later.length = 0
     if (clock < lastClock || previous !== gun.id) {
@@ -52,17 +62,31 @@ export function createSparks({ scene, camera, flares, foundry, calm }) {
       if (e.tag === 1) {
         if (e.kind === 6) { gear.line(mx, my, mz, e.nx, e.ny, e.nz, .012, 0, [.9, 1.1, 1.4], .12); if (e.a < 3) lamp(mx, my, mz, 0x88bbff, 12, .09, 6); if (e.b === 1) burst(3, e.nx, e.ny, e.nz, -dx, .3, -dz, .25, 2.4); continue }
         const g = guns[e.kind] ?? guns[1]
+        // Aimed hands have a compressed depth range. At arm's length
+        // the sight ray can hit the wall before reaching the barrel.
+        // Leave the surface impact alone there. Never trail back from
+        // behind the wall or shine a muzzle lamp into the next room.
+        const axes = g.shell && muzzle.axes?.elements
+        const ax = axes ? -axes[6] : dx, ay = axes ? -axes[7] : dy, az = axes ? -axes[8] : dz
+        const gap = g.shell ? (e.nx - mx)*ax + (e.ny - my)*ay + (e.nz - mz)*az : Infinity
         const streak = g.every ? gun.mag % g.every === 0 : e.kind === 26 ? e.a % 3 === 0 :
           e.kind !== 4 && e.kind !== 17 || gun.mag % 3 !== 1
-        if (!calm() && streak) gear.line(mx, my, mz, e.nx, e.ny, e.nz, g.width, 0, g.hue, Math.min(.12, .045 + Math.hypot(e.nx - mx, e.nz - mz) * .0016))
+        if (!calm() && streak && gap > .09) gear.line(mx, my, mz, e.nx, e.ny, e.nz, g.width, 0, g.hue, Math.min(.12, .045 + Math.hypot(e.nx - mx, e.nz - mz) * .0016))
         if (e.a) continue
+        contact = gap <= .09
         flash = 0; style = g; star.material.uniforms.turn.value = Math.random() * 6; star.material.uniforms.points.value = g.points
-        if (!calm()) {
-          flares.muzzle(mx + dx * .38, my + .10 + dy * .38, mz + dz * .38, g.light)
-          gear.line(mx, my, mz, mx + dx * g.plume, my + dy * g.plume, mz + dz * g.plume, g.plume * .16, 1, [2.2, .95, .28], g.life * 1.2)
+        if (!contact) {
+          const sight = g.shell ? 1 - .43 * state.me.aim : 1
+          if (!calm()) {
+            const along = Math.min(.38, gap * .38), plume = Math.min(g.plume, gap * .72)
+            const power = g.light * sight * Math.min(1, gap * gap)
+            flares.muzzle(mx + ax * along, my + Math.min(.10, along * .3) + ay * along, mz + az * along, power)
+            gear.line(mx, my, mz, mx + ax * plume, my + ay * plume, mz + az * plume, plume * .16 * sight, 1, [2.2, .95, .28], g.life * 1.2)
+            if (g.trail) gear.line(mx, my, mz, e.nx, e.ny, e.nz, .05, 3, [.8, .8, .78], Math.min(.9, g.trail))
+          }
+          burst(8, mx, my, mz, ax, ay + .1, az, g.smoke * .7 * sight, 1.6)
+          if (e.kind !== 4 && e.kind !== 22 && !calm()) burst(11, mx, my, mz, ax, ay, az, g.smoke * .5, 3.2)
         }
-        burst(8, mx, my, mz, dx, dy + .1, dz, g.smoke * .7, 1.6); if (e.kind !== 4 && e.kind !== 22 && !calm()) burst(11, mx, my, mz, dx, dy, dz, g.smoke * .5, 3.2)
-        if (g.trail && !calm()) gear.line(mx, my, mz, e.nx, e.ny, e.nz, .05, 3, [.8, .8, .78], Math.min(.9, g.trail))
         if (e.kind === 3) { if (gun.refit) { burst(7, mx, my, mz, dx, dy, dz, .12, 5); gear.orb(mx + dx * .6, my, mz + dz * .6, .2, 1, .28, 1.7, 1.4); burst(4, mx + dx * .5, my, mz + dz * .5, dx, .1, dz, .5, 3) } drop(2, hand, me, look, .20) }
         if (g.shell) {
           const [kind, delay, back] = g.shell
@@ -120,11 +144,22 @@ export function createSparks({ scene, camera, flares, foundry, calm }) {
       if (gun.id === 7 && gun.b > .1) lamp(mx + dx * 2, my + dy * 2, mz + dz * 2, 0xffd99a, 26 * gun.b, .11, 16) }
     // The barrel smokes for a while after a burst.
     noisy = Math.max(0, noisy - dt * .5); if (flash === 0) noisy = Math.min(1, noisy + (style.heat ?? (gun.id === 4 || gun.id === 11 || gun.id === 17 || gun.id === 20 ? .06 : .3))); spin += dt; if (noisy > .25 && flash > .2 && spin > .07) { spin = 0; burst(8, mx, my, mz, 0, .4, 0, .02, .4) }
-    // A short flash still gets its first frame on a 30 Hz display.
-    // Fade the bright core behind an aimed optic so the dot remains legible.
-    if (!style.shell) flash += dt
-    star.visible = !calm() && flash < style.life; if (star.visible) { const w = style.size * (.75 + Math.random() * .35) * (view.body ? 1.3 : 1) * (1 - .45 * state.me.aim) * .5; star.position.copy(muzzle); star.quaternion.copy(camera.quaternion); star.scale.setScalar(w); star.material.uniforms.hue.value.copy(glow.setRGB(...style.hue)); star.material.uniforms.k.value = (1 - flash / style.life * .6) * (style.shell ? (style === guns[22] ? .29 : .71) * (1 - .57 * state.me.aim) : 1) }
-    if (style.shell) flash += dt
-    gear.step({ dt, state, me, muzzle, lineHook: f.lineHook, clock, look, camera, view }); noise.step(f); f.impact?.step(f.real, f.slow, calm(), ring)
+    // Even at 30 Hz a short flash gets its first frame. The optic
+    // and the character occlude it like the plume and the tracer.
+    const modern = !!style.shell
+    if (!modern) flash += dt
+    star.material.depthTest = modern
+    star.visible = !calm() && (!modern || !contact) && flash < style.life
+    if (star.visible) {
+      const w = style.size * (.75 + Math.random() * .35) * (view.body ? 1.3 : 1) * (1 - .45 * state.me.aim) * .5
+      const core = modern ? (style === guns[22] ? .29 : .71) * (1 - .57 * state.me.aim) : 1
+      star.position.copy(muzzle)
+      star.quaternion.copy(camera.quaternion)
+      star.scale.setScalar(w)
+      star.material.uniforms.hue.value.copy(glow.setRGB(...style.hue))
+      star.material.uniforms.k.value = (1 - flash / style.life * .6) * core
+    }
+    if (modern) flash += dt
+    gear.step({ dt, state, me, muzzle, lineHook: f.lineHook, clock, look, camera, view }); f.impact?.step(f.real, f.slow, calm(), ring)
   } }
 }

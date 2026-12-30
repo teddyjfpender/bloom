@@ -47,6 +47,11 @@ At one and two thirds, feedback staggers light enemies in the circle.
 
 ![Joss leaves the west landing with the injured crew aboard.](frames/launch.jpg)
 
+From round 20 of **The Long Call**, choose an oath every five waves.
+Each one changes the rules for both sides. Once you have four, renew
+the oldest or trade it for a different one. The log shows the active
+rules. A daily oath stays with you all night.
+
 **Tonight’s tide** has its own classic loadout and survival schedule. A
 daily or short run leaves the player’s chosen run and weapon intact.
 

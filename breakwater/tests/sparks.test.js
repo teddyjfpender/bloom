@@ -19,7 +19,7 @@ test('each modern shot ejects one case from the action and respects comfort mode
   const cases = []
   const run = () => {
     if (!pack.task) for (const r of pack.gore.slice(0, pack.gore_n)) if (r.kind === 6) {
-      cases.push({ x: r.x, z: r.z, nz: r.nz, amount: r.amount })
+      cases.push({ x: r.x, z: r.z, nx: r.nx, ny: r.ny, nz: r.nz, amount: r.amount })
     }
     e.spray(pack.ptr)
   }
@@ -44,7 +44,10 @@ test('each modern shot ejects one case from the action and respects comfort mode
       const dt = 1 / 30, events = i ? [] : shot
       clock += dt
       fx.step({ events, dt, port, muzzle, state, me, clock, look: { yaw: 0, pitch: 0 }, view: {} })
-      if (!i) assert.equal(star.visible, !calm, label)
+      if (!i) {
+        assert.equal(star.visible, !calm, label)
+        assert.ok(star.material.depthTest, label + ' flash must sit behind the sight')
+      }
       if (calm) assert.equal(fx.gear.lines.visible, false, label)
       gore.step({ dt, state, events, gore: [], camera, calm })
     }
@@ -57,4 +60,32 @@ test('each modern shot ejects one case from the action and respects comfort mode
     if (!calm && id === 22) assert.ok(lamps[0] < 5, label)
     assert.equal(star.visible, false, label)
   }
+
+  // The barrel tip can pass the camera's hit on a wall. Keep the
+  // extraction stroke, but don't send light or a line back at the eye.
+  calm = false
+  lamps.length = cases.length = 0
+  state.arms[0] = { id: 23, mag: 2, mods: 0 }
+  const blocked = [{ tag: 1, kind: 23, a: 0, nx: 0, ny: 1.55, nz: -.31 }]
+  const line = []
+  fx.gear.line = (...args) => line.push(args)
+  const dt = 1 / 120
+  for (let i = 0; i < 6; i++) {
+    const events = i ? [] : blocked
+    // Roll the port after release but before the case comes free.
+    if (i === 1) {
+      port.axes = new T.Matrix3().set(-1,0,0, 0,-1,0, 0,0,1)
+      port.x += .12
+      me.vy = -.5
+    }
+    clock += dt
+    fx.step({ events, dt, port, muzzle, state, me, clock, look: { yaw: 0, pitch: 0 }, view: {} })
+    assert.equal(star.visible, false)
+    gore.step({ dt, state, events, gore: [], camera, calm })
+  }
+  assert.equal(lamps.length, 0)
+  assert.equal(line.length, 0)
+  assert.equal(cases.length, 1)
+  assert.ok(Math.abs(cases[0].x - port.x) < .00001)
+  assert.ok(cases[0].nx < -1.4 && cases[0].ny < -2.1 && cases[0].nz < 0)
 })

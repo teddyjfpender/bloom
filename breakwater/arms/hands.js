@@ -72,16 +72,44 @@ function distance(list, open, boards, x, y, z, dx, dy, dz) {
   }
   return Math.max(.001, best) // zero means no measurement to the pose solver
 }
-export function probeClearance(parts, me, world, yaw, pitch) {
+// A Hand drops its head well in front of its root during a lunge.
+// Judge that reach in camera space. Keep this separate from hard
+// barriers so a close target never triggers the sideways wall fold.
+function closeTarget(me, foes, c, s, slope, until = 2.55) {
+  let best = 0
+  for (let i = 0; i < foes.length; i++) {
+    const foe = foes[i]
+    if (!foe.on || !foe.state || foe.state === 8 || foe.hp <= 0) continue
+    const x = foe.x - me.x, z = foe.z - me.z
+    const front = -x * s - z * c
+    if (front < .13 || front > until) continue
+    const side = Math.abs(x * c - z * s - .07)
+    if (side > .63) continue
+    const target = foe.y + (foe.state === 6 ? .4 : 1.42)
+    const high = Math.abs(me.y + me.eye - me.dip + slope * front - target)
+    best = Math.max(best, Math.min(1, (2.55 - front) / 1.06, (.63 - side) / .36, (.95 - high) / .42))
+    if (best === 1) break
+  }
+  return best
+}
+export function probeClearance(parts, me, world, yaw, pitch, foes) {
   const x = me.x, z = me.z, list = cells.get(cell(x) + 64 * cell(z))
+  const c = Math.cos(yaw), s = Math.sin(yaw)
+  const tilt = Math.max(-1.54, Math.min(1.54, pitch))
   parts[106] = reach
-  if (!list) { parts[100] = parts[101] = reach; return }
+  if (!list) {
+    parts[100] = parts[101] = reach
+    parts[158] = foes ? closeTarget(me, foes, c, s, Math.tan(tilt)) : 0
+    return
+  }
   const open = world.open & ~world.shut, boards = world.boards
-  const c = Math.cos(yaw), s = Math.sin(yaw), tilt = Math.max(-1.54, Math.min(1.54, pitch))
   const f = Math.cos(tilt), dx = -s * f, dy = Math.sin(tilt), dz = -c * f
   const hip = 1 - me.aim, side = .13 * hip, y = me.y + me.eye - me.dip - .06 - .13 * hip
   parts[100] = distance(list, open, boards, x + c * side, y, z - s * side, dx, dy, dz)
   parts[101] = distance(list, open, boards, x - c * .04, y - .07, z + s * .04, dx, dy, dz)
+  // A target beyond a closed door must not move the stock.
+  const barrier = Math.max(parts[100], parts[101])
+  parts[158] = foes ? closeTarget(me, foes, c, s, dy / f, barrier < reach - .001 ? barrier * f : 2.55) : 0
   // One short look ahead of the leading hand while strafing. This
   // anticipates an edge without changing either measured clearance.
   const lateral = me.vx * c - me.vz * s
@@ -127,6 +155,10 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
       await new Promise(ok => setTimeout(ok, 12))
     }
   })
+  // The flash and the departing case need the actual receiver axes,
+  // including camera pitch, cant, recoil and the over-shoulder view.
+  // Keep a shared rotation on these two live attachment points.
+  const local = new T.Matrix3(), axes = new T.Matrix3()
   const lineHook = new T.Vector3()
   const reveal = m => { m.visible = true; visible.push(m) }
   const show = (id, refit) => { const o = sets.get(id + ':' + (refit ? 1 : 0)) ?? sets.get(id + ':0'); if (o) for (const m of o.all) reveal(m); return o }
@@ -179,7 +211,7 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
       line.on = cable.on
       if (line.on) { line.kind = cable.kind; line.state = cable.state; line.tension = cable.tension }
       pack.dt = dt; pack.third = view.body ? 1 : 0; pack.water = water
-      probeClearance(pack.parts, me, state.world, look.yaw + me.kick_x, m.pitch)
+      probeClearance(pack.parts, me, state.world, look.yaw + me.kick_x, m.pitch, !view.body && gun.id >= 21 && gun.id <= 26 ? state.foes : null)
       const k = Math.max(dt, .004), e = pack.eye; e[0] = Math.atan2(Math.sin(look.yaw - yaw), Math.cos(look.yaw - yaw)) / k; e[1] = (look.pitch - pitch) / k; e[2] = since; e[3] = snapped; e[4] = thrown; e[5] = clock; yaw = look.yaw; pitch = look.pitch; run(); raw.set(pack.bones.subarray ? pack.bones.subarray(0, 960) : pack.bones); joints.needsUpdate = true
       about.step({ me, state, dt, clock }); for (const o of visible) o.visible = false
       handContacts(raw, room.contacts.value)
@@ -209,6 +241,12 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
       near.updateMatrixWorld(true)
       muzzle.fromArray(pack.muzzle).applyMatrix4(near.matrixWorld)
       port.fromArray(pack.muzzle, 3).applyMatrix4(near.matrixWorld)
+      if (id >= 21 && id <= 26) {
+        const j = 56 * 12
+        local.set(raw[j], raw[j+1], raw[j+2], raw[j+4], raw[j+5], raw[j+6], raw[j+8], raw[j+9], raw[j+10])
+        axes.setFromMatrix4(near.matrixWorld).multiply(local)
+        muzzle.axes = port.axes = axes
+      } else muzzle.axes = port.axes = null
       for (let i = 0; i < pack.parts[60]; i++) ports[i].fromArray(pack.parts, 42 + i * 3).applyMatrix4(near.matrixWorld)
     }
   }

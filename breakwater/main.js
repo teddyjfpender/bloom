@@ -4,6 +4,7 @@
 import * as T from 'three'
 import { held, load, rooms, sizeOf } from './abi.js'
 import { zoomFor } from './data/guns.js'
+import { oaths } from './data/shop.js'
 import { packDeck } from './data/deck.js'
 import { createLens } from './view/lens.js'
 import { createEye } from './view/eye.js'
@@ -73,7 +74,14 @@ function choose() {
     document.exitPointerLock?.()
     return
   }
-  const answers = night.answers(state); menu.show(answers ? 'oath' : 'ending', answers ? { title: 'Swear to one', line: 'It binds you and them alike.', answers } : { title: 'The light is burning', line: 'They have lain down where they stood. What now?' }); document.exitPointerLock?.() }
+  const answers = night.answers(state)
+  const renew = (state.world.spare[2] >>> 24) - 1
+  if (answers) {
+    const line = renew >= 0 ? 'Renew '+oaths[renew].name+' or replace it. Your other three oaths still hold.' : 'It binds you and them alike.'
+    menu.show('oath', { title: renew >= 0 ? 'Your oldest oath' : 'Swear to one', line, answers, renew })
+  } else menu.show('ending', { title: 'The light is burning', line: 'They have lain down where they stood. What now?' })
+  document.exitPointerLock?.()
+}
 
 // The scene is drawn at a share of the screen's own points and rebuilt over several frames.
 const ratio = () => Math.min(2, devicePixelRatio || 1), share = () => Number(ask.get('share')) || (ratio() > 1.4 ? .62 : .85) * speed.share

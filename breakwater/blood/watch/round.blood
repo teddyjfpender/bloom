@@ -403,14 +403,16 @@ priv fn round_clear(mut w: Watch) {
         if a.reserve < g.reserve { w.s.arms[k].reserve = std.num.min<u32>(g.reserve,more) }
     }
 }
-/// Three oaths of six that have not been sworn.
+/// The fourth oath fills the log. From then on the oldest can be
+/// renewed or replaced. A daily oath stays in force for the whole watch.
 priv fn oath_ask(mut w: Watch) {
     let got = 0u32
-    let answers = 0u32
+    let old = if w.deck.doors[11]&63 != 0 { (w.shop.terms>>16)&255 } else { w.shop.terms>>24 }
+    let answers = old<<24
     let start = (roll(mut w)*6.0).to_u32()
     for n in 0..6u32 {
         let o = (start+n)%6
-        if got >= 3 || sworn(w,o) { continue }
+        if got >= 3 || (sworn(w,o) && old != o+1) { continue }
         answers = answers|(o<<(got*8))
         got += 1
     }

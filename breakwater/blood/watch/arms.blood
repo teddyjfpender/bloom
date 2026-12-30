@@ -388,6 +388,19 @@ priv fn arms_fire(mut w: Watch) {
         e.nx = from.x+d.x*end
         e.ny = from.y+d.y*end
         e.nz = from.z+d.z*end
+        // At contact distance the nominal muzzle can lie beyond the
+        // impact. Keep the report on this side of the surface. This
+        // changes only the event origin, never the ballistic ray.
+        if arm.id >= KESTREL && arm.id <= BARRAGE && end < 0.85 {
+            let reach = std.f32.max(0.0,end-0.085)
+            let far_tip = (muzzle.x-from.x)*d.x+(muzzle.y-from.y)*d.y+(muzzle.z-from.z)*d.z
+            if far_tip > reach {
+                let portion = reach/std.f32.max(0.001,far_tip)
+                e.x = mix(from.x,muzzle.x,portion)
+                e.y = mix(from.y,muzzle.y,portion)
+                e.z = mix(from.z,muzzle.z,portion)
+            }
+        }
         e.a = p.to_f32()
         e.b = what.to_f32()
         emit(mut w,e)

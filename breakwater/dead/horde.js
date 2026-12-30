@@ -58,7 +58,7 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
   const stub = () => { const g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(9).fill(-90), 3)); g.setAttribute('normal', new T.BufferAttribute(new Int8Array(12), 4, true)); g.setAttribute('wear', new T.BufferAttribute(new Uint8Array(6), 2, true)); g.setAttribute('made', new T.BufferAttribute(new Uint8Array(12), 4)); g.setIndex([0, 1, 2]); return g }
   const kinds = names.map(name => groups[name].map(({ on, pieces }) => ({ on, pieces, levels: Array.from({ length: 4 }, (_, level) => {
     const g = stub(), pick = new T.InstancedBufferAttribute(new Float32Array(ROWS * 2), 2); pick.setUsage(T.DynamicDrawUsage); g.setAttribute('pick', pick); g.instanceCount = 0
-    const mesh = new T.Mesh(g, m), part = { mesh, pick, n: 0 }; mesh.name = name + (on ?? '') + level; mesh.customDepthMaterial = d; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.raycast = () => {}; mesh.visible = false
+    const mesh = new T.Mesh(g, m), part = { mesh, pick, n: 0 }; mesh.userData.body = on === null; mesh.name = name + (on ?? '') + level; mesh.customDepthMaterial = d; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.raycast = () => {}; mesh.visible = false
     // The last is only for shadows: the camera is told there are none of it.
     if (level === 3) { mesh.castShadow = true; mesh.onBeforeShadow = () => { g.instanceCount = part.n }; mesh.onBeforeRender = () => { g.instanceCount = 0 } } root.add(mesh); return part
   }) })))
@@ -130,7 +130,7 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
   }
   let sun = null; scene.traverse(o => { if (o.isDirectionalLight) sun ??= o }); 
   const horde = {
-    marks: pack.marks, mesh: root, ready, tackle,
+    marks: pack.marks, poses: rows, mesh: root, ready, tackle,
     reset() {
       // The private state following DeadPack owns the fallen bodies. Clear
       // it too so a restarted night cannot inherit a corpse or its wounds.
