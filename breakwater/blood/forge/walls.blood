@@ -112,8 +112,8 @@ priv fn pl_wall_timber(l: u32, p: V3, w: f32, h: f32, seed: f32) -> f32 {
         2 => {
             let q = v3(u+0.004*std.f32.sin(p.y*3.0+i),p.y,p.z+0.075+0.016*(k-0.5)+0.012*std.f32.sin(p.y*1.1+i*2.0))
             let short_ = if k > 0.86 { 0.16+0.5*(k-0.86) } else { 0.0 }
-            let plank = sdf_round_box(v3(q.x,q.y-0.5*(h+short_-0.3),q.z),v3(0.5*gap-0.006-0.004*k,0.5*(h-short_+0.3),0.019),0.004)
-            let back = sdf_round_box(v3(u,p.y-0.5*(h-0.3),p.z+0.29),v3(0.5*gap-0.003,0.5*(h+0.3),0.014),0.003)
+            let plank = sdf_round_box(v3(q.x,q.y-0.5*(h+short_-0.3),q.z),v3(0.5*gap-0.006-0.004*k,0.5*(h-short_+0.3),0.028),0.004)
+            let back = sdf_round_box(v3(u,p.y-0.5*(h-0.3),p.z+0.29),v3(0.5*gap+0.004,0.5*(h+0.3),0.026),0.003)
             let post = join(pl_box(v3(ab(p.x)-0.5*w,p.y,p.z),v3(-0.085,-0.5,-0.24),v3(0.085,h,0.045),0.012),pl_box(p,v3(-0.06,-0.5,-0.24),v3(0.06,h,-0.02),0.012))
             let rail = join(pl_box(v3(0.0,p.y-0.16,p.z),v3(-1.0,-0.10,-0.10),v3(1.0,0.10,0.03),0.012),join(pl_box(v3(0.0,p.y-0.52*h,p.z),v3(-1.0,-0.075,-0.10),v3(1.0,0.075,0.02),0.012),pl_box(v3(0.0,p.y-h+0.10,p.z),v3(-1.0,-0.11,-0.24),v3(1.0,0.11,0.05),0.012)))
             let brace = pl_strut(v3(ab(p.x),p.y,p.z+0.03),0.5*w-0.05,0.52*h-0.75,0.10,0.52*h-0.08,0.050,0.030)
@@ -262,13 +262,13 @@ priv fn pl_roof(l: u32, p: V3, long: f32, kind: f32) -> f32 {
             let lap = 0.022*(1.0-(p.z/1.55-std.f32.floor(p.z/1.55)))
             let bow = if kind > 0.5 && kind < 1.5 { 0.10*clamp01((p.x-0.15)*2.0)*clamp01((p.z-0.55*long)*1.4) } else { 0.0 }
             let rib = 0.028*std.f32.cos(p.x*std.f32.TAU/0.20)
-            let sheet = 0.72*(ab(p.y-0.035-lap-bow-rib)-0.013)
+            let sheet = 0.72*(ab(p.y-0.035-lap-bow-rib)-0.030)
             let hole = if kind > 1.5 { sdf_max(ab(p.x+0.30)-0.42,ab(p.z-0.62*long)-0.72)+0.22*pl_lump(p.mul(3.0)) } else { NONE }
             both(carve(sheet,hole,0.01),end-0.05,0.004)
         }
         2 => {
             let rafter = pl_box(v3(ab(p.x)-0.5,p.y,p.z),v3(-0.045,-0.20,0.0),v3(0.045,-0.055,long),0.008)
-            let batten = both(sdf_max(ab(pl_row(p.z-0.2,0.775))-0.035,ab(p.y+0.028)-0.026),end,0.004)
+            let batten = both(sdf_max(ab(pl_row(p.z-0.2,0.775))-0.035,ab(p.y+0.04)-0.026),end,0.004)
             pl_worn(join(rafter,batten),p.mul(4.0),0.008)
         }
         _ => NONE

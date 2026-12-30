@@ -42,7 +42,7 @@ pub struct LegsMind {
     from_x: f32, from_y: f32, from_z: f32, to_x: f32
     to_y: f32, to_z: f32, leap: f32, slide_x: f32
     slide_z: f32, puff: f32, tired: u32, walked: f32
-    crouch: u32, quiet: f32, kick_vx: f32, kick_vy: f32
+    crouch: u32, quiet: f32, mercy: f32, kick_vx: f32, kick_vy: f32
     push_x: f32, push_z: f32
 }
 
@@ -102,6 +102,11 @@ pub fn said(tag: u32, who: u32, kind: u32, value: f32, x: f32, y: f32, z: f32) -
 pub fn hurt_me(mut w: Watch, amount: f32, from: V3, kind: u32) {
     if w.s.world.over > 0 || w.s.me.hp <= 0.0 { return }
     if arms_guard(mut w,from,kind) { return }
+    // One blow at a time: whoever swings in the same half second only brushes past.
+    if kind == 0 {
+        if w.legs.mercy > 0.0 { return }
+        w.legs.mercy = 0.6
+    }
     w.s.me.hp = w.s.me.hp-amount
     w.s.me.hurt = 1.0
     w.legs.quiet = 0.0
@@ -229,7 +234,8 @@ priv fn body_move(mut w: Watch) {
     // Mending: four seconds without a scratch, then quickly.
     w.legs.quiet += DT
     w.s.me.hurt = std.f32.max(0.0,w.s.me.hurt-DT*1.6)
-    if w.legs.quiet > 4.0 && w.s.me.down <= 0.0 { w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+45.0*DT) }
+    w.legs.mercy = std.f32.max(0.0,w.legs.mercy-DT)
+    if w.legs.quiet > 3.2 && w.s.me.down <= 0.0 { w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+45.0*DT) }
     // The view's kick is a stiff spring: up at once, home in a third of a second.
     w.legs.kick_vx += (-190.0*w.s.me.kick_x-23.0*w.legs.kick_vx)*DT
     w.legs.kick_vy += (-190.0*w.s.me.kick_y-23.0*w.legs.kick_vy)*DT
@@ -312,6 +318,8 @@ priv fn body_move(mut w: Watch) {
     if w.s.me.aim > 0.0 { pace = mix(pace,2.9,w.s.me.aim) }
     if w.legs.crouch > 0 { pace = 2.2 }
     if w.s.me.down > 0.0 { pace = 1.0 }
+    // Held or netted: the dead say for how long.
+    if w.dead.snare > 0.0 { pace = pace*0.16 }
     pace = pace*drag*push
     let tx = wx/std.f32.max(0.001,push)*pace
     let tz = wz/std.f32.max(0.001,push)*pace

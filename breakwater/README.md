@@ -1,10 +1,5 @@
 # Breakwater: how to work on it
 
-**Preview, 30 December 2026.** The first art, bodies, rules and machines joined early so
-that it can be played. The table of stand-ins below is older than that. Guns and hands
-are still blocks, there is no baked light (`light.bin`; a plain fill in
-`place/light.js` stands in), and little of the sound, story and shop shows yet.
-
 The game at `/breakwater`, opened by the WWII card in the lobby. [DESIGN.md](DESIGN.md)
 says what it should become and who owns which file; this says what is here now.
 What is here is the core: true rules, a grey-box island, and a stand-in at every

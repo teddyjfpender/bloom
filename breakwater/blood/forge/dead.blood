@@ -190,16 +190,21 @@ priv fn foe_cap(l: u32, p: V3, kind: f32) -> f32 {
             0.72*carve(both(shell,0.022-r.y,0.004),egg(h,v3(0.050,0.110,-0.050),v3(0.022,0.030,0.030))-0.004*std.f32.sin(h.x*150.0),0.004)
         }
         1 => {
-            // A brim to throw the water off, longest behind, bent by the sea.
+            // Soft oilskin: a crown of sewn gores gone limp and fallen over, the front
+            // turned up, and behind a long tail of brim that hangs down the neck.
             if l != 0 { return NONE }
+            let c = v3(h.x-0.022*clamp01((h.y-0.07)*9.0),h.y,h.z)
             let d = hyp(h.x,h.z+0.018)
-            let crown = both(egg(m,v3(0.0,0.046,-0.018),v3(0.090,0.092,0.108)),0.030-h.y,0.004)
-            let out = 0.140+0.055*clamp01(-std.f32.cos(a))-0.010*std.f32.sin(a*3.0+1.0)
-            let sag = h.y-0.034+0.45*(d-0.09)*(1.0+0.5*clamp01(-std.f32.cos(a)))-0.010*std.f32.sin(a*2.0+0.7)
-            let brim = both(both(ab(sag)-0.0050,d-out,0.004),0.080-d,0.004)
-            let band = both(ab(egg(m,v3(0.0,0.046,-0.018),v3(0.092,0.094,0.110)))-0.0040,ab(h.y-0.046)-0.006,0.003)
-            let seam = 0.0018*clamp01(1.0-ab(m.x)/0.004)
-            0.70*carve(join(meld(crown,brim,0.012),band)-seam,egg(m,v3(0.0,0.030,-0.018),v3(0.080,0.090,0.098)),0.004)
+            let back = clamp01(-0.15-1.15*std.f32.cos(a))
+            let front = clamp01(std.f32.cos(a)*1.6-0.35)
+            let pucker = 0.0045*ab(std.f32.sin(a*3.0))+0.0030*std.f32.sin(a*7.0+h.y*60.0)+0.0025*std.f32.sin(h.y*120.0+h.x*30.0)
+            let crown = both(meld(egg(c,v3(0.0,0.052,-0.020),v3(0.092,0.080,0.110)),egg(c,v3(0.006,0.104,-0.026),v3(0.060,0.040,0.072)),0.035)-pucker,0.028-h.y,0.004)
+            let out = 0.128+0.105*back-0.012*front+0.010*std.f32.sin(a*5.0+1.0)
+            let sag = h.y-0.034+(d-0.088)*(0.55+1.35*back)-(d-0.088)*1.75*front-0.013*std.f32.sin(a*4.0+0.7)*clamp01((d-0.09)*22.0)
+            let brim = both(both(ab(sag)-0.0058,d-out,0.004),0.076-d,0.004)
+            let flap = both(both(ab(egg(m,v3(0.0,0.005,-0.014),v3(0.094,0.140,0.100)))-0.0055,ab(h.z+0.010)-0.026+0.30*clamp01(-h.y-0.03),0.004),both(h.y-0.03,-0.095-h.y,0.004),0.004)
+            let seam = 0.0022*clamp01(1.0-ab(m.x)/0.004)
+            0.62*carve(join(meld(crown,brim,0.010),flap)-seam,egg(c,v3(0.0,0.034,-0.018),v3(0.082,0.084,0.099)),0.004)
         }
         2 => {
             if l != 7 { return NONE }
@@ -1051,10 +1056,10 @@ priv fn foe_buoy(l: u32, p: V3, part: f32) -> f32 {
                     for i in 1..7u32 {
                         let k = i.to_f32()
                         let n = v3(0.035*std.f32.sin(k*1.9),-0.14-0.105*k,0.02+0.035*std.f32.cos(k*1.4))
-                        d = join(d,foe_taper(p,last,n,0.026-0.002*k,0.024-0.002*k))
+                        d = join(d,foe_taper(p,last,n,0.028-0.0008*k,0.0272-0.0008*k))
                         last = n
                     }
-                    0.7*(d-0.004*std.f32.sin(p.y*85.0+p.x*40.0))
+                    0.7*(d-0.003*std.f32.sin(p.y*85.0+p.x*40.0))
                 }
                 _ => NONE
             }

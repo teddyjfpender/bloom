@@ -26,6 +26,8 @@ export const rooms = (() => {
     if (f?.roof) { const x0 = up(f.box[0]), x1 = Math.max(x0, down(f.box[2])), z0 = up(f.box[1]), z1 = Math.max(z0, down(f.box[3])); a.set([x0, x1, z0, z1], k); let top = 0; while (top < ny - 1 && heightOf(top + 1) < Math.max(f.h0, f.h1) + f.roof + (f.roof > 4.9 ? 1.6 : 0)) top++; b[k] = Math.max(f.h0, f.h1) + f.roof + (f.roof > 4.9 ? 2.6 : .2); b[k + 1] = 0; b[k + 3] = top } }
   const make = d => { const t = new T.DataTexture(d, plan.nx, plan.nz, T.RGBAFormat, T.FloatType); t.needsUpdate = true; return t }; return { spans: make(a), roofs: make(b), raw: b }
 })()
+// Height of the roof over a point, or 0 under the open sky.
+export const roofOver = (x, z) => { const i = Math.floor((x - plan.x) / plan.step), j = Math.floor((z - plan.z) / plan.step); return i < 0 || j < 0 || i >= plan.nx || j >= plan.nz ? 0 : rooms.raw[(j * plan.nx + i) * 4] }
 // Read by every material. hallOn is 0 until light.bin has come.
 const flat = v => { const t = new T.DataTexture(new Uint8Array(4).fill(v), 1, 1); t.needsUpdate = true; return t }
 export const hall = {

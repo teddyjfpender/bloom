@@ -702,7 +702,7 @@ priv fn lamp_hand(mut w: Watch, slot: u32, press: bool, hold: bool, quick: f32) 
         gas_line(mut w,from,v3(from.x+dir.x*far*0.8,from.y+dir.y*far*0.8,from.z+dir.z*far*0.8))
         if first != NONE {
             let f = w.s.foes[first]
-            let hurt = 12.0*force*mix(1.0,1.8,aim)*(if f.kind == 6 { 4.0f32 } else { 1.0 })
+            let hurt = 20.0*force*mix(1.0,1.8,aim)*(if f.kind == 6 { 4.0f32 } else { 1.0 })
             // High Noon: it breaks on the first of them and goes on to five more.
             if arm.refit > 0 {
                 let near = [0u32; 32]

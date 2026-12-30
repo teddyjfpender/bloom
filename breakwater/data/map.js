@@ -35,7 +35,7 @@ export const map = {
   { id: 'boatWinch', box: [-7.5, 11.5, -4.5, 13.5], h: 1.2 },
   { id: 'stores', box: [4.5, 10.5, 6.5, 13.5], h: 2.4 },
   { id: 'seaplaneWing', box: [-7, 2.8, -4, 4.3], h: 1.0 },
-  { id: 'cradleBoat', box: [-25, 5, -19, 11], h: 2.6, note: 'lifeboat on its cradle' },
+  { id: 'cradleBoat', box: [-24, 4.8, -20, 11.2], h: 2.6, note: 'lifeboat on its cradle' },
   { id: 'longTable', box: [-26, -15.5, -18, -12.5], h: 0.9 },
   { id: 'stove', box: [-30, -20, -27.5, -17.5], h: 2.2 },
   { id: 'turbineWest', box: [-5, -17.5, -2, -10.5], h: 2.6 },

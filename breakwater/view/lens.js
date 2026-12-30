@@ -8,6 +8,7 @@
 // moves with the camera and not with the world.
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { FIRES, hall, reach } from '../place/glow.js'
 
 const vertexShader = 'varying vec2 at; void main(){ at=uv; gl_Position=vec4(position.xy,0.,1.); }'
 const view = `varying vec2 at; uniform sampler2D depth; uniform mat4 unproject; uniform vec2 size;
@@ -29,14 +30,27 @@ const gather = view + dither + `uniform float veil; uniform vec3 burst,keyDir; u
       shade=clamp(1.-sum*.24,0.,1.); shade*=shade;
       if(veil>0.&&-o.z<16.&&dot(n,keyDir)>.05){ vec3 p=o+n*(.004-.002*o.z); for(int i=0;i<7;i++){ vec3 q=p+keyDir*(.045*(float(i)+grain+.2)); vec4 c=project*vec4(q,1.); vec2 e=c.xy/c.w*.5+.5; float z=past(e).z-q.z; if(z>.012&&z<.22) touch=min(touch,.12*float(i)); } } }
     gl_FragColor=vec4(shade,shaft,touch,1.); }`
-// The scene with its shade laid in and the air between: thicker low down and far
-// off, brighter towards whatever lights the sky.
-const settle = view + `uniform sampler2D colour,hints; uniform vec3 fog,glare,dir,eye; uniform mat3 turn; uniform float haze;
-  void main(){ vec4 c=texture2D(colour,at); vec3 o=seen(at); vec2 px=1./size; vec3 sum=vec3(0.); float total=0.;
-    for(int y=-1;y<2;y++) for(int x=-1;x<2;x++){ vec2 p=at+vec2(x,y)*px*2.2; float z=seen(p).z,w=1./(1.+abs(z-o.z)*12./max(1.,-o.z*.2)); sum+=texture2D(hints,p).rgb*w; total+=w; } sum/=total;
-    vec3 col=min(c.rgb,vec3(24.)); float bright=dot(col,vec3(.3,.6,.1)); col*=mix(sum.r*mix(.45,1.,sum.b),1.,smoothstep(.8,2.5,bright));
-    vec3 ray=turn*o; float far=length(ray); if(far<300.){ vec3 v=ray/far; float k=.12,rise=v.y*far*k,lay=abs(rise)<.01?1.:(1.-exp(-rise))/rise,thick=haze*far*(exp(-max(eye.y+1.,0.)*k)*lay*.7+.3),s=max(dot(v,dir),0.); col=mix(fog*(1.+.5*s)+glare*pow(s,10.),col,exp(-thick)); }
-    gl_FragColor=vec4(col*5./max(5.,max(col.r,max(col.g,col.b))),1.); }`
+// The air, lit by the lamps in it and by the harbour lamp's long shaft: nine
+// steps along each ray, noisy, blurred when used.
+const mist = view + dither + reach + `uniform vec3 eye; uniform mat3 turn; uniform vec4 beamAt,beamWay; uniform float thick;
+  void main(){ vec3 ray=turn*seen(at); float far=min(length(ray),46.); vec3 v=normalize(ray),sum=vec3(0.); float g=grit(gl_FragCoord.xy),near=min(far,24.),stepped=near/8.,t=stepped*g;
+    if(hallOn>.5) for(int i=0;i<8;i++,t+=stepped){ vec3 p=eye+v*t; Air a=airAt(p); vec3 lit=a.mean*mix(.16,.05,clamp(a.open*1.4,0.,1.)); for(int f=0;f<${FIRES};f++) lit+=fireHue[f]*(min(fireFade(length(fireAt[f].xyz-p),fireAt[f].w),.28)*a.seen[f]*.20);
+      vec3 w=p*.5+vec3(now*.35,-now*.03,now*.16); float drift=.6+.4*sin(w.x+1.7*sin(w.z*.9))*sin(w.z*1.3+w.y+sin(w.x*.7)); sum+=lit*(drift*stepped*smoothstep(1.2,7.,t)*thick); }
+    if(beamAt.w>.01){ // Where the ray runs inside the lamp's cone.
+      float s2=far/14.,u=s2*g; for(int i=0;i<14;i++,u+=s2){ vec3 p=eye+v*u,d=p-beamAt.xyz; float l=length(d),c=dot(d/l,beamWay.xyz); if(c<beamWay.w) continue; vec4 lid=roofAt(p.xz); if(p.y<lid.x) continue; float edge=smoothstep(beamWay.w,1.-(1.-beamWay.w)*.45,c); sum+=vec3(1.,.80,.50)*(beamAt.w*edge*s2*thick*(1.+.9*storm)*1.7/(6.+l*l*.13)); } }
+    sum*=.030; gl_FragColor=vec4(sum/(1.+1.4*max(sum.r,max(sum.g,sum.b))),1.); }`
+// The scene with its shade laid in, what stands on wet ground shown in it, and
+// the air between: thicker low down and far off, brighter towards the sky's light.
+const settle = view + dither + `uniform sampler2D colour,hints,airlight; uniform vec3 fog,glare,dir,eye; uniform mat3 turn; uniform mat4 project; uniform float haze,shelter;
+  void main(){ vec4 c=texture2D(colour,at); vec3 o=seen(at),air_=vec3(0.); vec2 px=1./size; vec3 sum=vec3(0.); float total=0.;
+    for(int y=-1;y<2;y++) for(int x=-1;x<2;x++){ vec2 p=at+vec2(x,y)*px*2.2; float z=seen(p).z,w=1./(1.+abs(z-o.z)*12./max(1.,-o.z*.2)); sum+=texture2D(hints,p).rgb*w; air_+=texture2D(airlight,at+vec2(x,y)*px*4.).rgb*w; total+=w; } sum/=total; air_/=total;
+    vec3 col=min(c.rgb,vec3(24.)); float bright=dot(col,vec3(.3,.6,.1)),held=step(.1,texture2D(depth,at).r); vec3 up=vec3(0.,1.,0.)*turn; float wet=clamp(1.-c.a,0.,1.)*held;
+    if(wet>.10&&-o.z<70.){ vec3 to=normalize(o),w=turn*o+eye; up=normalize(up+(vec3(sin(w.x*9.+sin(w.z*5.)),0.,sin(w.z*8.+sin(w.x*6.)))*turn)*.014); vec3 r=reflect(to,up); float face=max(dot(-to,up),0.),fres=.03+.97*pow(1.-face,4.5),t=.04,grain=grit(gl_FragCoord.xy); vec3 got=vec3(0.); float hit=0.;
+      for(int i=0;i<20;i++){ float s=.05+t*.24; t+=s*(i==0?grain+.3:1.); vec3 q=o+r*t; if(q.z>-.05) break; vec4 k=project*vec4(q,1.); vec2 e=k.xy/k.w*.5+.5; if(e.x<0.||e.x>1.||e.y<0.||e.y>1.) break; float raw=texture2D(depth,e).r,d=seen(e).z-q.z; if(raw>.1&&d>0.&&d<s*1.5+.12){ vec2 rim=smoothstep(vec2(0.),vec2(.10),e)*smoothstep(vec2(1.),vec2(.90),e); got=min(texture2D(colour,e).rgb,vec3(6.)); hit=rim.x*rim.y; break; } }
+      col=mix(col,got,hit*fres*smoothstep(.10,.62,wet)*.94); }
+    col*=mix(sum.r*mix(.45,1.,sum.b),1.,smoothstep(.8,2.5,bright));
+    vec3 ray=turn*o; float far=length(ray); if(far<390.){ vec3 v=ray/far; float k=.10,rise=v.y*far*k,lay=abs(rise)<.01?1.:(1.-exp(-rise))/rise,open_=max(0.,far-9.*shelter),thick=haze*open_*(exp(-max(eye.y+1.,0.)*k)*lay*.7+.3)*mix(1.,.5,shelter),s=max(dot(v,dir),0.); col=mix(fog*(1.+.5*s)+glare*pow(s,8.),col,exp(-thick)); }
+    col+=air_*held; gl_FragColor=vec4(col*6./max(6.,max(col.r,max(col.g,col.b))),1.); }`
 // Each frame looks through a slightly different corner of every pixel. This lays
 // it over the frames before, moved to where the camera and the bodies are now,
 // and keeps only what the new frame could still agree with, so nothing trails.
@@ -79,12 +93,12 @@ export function inHand(material) {
   material.customProgramCacheKey = () => 'held' + (material.userData.key ?? ''); return material
 }
 export function createLens(renderer, scene, camera) {
-  const half = { type: T.HalfFloatType }, make = (o = {}) => new T.WebGLRenderTarget(1, 1, { ...half, depthBuffer: false, ...o }), target = make({ depthBuffer: true }), hints = make(), settled = make(), history = [make(), make()], plain = { type: T.UnsignedByteType }, print = [make(plain), make(plain)], glows = Array.from({ length: 6 }, () => make())
+  const half = { type: T.HalfFloatType }, make = (o = {}) => new T.WebGLRenderTarget(1, 1, { ...half, depthBuffer: false, ...o }), target = make({ depthBuffer: true }), hints = make(), air = make(), settled = make(), history = [make(), make()], plain = { type: T.UnsignedByteType }, print = [make(plain), make(plain)], glows = Array.from({ length: 6 }, () => make())
   target.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
   // A plan of the floor that says how far each body moved since the last frame.
   const plots = 96, span = 40, chart = new Float32Array(plots * plots * 2), driftMap = new T.DataTexture(chart, plots, plots, T.RGFormat, T.FloatType), was = new Map(); let drawn = []; driftMap.needsUpdate = true
-  const eye = { depth: { value: target.depthTexture }, unproject: { value: new T.Matrix4() }, project: { value: new T.Matrix4() }, size: { value: new T.Vector2() }, veil: { value: 0 }, burst: { value: new T.Vector3() }, keyDir: { value: new T.Vector3(0, 1, 0) }, tick: { value: 0 }, colour: { value: target.texture }, hints: { value: hints.texture }, fog: { value: new T.Color(.05, .07, .08) }, glare: { value: new T.Color() }, dir: { value: new T.Vector3(0, 0, -1) }, haze: { value: .012 }, eye: { value: new T.Vector3() }, turn: { value: new T.Matrix3() } }
-  const quad = (shader, own = eye) => new FullScreenQuad(new T.ShaderMaterial({ uniforms: own, vertexShader, fragmentShader: shader, depthTest: false, depthWrite: false })), first = quad(gather), second = quad(settle)
+  const eye = { depth: { value: target.depthTexture }, unproject: { value: new T.Matrix4() }, project: { value: new T.Matrix4() }, size: { value: new T.Vector2() }, veil: { value: 0 }, burst: { value: new T.Vector3() }, keyDir: { value: new T.Vector3(0, 1, 0) }, tick: { value: 0 }, colour: { value: target.texture }, hints: { value: hints.texture }, fog: { value: new T.Color(.05, .07, .08) }, glare: { value: new T.Color() }, dir: { value: new T.Vector3(0, 0, -1) }, haze: { value: .012 }, shelter: { value: 0 }, airlight: { value: air.texture }, beamAt: { value: new T.Vector4(0, 0, 0, 0) }, beamWay: { value: new T.Vector4(0, 0, 1, .9) }, thick: { value: 1 }, eye: { value: new T.Vector3() }, turn: { value: new T.Matrix3() } }
+  const quad = (shader, own = eye) => new FullScreenQuad(new T.ShaderMaterial({ uniforms: own, vertexShader, fragmentShader: shader, depthTest: false, depthWrite: false })), first = quad(gather), hazy = quad(mist, { ...eye, ...hall }), second = quad(settle)
   const blend = quad(resolve, { ...eye, now: { value: settled.texture }, past: { value: null }, drift: { value: driftMap }, shake: { value: new T.Vector2() }, wide: { value: new T.Vector2() }, toWorld: { value: new T.Matrix4() }, wasSeen: { value: new T.Matrix4() }, steady: { value: new T.Matrix4() }, field: { value: new T.Vector4(0, 0, span, 0) }, keep: { value: 0 } })
   const down = quad(shrink, { from: { value: null }, px: { value: new T.Vector2() }, cut: { value: 0 } }), up = quad(spread, { from: { value: null }, px: { value: new T.Vector2() } }), film = quad(develop, { from: { value: null }, glowing: { value: glows[0].texture }, wide: blend.material.uniforms.wide, glow: { value: .5 }, exposure: { value: 1 }, crisp: { value: .5 }, air: { value: new T.Color() } }), last = quad(grade.fragmentShader, T.UniformsUtils.clone(grade.uniforms))
   up.material.blending = T.CustomBlending; up.material.blendSrc = up.material.blendDst = T.OneFactor; up.material.transparent = true
@@ -106,10 +120,10 @@ export function createLens(renderer, scene, camera) {
     // Build shaders for the target they will be drawn to, off this thread where the browser can.
     compile() { renderer.setRenderTarget(target); try { return renderer.compileAsync(scene, camera) } finally { renderer.setRenderTarget(null) } },
     // The same for the glass's own passes, on a card without normals so that three builds each only once.
-    glaze() { const card = new T.PlaneGeometry(2, 2).deleteAttribute('normal'), cards = new T.Scene(); for (const q of [first, second, blend, down, up, film, last]) cards.add(new T.Mesh(card, q.material)); renderer.setRenderTarget(print[0]); try { return renderer.compileAsync(cards, camera) } finally { renderer.setRenderTarget(null) } },
+    glaze() { const card = new T.PlaneGeometry(2, 2).deleteAttribute('normal'), cards = new T.Scene(); for (const q of [first, hazy, second, blend, down, up, film, last]) cards.add(new T.Mesh(card, q.material)); renderer.setRenderTarget(print[0]); try { return renderer.compileAsync(cards, camera) } finally { renderer.setRenderTarget(null) } },
     // The scene is drawn at one ratio and rebuilt from several frames at another.
     resize(w, h, ratio, inner = ratio) {
-      const x = Math.max(1, Math.round(w * inner)), y = Math.max(1, Math.round(h * inner)), X = Math.max(1, Math.round(w * ratio)), Y = Math.max(1, Math.round(h * ratio)); for (const t of [target, settled]) t.setSize(x, y); hints.setSize(Math.ceil(x / 2), Math.ceil(y / 2)); for (const t of [...history, ...print]) t.setSize(X, Y); glows.forEach((t, i) => t.setSize(Math.max(1, X >> i + 1), Math.max(1, Y >> i + 1)))
+      const x = Math.max(1, Math.round(w * inner)), y = Math.max(1, Math.round(h * inner)), X = Math.max(1, Math.round(w * ratio)), Y = Math.max(1, Math.round(h * ratio)); for (const t of [target, settled]) t.setSize(x, y); for (const t of [hints, air]) t.setSize(Math.ceil(x / 2), Math.ceil(y / 2)); for (const t of [...history, ...print]) t.setSize(X, Y); glows.forEach((t, i) => t.setSize(Math.max(1, X >> i + 1), Math.max(1, Y >> i + 1)))
       eye.size.value.set(x, y); blend.material.uniforms.wide.value.set(X, Y); held = 0; lens.sharper = x / X
     },
     sharper: 1,
@@ -121,7 +135,7 @@ export function createLens(renderer, scene, camera) {
       renderer.info.reset(); renderer.setRenderTarget(target); renderer.render(scene, camera); frame = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
       eye.unproject.value.copy(camera.projectionMatrixInverse); eye.project.value.copy(p); eye.eye.value.copy(camera.position); eye.turn.value.setFromMatrix4(camera.matrixWorld); eye.tick.value = tick % 64; eye.veil.value = keyDir ? 1 : 0
       if (keyDir) eye.keyDir.value.copy(keyDir).transformDirection(camera.matrixWorldInverse); film.material.uniforms.air.value.copy(eye.fog.value)
-      paint(first, hints); paint(second, settled)
+      paint(first, hints); paint(hazy, air); paint(second, settled)
       trace(bodies); u.keep.value = held; u.past.value = history[turnOf].texture; u.wasSeen.value.copy(seenFrom); u.toWorld.value.copy(camera.matrixWorld); turnOf ^= 1; paint(blend, history[turnOf]); held = 1; seenFrom.copy(straight)
       const clear = renderer.autoClear; renderer.autoClear = false; let source = history[turnOf]; glows.forEach((t, i) => { const d = down.material.uniforms; d.from.value = source.texture; d.px.value.set(.5 / source.width, .5 / source.height); d.cut.value = i ? 0 : 1.1; paint(down, t); source = t }); for (let i = glows.length - 1; i > 0; i--) { up.material.uniforms.from.value = glows[i].texture; up.material.uniforms.px.value.set(.5 / glows[i].width, .5 / glows[i].height); paint(up, glows[i - 1]) } renderer.autoClear = clear
       const f = film.material.uniforms; f.from.value = history[turnOf].texture; f.glow.value = glow * .28; f.exposure.value = renderer.toneMappingExposure; f.crisp.value = lens.sharper < .95 ? .85 : .35; paint(film, print[0]); let done = 0

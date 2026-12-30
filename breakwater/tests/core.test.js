@@ -18,8 +18,7 @@ test('a round goes to the middle of the picture, first and third person, within 
 })
 test('what is drawn as the head is what counts as the head', () => {
   const r = start(4); r.run(60 * 14); const f = r.foes().find(f => f.state !== 0) ?? r.foes()[0]; assert.ok(f); for (let i = 0; i < 1200 && (f.state === 0 || Math.hypot(f.x - r.me.x, f.z - r.me.z) > 7); i++) r.tick()
-  let ok = false; for (let i = 0; i < 180 && !ok; i++) { const lean = .1 * f.size, up = 1.2 + i % 6 * .1; r.face(f.x + Math.sin(f.yaw) * lean, f.z + Math.cos(f.yaw) * lean, f.y + up * f.size) // one that reaches for you stoops
-    r.tick(['aim']); ok = r.me.target === 3 } assert.ok(ok, 'the crosshair finds a head'); const hits = r.tick(['aim', 'fire']); assert.ok(hits.some(e => e.tag === 30 && e.kind === 1), 'and the shot counts as one')
+  let ok = false; for (let i = 0; i < 90 && !ok; i++) { const [x, y, z] = r.head(f); r.face(x, z, y); r.tick(['aim']); ok = r.me.target === 3 } assert.ok(ok, 'the crosshair finds a head'); const hits = r.tick(['aim', 'fire']); assert.ok(hits.some(e => e.tag === 30 && e.kind === 1), 'and the shot counts as one')
 })
 test('nobody stands in anybody, in a wall or in the player, with 24 about', () => {
   const r = start(3); r.ask(3, 11); let body = 0, me = 0, wall = 0, most = 0

@@ -288,7 +288,10 @@ priv fn kin_tumble(mut d: KinDoll, dt: f32, p: DeadPack) {
     let up = d.age < d.stand
     let g = v3(0.0,if up { -3.0 } else if d.fate > 2.5 && d.fate < 3.5 { -16.0 } else { -11.5 },0.0)
     // Stone and dead weight: whatever is still moving gives it up in the end.
-    let tire = std.f32.exp(-h*7.0*clamp01((d.age-1.1)/1.6))
+    // Not while the chest is still up, though: nobody dies sitting.
+    let sits = d.solid[2] > 0.5 && d.solid[3] > 0.5 && d.solid[14] > 0.5 && !up && d.age < 6.0
+    let tall = if sits { clamp01((0.5*(d.knot[2].y+d.knot[3].y)-std.f32.max(d.ground[2],d.ground[14])-0.30*d.scale)*5.0/d.scale) } else { 0.0 }
+    let tire = std.f32.exp(-h*7.0*clamp01((d.age-1.1)/1.6)*(1.0-0.9*tall))
     let loose = d.fate > 2.5 && d.fate < 3.5
     let fast = 0.0f32
     // Ankles stay put while it stands. The hidden end of a bone weighs almost
@@ -310,6 +313,26 @@ priv fn kin_tumble(mut d: KinDoll, dt: f32, p: DeadPack) {
             out = out.unit().mul(4.0*h*clamp01(d.age-d.stand-0.3))
             if d.knot[10].y > d.ground[10]+0.13*d.scale { d.vel[10] = d.vel[10].add(out) }
             if d.knot[12].y > d.ground[12]+0.13*d.scale { d.vel[12] = d.vel[12].sub(out) }
+        }
+        // The trunk goes over the way it already leans, its arms no prop to it.
+        if tall > 0.0 && d.age > d.stand+0.10 {
+            let way = d.knot[2].add(d.knot[3]).sub(d.knot[0]).sub(d.knot[1]).mul(0.5)
+            way.y = 0.0
+            // With its legs out in front it cannot fold over them: it goes back or aside.
+            let legs = d.knot[10].add(d.knot[12]).sub(d.knot[0]).sub(d.knot[1]).mul(0.5)
+            legs.y = 0.0
+            let out = legs.length()
+            if out > 0.16*d.scale {
+                let l = legs.mul(1.0/out)
+                let side = v3(l.z,0.0,-l.x).mul(if way.x*l.z-way.z*l.x+0.1*(d.seed-0.5) > 0.0 { 1.0 } else { -1.0 })
+                way = l.mul(-0.7-0.5*d.seed).add(side.mul(1.2-d.seed)).mul(0.3*d.scale)
+            }
+            if way.length() < 0.10*d.scale { way = way.add(v3(std.f32.sin(d.seed*40.0),0.0,std.f32.cos(d.seed*40.0)).mul(0.12*d.scale)) }
+            let go = way.unit().mul(17.0*h*tall)
+            for i in [2u32,3,15,5] { d.vel[i] = d.vel[i].add(go) }
+            for i in [6u32,7,8,9] { d.vel[i] = d.vel[i].add(go.mul(0.9)) }
+            d.vel[14] = d.vel[14].add(go.mul(0.35))
+            for i in [0u32,1] { d.vel[i] = d.vel[i].sub(go.mul(0.30)) }
         }
         // Nor does a skull balance on its neck.
         if !up && d.solid[5] > 0.5 && d.solid[15] > 0.1 && d.knot[5].y > d.knot[15].y+0.10*d.scale {
@@ -384,7 +407,7 @@ priv fn kin_tumble(mut d: KinDoll, dt: f32, p: DeadPack) {
             d.vel[i] = v
         }
     }
-    if fast < 0.30 { d.still += dt } else { d.still = 0.0 }
+    if fast < 0.30 && tall < 0.2 { d.still += dt } else { d.still = 0.0 }
 }
 
 /// Turn a frame until its +Y climbs by y and no more.

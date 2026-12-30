@@ -10,12 +10,12 @@ const keys = { KeyF: 'use', KeyQ: 'belt', Space: 'jump', KeyC: 'slide', ControlL
 const pads = ['jump', 'slide', 'reload', 'swap', 'belt', 'use', 'aim', 'fire', 'log', 'pause', 'run', 'gaff', 'view', 'log', 'torch', 'change', null, 'log']
 const page = { KeyT: 'view', Tab: 'log' }
 export function labels(onPad, id = '') {
-  if (!onPad) return { move: 'W A S D', look: 'Mouse', fire: 'Left click', aim: 'Right click', use: 'F', jump: 'Space', slide: 'C', reload: 'R', swap: '1 / 2', sprint: 'Shift', gaff: 'V', view: 'T', log: 'Tab', pause: 'Esc', belt: 'Q' }
-  const n = buttonNames('auto', id); return { move: 'Left stick', look: 'Right stick', fire: n[7], aim: n[6], use: n[5], jump: n[0], slide: n[1], reload: n[2], swap: n[3], sprint: n[10], gaff: n[11], view: 'D-pad up', log: 'D-pad down', pause: n[9], belt: n[4] }
+  if (!onPad) return { move: 'W A S D', look: 'Mouse', fire: 'Left click', aim: 'Right click', use: 'F', jump: 'Space', slide: 'C', reload: 'R', swap: '1 / 2', tide: 'X', sprint: 'Shift', gaff: 'V', view: 'T', log: 'Tab', pause: 'Esc', belt: 'Q' }
+  const n = buttonNames('auto', id); return { move: 'Left stick', look: 'Right stick', fire: n[7], aim: n[6], use: n[5], jump: n[0], slide: n[1], reload: n[2], swap: n[3], tide: n[3], sprint: n[10], gaff: n[11], view: 'D-pad up', log: 'D-pad down', pause: n[9], belt: n[4] }
 }
 // live(): the game is running. settings(): the player's saved ones. onPage(name): view, log or pause was pressed.
 export function takeControls(canvas, { live, settings, onPage, onLost }) {
-  const down = new Set(), look = { yaw: 0, pitch: 0 }; let latched = 0, wheel = false, was = 0, onPad = false, id = '', mine = null, running = false, quiet = true, device = null, lock = false
+  const down = new Set(), look = { yaw: 0, pitch: 0 }; let latched = 0, wheel = false, was = 0, onPad = false, id = '', mine = null, running = false, quiet = true, device = null, lock = false, gripped = 0
   const say = (pad, name = '') => { onPad = pad; id = name }, clear = () => { down.clear(); latched = 0; running = false; quiet = true }
   const turn = (x, y) => { const s = settings(); look.yaw -= x; look.pitch = Math.max(-1.45, Math.min(1.45, look.pitch - (s.invert ? -y : y))) }
   addEventListener('keydown', e => { if (e.metaKey) return; if (page[e.code] && (live() || e.code === 'Tab' && document.body.dataset.view === 'log')) { e.preventDefault(); if (!e.repeat) onPage(page[e.code]); return } if (!live()) return
@@ -49,7 +49,9 @@ export function takeControls(canvas, { live, settings, onPage, onLost }) {
         if (live()) {
           // Buttons still down from the menu wait to be let go; the sticks do not.
           if (quiet && now) now = 0; else quiet = false
-          pads.forEach((name, i) => { if (!(now & 1 << i) || !name) return; if (held[name]) bits |= held[name]; else if (edge & 1 << i) { if (name === 'run') running = !running; else if (name !== 'pause' && name !== 'log' && name !== 'view') return; else onPage(name) } })
+          pads.forEach((name, i) => { if (!(now & 1 << i) || !name) return; if (name === 'swap' && target.slack) return; if (held[name]) bits |= held[name]; else if (edge & 1 << i) { if (name === 'run') running = !running; else if (name !== 'pause' && name !== 'log' && name !== 'view') return; else onPage(name) } })
+          // △ does one thing in a fight. In slack water a tap still changes weapon, and holding it calls the tide.
+          if (target.slack) { if (now & 8) { gripped += dt; if (gripped > .18) bits |= held.tide } else { if (gripped > 0 && gripped < .3) latched |= held.swap; gripped = 0 } } else gripped = 0
           if (m < .5 || my > -.2) running = false; if (running) bits |= held.sprint; x += mx * m; y -= my * m
           // Slow near the middle to aim, quick at the rim to turn round.
           const gain = l * (.25 + .75 * l * l) * s.stickSpeed / 100 * (bits & held.aim ? s.ads / 100 : 1) * (target.on ? 1 - .35 * help : 1); turn(lx * gain * 4.1 * dt, ly * gain * 2.5 * dt)

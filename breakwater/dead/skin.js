@@ -28,12 +28,12 @@ const recipe = `
   if(layer<.5){
     // Cloth that has been under for weeks: dark where it holds water, slimed
     // green in the folds, salt along the ridges, threads up close.
-    vec3 dye=bone==0||bone>6&&bone<11&&bone!=1?l2.rgb:l1.rgb; if(bone==8||bone==10||bone==12||bone==13) dye=mix(l2.rgb,l1.rgb,.0); if(canvas) dye=vec3(.215,.180,.115); if(bone==2&&!canvas) dye=mix(l1.rgb,l2.rgb,.5);
+    vec3 dye=bone==0||bone>6&&bone<11&&bone!=1?l2.rgb:l1.rgb; if(bone==8||bone==10||bone==12||bone==13) dye=mix(l2.rgb,l1.rgb,.0); if(canvas) dye=vec3(.215,.180,.115); if(bone==2&&!canvas) dye=(int(l0.x+.5)&32)!=0?vec3(.46,.30,.055)*(.7+.5*rot):mix(l1.rgb,l2.rgb.bgr,.5);
     float stain=n31(q*vec3(5.,3.,5.)+9.)*.6+n31(q*13.)*.4,crease=1.-abs(2.*n31(q*vec3(26.,15.,26.)+2.*tone)-1.),thread=far_<1.?(sin(q.y*1250.)*sin((q.x+q.z)*1050.))*(1.-smoothstep(.0004,.0016,px)):0.;
     bool slick=dot(dye,vec3(1.))>.32&&dye.r>dye.b*1.7&&!canvas; colour=dye*(.45+.85*tone)*(.85+.3*fine);
     colour=mix(colour,colour*vec3(.42,.50,.36)+vec3(.006,.011,.005),smoothstep(.42,.72,stain*grime+.16*(1.-cavity)));
     colour=mix(colour,vec3(.30,.31,.29),smoothstep(.30,.85,edge*.8+(mid-.5)*.8+.15*up)*(.25+.25*rot)*(1.-.5*soaked));
-    colour*=1.-.35*soaked; colour*=1.+.12*thread; rough=slick?.34+.25*mid:mix(.93,.50,soaked*(.5+.5*crease)); height=crease*crease*.0032+tone*.003+thread*.00018+(slick?0.:mid*.0008); wetness=slick?.75:.32*soaked;
+    colour*=1.-.24*soaked; colour*=1.+.06*thread; rough=slick?.34+.25*mid:mix(.93,.50,soaked*(.5+.5*crease)); height=crease*crease*.0032+tone*.003+thread*.00007+(slick?0.:mid*.0008); wetness=slick?.75:.32*soaked;
     if((bone==12||bone==13||(bone==8||bone==10)&&edge>-2.&&dye.r<.0)) rough=.4;
   } else if(layer<1.5){
     // Weed, rope and net: olive to near black, translucent at the edge, slippery.
@@ -52,6 +52,7 @@ const recipe = `
       vec3 f=vOwn-vec3(0.,bone==2?.135:.0,bone==2?.055:.0); if(bone==2){ float lid=smoothstep(.036,.016,length((f-vec3(sign(f.x)*.032,-.004,.082))*vec3(1.,1.3,.8))),mouth=smoothstep(.040,.018,length((f-vec3(0.,-.066,.092))*vec3(.8,1.3,.8))); colour=mix(colour,vec3(.105,.050,.066),lid*.72); colour=mix(colour,vec3(.120,.055,.062),mouth*.70); } else { float mouth=smoothstep(.034,.016,length((f-vec3(0.,-.040,.076))*vec3(.8,1.3,.8))); colour=mix(colour,vec3(.110,.050,.058),mouth*.7); colour=mix(colour,vec3(.070,.012,.012),smoothstep(.055,.035,f.z)*smoothstep(-.056,-.040,f.y)); } }
     if(bone==14||bone==15||bone==4||bone==6){ float down=smoothstep(-.02,-.14,vOwn.y)*(bone>13?1.:0.); colour=mix(colour,vec3(.075,.060,.068),down*.55*smoothstep(.3,.6,mid+.2)); }
     float wrinkle=1.-abs(2.*n31(q*vec3(75.,34.,75.)+tone*2.)-1.),pore=n31(q*230.); colour*=.80+.40*n31(q*88.); height=wrinkle*wrinkle*.0014*(1.-.7*far_)+pore*.0004*(1.-far_)+n31(q*88.)*.0008+slough*-.0022+blotch*.0016+fine*.00018; rough=mix(.56,.40,soaked)-.10*slough+.30*(n31(q*31.+5.)-.5); wetness=.85; thinness=.35;
+    { float close_=1.-smoothstep(.00025,.0011,px); if(close_>0.){ float pits=n31(q*980.),lines=1.-abs(2.*n31(q*vec3(390.,150.,390.)+mid*3.)-1.),mottle=n31(q*210.+4.); height+=close_*(-.00009*smoothstep(.55,.85,pits)+.00016*lines*lines); colour*=1.+close_*(.34*(mottle-.5)-.22*smoothstep(.6,.85,pits)); colour=mix(colour,colour*vec3(1.35,.62,.60),close_*.5*smoothstep(.055,.0,abs(n31(q*vec3(120.,90.,120.)+8.)-.5))*smoothstep(.4,.7,blotch)); rough=clamp(rough+close_*.22*(pits-.45),.12,1.); } }
     if(slip){ // Eel: dark above, a sick pale belly, slime over both.
       float belly=smoothstep(-.35,.45,bare.z*(bone<3?1.:.55)); vec3 back=mix(vec3(.020,.028,.026),vec3(.065,.078,.052),tone); back=mix(back,vec3(.120,.118,.066),smoothstep(.58,.66,n31(q*vec3(16.,9.,16.)))*.55); colour=mix(back,pale*vec3(.74,.72,.60)*(.6+.5*tone),belly*.8); colour=mix(colour,raw,slough*.4*belly); colour=mix(colour,vec3(.06,.05,.055),net*belly*.5); rough=.17+.18*mid; height=mid*.0008+tone*.002; wetness=1.; }
     if(kind>4.5&&kind<5.5){ float ply=smoothstep(.2,.9,1.-cavity*0.)*smoothstep(-.4,.7,up); colour=mix(colour*vec3(1.05,.96,.82),vec3(.235,.205,.120),.35*ply); colour=mix(colour,vec3(.16,.045,.060),net*.55); rough=.24; thinness=.9; float tight=texel(91).x; glowing+=vec3(.20,.26,.06)*tight*tight*.35; }
@@ -69,7 +70,7 @@ const recipe = `
     if(canvas){ float glass=smoothstep(.0,.6,dot(normalize(vNormal),normalize(vViewPosition))),drift_=n31(vec3(q.xy*7.,clock*.25)); colour=vec3(.020,.035,.030); rough=.10; wetness=1.; float breath=.75+.25*sin(clock*1.9); glowing=vec3(1.,.62,.22)*(.10+1.35*drift_*drift_)*glass*breath*(1.+2.*texel(91).y); }
     else if(kind>5.5&&bone==11){ float flicker=.86+.14*sin(clock*9.+seed)*sin(clock*5.3); colour=vec3(.4,.3,.15); glowing=mix(vec3(1.,.50,.14),vec3(1.,.86,.55),pow(max(0.,dot(normalize(vNormal),normalize(vViewPosition))),2.))*5.5*flicker*state2.z; rough=.2; }
     else { vec3 c=vec3(0.,.133,.128); float iris=1.; if(bone==2){ vec3 e=vOwn-vec3(sign(vOwn.x)*.032,.133,.128); if(kind>.5&&kind<1.5) e=vOwn-vec3(sign(vOwn.x)*.040,.089,.094); if(kind>4.5&&kind<5.5) e=vOwn-vec3(sign(vOwn.x)*.034,.114,.135); vec3 d=normalize(e); float look=length(d.xy-vec2(.10*sin(seed*7.),-.05+.08*sin(seed*3.))); iris=smoothstep(.36,.30,look); colour=mix(vec3(.55,.54,.47),vec3(.42,.47,.48),iris); colour=mix(colour,vec3(.25,.07,.06),smoothstep(.60,.95,look)*.7*smoothstep(.35,.65,n31(q*70.))); colour=mix(colour,vec3(.12,.14,.15),smoothstep(.15,.09,look)*.55); }
-      rough=.07; wetness=1.; glowing=(kind>.5&&kind<1.5?vec3(.55,.75,.30):vec3(.50,.66,.62))*(.075+.30*iris*(.25+state2.w)); }
+      rough=.07; wetness=1.; glowing=(kind>.5&&kind<1.5?vec3(.55,.75,.30):vec3(.50,.66,.62))*(.075+.30*iris*(.25+state2.w))*(texel(91).w>.5?.12:1.); }
   } else {
     // Hair, or skin between bones with the light coming through it.
     bool hair=kind<.5||kind>1.5&&kind<2.5&&bone!=1; float strand=n31(vec3(q.x*150.,q.y*11.,q.z*150.)),net=smoothstep(.05,.0,abs(n31(q*15.)-.5));
@@ -99,8 +100,8 @@ const inside = `if(vPart>.5&&!gl_FrontFacing){ vec3 way=vOwn-vEye,P=vEye-way*(do
     else if(bone==2){ vec2 c=P.xz-vec2(0.,.015); float d=length(c); bony=smoothstep(.0215,.018,length(c+vec2(0.,.012))); marrow=smoothstep(.0105,.007,length(c-vec2(0.,.026))); meat=mix(meat,vec3(.02,.002,.003),marrow); }
     else { vec2 c=P.xz-vec2(0.,bone<1?-.01:.02+.13*clamp((P.y-.02)*1.7,0.,1.)); float d=length(c*vec2(.8,1.)),a=atan(c.x,c.y); bony=max(smoothstep(.032,.027,length(c+vec2(0.,.092))),smoothstep(.0135,.0100,length(vec2(d-.128,(fract(a*1.9)-.5)*.066)))); float gut=1.-abs(2.*n31(m*30.)-1.); meat=mix(meat,mix(vec3(.30,.12,.11),vec3(.36,.24,.20),gut)*(.4+.9*gut),smoothstep(.105,.085,d)*.8); }
     vec3 c=mix(meat,vec3(.66,.60,.47)*(.6+.5*grit),bony); c=mix(c,vec3(.24,.03,.025),marrow*.9); c=mix(c,vec3(.14,.006,.006),smoothstep(.55,.75,n31(m*8.+2.))*.5);
-    vec3 n=normalize(vFace+.5*(vec3(n31(m*60.),n31(m*60.+5.),n31(m*60.+9.))-.5)),V=normalize(vViewPosition); vec3 light=ambientLightColor+hemisphereLights[0].skyColor*(.35+.25*n.y)*.32; light+=directionalLights[0].color*max(0.,dot(n,directionalLights[0].direction))*.30; for(int i=0;i<NUM_POINT_LIGHTS;i++){ vec3 to=pointLights[i].position+vViewPosition; float d=length(to); light+=pointLights[i].color*max(0.,dot(n,to/d))*getDistanceAttenuation(d,pointLights[i].distance,pointLights[i].decay)*.3; }
-    float gloss=pow(max(0.,dot(n,normalize(directionalLights[0].direction+V))),50.)+.25*pow(1.-max(0.,dot(n,V)),4.); gl_FragColor=vec4(c*light+(directionalLights[0].color*.10+hemisphereLights[0].skyColor*.05)*gloss*(1.-.6*bony),1.); }`
+    vec3 n=normalize(vFace+.5*(vec3(n31(m*60.),n31(m*60.+5.),n31(m*60.+9.))-.5)),V=normalize(vViewPosition); vec3 light=ambientLightColor+(airTop*3.7)*(.35+.25*n.y)*.32; light+=directionalLights[0].color*max(0.,dot(n,directionalLights[0].direction))*.30; for(int i=0;i<NUM_POINT_LIGHTS;i++){ vec3 to=pointLights[i].position+vViewPosition; float d=length(to); light+=pointLights[i].color*max(0.,dot(n,to/d))*getDistanceAttenuation(d,pointLights[i].distance,pointLights[i].decay)*.3; }
+    float gloss=pow(max(0.,dot(n,normalize(directionalLights[0].direction+V))),50.)+.25*pow(1.-max(0.,dot(n,V)),4.); gl_FragColor=vec4(c*light+(directionalLights[0].color*.10+(airTop*3.7)*.05)*gloss*(1.-.6*bony),1.); }`
 export function createSkin(bones, light) {
   const own = { bones: { value: bones }, ...light, ...grain }
   const m = new T.MeshStandardMaterial({ side: T.DoubleSide })
@@ -117,12 +118,12 @@ export function createSkin(bones, light) {
       .replace('#include <emissivemap_fragment>', `{ vec3 V=normalize(vViewPosition),N=normalize(normal); float face=max(0.,dot(N,V)),fres=pow(1.-face,5.);
         // The sky and the wet ground, mirrored: this is most of what says wet.
         vec3 R=reflect(-V,N),W=normalize((vec4(R,0.)*viewMatrix).xyz); float gloss=1.-rough_; vec3 air=mix(airLow,airTop,smoothstep(-.25,.75,W.y))*(1.+1.5*smoothstep(.65,1.,W.y)); vec3 F=mix(vec3(.035),diffuseColor.rgb,metal_); F+=(1.-F)*fres*gloss; totalEmissiveRadiance+=air*F*(.25+.75*gloss*gloss)*mix(.35,1.,wet_)*cav_;
-        totalEmissiveRadiance+=airTop*fres*.10*(.4+.6*cav_)*(1.-gloss);
+        totalEmissiveRadiance+=airTop*pow(1.-face,3.)*.22*(.4+.6*cav_)*(1.-.6*gloss)+diffuseColor.rgb*mix(airLow,airTop,.5+.5*W.y)*.34*cav_*(1.-metal_);
         // Thin parts let the light behind them through, reddened.
         if(thin_>0.){ float back=max(0.,dot(-N,moonDir))*.6+.4*pow(max(0.,dot(-V,moonDir)),3.); totalEmissiveRadiance+=diffuseColor.rgb*mix(vec3(1.),vec3(1.5,.55,.42),.6)*moonTone*back*thin_*.22; }
         totalEmissiveRadiance+=glowing; float lamp=vLit*texel(89).z; if(lamp>0.) totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.55,.2)*lamp*lamp*3.;
         float shock=texel(89).y; if(shock>0.) totalEmissiveRadiance+=vec3(.35,.65,1.)*shock*(pow(1.-face,2.)*1.6+smoothstep(.03,.0,abs(n31(vAt*11.+floor(clock*18.))-.5))*2.2); }`)
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse*=cav_; reflectedLight.directDiffuse*=mix(.55,1.,cav_); reflectedLight.directSpecular*=mix(.3,1.,cav_);')
+      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse*=cav_; reflectedLight.directDiffuse*=mix(.55,1.,cav_); reflectedLight.directSpecular*=mix(.3,1.,cav_); { float m=max(reflectedLight.directDiffuse.r,reflectedLight.directDiffuse.g); reflectedLight.directDiffuse/=1.+.55*max(0.,m-.45); reflectedLight.directSpecular=min(reflectedLight.directSpecular,vec3(4.)); }')
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n' + inside)
   }
   m.customProgramCacheKey = () => 'breakwater-dead'

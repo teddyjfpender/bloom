@@ -23,7 +23,7 @@ test('refits: a flare, a line of light, a jump and a pinned foot', () => {
 })
 test('the Lamplighter holds three, burns one, drinks at the mast, and brims into a line', () => {
   const r = yard(LAMP, { x: 8, z: 12 }), list = [7.6, 8, 8.4].map((x, i) => r.foe(x, 6 - i * .8, { hp: 400, hp_max: 400 })); r.s.arms[0].charge = .9; r.face(8, 5, 1.1); for (let i = 0; i < 60; i++) r.tick(['fire'])
-  assert.equal(list.filter(f => f.state === 4).length, 3, 'three stand dazzled'); assert.equal(list.filter(f => f.hp < 399).length, 1, 'one burns'); const d = 400 - Math.min(...list.map(f => f.hp)); assert.ok(d > 80 && d < 160, `${d} in a second`); assert.ok(r.s.arms[0].charge < .8)
+  assert.equal(list.filter(f => f.state === 4).length, 3, 'three stand dazzled'); assert.equal(list.filter(f => f.hp < 399).length, 1, 'one burns'); const d = 400 - Math.min(...list.map(f => f.hp)); assert.ok(d > 150 && d < 240, `${d} in a second`); assert.ok(r.s.arms[0].charge < .8)
   r.s.arms[0].charge = 1; for (const f of list) f.hp = 400; r.tick([]); const e = r.tick(['fire']); assert.ok(e.some(e => e.tag === 10 && e.kind === 1), 'one white line'); assert.ok(list.some(f => !alive(f)))
   const near = yard(LAMP, { x: 3, z: 12 }); near.world.power = 1; near.s.arms[0].charge = 0; near.run(120); const far = yard(LAMP, { x: -9, z: 15 }); far.world.power = 1; far.s.arms[0].charge = 0; far.run(120); assert.ok(near.s.arms[0].charge > far.s.arms[0].charge * 2, 'a lamp fills it')
   far.run(740); assert.ok(far.events.length >= 0 && far.s.arms[0].charge > .99, 'and so does the sweep')
