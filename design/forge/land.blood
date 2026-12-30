@@ -195,7 +195,32 @@ priv fn statue(l: u32, p: V3) -> f32 {
     }
 }
 
+/// What is left between the ribs: a dried hide hung from bone to bone, torn into
+/// holes, thick where it is rooted, with cords of it wound up each rib.
+priv fn sinew(p: V3) -> f32 {
+    let x = ab(p.x)
+    let k = p.z/2.1
+    let near = std.f32.clamp(std.f32.floor(k+0.5),-3.0,3.0)
+    let size = 1.0-0.045*near*near
+    let r = hyp(x/size,p.y/size*0.72)
+    let a = std.f32.atan2(p.y*0.72,x)
+    let side = if p.x > 0.0 { 1.7f32 } else { 0.0 }
+    let u = k-std.f32.floor(k)
+    // It sags between the ribs, and hangs highest where it is tied to them.
+    let sag = 4.0*u*(1.0-u)
+    let top = 0.98+0.22*std.f32.sin(std.f32.floor(k)*2.3+side)-0.50*sag+0.10*std.f32.sin(p.z*7.0+side)
+    let sheet = ab((r-3.48+0.16*sag)*size)-0.030-0.03*(1.0-sag)
+    let hole = grain(v3(p.z*1.9+side*9.0,a*6.5,side))+0.55*grain(v3(p.z*4.6,a*15.0,3.0+side))
+    let d = both(both(0.75*sheet,(a-top)*2.4,0.05),0.42*(ab(hole)-0.44)-(if hole < 0.0 { 0.2 } else { 0.0 })-0.02,0.04)
+    d = both(d,ab(p.z)-6.2,0.05)
+    let turn = a*7.0+near*1.9+side
+    let w = p.z/size-2.1*near/size-0.06*p.y
+    let cord = both(hyp(r-3.5-0.27*std.f32.sin(turn),w-0.25*std.f32.cos(turn))-0.075*(1.15-0.6*clamp01(a)),(a-1.0-0.2*std.f32.sin(near*3.1+side))*2.0,0.05)
+    weather(both(join(d,0.8*cord*size),-0.5-p.y,0.05),p.mul(1.6),0.03)
+}
+
 priv fn carcass(l: u32, p: V3) -> f32 {
+    if l == 2 { return sinew(p) }
     if l != 4 { return NONE }
     let i = std.f32.clamp(std.f32.floor(p.z/2.1+0.5),-3.0,3.0)
     let d = NONE
@@ -207,8 +232,12 @@ priv fn carcass(l: u32, p: V3) -> f32 {
         let r = hyp(w.x,w.y*0.72)
         let a = std.f32.atan2(w.y*0.72,w.x)
         let snap = if (p.x > 0.0) == (k > 0.5 && k < 1.5) { 1.05 } else { 1.42 }
-        let thin = 0.30-0.125*clamp01(a/1.4)
+        // Fluted along its length, swollen where muscle held, and splintered where it broke.
+        let round = std.f32.atan2(r-3.5,w.z)
+        let knuckle = a*3.4-std.f32.floor(a*3.4+0.5)
+        let thin = 0.30-0.125*clamp01(a/1.4)+0.045*std.f32.exp(-knuckle*knuckle*60.0)+0.022*std.f32.sin(round*5.0+a*2.0)
         let shape = hyp((r-3.5),w.z*1.35)-thin
+        snap += 0.11*std.f32.sin(round*3.0+k)+0.06*std.f32.sin(round*7.0)
         d = join(d,size*0.82*both(both(shape,(a-snap)*3.4,0.06),-0.5-w.y,0.05))
     }
     let knob = p.z-0.70*std.f32.clamp(std.f32.floor(p.z/0.70+0.5),-9.0,9.0)

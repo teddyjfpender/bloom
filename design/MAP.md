@@ -113,7 +113,7 @@ One column is 0.5 m, one row 1 m, up is north (-Z), left is west (-X). `#` outer
 
 - **Low or thin.** Only the four blocks and the standing pillars are taller than 2.1 m. Tombs, screens, fallen pillars and the outer wall stay below the camera, which rides at about 2.8 m.
 - Outside the hall keep 6 m clear of anything taller than 2.1 m, so the camera can hang over the wall when your back is to it.
-- `design/lookout.js` places the camera from the plan, not the meshes. Walls stop it at once; a lone pillar draws it in gently. It looks half a second ahead along the fighter's path, brings the shoulder in where that side has no room, and climbs to look down when there is none behind.
+- `design/lookout.js` flies the camera from the plan, not the meshes. It tries places round the fighter for the next half second and glides to the one with the least stone and the best view of whoever is about to strike, never faster than 22 m/s on top of the player's own turn. Nothing makes it leap: a pillar or great block in the way thins to a haze above its foot, and so does a banner close to the lens. Low stone does not thin, so the camera stays out of it.
 - Over about 390,000 poses against the drawn scenery, pillars up and down, it never lost the fighter and ended inside something 9 times: the bell from right underneath, and one fallen drum. It comes in tight in 2.6 to 3.9% of them.
 - Braziers hang at 5.2 m and held censers at 2.45 m or higher to stay out of its way. The low rule above still holds for anything new.
 
@@ -141,6 +141,8 @@ Pillars narrow a passage and never close a place: west and east shut one half of
 | 5 Silence the ringers | ringers | All round the ring | The keystone falls; the middle door burns; north-west breach | Darkest, veins bright |
 | 6 Something else hunts here | slay | Fire Court | North window breaks; the kiln roars | Firelight |
 | 7 The Prior | boss (0, -21.6) | Choir | Screens fall, joining choir and crossing | Eclipse breaks, hard gold |
+
+From the second night on the hunts trade zones, so a zone can come up at another stage. `arena.stage(zone, before)` takes the zone and the zones already fought over; its gates, fires, falling stone and light follow the zone.
 
 `zones` gives every stage a hold circle, three ringers, a boss spot and favoured gates, so the rules may deal goals differently. Ringer order in stage 5 is cantor (-13, -24), warder (13.4, -9.4), bearer (7.4, 19.6): one long lap, with a choice of direction.
 

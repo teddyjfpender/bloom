@@ -5,7 +5,7 @@
 import * as T from 'three'
 import { forms, layers } from './forge.js'
 import { FIRES, bask, hall } from './glow.js'
-import { fast, grain, noise, surface, parting, parts } from './surface.js'
+import { fast, grain, noise, surface, parting, parts, frayed } from './surface.js'
 import { brazier, createLookout } from './lookout.js'
 import { layout } from './arena.js'
 import { createStory } from './story.js'
@@ -24,6 +24,20 @@ const pieces = {
 }
 const request = (name, layer, far = false) => { const p = pieces[name], v = p.v[layer] ?? p.v; return typeof v === 'number' ? { form: forms[p.form ?? name], layer, voxel: +(v * (far ? p.far : 1)).toFixed(4), a: p.a ?? 0, b: 0, c: 0 } : null }
 export const worldCastings = () => Object.entries(pieces).flatMap(([name, p]) => layers.flatMap((_, i) => (p.far ? [false, true] : [false]).map(far => request(name, i, far)))).filter(Boolean)
+// What the sky is doing at each stage, so that each is a different hour and not
+// only a different place. air: the colour of the distance and how far it takes
+// over; the rest multiply the sky's own light, the key and the dusk. Baked light
+// takes them as it takes everything else, so the stone changes with the sky.
+const plainly = [1, 1, 1], hours = [
+  { air: 0x1c2a31, k: 0, thick: 1, sky: plainly, key: plainly, dusk: plainly },
+  { air: 0x1c2a31, k: 0, thick: 1, sky: plainly, key: plainly, dusk: plainly }, // the first lamp: embers of the day
+  { air: 0x222c55, k: .85, thick: 1, sky: [.80, .95, 1.60], key: [.62, .80, 1.25], dusk: [.55, .50, .95] }, // the singers: the blue hour
+  { air: 0x6a655b, k: .85, thick: 1.7, sky: [1.35, 1.25, 1.08], key: [.80, .78, .74], dusk: [.62, .56, .50] }, // the great door: an ash wind
+  { air: 0x101c30, k: .85, thick: .9, sky: [.55, .75, 1.20], key: [.42, .60, 1.05], dusk: [.70, .32, .18] }, // the bearers: moonlight and the kiln
+  { air: 0x5a3c1a, k: .85, thick: 1.25, sky: [1.15, .92, .60], key: [1.30, .95, .55], dusk: [1.35, .92, .45] }, // the ringers: brass
+  { air: 0x173f36, k: .85, thick: 1.3, sky: [.62, 1.20, 1.00], key: [.62, 1.00, .82], dusk: [.45, .80, .62] }, // the diggers: what grows outside has reached the air
+  { air: 0x40181c, k: .85, thick: 1.1, sky: [1.00, .60, .72], key: [1.10, .56, .46], dusk: [1.55, .60, .34] } // the Prior: the sun put out
+]
 // The floor is level to six metres past the masonry. Beyond that it climbs in
 // broken terraces, then falls away: the minster stands on a rock in the mist.
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t) }, mix = (a, b, k) => a + (b - a) * k
@@ -85,9 +99,11 @@ function paving(w) {
           // Bare rock and the veins in it are only worked out where some of them shows.
           vec2 along=q+vec2(land.y*.6,land.y*.45); float rock=0.,rock2=0.,ridge=9.,grown=max(garden,smoothstep(.3,1.6,out_)*(1.-yard*.5)); if(wild>.001||grown>.02){ rock=fbm(vec3(q*1.7,land.y*1.7)); rock2=fbm(vec3(q*7.,land.y*7.)); float big_=fissure(along*.17,1.)/.17; ridge=big_; if(big_<1.6) ridge=min(big_,.05+fissure(along*.55+9.,.7)/.55+.5*smoothstep(.0,1.6,big_)); }
           vec3 raw=mix(vec3(.040,.032,.050),vec3(.125,.098,.128),rock*.7+rock2*.35); float patchy=smoothstep(.40,.62,n31(vec3(q*.13+7.,3.)));
+          // Out there the rock lies in beds: ledges catch the ash, the faces under them are bare, and it is split all through.
+          float bed=0.; if(wild>.001){ float lie=land.y*1.35+1.5*rock+.06*q.x; bed=abs(fract(lie)-.5)*2.; float split_=smoothstep(.0,.10,ridge),shelf=smoothstep(.62,.92,bed); raw*=(.30+1.05*smoothstep(.05,.7,bed))*(.35+.65*split_)*(.55+.9*rock2); raw=mix(raw,vec3(.215,.195,.180)*(.45+.9*rock2),shelf*smoothstep(.38,.60,rock2+.25*rock)*.80); raw=mix(raw,vec3(.022,.050,.044)*(.5+rock2),smoothstep(.55,.70,fbm(vec3(q*.42+31.,2.)))*.8); }
           seam=(1.-smoothstep(.0,.030+.10*smoothstep(.55,.8,rock),ridge))*smoothstep(.36,.62,n31(vec3(along*.16,5.)))*(.35+1.1*rock2)*mix(max(patchy,garden*.7)*grown*max(joint,.35),1.,wild)*(1.-bank*.5);
           float moss=max(garden*.95,patchy*smoothstep(.0,2.5,out_)+.5*bank*(1.-court))*smoothstep(.40,.60,mid+joint*.25)*(1.-wild)*(1.-court); stone=mix(stone,mix(vec3(.030,.062,.050),vec3(.052,.070,.030),big)*(.5+fine),moss*.78); slabH+=moss*.012*fine;
-          float pool=smoothstep(.50,.60,fbm(vec3(q*.33+3.,6.))+(.5-a)*.05-.06*court+.03*yard)*(1.-wild)*(1.-moss*.6)*(1.-court*.85)*(1.-way*.6); wet_=max(max(pool,joint*.25*big),max(ink*.55,.35*way*smoothstep(1.7,.3,abs(q.x)))); high_=mix(mix(slabH,-.004,pool*.93),rock*.16+rock2*.05,wild);
+          float pool=smoothstep(.50,.60,fbm(vec3(q*.33+3.,6.))+(.5-a)*.05-.06*court+.03*yard)*(1.-wild)*(1.-moss*.6)*(1.-court*.85)*(1.-way*.6); wet_=max(max(pool,joint*.25*big),max(ink*.55,.35*way*smoothstep(1.7,.3,abs(q.x)))); high_=mix(mix(slabH,-.004,pool*.93),rock*.16+rock2*.08+bed*.10,wild);
           Leaf pv=leaf(land,vec3(0.,1.,0.),6.,1.6); Leaf rk=pv; if(wild>.01) rk=leaf(land,normalize(cross(dFdy(land),dFdx(land)))+1e-4,2.,2.6); grit_=vec2(pv.tone,pv.proud); slope_=mix(pv.slope*1.7*(1.-.93*pool)*(1.-.6*moss),rk.slope*1.2,wild); stone*=(.62+.72*pv.tone)*(.72+.56*pv.proud); raw*=.55+.95*rk.tone; vec3 col=mix(stone,raw,wild); col*=mix(1.,.42,pool); col*=1.-.7*(1.-smoothstep(.02,.30,ridge))*max(wild,max(patchy,garden)*.5); diffuseColor.rgb=col; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(mix(.62+.42*grit_.x-.10*grit_.y,.10,wet_),.08,1.);')
       // Pools mirror the sky, but a lamp's own reflection is spread wide: sharp, it
@@ -139,11 +155,11 @@ export function createWorld(doc, foundry) {
   // One material per sculpted layer; the forge's layer names are the suit's.
   const layerwork = () => ({
     plate: surface('stone', { color: 0x5d5753, roughness: .88, wear: .6 }), trim: surface('stone', { color: 0x8c8177, roughness: .82, wear: .6 }), under: surface('flesh', { color: 0x352a3c, roughness: .36, wear: .4 }),
-    steel: surface('trim', { color: 0x3b3835, roughness: .55, metalness: .9, wear: .9 }), bone: surface('bone', { color: 0xa8997c, roughness: .78, wear: 1 }), ember: lit(0xff6a1e, 5.5, true), edge: lit(w.vein, 1.5 * Math.max(.25, w.veins)),
+    steel: surface('trim', { color: 0x3b3835, roughness: .55, metalness: .9, wear: .9 }), bone: surface('bone', { color: 0xa8997c, roughness: .78, wear: 1, laid: 1 }), ember: lit(0xff6a1e, 5.5, true), edge: lit(w.vein, 1.5 * Math.max(.25, w.veins)),
     glass: stained(clock)
   }), m = layerwork(), slim = layerwork(); for (const it of Object.values(slim)) if (it !== slim.glass) parts(it)
   // What can come between the camera and the fighter; see parting in surface.js.
-  const lean_ = new Set(['shaft', 'cracked', 'chain', 'censer', 'brazier', 'creeper', 'lure', 'bellhouse', 'kiln', 'ossuary', 'saint'])
+  const lean_ = new Set(['shaft', 'cracked', 'chain', 'censer', 'brazier', 'creeper', 'lure', 'bell', 'bellhouse', 'kiln', 'ossuary', 'saint'])
   // Long walls are laid in courses of squared blocks; carving and drums are not.
   const walling = { plate: surface('stone', { color: 0x5d5753, roughness: .88, wear: .6, laid: 1 }) }, thick = { plate: parts(surface('stone', { color: 0x5d5753, roughness: .88, wear: .6, laid: 1 })) }, coursed = new Set(['bellhouse', 'kiln', 'ossuary', 'saint', 'front', 'window', 'window1', 'buttress', 'sealed', 'keep', 'breach', 'rampart', 'rampart1'])
   const linked = { keep: ['world.spires'], lure: ['world.growth', 'world.vein'], polyp: ['world.growth', 'world.vein'], hive: ['world.growth', 'world.vein'], creeper: ['world.growth', 'world.vein'], shard: ['world.growth', 'world.vein'] }
@@ -231,6 +247,7 @@ export function createWorld(doc, foundry) {
       { vec2 q=vec2(cloth_.x-.5,cloth_.y*4.6); float hem=4.35-.9*n31(vec3(cloth_.x*7.,who*40.,1.))-.5*n31(vec3(cloth_.x*23.,who*40.,3.)),side_=.5-.05*n31(vec3(q.y*3.,who*20.,sign(q.x)*4.))-.018*q.y; if(q.y>hem||abs(q.x)>side_||n31(vec3(q*4.2,who*50.))>.80+.12*(1.-cloth_.y)) discard;
         float worn=fbm(vec3(q*2.4,who*20.)); vec3 c=diffuseColor.rgb*(.45+.95*worn); float trim_=step(side_-.075,abs(q.x))*step(abs(q.x),side_-.045); vec2 e=q-vec2(0.,1.55); float r=length(e),a=atan(e.x,e.y)+.25*sin(r*14.),ray=abs(fract(a/6.2832*12.)-.5)/12.*6.2832*r;
         float sun_=max(step(abs(r-.17),.028),step(ray,.034*(1.-r/.40)*1.5)*step(.215,r)*step(r,.39)); c=mix(c,vec3(.26,.19,.11)*(.5+.8*worn),max(sun_,trim_)*.85*smoothstep(.25,.5,worn)); c*=1.-.6*smoothstep(1.6,4.4,q.y); diffuseColor.rgb=c*c*1.6+c*.35; }`) }
+  parts(weave, frayed) // hung against the lens, one would black out the picture
   const flags = new T.InstancedMesh(cloth, weave, rags.length); flags.name = 'banner'; flags.userData = { part: 'banner', joint: 'world', material: 'cloth', settings: [], source: 'design/world.js' }; flags.receiveShadow = true; flags.frustumCulled = false
   rags.forEach(([x, y, z, way, wide, long, color], i) => { at.position.set(x, y, z); at.rotation.set(0, way === 1 ? Math.PI / 2 : way === -1 ? -Math.PI / 2 : way === 2 ? Math.PI : 0, 0, 'YXZ'); at.scale.set(wide, long, 1); at.updateMatrix(); flags.setMatrixAt(i, at.matrix); flags.setColorAt(i, new T.Color(color)) }); root.add(flags)
 
@@ -323,7 +340,7 @@ export function createWorld(doc, foundry) {
   const calm = { props: map.props.map(p => ({ id: p.id, kind: p.kind, x: p.x, z: p.z, state: { pillar: 'standing', censer: 'held', channel: p.stage === 1 ? 'quiet' : 'asleep', bell: 'ready', keystone: 'held', screens: 'standing' }[p.kind], k: 0, at: null })), stage: 1, lit: 0, light: { ...map.zones[0].light } }
   // Light from a flame is paler than the flame.
   const pale = new T.Color(1, .82, .62), airs_ = { sky: 1, key: 4.2, dusk: 1 }, mood = { sun: 1, fog: 1, ember: 1, vein: 1 }, veil = { fog: new T.Color(w.fog), sun: new T.Color(w.sun), dir: sunDir, density: w.fogDensity }, home = { fog: new T.Color(w.fog), sun: new T.Color(w.sun), sky: new T.Color(w.sky), day: new T.Color(0xb98a78) }, tint = new T.Color(), up = new V(0, 1, 0), dir = new V(), spin = new T.Quaternion(), lay = new T.Quaternion(), axis = new V()
-  let now = 0, last = 0, seen = calm, wake = 0, told = null, doors = -1, ajar = -1, started = false
+  let now = 0, last = 0, seen = calm, wake = 0, told = null, bound = null, doors = -1, ajar = -1, started = false
   let hushed = 0
   const drop = k => k * k * k
   function stand(p, s, i) {
@@ -356,7 +373,7 @@ export function createWorld(doc, foundry) {
   function settle(state) {
     warn(state.rings)
     const kinds_ = { channel: 0 }; props.forEach((p, i) => { const s = state.props[i]; if (s) stand(p, s, p.kind === 'channel' ? kinds_.channel++ : i) })
-    const open = state.open?.length ?? 0; if (state.stage !== doors || open !== ajar) { doors = state.stage; ajar = open; for (const g of breaks) for (const [o, after] of g.parts) o.off = after !== (state.open?.includes(g.id) || g.stage <= state.stage) }
+    const open = state.open?.length ?? 0; if (state.stage !== doors || open !== ajar) { doors = state.stage; ajar = open; for (const g of breaks) for (const [o, after] of g.parts) o.off = after !== (state.open?.includes(g.id) || (state.seen ? g.stage < 2 || state.seen.includes(g.stage) : g.stage <= state.stage)) }
     story.step(now - last, now, state, told); const { burn, flare } = story.now, day = smooth(0, 1, story.now.dawn)
     for (const { o, p, k, i } of hung) { const a = .035 * Math.sin(now * .7 + i * 1.9) + .012 * Math.sin(now * 1.9 + i), b = .025 * Math.cos(now * .6 + i * 2.3), d = k * 2.72; put(o, p.x + Math.sin(a) * d, p.y - d * Math.cos(a), p.z - Math.sin(b) * d, [b, 0, a], 1.35) }
     // The arena eases its own light; here it only has to be applied.
@@ -366,25 +383,32 @@ export function createWorld(doc, foundry) {
     const live = flames.geometry.attributes.live; flameList.forEach((f, i) => { const v = f.on.brazier !== undefined ? burn[f.on.brazier] * (1 + .7 * flare[f.on.brazier]) : f.on.channel !== undefined ? clamp((heat[f.on.channel] - .22) / .78) : fervour.value; if (live.array[i] !== Math.fround(v)) { live.array[i] = v; live.needsUpdate = true } })
     heat.forEach((h, i) => { flow.heat.value[i] = h })
   }
+  const hour = { air: new T.Color(0x1c2a31), k: 0, thick: 1, sky: new T.Color(1, 1, 1), key: new T.Color(1, 1, 1), dusk: new T.Color(1, 1, 1) }, aim = new T.Color()
+  // One hour turns to the next over some ten seconds, on the walk between them.
+  function turnHour(dt) {
+    const day = smooth(0, 1, story.now.dawn), at = day > .02 ? 1 : told ? told.phase === 'walk' ? bound ?? Math.min(7, (seen.stage || 1) + 1) : seen.stage || 1 : 1, to = hours[at] ?? hours[1], k = 1 - Math.exp(-dt * .45)
+    hour.air.lerp(aim.set(to.air), k); hour.k += (to.k - hour.k) * k; hour.thick += (to.thick - hour.thick) * k; for (const n of ['sky', 'key', 'dusk']) hour[n].lerp(aim.setRGB(...to[n]), k)
+  }
   // The air and the four lights belong to wherever the player stands.
   function gather(subject) {
-    const dt = started ? clamp(now - wake, 0, .1) : 9; wake = now; started = true; motes.material.uniforms.mid.value.set(subject.x, subject.z)
-    let total = .35; tint.copy(home.fog).multiplyScalar(.35); for (const a of airs) { const d = Math.hypot(subject.x - a.x, subject.z - a.z) / a.r, k = Math.exp(-d * d * 1.4); total += k; tint.r += k * (a.c ? mix(home.fog.r, a.c.r, a.k) : home.fog.r); tint.g += k * (a.c ? mix(home.fog.g, a.c.g, a.k) : home.fog.g); tint.b += k * (a.c ? mix(home.fog.b, a.c.b, a.k) : home.fog.b) } tint.multiplyScalar(1 / total); veil.fog.lerp(tint, 1 - Math.exp(-dt * 1.6)); sky.material.uniforms.haze.value.copy(veil.fog)
+    const dt = started ? clamp(now - wake, 0, .1) : 9; turnHour(dt); wake = now; started = true; motes.material.uniforms.mid.value.set(subject.x, subject.z)
+    let total = .35; tint.copy(home.fog).multiplyScalar(.35); for (const a of airs) { const d = Math.hypot(subject.x - a.x, subject.z - a.z) / a.r, k = Math.exp(-d * d * 1.4); total += k; tint.r += k * (a.c ? mix(home.fog.r, a.c.r, a.k) : home.fog.r); tint.g += k * (a.c ? mix(home.fog.g, a.c.g, a.k) : home.fog.g); tint.b += k * (a.c ? mix(home.fog.b, a.c.b, a.k) : home.fog.b) } tint.multiplyScalar(1 / total).lerp(hour.air, hour.k * .75); veil.density *= hour.thick; veil.fog.lerp(tint, 1 - Math.exp(-dt * 1.6)); sky.material.uniforms.haze.value.copy(veil.fog)
     const rank = sources.map(s => { const on = s.on(seen), d = Math.hypot(s.at.x - subject.x, s.at.z - subject.z); return { s, on, w: on < .05 ? 0 : s.p * on * (s.now ? 2 : 1) / (1 + (d / 6) ** 3) } }).sort((a, b) => b.w - a.w), want = rank.slice(0, FIRES), held_ = new Set(want.map(x => x.s))
     const waver = s => s.live ? .84 + .11 * Math.sin(now * 9 + s.at.x) + .07 * Math.sin(now * 23 + s.at.z * 3) : 1
     for (const f of fires) { const stay = f.from && held_.has(f.from); f.k = stay ? Math.min(1, f.k + dt * 3) : Math.max(0, f.k - dt * 4); if (!stay && f.k === 0) { const free = want.find(x => x.w && !fires.some(o => o.from === x.s)); f.from = free?.s ?? null; if (free && dt > 1) f.k = 1 } }
     sources.forEach((s, i) => hues[i + 3].copy(s.c).lerp(pale, .16).multiplyScalar(s.p * Math.min(1.6, s.on(seen)) * waver(s)))
     hues[0].copy(skyward.sky).lerp(home.day, .5 * tide.open.value).multiplyScalar(airs_.sky); hues[1].copy(skyward.key).multiplyScalar(airs_.key * (.55 + .45 * mood.sun)); hues[2].copy(skyward.dusk).multiplyScalar(airs_.dusk * tide.sun.value)
+    hues[0].multiply(hour.sky); hues[1].multiply(hour.key); hues[2].multiply(hour.dusk); veil.sun.multiply(hour.dusk); sky.material.uniforms.tint.value.multiply(hour.sky)
     fires.forEach((f, i) => { const s = f.from, at = hall.fireAt.value[i]; held[i].source = s ? sources.indexOf(s) + 3 : -1; held[i].k = s ? f.k : 0; if (s) { at.set(s.at.x, s.at.y, s.at.z, s.r); hall.fireHue.value[i].copy(hues[held[i].source]).multiplyScalar(f.k) } else hall.fireHue.value[i].setRGB(0, 0, 0) })
   }
   const lookout = createLookout(map), whole = { turn: 0, ...layout(map), props: calm.props }, standing = () => seen.walls ? seen : whole
   settle(calm)
-  return { root, sunDir, sky, veil, mood, hues, held, sources, airs: airs_,
+  return { root, sunDir, sky, veil, mood, hour, hues, held, sources, airs: airs_,
     // The camera asks these where it may hang; see design/lookout.js. reach is how
     // far a line from `from` along unit `way` runs before stone, up to `far`.
-    reach: (from, way, far, shafts = true, pad) => lookout.cast(standing(), from, way, far, pad, shafts), seat: more => lookout.seat(standing(), more),
+    reach: (from, way, far, shafts = true, pad) => lookout.cast(standing(), from, way, far, pad, shafts), ride: more => lookout.ride(standing(), more),
     // Thins whatever hides the fighter, who stands at `at`; null puts it all back.
-    part(camera, at, posts = []) { const h = parting.hero.value; parting.posts.value.forEach((v, i) => { const p = at && posts[i]; p ? v.set(...p) : v.set(0, 0, 0) }); if (!at) return h.set(0, 0, 0); h.copy(at).applyMatrix4(camera.matrixWorldInverse); const d = -h.z; h.set(h.x / d, h.y / d, d) }, freshEyes: () => lookout.reset(),
+    part(camera, at, posts = [], sides = []) { parting.sides.value.forEach((v, i) => { const b = at && sides[i] ? lookout.blocks[i] : null; b ? v.set(b[0], b[1], b[2] + .9, b[3] + .9) : v.set(0, 0, 0, 0); parting.gone.value[i] = b ? sides[i] : 0 }); const h = parting.hero.value; parting.posts.value.forEach((v, i) => { const p = at && posts[i]; p ? v.set(...p) : v.set(0, 0, 0) }); if (!at) return h.set(0, 0, 0); h.copy(at).applyMatrix4(camera.matrixWorldInverse); const d = -h.z; h.set(h.x / d, h.y / d, d) }, freshEyes: () => lookout.reset(),
     // Every copy of a piece, for checks against the plan.
     listing: name => many.get(name) ?? [],
     // Draw only what the camera sees, plus what can throw a shadow near the
@@ -402,8 +426,9 @@ export function createWorld(doc, foundry) {
     },
     // arena is createArena().state and tale the rules' s.tale. Without them the
     // hall stands as at the start.
-    update(t, arena, tale = null) {
-      told = tale;
+    // next: which place the walk leads to, on a night that runs another way.
+    update(t, arena, tale = null, next = null) {
+      told = tale; bound = next;
       last = now; now = t; if (last > now) last = now; seen = arena?.props?.length ? arena : calm; clock.value = flow.clock.value = t; aloft.forEach(([x, y, z, s], i) => { at.position.set(x, y + .45 * Math.sin(t * .35 + i * 2), z); at.rotation.set(0, i * 1.7 + t * .03, 0); at.scale.setScalar(s); at.updateMatrix(); for (const o of stones) { o.setMatrixAt(i, at.matrix); o.instanceMatrix.needsUpdate = true } })
       settle(seen); sky.material.uniforms.clock.value = t; motes.material.uniforms.clock.value = t },
     dispose() { root.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose() }); card.dispose(); [...Object.values(m), ...Object.values(slim), ...Object.values(walling), ...Object.values(thick)].forEach(x => x.dispose()); for (const o of [floor, sky, motes, flags, flames, plume, ...kept, ...strips]) o.material.dispose() } }

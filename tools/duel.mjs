@@ -1,5 +1,7 @@
 // Balance bots for the Vigil: node tools/duel.mjs [bot] [runs] [class] [stage] [watch]
 // Classes play side by side, one process for each. WHY=1 also says what staggered whom.
+// NIGHT=n plays the player's n-th night (from 0), so that it varies as it does in the game, and OWED=n
+// is how often they have fallen since the last win.
 // TRIES=3 lets the fallen stand up again that often; EASY=1 turns on both easier settings.
 // Each plays whole runs headless. "skilled" has human reactions and mistakes:
 // it sees a cue late, sometimes misreads it, and only aims roughly.
@@ -97,13 +99,21 @@ const look = eye[process.env.EYE ?? 'fair']
 Object.assign(bots, { plain: reader(look), light: reader({ ...look, light: true }), cleave: reader({ ...look, cleave: true }), advice: reader({ ...look, skill: true }), casual: reader(eye.casual) })
 // Bots say where they would walk if nothing stood in the way. This finds the way
 // round, holds fire at walls and steps off a red strip about to be hit.
-function steer(s, n, a, room) {
-  if (a.charge) return; const g = s.goal, job = g.type === 'hold' && Math.hypot(s.x - g.x, s.z - g.z) > g.r * .75 || ['walk', 'lamp'].includes(g.type) && Math.hypot(s.x - g.x, s.z - g.z) > g.r * .6 || g.type === 'ringers' && (!n || n.d > 3.4), to = job ? g : n?.f, head = (x, z) => { const w = Math.atan2(s.x - x, s.z - z) - a.aim; a.x = -Math.sin(w); a.y = Math.cos(w) }
+function steer(s, n, a, room, g = s.goal) {
+  if (a.charge) return; const job = g.type === 'hold' && Math.hypot(s.x - g.x, s.z - g.z) > g.r * .75 || ['walk', 'lamp'].includes(g.type) && Math.hypot(s.x - g.x, s.z - g.z) > g.r * .6 || g.type === 'ringers' && (!n || n.d > 3.4), to = job ? g : n?.f, head = (x, z) => { const w = Math.atan2(s.x - x, s.z - z) - a.aim; a.x = -Math.sin(w); a.y = Math.cos(w) }
   if (n && !clear({ stones: [], walls: s.arena.walls }, s.x, s.z, n.f.x, n.f.z)) { a.fire = false; a.y = 1 }
   if (to && a.y > 0) head(...around(s.arena, s.x, s.z, to.x, to.z, 1.12 + room))
   for (const r of s.arena.rings) if (r.k > .3) { const [x, z, w, d, yaw] = r.box ?? [r.x, r.z, r.r, r.r, 0], c = Math.cos(yaw), e = Math.sin(yaw), u = c * (s.x - x) - e * (s.z - z), v = e * (s.x - x) + c * (s.z - z); if (Math.abs(u) < w + room * .5 && Math.abs(v) < d + room * .5) { const k = w > d ? [0, v < 0 ? -1 : 1] : [u < 0 ? -1 : 1, 0]; head(s.x + c * k[0] + e * k[1], s.z - e * k[0] + c * k[1]) } }
 }
-export function duel(name, act, { seed = 1, stage = 1, limit = 1200, night, log, tries = 0 } = {}) {
+// BOLD=1 takes every choice the plain bots walk past: the second of two ways, the
+// stranger at the door, the Prior's bargain and the thief.
+function dare(s, a) {
+  const { tale, goal } = s, go = (x, z, r, more) => ({ type: 'walk', x, z, r, ...more })
+  if (tale.phase === 'walk' && tale.bargain) { const [x, z] = maps.necropolis.braziers[s.land - 1]; return go(x, z, 4, { strike: true }) }
+  if (tale.phase === 'walk' && tale.ways) { const { x, z, r } = tale.ways[1]; return go(x, z, r) }
+  if (goal.type === 'hold' && /Step off/.test(goal.line)) return go(goal.x, goal.z - 9, 1); return goal
+}
+export function duel(name, act, { seed = 1, stage = 1, limit = 1200, night, log, tries = 0, bold = false } = {}) {
   const doc = resolve(file, name), p = createPlay({ code, ...rig(name, doc), contact: clip => contactTime(doc, clip), seed: seed * 7919, ...(night && { night: () => night }) }), s = p.state; let q = seed * 48271; const rnd = () => (q = q * 16807 % 2147483647) / 2147483647
   const bot = act(rnd, name), room = suitRadius(doc), times = [], base = { x: 0, y: 0, aim: 0 }; let aim = 0, t = 0, last = 0, low = 1; if (stage > 1) { p.begin(stage); s.boons.push('ram', 'pyre') }
   // tries: how often a fallen bot may stand up again. Where it fell is kept.
@@ -112,8 +122,9 @@ export function duel(name, act, { seed = 1, stage = 1, limit = 1200, night, log,
     if (s.over) { falls.push(s.stage); if (falls.length > tries) break; p.retry() }
     if (s.offer) { times.push(s.clock - last); last = s.clock; p.choose(Math.floor(rnd() * 3)) }
     let n = null; for (const f of s.foes) if (!f.out) { const d = Math.hypot(f.x - s.x, f.z - s.z), w = d + (clear({ stones: [], walls: s.arena.walls }, s.x, s.z, f.x, f.z) ? 0 : 6) - (f.kind === 'cantor' ? 2 : 0) + (f.kind === 'warder' && !f.bare ? 1 : 0); if (!n || w < n.w) n = { f, d, w } }
+    const thief = bold && s.foes.find(f => !f.out && f.thief); if (thief) n = { f: thief, d: Math.hypot(thief.x - s.x, thief.z - s.z), w: 0 }
     if (n) aim = wrap(aim + wrap(Math.atan2(s.x - n.f.x, s.z - n.f.z) - aim) * .10)
-    const a = { ...base, aim, ...bot(s, n, t, room) }; if (['walk', 'lamp'].includes(s.goal?.type)) { const g = s.goal, d = Math.hypot(g.x - s.x, g.z - s.z), w = Math.atan2(s.x - g.x, s.z - g.z) - aim, go = d > g.r * .6; Object.assign(a, { x: go ? -Math.sin(w) : 0, y: go ? Math.cos(w) : 0, slash: g.type === 'lamp' && t % 20 < 3, fire: false, charge: false }) } steer(s, n, a, room); p.step(1 / 60, a, doc); if (log) for (const e of s.events) log(e, s); s.events.length = 0; low = Math.min(low, s.health / s.full)
+    const a = { ...base, aim, ...bot(s, n, t, room) }, way = bold ? dare(s, a) : s.goal; if (thief && n.d > 5) a.sprint = true; if (['walk', 'lamp'].includes(way?.type)) { const g = way, d = Math.hypot(g.x - s.x, g.z - s.z), w = Math.atan2(s.x - g.x, s.z - g.z) - aim, go = d > g.r * .6; Object.assign(a, { x: go ? -Math.sin(w) : 0, y: go ? Math.cos(w) : 0, slash: g.strike ? d < 3 && t % 60 < 30 : g.type === 'lamp' && t % 20 < 3, fire: false, charge: false }) } steer(s, n, a, room, way); p.step(1 / 60, a, doc); if (log) for (const e of s.events) log(e, s); s.events.length = 0; low = Math.min(low, s.health / s.full)
   }
   if (!s.over || s.over === 'lost' || times.length < 7) times.push(s.clock - last); return { won: s.over === 'won', falls, stage: s.stage, clock: s.clock, times, s }
 }
@@ -121,7 +132,7 @@ if (process.argv[1]?.endsWith('duel.mjs')) {
   const [only = 'all', runs = '12', klass = 'all', stage = '1', watch = '1', part] = process.argv.slice(2), mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN, f1 = n => Number.isNaN(n) ? '-' : n.toFixed(1)
   if (part) {
     const [b, c, from, to] = part.split(','), out = []
-    for (let i = +from; i < +to; i++) { const why = {}, r = duel(c, bots[b], { seed: i + 1, stage: +stage, night: { watch: +watch, steady: !!process.env.EASY, slow: !!process.env.EASY }, tries: +(process.env.TRIES ?? 0), limit: process.env.TRIES ? 3600 : 1200, log: process.env.WHY && (e => { if (['staggered', 'execute'].includes(e.type)) { const k = `${e.type} ${e.kind} ${e.why ?? ''}`; why[k] = (why[k] ?? 0) + 1 } }) }), { wounds, executions, parries, rank, last } = r.s; out.push({ won: r.won, stage: r.stage, clock: r.clock, times: r.times, wounds, executions, parries, rank, last, why, falls: r.falls }) }
+    for (let i = +from; i < +to; i++) { const why = {}, r = duel(c, bots[b], { seed: i + 1, stage: +stage, night: { watch: +watch, steady: !!process.env.EASY, slow: !!process.env.EASY, ...(process.env.NIGHT && { vary: +process.env.NIGHT > 0, nights: +process.env.NIGHT, owed: +(process.env.OWED ?? 0) }) }, tries: +(process.env.TRIES ?? 0), bold: !!process.env.BOLD, limit: process.env.TRIES ? 3600 : 1200, log: process.env.WHY && (e => { if (['staggered', 'execute'].includes(e.type)) { const k = `${e.type} ${e.kind} ${e.why ?? ''}`; why[k] = (why[k] ?? 0) + 1 } }) }), { wounds, executions, parries, rank, last } = r.s; out.push({ won: r.won, stage: r.stage, clock: r.clock, times: r.times, wounds, executions, parries, rank, last, why, falls: r.falls }) }
     process.stdout.write(JSON.stringify(out)); process.exit()
   }
   const jobs = [], size = 4; for (const b of only === 'all' ? Object.keys(bots) : [only]) for (const c of klass === 'all' ? Object.keys(file.classes) : [klass]) for (let i = 0; i < +runs; i += size) jobs.push({ b, c, i, arg: [b, c, i, Math.min(+runs, i + size)].join() })

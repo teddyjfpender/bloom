@@ -34,6 +34,7 @@ pub struct KinFoe {
     off: f32, limp: f32, lost: f32, down: f32
     shx: f32, shz: f32
     // Which of the Prior's three great calls this is, and which phase he is in.
+    // For a body that is gripped, show is how far it is held off the floor (m).
     show: f32, phase: f32
 }
 /// Lengths are shares of the body's scale. Hips, feet and planted hands (ga,
@@ -494,6 +495,20 @@ priv fn kin_savage(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
         a.gb = if held { v3(-0.32,0.66-0.16*kick,0.40) } else { v3(-0.34,0.005,0.20) }
         a.jaw = if held { 0.8+0.2*sway } else { 0.55+0.2*sway }
         a.prop = v3(-0.30+0.2*sway,0.4*sway,0.0)
+        if held && k.show > 0.0 {
+            // Off the floor by the scruff: it hangs long, paddling, then goes slack.
+            let up = k.show/k.scale
+            let slack = kin_soft(u,0.42,0.80)
+            a.hipr.x = std.f32.lerp(0.45,-0.55,kin_soft(up,0.0,0.3))
+            a.hip.y += up
+            a.ga = a.ga.lerp(v3(0.20,0.50,0.14),slack)
+            a.gb = a.gb.lerp(v3(-0.20,0.46,0.12),slack)
+            a.ga.y += up
+            a.gb.y += up
+            a.fa.y += up*0.85+0.05*kick*(1.0-slack)
+            a.fb.y += up*0.85-0.05*kick*(1.0-slack)
+            a.air = 1.0
+        }
         return a
     }
     if act == 8 {
@@ -1049,6 +1064,32 @@ priv fn kin_act(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
                 r.ha = v3(0.66,0.20+0.05*pull,-0.16)
                 r.prop = v3(-0.30+0.08*kick,0.10,-1.75+0.10*pull)
                 r.two = 0.0
+            }
+            if k.show > 0.0 {
+                // Held up by the throat: both hands go to the fist that has it and
+                // the legs look for the floor. Then the blade is in, it folds
+                // round it, and everything hangs.
+                let up = kin_soft(k.show,0.0,0.22)
+                let hit = kin_soft(u,0.24,0.30)
+                let gone = kin_soft(u,0.42,0.80)
+                let jolt = hit*(1.0-kin_soft(u,0.30,0.52))
+                let live = 1.0-0.92*gone
+                let q = r
+                q.hip = v3(0.03*kick*live,0.90+k.show/k.scale,-0.02-0.14*jolt+0.05*gone)
+                q.hipr = v3(-0.10+0.42*jolt+0.06*gone,0.12*pull*live,0.07*kick*live)
+                q.spine = v3(-0.10+0.30*jolt+0.10*gone,0.12*pull*live,0.05*pull*live)
+                q.neck = v3(-0.46+0.20*jolt+0.62*gone,0.16*pull*live,0.10*pull*live+0.30*gone)
+                q.ha = v3(0.11+0.10*gone,0.30+0.03*kick*live-0.62*gone,0.36-0.26*gone).add(v3(0.30,0.02,-0.10).mul(jolt))
+                q.hb = v3(-0.11-0.10*gone,0.32-0.03*kick*live-0.64*gone,0.36-0.25*gone).add(v3(-0.30,0.06,-0.10).mul(jolt))
+                let feet = k.show/k.scale
+                q.fa = v3(0.11,0.06+feet+0.05*(1.0+pull)*live+0.10*jolt,0.10*kick*live+0.22*jolt-0.04*gone)
+                q.fb = v3(-0.11,0.05+feet+0.05*(1.0-pull)*live+0.05*jolt,-0.12*kick*live+0.12*jolt-0.10*gone)
+                q.toe = v3(0.75,0.85,0.0)
+                q.air = 1.0
+                q.jaw = 0.9-0.3*gone
+                q.two = if k.build > 2.5 { r.two } else { 0.0 }
+                r = kin_mix(r,q,up,up,up,up)
+                r.air = if up > 0.1 { 1.0 } else { 0.0 }
             }
             return r
         }
@@ -2048,6 +2089,17 @@ pub fn kin(mut m: KinPacket) {
             }
         }
         h.lost = k.lost
+        // A shield knocked or wrenched away is a thing of its own: it falls.
+        if k.build > 1.5 && k.build < 2.5 && k.bare > 0.5 && seen.key < 50.0 && k.fresh < 0.5 && k.fate < 0.5 {
+            let slot = kin_slot(m)
+            let spot = last
+            was.bare = 0.0
+            let d = hurt_limp(m.floor[i],was,seen,kin_solve(was,seen.pose,seen,0.0,mut spot),drift,dt,0)
+            for b in 0..BONES { if b != 11 { d.plane[b*4+1] = 0.0; d.plane[b*4+3] = -1.0 } }
+            // Heavy as a door: it is dropped, not thrown.
+            for j in 0..KNOTS { d.vel[j] = v3(d.vel[j].x*0.45,std.f32.min(0.6,d.vel[j].y*0.3),d.vel[j].z*0.45) }
+            m.doll[slot] = d
+        }
         if k.down > 0.0 {
             let lies = m.floor[i]
             if k.down > 0.999 && h.loose <= 0.0 {
@@ -2079,7 +2131,8 @@ pub fn kin(mut m: KinPacket) {
         posed[i] = bones
         let up = -kin_depth(k)
         let head = kin_put(bones[2],v3(0.0,0.14,0.10)).mul(k.scale)
-        let hand = kin_put(bones[15],v3(0.0,-0.12,0.07)).mul(k.scale)
+        // One that is gripped throws nothing: its mark is where a hand closes on it.
+        let hand = (if k.act == 9.0 { kin_put(bones[2],v3(0.0,-0.02,0.0)) } else { kin_put(bones[15],v3(0.0,-0.12,0.07)) }).mul(k.scale)
         let marks = [head.x+k.x,head.y+up,head.z+k.z,hand.x+k.x,hand.y+up,hand.z+k.z]
         for j in 0..6u32 { m.mark[i*6+j] = marks[j] }
     }
@@ -2103,6 +2156,7 @@ pub fn kin(mut m: KinPacket) {
             m.out[q+3] = 0.0
             // Looks follow the seed, in life and after.
             m.out[q+4] = k.seed
+            m.out[q+6] = 0.0
             row += 1
         }
         for i in 0..DOLLS {
@@ -2121,6 +2175,8 @@ pub fn kin(mut m: KinPacket) {
             m.out[q+2] = clamp01((d.age-6.6)/2.2)
             m.out[q+3] = cool
             m.out[q+4] = d.spare
+            // How dead it looks: flesh takes a few seconds to dull.
+            m.out[q+6] = 1.0-std.f32.exp(-0.55*d.age)
             row += 1
         }
         m.many[b] = row-m.first[b]

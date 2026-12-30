@@ -4,6 +4,7 @@
 // on it. What burns lights what is near it (flares.js). Only play uses it.
 // Every pool is made once and each is one draw call.
 import * as T from 'three'
+import { surface } from './surface.js'
 import { brush, createFractures, slabCount, webQuads } from './impact.js'
 import { maps } from '../afterglow/maps.js'
 import { brazier } from './lookout.js'
@@ -88,6 +89,8 @@ const MARKS = 40, sliver = 0, star = 1, plates = 2, front = 3, wisp = 4
 const SLOTS = 15, STEPS = 3, CORNERS = webQuads * 4, RINGS = 20
 // How long broken paving stays broken after it has cooled, in seconds.
 const KEEP = 42
+// Pieces of stone for each slab that comes up: itself and its crumbs.
+const BITS = 4
 // Marks that stay on the floor: soot, a blade's groove, burning blood, a skid.
 const SCARS = 64, scorch = 0, groove = 1, splash = 2, skid = 3
 export function createCinders(ember, code) {
@@ -150,10 +153,16 @@ export function createCinders(ember, code) {
       float heat=clamp(1.30-cool*(1.25+1.35*d)-x*(.55+1.6*cool)+(n-.5)*.65,0.,1.)*open_,flash=exp(-age*5.)*glare;
       vec3 melt=mix(vec3(.10,.008,.002),hot*1.5,smoothstep(.05,.45,heat)); melt=mix(melt,vec3(1.,.44,.11)*2.1,smoothstep(.70,1.10,heat)); melt+=vec3(1.,.62,.30)*flash*2.2; float crust=smoothstep(.30,.66,n2(g*13.+s.z)+.45*(1.-heat)*x/rag+.35*cool-.12); melt*=1.-.80*crust*(1.-flash);
       float out_=1.,lip=smoothstep(rag+.34,rag,x)*(1.-core),halo=pow(max(0.,1.-x),2.6)*heat*heat;
-      vec3 c=melt*core*smoothstep(.02,.16,heat)+hot*halo*(.42+1.2*flash)+hot*lip*smoothstep(.5,1.,heat)*.35; float cover=max(core*mix(.92,.80,cool),lip*.55*(1.-heat*.5))*left; gl_FragColor=vec4(c*(1.-smoothstep(.90,1.,cool)),cover); }` })); cracks.frustumCulled = false; cracks.renderOrder = 1; cracks.visible = false; cracks.raycast = () => {}; root.add(cracks)
+      vec3 c=melt*core*smoothstep(.02,.16,heat)+hot*halo*(.42+1.2*flash)+hot*lip*smoothstep(.5,1.,heat)*.35; float cover=max(core*mix(.92,.80,cool),lip*.30*(1.-heat*.5))*left;
+      // Cold, a crack is a depth with broken stone in it, not a black line: the lip
+      // away from the light is pale where it has torn, and dust has fallen in.
+      cover*=1.-.38*cool*smoothstep(.35,.75,n+.3*(fine-.5)); vec3 torn=vec3(.095,.072,.058)*(.6+.8*fine)*smoothstep(rag+.20,rag+.02,x)*(1.-core)*step(0.,v.x)*cool*(1.-heat)*left; gl_FragColor=vec4(c*(1.-smoothstep(.90,1.,cool))+vec3(.024,.016,.012)*cover*cool+torn,cover); }` })); cracks.frustumCulled = false; cracks.renderOrder = 1; cracks.visible = false; cracks.raycast = () => {}; root.add(cracks)
   // The slabs the web heaves up: real stone, lit by the scene.
-  const block = new T.CylinderGeometry(.50, .58, .26, 5).toNonIndexed(), bp = block.attributes.position; for (let i = 0; i < bp.count; i++) { const x = bp.getX(i), y = bp.getY(i), z = bp.getZ(i), h = Math.sin(x * 12.9 + z * 78.2) * 43758.5; bp.setXYZ(i, x * (1 + .3 * (h - Math.floor(h) - .5)), y + (y > 0 ? .08 * Math.sin(x * 9 + z * 5) : 0), z * .78) } block.computeVertexNormals()
-  const slabs = new T.InstancedMesh(block, new T.MeshStandardMaterial({ color: 0x4a443f, roughness: .92 }), SLOTS * slabCount); slabs.frustumCulled = false; slabs.castShadow = slabs.receiveShadow = true; slabs.count = 0; slabs.raycast = () => {}; root.add(slabs)
+  const block = new T.CylinderGeometry(.50, .60, .36, 6, 3).toNonIndexed(), bp = block.attributes.position, chipped = new Float32Array(bp.count * 2); for (let i = 0; i < bp.count; i++) { const x = bp.getX(i), y = bp.getY(i), z = bp.getZ(i), h = Math.sin(x * 12.9 + z * 78.2) * 43758.5; const n = h - Math.floor(h) - .5, top = y > .17, rim_ = top && Math.hypot(x, z) > .1
+    // The walked face stays flat; its arris is broken away and the sides are rough.
+    bp.setXYZ(i, x * (1 + .34 * n) * (rim_ ? .93 : 1), y - (rim_ ? .035 + .05 * Math.abs(n) : 0) + (Math.abs(y) < .1 ? .06 * n : 0), z * (.80 + .3 * n)); chipped[i * 2] = y < 0 ? .55 : 1; chipped[i * 2 + 1] = rim_ ? .72 : top ? .5 : .62 }
+  block.setAttribute('wear', new T.BufferAttribute(chipped, 2)); block.computeVertexNormals()
+  const slabs = new T.InstancedMesh(block, surface('stone', { color: 0x8f857b, roughness: .90, wear: .8 }), SLOTS * slabCount * BITS); slabs.frustumCulled = false; slabs.castShadow = slabs.receiveShadow = true; slabs.count = 0; slabs.raycast = () => {}; root.add(slabs)
   const lift = new Float32Array(SLOTS * slabCount * 6), spot = new T.Object3D(); spot.rotation.order = 'YXZ'; let slot = 0, step = 0, heaving = false, laid = 0; slabs.visible = cracks.visible = false
   function fracture(x, z, span, life = 4.5, foot = false) {
     const i = foot ? SLOTS - 1 - step : slot; if (foot) step = (step + 1) % STEPS; else slot = (slot + 1) % (SLOTS - STEPS); seed = (seed + 1) % 4999; const made = crack(span, seed), from = i * CORNERS * 4, a = spots.array
@@ -166,7 +175,9 @@ export function createCinders(ember, code) {
     if (!heaving || now.value - laid > 1.2 && !slots.some(({ x, y }) => { const age = now.value - x - y; return age > KEEP - 6 && age < KEEP + .5 })) return
     let n = 0; for (let i = 0; i < SLOTS; i++) { const age = now.value - slots[i].x, life = slots[i].y + KEEP; if (age > life || age < 0) continue
       for (let j = 0; j < slabCount; j++) { const o = (i * slabCount + j) * 6, t = age - lift[o + 5], up = t <= 0 ? 0 : Math.min(1, t / .07), rest = 1 - .45 * Math.min(1, Math.max(0, t - .3) * 2), kick = up * rest * (1 + .9 * Math.exp(-t * 9) * Math.sin(Math.min(t * 16, 3.14))), sink = Math.max(0, age - life + 6) / 6, size = lift[o + 4], k = kick * (1 - sink * sink); if (k <= .01) continue
-        spot.position.set(lift[o], -.16 * size + size * .30 * lift[o + 3] * k - .1 * size * (1 - k), lift[o + 1]); spot.rotation.set(-lift[o + 3] * k, lift[o + 2], 0); spot.scale.setScalar(size * 1.5); spot.updateMatrix(); slabs.setMatrixAt(n++, spot.matrix) } }
+        spot.position.set(lift[o], -.13 * size + size * .34 * lift[o + 3] * k - .1 * size * (1 - k), lift[o + 1]); spot.rotation.set(-lift[o + 3] * k, lift[o + 2], 0); spot.scale.setScalar(size * 1.5); spot.updateMatrix(); slabs.setMatrixAt(n++, spot.matrix)
+        // Each slab sheds a few lumps round it, thrown out as it comes up.
+        for (let c = 1; c < BITS; c++) { const w = lift[o + 2] * 7 + c * 2.4 + j, far = size * (.62 + .45 * ((c * 37 + j * 13) % 10) / 10) * Math.min(1, t * 5), small = size * (.16 + .16 * ((c * 53 + j * 29) % 10) / 10); spot.position.set(lift[o] + Math.cos(w) * far, .10 * small - .3 * small * sink + .5 * Math.max(0, Math.sin(Math.min(3.14, t * 9))) * size, lift[o + 1] + Math.sin(w) * far); spot.rotation.set(w * 3, w * 5, w * 2); spot.scale.setScalar(small * 1.5); spot.updateMatrix(); slabs.setMatrixAt(n++, spot.matrix) } } }
     if (!n) heaving = slots.some(s => now.value - s.x < s.y + KEEP); slabs.count = n; slabs.visible = n > 0; if (n) slabs.instanceMatrix.needsUpdate = true; cracks.visible = heaving
   }
   // ---- Scars. Flat on the paving, drawn in one go, hot at first and then only dark.
@@ -274,7 +285,8 @@ export function createCinders(ember, code) {
     // ---- Blows
     struck(e, x, z) { const y = tall(e.kind), hue = coal(e.kind); away(x, z)
       if (e.by === 'shot') { spray(8, x, y, z, dye(looks.nick, hue), back(.7, .25, .35)); mark(star, x, y, z, .34, .10, white); lamp(x - ox * .4, y, z - oz * .4, hue, 4, 2.6, .12); return }
-      if (e.by === 'execute') { if (e.n < 9) { spray(40, x, y * .9, z, dye(looks.spatter, hue), ahead(1.0, .2)); spray(26, x, y, z, dye(looks.nick, hue), allRound()); spray(5, x, .3, z, looks.roll, ahead(1)); mark(star, x, y, z, 1.1, .16, white); mark(front, x, y, z, 1.3, .24, hue, -oz, 0, ox, 0, 1, 0); lamp(x - ox * .5, y, z - oz * .5, hue, 22, 5, .28); return }
+      if (e.by === 'execute') { if (e.n < 9) { // The picture holds here, so what is held has to be seen: what comes out goes out behind, and nothing burns in front of it.
+          spray(44, x + ox * .2, y * .9, z + oz * .2, dye(looks.spatter, hue), ahead(.8, .2)); spray(12, x + ox * .2, y * .9, z + oz * .2, dye(looks.drops, hue), ahead(.6, .3)); spray(5, x, .3, z, looks.roll, ahead(1)); mark(star, x, y, z, .42, .10, hue); lamp(x + ox * .5, y, z + oz * .5, hue, 16, 5, .34); return }
         finish[ending]?.(x, y * 1.05, z, hue); spray(9, x, y, z, dye(looks.pyre, hue)); spray(30, x, y, z, dye(looks.drift, hue)); lamp(x - ox * .3, y + .3, z - oz * .3, hue, 46, 8, .7, .05); return }
       // A cut goes across: sparks leave along the blade, and what it opened follows them.
       const side = (struckAt ^= 1) ? 1 : -1; spray(24, x, y, z, dye(looks.spatter, hue), fan(ox * .5 - oz * side, .12, oz * .5 + ox * side, 0, 1, 0, .55, .18)); spray(9, x, y, z, dye(looks.drops, hue)); spray(2, x, y, z, dye(looks.puff, hue)); mark(star, x, y, z, .58, .12, hue); lamp(x - ox * .5, y, z - oz * .5, hue, 9, 3.6, .20); if (e.n > 14) bleed(x, z, .7, hue) },

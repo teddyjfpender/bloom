@@ -6,6 +6,7 @@
 // stand near. They ask, and the director hands out turns.
 import { against, clear } from './arena.js'
 import { crawls } from './react.js'
+import { counselFor } from './nights.js'
 export const kinds = {
   // tall matches the statures in horde.js; hp is counted in the Warden's cuts of 3.
   pilgrim: { hp: 8, walk: 1.7, run: 4.7, body: .38, girth: 1.5, mass: 1, tall: 1.16, poise: 26, worth: 10, stoke: .045, cost: 1 },
@@ -41,10 +42,6 @@ export const attacks = {
 }
 export const warn = .42
 const rest = .5 // seconds a shockwave waits before it runs
-const lessons = {
-  gun: 'They have learnt your gun. Shields and flankers are coming.', blade: 'They have learnt your blade. Expect fire from range and brutes.',
-  still: 'You are standing still. Runners and leapers are coming.', dash: 'You dash too early. They will feint, so wait for the glint.'
-}
 // The Prior answers for itself: see its brain, and the second ring after its shockwave.
 const answers = {
   gun: 'The Prior has learnt your gun. It will close on you and call faster dead.', blade: 'The Prior has learnt your blade. Stand close and the ground will answer.',
@@ -60,10 +57,10 @@ const reminders = {
 }
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 // world: { s, rnd, tell, map, squad (where to stand), react and bled(foe) (how a blow is taken), solid (what stands in the hall now), smite(x, z, radius, power, by), room(), blow(foe, attack), burst(foe), call(foe), loose(bolt) }
-export function createDirector({ s, rnd, tell, map, squad, react, bled, solid, smite, room, blow, burst, call, loose }) {
+export function createDirector({ s, rnd, tell, map, squad, react, bled, solid, smite, room, blow, burst, call, loose, around }) {
   const [half, near, end] = map.hall
   let asks = [], beat = 0, volley = 0, look = 0, think = 0
-  const from = f => Math.atan2(f.x - s.x, f.z - s.z), toward = f => Math.atan2(s.x - f.x, s.z - f.z), far = f => Math.hypot(f.x - s.x, f.z - s.z), stage = () => Math.min(6, s.stage - 1)
+  const from = f => Math.atan2(f.x - s.x, f.z - s.z), toward = f => Math.atan2(s.x - f.x, s.z - f.z), far = f => Math.hypot(f.x - s.x, f.z - s.z), stage = () => Math.min(6, (s.grade ?? s.stage) - 1)
   const behind = f => Math.cos(from(f) - s.aim) > .25
   const face = (f, yaw, rate, dt) => { f.yaw = wrap(f.yaw + wrap(yaw - f.yaw) * (1 - Math.exp(-dt * rate))) }
   const ask = (f, name, score = 0) => { if (f.wait <= 0 && f.rise < .05) asks.push([score + f.eager, f, name]) }
@@ -143,6 +140,13 @@ export function createDirector({ s, rnd, tell, map, squad, react, bled, solid, s
       f.same = pick === f.name ? (f.same ?? 0) + 1 : 0; begin(f, f.same > 1 ? pick === 'sweep' ? 'quake' : near ? 'sweep' : 'volley' : pick)
     }
   }
+  // A thief wants nothing but the way out. It runs from grave to grave, each time
+  // to the one furthest from the player, and at the last one it goes under.
+  function steal(f, dt) {
+    if (f.goal && Math.hypot(f.goal[0] - f.x, f.goal[1] - f.z) < 1.1) { f.goal = null; if (--f.left <= 0) { f.stolen = true; f.out = true; f.idle = 0; tell('stolen', { x: f.x, z: f.z }); return } }
+    if (!f.goal) { const g = (map.gates ?? []).filter(g => g.kind === 'climb' && Math.hypot(g.x - f.x, g.z - f.z) > 7).map(g => { const px = g.x - f.x, pz = g.z - f.z, d = Math.hypot(px, pz), k = Math.max(0, Math.min(1, ((s.x - f.x) * px + (s.z - f.z) * pz) / (d * d))); return [Math.hypot(f.x + px * k - s.x, f.z + pz * k - s.z) - .25 * d + rnd() * 2, g] }).sort((a, b) => b[0] - a[0])[0]?.[1]; if (!g) return; f.goal = [g.x, g.z] }
+    const [x, z] = around(solid, f.x, f.z, ...f.goal, kinds[f.kind].girth + .05), d = Math.hypot(x - f.x, z - f.z) || 1; f.heat = 1; f.mx = (x - f.x) / d * 5.2; f.mz = (z - f.z) / d * 5.2; face(f, Math.atan2(f.mx, f.mz), 9, dt)
+  }
   // Watch how the player wins, and send whatever beats it.
   function study(dt) {
     const h = s.habits, fade = Math.exp(-dt / 22); for (const k in h) h[k] *= fade
@@ -150,9 +154,9 @@ export function createDirector({ s, rnd, tell, map, squad, react, bled, solid, s
     if ((look -= dt) > 0) return; look = 1
     const dealt = h.gun + h.blade, kind = h.still > h.time * .55 && h.time > 7 ? 'still' : s.stage < 2 ? null : h.early > 2.2 && h.early > h.late * 1.5 ? 'dash' : dealt > 26 && h.gun > dealt * .68 ? 'gun' : dealt > 26 && h.gun < dealt * .07 ? 'blade' : null
     if ((think -= 1) > 0) return
-    if (kind && kind !== s.lesson?.kind) { const boss = s.stage > 6, id = boss ? 'prior ' + kind : kind, was = s.told[id], text = !was ? (boss ? answers : lessons)[kind] : !boss && was.n < 2 && s.clock - was.at > 150 ? reminders[kind] : null
+    if (kind && kind !== s.lesson?.kind) { const boss = s.stage > 6, id = boss ? 'prior ' + kind : kind, was = s.told[id], heard = s.heard?.[id] ?? 0, text = !was ? boss ? heard < 2 ? answers[kind] : null : counselFor(kind, s.counter, heard) : !boss && was.n < 2 && s.clock - was.at > 150 ? reminders[kind] : null
       // They still change how they fight. It is only said when there is something new to say.
-      s.lesson = { kind, text: text ?? '' }; think = 16; if (text) { s.told[id] = { n: (was?.n ?? 0) + 1, at: s.clock }; tell('lesson', { kind, text }) } } else if (!kind && s.lesson) { s.lesson = null; think = 6 }
+      s.lesson = { kind, text: text ?? '' }; think = 16; if (text) { s.told[id] = { n: (was?.n ?? 0) + 1, at: s.clock }; tell('lesson', { kind, text, id }) } } else if (!kind && s.lesson) { s.lesson = null; think = 6 }
   }
   return {
     begin, stop, shock,
@@ -166,7 +170,7 @@ export function createDirector({ s, rnd, tell, map, squad, react, bled, solid, s
     step(dt, hush) {
       study(dt); asks = []; const live = s.foes.filter(f => !f.out), most = Math.max(1, Math.min(s.turn?.cap ?? 9, turns[stage()] + (s.turn?.add ?? 0) - (s.ease > .5 && turns[stage()] > 2 ? 1 : 0)))
       // They notice falling stone and fire late, so they can still be caught.
-      const advice = squad.step(dt, { player: { x: s.x, z: s.z, vx: s.vx, vz: s.vz, aim: s.aim, room: room(), health: s.health / s.full, firing: s.clip === 'fire' && s.shots > 0, aiming: s.clip === 'fire', clip: s.clip }, foes: s.foes, bolts: s.bolts, zones: [...s.rings, ...s.fires, ...solid.rings.filter(r => r.k > .6)] })
+      const advice = squad.step(dt, { player: { x: s.x, z: s.z, vx: s.vx, vz: s.vz, aim: s.aim, room: room(), health: s.health / s.full, firing: s.clip === 'fire' && s.shots > 0, aiming: s.clip === 'fire', clip: s.clip }, foes: s.foes, bolts: s.bolts, zones: [...s.rings.filter(r => !r.calm), ...s.fires, ...s.charges, ...solid.rings.filter(r => r.k > .6)] })
       s.threats = squad.state.threats; for (const { type, ...e } of squad.state.events.splice(0)) tell(type, e)
       for (const f of live) {
         f.wait -= dt; f.act = 'roam'; f.u = 0; f.glow = 0; f.heat = .3; f.eager += dt * .35
@@ -181,6 +185,7 @@ export function createDirector({ s, rnd, tell, map, squad, react, bled, solid, s
         if (f.down > 0 || held && !f.move) { f.mx -= f.mx * limp; f.mz -= f.mz * limp; continue }
         if (f.move) { strike(f, dt); continue }
         if (f.dig > 0) { f.dig -= dt; f.act = 'claw'; f.u = 1 - Math.abs(1 - 2 * (f.dig * 2 % 1)); f.mx -= f.mx * limp; f.mz -= f.mz * limp; continue }
+        if (f.thief) { steal(f, dt); continue }
         const a = advice[f.i]; f.mx = a.vx; f.mz = a.vz; f.yaw = a.face; if (f.flee > 0) { f.flee -= dt; continue }
         if (a.wantsToAttack) brains[f.kind](f, a, far(f) - room() - kinds[f.kind].body)
       }
