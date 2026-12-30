@@ -1,5 +1,5 @@
 // How much the Vigil's picture flashes, measured on real frames of a real fight.
-//   node tools/flash.cjs [seconds a stage] [stages, comma separated]
+//   node tools/flash.cjs [seconds a stage] [stages, comma separated]   CLASS=vesper plays another class
 // Time is stepped by hand at sixty frames a second and every frame is read back.
 // A change is a quarter of the picture getting lighter or darker by a tenth of
 // full brightness, less whatever part of it turned the other way in the same
@@ -22,9 +22,10 @@ const inPage = calm => {
   const queue = [], real = requestAnimationFrame.bind(window); let hand = false, now = 0; window.requestAnimationFrame = f => { if (hand) queue.push(f); else real(t => hand ? queue.push(f) : f(t)); return 1 }
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), W = 32, H = 20, card = Object.assign(document.createElement('canvas'), { width: W * 4, height: H * 4 }).getContext('2d', { willReadFrequently: true }), lin = Float32Array.from({ length: 256 }, (_, i) => (i /= 255) <= .04045 ? i / 12.92 : ((i + .055) / 1.055) ** 2.4)
   function play(s, t) {
-    s.health = s.full; if (s.furnace < 1 && t % 300 === 0) s.furnace = 1; let n = null; for (const f of s.foes) if (!f.out) { const d = Math.hypot(f.x - s.x, f.z - s.z); if (!n || d < n.d) n = { f, d } }
+    s.health = s.full; if (s.furnace < 1 && t % 180 === 0) s.furnace = 1; let n = null; for (const f of s.foes) if (!f.out) { const d = Math.hypot(f.x - s.x, f.z - s.z); if (!n || d < n.d) n = { f, d } }
     const aim = Math.PI - stage.view.azimuth * Math.PI / 180, e = n ? wrap(Math.atan2(s.x - n.f.x, s.z - n.f.z) - aim) : 0, cue = s.cues.find(c => c.k > .5); pad.axes = [0, n?.d > 2.6 ? -1 : 0, Math.abs(e) > .12 ? Math.max(-1, Math.min(1, -e * 1.6)) : 0, 0]
-    press(2, s.prey ? t % 8 < 3 : t % 90 < 34 ? true : t % 11 < 3); press(4, !!cue && !cue.red && t % 4 < 2); press(0, !!cue?.red && t % 6 < 2); press(3, s.furnace >= 1 && n?.d < 4); press(7, n?.d > 6)
+    // Every hold and every tap in turn, seven seconds round, with ordinary blows between.
+    const c = t % 420, ring = c >= 20 && c < 24 || c >= 90 && c < 150, special = c >= 200 && c < 204 || c >= 270 && c < 330; press(1, ring); press(3, special); press(2, !ring && !special && (s.prey ? t % 8 < 3 : t % 90 < 60 ? true : t % 11 < 3)); press(4, !!cue && !cue.red && t % 4 < 2); press(0, !!cue?.red && t % 6 < 2); press(7, n?.d > 6)
   }
   // How bright each cell of the picture is.
   function look(world) { card.drawImage(world, 0, 0, W * 4, H * 4); const d = card.getImageData(0, 0, W * 4, H * 4).data, l = new Float32Array(W * H); for (let y = 0; y < H * 4; y++) for (let x = 0; x < W * 4; x++) { const k = (y * W * 4 + x) * 4; l[(y >> 2) * W + (x >> 2)] += (.2126 * lin[d[k]] + .7152 * lin[d[k + 1]] + .0722 * lin[d[k + 2]]) / 16 } return l }
@@ -63,7 +64,7 @@ const inPage = calm => {
   const browser = await chromium.launch({ ...(process.env.CHROMIUM && { executablePath: process.env.CHROMIUM }), args: ['--use-angle=' + (process.env.ANGLE ?? 'metal')] })
   try {
     for (const calm of [false, true]) {
-      const page = await browser.newPage({ viewport: { width: 1024, height: 660 } }); page.on('pageerror', e => { console.log(String(e)); bad++ }); await page.addInitScript(`(${inPage})(${calm})`)
+      const page = await browser.newPage({ viewport: { width: 1024, height: 660 } }); page.on('pageerror', e => { console.log(String(e)); bad++ }); await page.addInitScript(n => { if (n) localStorage.setItem('bloom.vigil.class', n) }, process.env.CLASS); await page.addInitScript(`(${inPage})(${calm})`)
       await page.route('**/design/game.js', async r => { const x = await r.fetch(); await r.fulfill({ response: x, body: (await x.text()).replace("stage.set({ subject: 'play'", "window.stage = stage; stage.set({ subject: 'play'") }) })
       await page.route('**/design/stage.js', async r => { const x = await r.fetch(), text = await x.text(), mark = '    camera.updateMatrixWorld(); if (inWorld()) world.part(', body = text.replace('  function aimCamera() {', '  window.GUTS = { scene, get lens() { return lens }, get world() { return world } }; const PART = (await import("./surface.js")).parting\n  function aimCamera() {').replace(mark, '    if (window.REEL) { camera.position.copy(REEL.at); camera.quaternion.copy(REEL.turn); camera.fov = REEL.fov; camera.updateProjectionMatrix() }\n' + mark).replace('    for (const o of retired.splice(0)) o.dispose()', '$&\n    window.SHOT = { at: camera.position.clone(), turn: camera.quaternion.clone(), fov: camera.fov, posts: PART.posts.value.map(v => v.clone()), hero: PART.hero.value.clone() }').replace('    key.target.position.set(c.x, 0, c.z);', '    if (window.REEL) { PART.hero.value.copy(REEL.hero); REEL.posts.forEach((v, i) => PART.posts.value[i].copy(v)) }\n$&'); if (!body.includes('REEL.at') || !body.includes('window.SHOT') || !body.includes('REEL.posts')) throw Error('flash.cjs no longer fits stage.js'); await r.fulfill({ response: x, body }) })
       await page.goto(url + '/vigil'); await page.waitForFunction(() => document.body.dataset.view === 'intro' && !document.getElementById('start').disabled, null, { timeout: 90000 })

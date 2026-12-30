@@ -44,7 +44,7 @@ export const beatsOf = ({ blade: { windup: w, strike: s } }) => ({ cleave: 1.45 
 const lengthsOf = doc => { const { windup: w, strike: s, recover: r } = doc.blade; return { slash: w + s + r, return: w + s + r, cleave: 1.45 * w + s + 1.1 * r, whirl: .7 * w + 2.2 * s + .9 * r, parry: .5, rend: 1.15, crush: 1.2, reap: 1, skewer: 1.1, charge: charge.time, burst: 1.15, hit: .7, death: 2.6, ...lengths(doc) } }
 // Blows land harder as the night goes on. They also bite deeper into thick armour,
 // so no class is safe or hopeless. Set with tools/duel.mjs, for the weapons as they are.
-const harm = [.9, 1.25, 1.35, 1.6, 1.9, 1.95, 1.15]
+const harm = [.9, 1.25, 1.35, 1.5, 1.8, 1.9, 1.05]
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 // code is the compiled studio module: Blood keeps the bodies apart.
 export function createPlay({ code, map = maps.necropolis, timing = () => ({}), contact, moments = beatsOf, travel = glide, seed = 5, night = () => ({}) }) {
@@ -205,7 +205,8 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     if (untouchable() || s.stage > 6 && s.tale.phase !== 'fight') return; s.last = by
     // A parry that was a little off still takes the edge from the blow.
     if (is('parry')) n *= .6
-    n = Math.round(n * harm[s.stage - 1] * (full / 100) ** .5 * s.laws.harmIn); s.health = Math.max(0, s.health - n); s.hurt = 1; s.streak = 0; s.grace = .5; s.wounds++; s.battered += n / full; jar(.04); tell('wounded', { n, x, z })
+    // Behind his own fire a Stoker is hard to reach.
+    if (s.mouth) n *= .5; n = Math.round(n * harm[s.stage - 1] * (full / 100) ** .5 * s.laws.harmIn); s.health = Math.max(0, s.health - n); s.hurt = 1; s.streak = 0; s.grace = .5; s.wounds++; s.battered += n / full; jar(.04); tell('wounded', { n, x, z })
     const d = Math.hypot(s.x - x, s.z - z) || 1; s.vx += (s.x - x) / d * push; s.vz += (s.z - z) / d * push
     if (!s.health) { start('death'); s.prey = null } else if (is('idle', 'parry') || n > 13 && is('walk', 'run', 'fire')) start('hit')
   }
@@ -254,7 +255,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     // Presses. A tap acts at once and grows into its hold if the button stays down.
     const edge1 = k => !!input[k] && !down[k], press = edge1('slash'), guard = edge1('parry'), go = edge1('charge'), cast = edge1('ring'), apart = edge1('special'); for (const k of ['slash', 'parry', 'charge', 'ring', 'special']) down[k] = input[k] ? (down[k] || 0) + real : 0
     for (const [k, on] of [['ringAsk', cast], ['specialAsk', apart]]) s[k] = on ? .3 : Math.max(0, s[k] - own); for (const k of ['ringWait', 'specialWait']) s[k] = Math.max(0, s[k] - dt)
-    if (down.parry >= .25 && down.parry - real < .25) moves.done('parry', 'hold')
+    if (down.parry > .249 && down.parry - real <= .249) moves.done('parry', 'hold')
     s.tap = Math.max(0, s.tap - own); s.big = Math.max(0, s.big - own); s.parryAsk = guard ? .16 : Math.max(0, s.parryAsk - own); s.dashAsk = go ? .20 : Math.max(0, s.dashAsk - own)
     if (press) { s.tap = .32; s.held = 0 } else if (input.slash) { s.held += real; if (s.held >= grows) { s.held = -1e9; s.tap = 0; if (is(...lights) && s.time < (is('whirl') ? beats.whirl[0] : lands[s.clip]) * .9) { const m = s.mark, d = s.driven; start('cleave'); s.mark = m; s.driven = d; s.fed = false; tell('swing', { clip: 'cleave' }); wind('attack') } else s.big = .45 } }
     for (const k of ['grace', 'gunWait', 'parryWait']) s[k] = Math.max(0, s[k] - own)
@@ -450,7 +451,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     if (arms.state.locked && has('blowback')) { arms.state.locked = false; arms.state.heat = .3; blast(s.x, s.z, 3.8); ring(s.x, s.z, 3.8, 6, 'burst', 13) }
     for (const shot of shots) { s.shots++; loose(shot, me, all) }
     for (const b of arms.fly(own, all.filter(f => !f.out).map(f => (f.body = kinds[f.kind].body, f.tall = kinds[f.kind].tall, f)), { hall: map.hall, stones: solid.stones, walls: solid.walls })) {
-      blast(b.x, b.z, b.radius); smite(b.x, b.z, b.radius * .6, 3, 'player'); for (const f of live()) { const n = splashOn(b, f); if (n) { shove(f, f.x - b.x || .01, f.z - b.z, b.struck ? 11 : 6); hurt(f, n, 'shot', { dx: f.x - b.x, dz: f.z - b.z, poise: n * 2.4, pierce: f === b.on }) } } }
+      blast(b.x, b.z, b.radius); smite(b.x, b.z, b.radius * .6, 3, 'player'); const met = live().filter(f => splashOn(b, f)); moves.done('gun', 'tap', { x: b.x, z: b.z, foes: met }, true); for (const f of met) { const n = splashOn(b, f); if (n) { shove(f, f.x - b.x || .01, f.z - b.z, b.struck ? 11 : 6); hurt(f, n, 'shot', { dx: f.x - b.x, dz: f.z - b.z, poise: n * 2.4, pierce: f === b.on }) } } }
     for (const e of arms.state.events.splice(0)) { if (e.type === 'thump') { if (!e.foe.out) hurt(e.foe, e.damage, 'shot', { poise: 8 }) } else if (e.type === 'locked' && !arms.state.locked) continue; else if (e.type === 'shot') tell('shot', { x: s.x, z: s.z, ...e }); else tell(e.type, { x: s.x, z: s.z, ...e }) }
     s.heat = arms.state.heat; s.locked = arms.state.locked
   }

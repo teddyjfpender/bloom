@@ -59,7 +59,7 @@
         "gun": "rotary"
       },
       "combat": {
-        "health": 115,
+        "health": 118,
         "cut": 3,
         "slug": 1,
         "splash": 0,
@@ -124,8 +124,8 @@
         "gun": "mortar"
       },
       "combat": {
-        "health": 160,
-        "cut": 6,
+        "health": 172,
+        "cut": 6.7,
         "slug": 4,
         "splash": 2.2,
         "tempo": 1.7
@@ -189,7 +189,7 @@
         "gun": "longgun"
       },
       "combat": {
-        "health": 75,
+        "health": 73,
         "cut": 3,
         "slug": 2,
         "splash": 0,
@@ -254,8 +254,8 @@
         "gun": "rotary"
       },
       "combat": {
-        "health": 122,
-        "cut": 5,
+        "health": 142,
+        "cut": 5.6,
         "slug": 1,
         "splash": 0,
         "tempo": 1.65

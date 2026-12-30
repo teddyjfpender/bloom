@@ -26,20 +26,20 @@ export const driven = { skips: .38, power: 1.5, within: .28 }
 // cut: in light blows of the weapon in hand.
 export const specials = {
   warden: {
-    tap: { id: 'haul', name: 'Haul', line: 'Throw the cleaver on its chain. It drags them to you.', at: .30, long: 1.10, reach: 8.5, wide: .5, out: 34, back: 27, cut: .9, poise: 10, rest: 2.6 },
-    hold: { id: 'bell', name: 'Bell swing', line: 'The cleaver goes right round you on its chain.', hang: .30, at: .08, to: .66, long: 1.12, reach: 5.4, cut: 2, poise: 44 }
+    tap: { id: 'haul', name: 'Haul', line: 'Throw the cleaver and drag them to you.', at: .30, long: 1.10, reach: 8.5, wide: .5, out: 34, back: 27, cut: .9, poise: 10, rest: 2.6 },
+    hold: { id: 'bell', name: 'Bell swing', line: 'The cleaver goes right round you.', hang: .30, at: .08, to: .66, long: 1.12, reach: 5.4, cut: 2, poise: 44 }
   },
   sexton: {
     tap: { id: 'stamp', name: 'Toll', line: 'Strike the stone. Everyone near falls flat.', at: .32, long: .85, reach: 3.4, cut: .3, poise: 24, rest: 3.2 },
-    hold: { id: 'graves', name: 'Graves', line: 'Headstones break from the floor in a line.', hang: .30, at: .13, long: .85, first: 1.5, gap: 1.35, count: 7, speed: 20, wide: 1.05, cut: 2.3, poise: 62 }
+    hold: { id: 'graves', name: 'Graves', line: 'Headstones break up in a line.', hang: .30, at: .13, long: .85, first: 1.5, gap: 1.35, count: 7, speed: 20, wide: 1.05, cut: 2.3, poise: 62 }
   },
   vesper: {
-    tap: { id: 'backcut', name: 'Backcut', line: 'Cut low and leap back. It loads the gun.', at: .28, long: .80, reach: 2.3, cone: .1, cut: 1.1, poise: 12, rest: 2.4 },
-    hold: { id: 'starfall', name: 'Starfall', line: 'Leap, and come down on one of them.', hang: .30, at: .50, long: 1.12, reach: 9, wide: 2.3, cut: 4.6, near: 2.4, poise: 52 }
+    tap: { id: 'backcut', name: 'Backcut', line: 'Cut, leap back, and load the gun.', at: .28, long: .80, reach: 2.3, cone: .1, cut: 1.1, poise: 12, rest: 2.4 },
+    hold: { id: 'starfall', name: 'Starfall', line: 'Leap and come down on one.', hang: .30, at: .50, long: 1.12, reach: 9, wide: 2.3, cut: 4.2, near: 2.4, poise: 52 }
   },
   stoker: {
-    tap: { id: 'hurl', name: 'Hurl', line: 'Seize one and throw it through the rest.', at: .26, throws: .50, long: .92, reach: 1.5, cut: .8, poise: 36, speed: 27, rest: 2.4 },
-    hold: { id: 'blaze', name: 'Open door', line: 'The furnace pours fire ahead of you.', hang: .34, at: .12, to: 1.0, long: 1.38, reach: 6.4, cone: .80, ticks: 6, cut: .42, poise: 9 }
+    tap: { id: 'hurl', name: 'Hurl', line: 'Seize one and throw it.', at: .26, throws: .50, long: .92, reach: 1.5, cut: 1.1, poise: 46, speed: 27, rest: 2.4 },
+    hold: { id: 'blaze', name: 'Open door', line: 'The furnace pours fire ahead.', hang: .34, at: .12, to: 1.0, long: 1.38, reach: 6.4, cone: .80, ticks: 6, cut: .42, poise: 9 }
   }
 }
 // A class carrying another's weapon fights its way, as in arsenal.js. Blood numbers them alike.
@@ -146,8 +146,8 @@ export function createMoves(w) {
       if (was < to && now >= to) { s.bell = 0; const hit = s.swept; s.swept = -9; if (hit.length) tell('landed', { hits: hit.length, heavy: true }); if (hit.filter(f => f.out).length > 2) w.impact(.85, 'cut', s.x, 1.3, s.z, w.way(-1, 0, 0)); leave(hit); done('special', 'hold', { foes: hit, coals: cost('special') }) }
     },
     graves(m, was, now, dt, k) {
-      if (!crossed(was, now, m.hang + m.at)) return; const size = by('special', 'hold', 'size'), sn = Math.sin(s.yaw), cs = Math.cos(s.yaw), hit = new Set(), list = []; tell('stamp', { x: s.x - sn, z: s.z - cs, radius: 1.6 }); jar(.05)
-      for (let i = 0; i < Math.round(m.count * size); i++) { const d = m.first + i * m.gap, x = s.x - sn * d, z = s.z - cs * d; if (!open(x, z)) break; list.push({ x: x + cs * (i % 2 ? .16 : -.16), z: z - sn * (i % 2 ? .16 : -.16), yaw: s.yaw + (i % 2 ? .22 : -.18), wait: (d - m.first) / m.speed, age: -1, n: i, last: false, k, hit }) }
+      if (!crossed(was, now, m.hang + m.at)) return; const size = by('special', 'hold', 'size'), sn = Math.sin(s.yaw), cs = Math.cos(s.yaw), hit = new Set(), twice = new Set(), list = []; tell('stamp', { x: s.x - sn, z: s.z - cs, radius: 1.6 }); jar(.05)
+      for (let i = 0; i < Math.round(m.count * size); i++) { const d = m.first + i * m.gap, x = s.x - sn * d, z = s.z - cs * d; if (!open(x, z)) break; list.push({ x: x + cs * (i % 2 ? .16 : -.16), z: z - sn * (i % 2 ? .16 : -.16), yaw: s.yaw + (i % 2 ? .22 : -.18), wait: (d - m.first) / m.speed, age: -1, n: i, last: false, k, hit, twice }) }
       if (list.length) list.at(-1).last = true; s.graves.push(...list); if (!list.length) done('special', 'hold', { coals: cost('special') })
     },
     starfall(m, was, now, dt, k) {
@@ -163,10 +163,11 @@ export function createMoves(w) {
       if (was < to && now >= to) { const hit = s.swept; s.swept = -9; for (const d of [2.4, 4.4]) { const x = s.x - Math.sin(s.yaw) * d, z = s.z - Math.cos(s.yaw) * d; if (open(x, z)) s.fires.push({ x, z, r: 1.3, age: 0 }) } leave(hit); done('special', 'hold', { foes: hit, coals: cost('special') }) }
     }
   }
+  // A great body stands on more than one of them, so it is struck twice.
   // Stones come up one after another, whatever the suit is doing by then.
   function rise(dt) {
     for (const g of s.graves) { if (g.age >= 0) { g.age += dt; continue } if ((g.wait -= dt) > 0) continue; g.age = 0; const m = specials.sexton.hold; tell('grave', { x: g.x, z: g.z, n: g.n }); w.smite(g.x, g.z, .8, 2, 'player')
-      for (const f of live()) if (!g.hit.has(f) && !f.gripped && Math.hypot(f.x - g.x, f.z - g.z) < m.wide + kinds[f.kind].body) { g.hit.add(f); shove(f, f.x - s.x, f.z - s.z, 6); f.blow[1] += 5; if (!heavy(f)) { f.move = null; f.flung = .3 } hurt(f, m.cut * w.edge() * g.k, 'stone', { clip: 'graves', dx: f.x - s.x, dz: f.z - s.z, poise: m.poise, paid: true }); if (!f.out && !heavy(f)) w.floor(f, .4) }
+      for (const f of live()) if (!(heavy(f) ? g.twice : g.hit).has(f) && !f.gripped && Math.hypot(f.x - g.x, f.z - g.z) < m.wide + kinds[f.kind].body) { if (g.hit.has(f)) g.twice.add(f); g.hit.add(f); shove(f, f.x - s.x, f.z - s.z, 6); f.blow[1] += 5; if (!heavy(f)) { f.move = null; f.flung = .3 } hurt(f, m.cut * w.edge() * g.k, 'stone', { clip: 'graves', dx: f.x - s.x, dz: f.z - s.z, poise: m.poise, paid: true }); if (!f.out && !heavy(f)) w.floor(f, .4) }
       if (g.last) { const hit = [...g.hit]; if (hit.length > 1) w.impact(.8, 'slam', g.x, 1, g.z, w.way(0, 1, .4)); leave(hit); done('special', 'hold', { x: g.x, z: g.z, foes: hit, coals: cost('special') }) } }
     s.graves = s.graves.filter(g => g.age < 1.7)
   }

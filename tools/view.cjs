@@ -17,7 +17,7 @@ const inPage = () => {
     s.health = s.full; let n = null; for (const f of s.foes) if (!f.out) { const d = Math.hypot(f.x - s.x, f.z - s.z); if (!n || d < n.d) n = { f, d } }
     const aim = Math.PI - stage.view.azimuth * Math.PI / 180, goal = s.tale?.phase !== 'fight' && s.goal?.x !== undefined ? s.goal : null, at = goal ?? n?.f, e = at ? wrap(Math.atan2(s.x - at.x, s.z - at.z) - aim) : 0, cue = s.cues.find(c => c.k > .5), swing = Math.floor(t / 200) % 3 - 1
     const far = goal ? Math.hypot(goal.x - s.x, goal.z - s.z) : n?.d ?? 0; pad.axes = [far < 5 ? swing * .8 : 0, far > 2.6 ? -1 : 0, Math.abs(e) > .12 ? Math.max(-1, Math.min(1, -e * 1.6)) : 0, 0]
-    press(2, s.prey ? t % 8 < 3 : t % 90 < 34 ? true : t % 11 < 3); press(4, !!cue && !cue.red && t % 4 < 2); press(0, !!cue?.red && t % 6 < 2); press(3, s.furnace >= 1 && n?.d < 4); press(7, n?.d > 6 && t % 120 < 60)
+    press(2, s.prey ? t % 8 < 3 : t % 90 < 34 ? true : t % 11 < 3); press(4, !!cue && !cue.red && t % 4 < 2); press(0, !!cue?.red && t % 6 < 2); press(1, t % 240 > 20 && t % 240 < 24); press(3, t % 240 > 120 && t % 240 < 170 && n?.d < 6); press(7, n?.d > 6 && t % 120 < 60)
   }
   window.measure = async (n, secs) => {
     const T = await import('three'), { FullScreenQuad } = await import('three/addons/postprocessing/Pass.js').catch(() => import('/three/postprocessing/Pass.js')), G = window.GUTS, W = 192, H = 124

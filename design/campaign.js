@@ -102,7 +102,7 @@ export const lessons = [
   { id: 'cleave', say: k => `Hold ${k.strike}. Let go when the ring turns gold`, met: (s, n) => n.fed >= 1 || n.cleave >= 2 },
   { id: 'special', say: (k, s) => `${k.special}: ${specials[s?.form ?? 'warden'].tap.line}`, met: (s, n) => n['special.tap'] >= 1, due: s => near(s, 7) > 0 },
   { id: 'ring', say: k => `${k.ring}: a ring on the floor that holds them`, met: (s, n) => n['ring.tap'] >= 1, due: s => near(s, 6) > 1 && !s.ringWait },
-  { id: 'burst', say: k => `Hold ${k.ring} to burst the ring. It burns two coals`, met: (s, n) => n['ring.hold'] >= 1, due: s => s.furnace >= .5 && !!s.ring && near(s, 6) > 1 },
+  { id: 'burst', say: k => `Hold ${k.ring} to burst it. Two coals`, met: (s, n) => n['ring.hold'] >= 1, due: s => s.furnace >= .5 && !!s.ring && near(s, 6) > 1 },
   { id: 'great', say: (k, s) => `Hold ${k.special}: ${specials[s?.form ?? 'warden'].hold.line}`, met: (s, n) => n['special.hold'] >= 1, due: s => s.furnace >= .25 && !s.ring && near(s, 7) > 1 },
   { id: 'sprint', say: k => `Keep ${k.dash} held to run on`, met: (s, n) => n['dash.hold'] >= 1, due: s => near(s, 9) < 1 && s.speed > 2 && s.stageClock > 12 },
   { id: 'parry', say: k => `Gold: parry with ${k.parry}`, met: (s, n) => n.parried >= 1, due: s => s.cues?.some(c => !c.red) },
