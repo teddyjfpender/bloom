@@ -28,15 +28,15 @@ export function craft(only = moveNames, { late = .3 } = {}) {
   return (s, n, a, t, room, rnd) => {
     if (a.charge || a.parry) { key = null; return true }
     // The button stays down until the ready mark, and a moment of human delay after it.
-    if (key) { since++; if (since > 8 && !s.winding && !['cast', 'special', 'slash', 'return', 'whirl', 'cleave'].includes(s.clip) || since > 75) key = null; else if (s.winding?.ready && rnd() < .2) { key = null; return true } else { a[key] = true; a.fire = false; return true } }
+    if (key) { since++; if (since > 8 && !s.winding && !['cast', 'special', 'slash', 'return', 'whirl', 'cleave'].includes(s.clip) || since > 75) key = null; else if (s.winding?.ready && rnd() < .2) { key = null; return true } else { a[key] = a.held = true; a.fire = false; return true } }
     if (s.prey || !n || s.clock < think) return false; think = s.clock + .08 + rnd() * late
-    const coals = coalsIn(s.furnace), live = s.foes.filter(f => !f.out && !(f.rise > .3)), far = f => Math.hypot(f.x - s.x, f.z - s.z), near = r => live.filter(f => far(f) < room + r), press = k => { key = k; since = 0; a[k] = true; a.fire = false; if (k !== 'slash') a.slash = false; return true }, tap = k => { a[k] = true; a.slash = a.fire = false; return true }
+    const coals = coalsIn(s.furnace), live = s.foes.filter(f => !f.out && !(f.rise > .3)), far = f => Math.hypot(f.x - s.x, f.z - s.z), near = r => live.filter(f => far(f) < room + r), press = k => { key = k; since = 0; a[k] = a.held = true; a.fire = false; if (k !== 'slash') a.slash = false; return true }, tap = k => { a[k] = true; a.slash = a.fire = false; return true }
     const caught = s.ring ? live.filter(f => Math.hypot(f.x - s.ring.x, f.z - s.ring.z) < s.ring.r) : [], form = formOf({ kit: rigsOf(s.klass).kit, class: s.klass }), big = heavy(n.f) && !shut(n.f), front = (r, cone) => live.filter(f => far(f) < room + r && Math.cos(Math.atan2(s.x - f.x, s.z - f.z) - s.aim) > cone), open = !s.winding && ['idle', 'walk', 'run', 'fire', 'slash', 'return', 'whirl'].includes(s.clip); if (!open) return false
     if (may('burst') && coals >= 2 && (caught.length > 3 || near(3.2).length > 4 || caught.some(heavy) && caught.length > 2 && s.health < s.full * .5)) return press('ring')
     if (may('ring') && !s.ringWait && !s.ring && (near(5).length > 3 || near(3).length > 2 || big && n.d < 6)) return tap('ring')
     const great = { warden: () => near(5.2).length > 3, sexton: () => front(9, .985).length > 2 || big && n.d < 8, vesper: () => n.d < 9 && (big || live.filter(f => Math.hypot(f.x - n.f.x, f.z - n.f.z) < 2.6).length > 2), stoker: () => front(6, .82).length > 2 }[form], light = { warden: () => n.d > 3.2 + room * .5 && n.d < 8 && !shut(n.f) && !heavy(n.f), sexton: () => near(3).length > 1, vesper: () => near(1.8).length > 1 || n.d < 2.3 && !s.arms?.loaded, stoker: () => n.d < room + 1.9 && !shut(n.f) && (big || near(6).length > 1) }[form]
     if (may('great') && coals >= (may('burst') && caught.length > 2 ? 3 : 1) && great()) return press('special')
-    if (may('heavy') && n.d < 3.4 && (shut(n.f) || coals && (big || n.f.bound > 0 && n.f.hp > 6))) return press('slash')
+    if (may('heavy') && n.d < 3.4 && (only.length === 1 || shut(n.f) || coals && (big || n.f.bound > 0 && n.f.hp > 6))) return press('slash')
     if (may('special') && !s.specialWait && light()) return tap('special')
     if (may('sprint') && n.d > 11 && a.y > .5) a.sprint = true
     return false
@@ -119,9 +119,11 @@ const reader = ({ delay, miss, wrong, light = false, cleave = false, skill = fal
 // Fair eyes lose often enough to tell the habits apart. EYE=sharp for a master, EYE=casual for a beginner.
 const look = eye[process.env.EYE ?? 'fair']
 Object.assign(bots, { plain: reader(look), light: reader({ ...look, light: true }), cleave: reader({ ...look, cleave: true }), advice: reader({ ...look, skill: true }), casual: reader(eye.casual) })
-// One trick each, with sound defence: none of these should win a night alone. bash does it blind.
-const trick = only => (rnd, name) => { const base = reader({ ...look, light: true, only })(rnd, name); return (s, n, t, room) => { const a = base(s, n, t, room); if (!s.prey && !a.charge && !a.parry && !(only.includes('heavy') && a.slash)) { if (!only.includes('heavy')) a.slash = false; a.fire = false; if (a.y === undefined && n?.d > 2.6) a.y = 1 } return a } }
+// One trick each, with sound defence and nothing else: none of these should win a night alone.
+// melee is the combo and the heavy without the rest, for asking what the rest is worth beside plain.
+const trick = (only, combo) => (rnd, name) => { const base = reader({ ...look, light: true, only })(rnd, name); return (s, n, t, room) => { const a = base(s, n, t, room); if (!s.prey && !a.charge && !a.parry) { if (!a.held && !combo) a.slash = false; a.fire = false; if (a.y === undefined && n?.d > 2.6) a.y = 1 } return a } }
 for (const m of ['ring', 'heavy', 'special', 'great']) bots['only-' + m] = trick(m === 'ring' ? ['ring', 'burst'] : [m])
+bots.melee = trick(['heavy', 'shield'], true)
 bots.bash = () => (s, n, t) => ({ slash: t % 48 < 3, ring: t % 60 > 20 && t % 60 < 50, special: t % 70 < 40, y: n && n.d > 3 ? 1 : 0 })
 // Bots say where they would walk if nothing stood in the way. This finds the way
 // round, holds fire at walls and steps off a red strip about to be hit.

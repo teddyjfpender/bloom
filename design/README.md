@@ -19,16 +19,16 @@ Pick a class, a subject and a clip. **Roster** stands the classes side by side; 
 
 ## Play
 
-| | Mouse and keyboard | PlayStation pad |
-|---|---|---|
-| Move, look | WASD, mouse | Left stick, right stick |
-| Strike; hold for a cleave | E or V | □, R1 or R3 |
-| Parry | R | L1 |
-| Fire, aim | Left click, right click | R2, L2 |
-| Dash | Space, C or X | × or ○ |
-| Furnace blast | Q | △ |
-| Sprint | Hold Shift | Click L3 |
-| Pause | Esc | Options |
+| | Tap | Hold | Mouse and keyboard | PlayStation pad |
+|---|---|---|---|---|
+| Move, look | | | WASD, mouse | Left stick, right stick |
+| Strike | Combo | Heavy (1 coal) | E | □ |
+| Ring | Holds whoever stands in it | Bursts it (2 coals) | F | ○ |
+| Special | Different for each class | Its great form (1 coal) | Q | △ |
+| Dash | Dash | Sprint | Space | × |
+| Parry | Parry | | R | L1 |
+| Fire, aim | | | Left click, right click | R2, L2 |
+| Pause | | | Esc | Options |
 
 Look speed and vertical inversion follow the main game's settings.
 
@@ -39,11 +39,14 @@ Look speed and vertical inversion follow the main game's settings.
 - **Bodies take each blow where it lands.** They buckle, fall, get up, lose an arm or crawl on without a leg.
 - **Executions keep you alive.** Parries, dashes into stone and heavy blows leave an enemy glowing gold. Strike it to execute it: nothing can interrupt you, and it mends your armour. Which of the four you see depends on the enemy and where it stands, and the camera swings round so you can see both of you. Blades part a body along the line of the stroke. The camera takes one seat, side on, and keeps it until the blow is over.
 - **Read the glint.** Gold can be parried. Red cannot, so dash clear. A bolt met with a parry flies back.
-- **Strikes** run cut, backhand, whirl. Hold the button for a cleave, which breaks shields. A cleave straight after another, with no light strikes between them, is weak: the three marks by the crosshair light up when it is ready.
+- **Strikes** run cut, backhand, whirl. Keep the button down and the blow is drawn back; let go when the ring round the crosshair turns gold. With a coal it is a heavy cleave, without one a plain one that still breaks shields.
 - **The gun** heats up and locks. Every cut that lands cools it.
 - **Each class saves something up.** The Warden's cuts build momentum, four marks under the strike counter; hold strike to spend it. The Vesper's shot grows while fire is held, shown as a ring round the sight. Tap instead, and tap again as the closing ring meets the sight, for a shot that hits harder. A thrust that lands loads a big shot. The Stoker's gun runs hot past the mark on its heat bar, and a strike then lets the heat go as fire. The Sexton's shells stick, and the glaive sets them off.
 - **Dash and parry answer at once.** They cut short a blow that has landed and drop any strike still waiting.
-- **The furnace** fills with kills. When full, it throws back everything within six metres.
+- **Coals** pay for every hold but the sprint. The furnace holds four. Kills, parries, executions and well timed dashes make them, and kills made with a hold pay half.
+- **The ring** lies on the floor for four and a half seconds and chains the feet of whoever is in it, a brute for less. Held bodies take more from a heavy blow, and a warder held there cannot turn his shield. Hold the button and it bursts.
+- **Specials.** Warden: throw the cleaver on its chain and drag them in, or swing it right round. Sexton: knock everyone near flat, or raise a line of headstones. Vesper: cut and leap back with the gun loaded, or come down on one from the air. Stoker: throw one enemy through the rest, or open the furnace door on them.
+- **Taps act on the press** and grow into their hold. Dash or parry drops a charge at once and keeps the coal.
 - **The dash** passes through blows and throws light enemies into each other and into stone. Dash at the last instant and time slows for a moment and the dash comes straight back. Dashing over and over at nothing wears it out.
 - **The enemy takes turns and learns.** Lean on one habit and it says so, then sends whatever beats it. They circle, flank, hide behind stone and break off when a fight goes badly; the last two come to you.
 - **Marks at the edge of the screen** point at what you cannot see: gold and red for blows on their way, red for fire about to rise, white for somebody closing in, blue for the side the gates are about to open on, small amber for a body that has gone down.
@@ -52,7 +55,7 @@ Look speed and vertical inversion follow the main game's settings.
 - **Impact frames** ink the whole picture for a moment on the greatest blows, at least 1.05 seconds apart: brutes, ringers, the Prior, three at once and the last of a group. Smaller blows get the strokes alone. Comfort mode in the main menu's settings keeps only faint strokes and a ring, turns sudden lights down to a third and leaves the camera still during executions.
 - **A lost stage can be tried again** with every upgrade kept, for a lower rank.
 
-The rules have no rendering and are covered by tests: `play.js` is the player, `foes.js` the enemies and who may attack, `squad.js` where each of them stands, `react.js` what a blow does to a body that survives it, `campaign.js` the night and its story, `run.js` the upgrades and rank, `arena.js` the hall's own moving parts. `node tools/duel.mjs [bot] [runs] [class] [stage]` plays whole runs with bots and prints how often and how fast they win. Run it after changing damage, timings or clips. `node tools/siege.mjs [seeds] [style] [stage]` stands a player in awkward places and counts what would feel unfair: blows from out of view without warning, enemies stuck or queueing, and dull stretches. `node tools/squad.mjs` times the squad and draws its paths.
+The rules have no rendering and are covered by tests: `play.js` is the player, `foes.js` the enemies and who may attack, `squad.js` where each of them stands, `react.js` what a blow does to a body that survives it, `campaign.js` the night and its story, `run.js` the upgrades and rank, `arena.js` the hall's own moving parts, `moves.js` the ring, the specials and the coals. An upgrade can change any slot: `play.moves.on('ring.hold', move => {})` runs as that move lands and `play.moves.tune('special.tap', { wait, power, size, cost })` changes it. Slots are `dash attack ring special gun parry`, each with `tap` and `hold`. In `duel.mjs`, `NOT=ring,burst` plays without those moves, and `only-ring`, `only-heavy`, `only-special` and `only-great` play with one. `node tools/duel.mjs [bot] [runs] [class] [stage]` plays whole runs with bots and prints how often and how fast they win. Run it after changing damage, timings or clips. `node tools/siege.mjs [seeds] [style] [stage]` stands a player in awkward places and counts what would feel unfair: blows from out of view without warning, enemies stuck or queueing, and dull stretches. `node tools/squad.mjs` times the squad and draws its paths.
 
 Three checks need a browser. `node tools/flash.cjs` plays real fights and measures how much the picture flashes, with comfort mode off and on. `node tools/shell.cjs` checks that switching class builds no shader in the fight, that a lost stage can be tried again and that pulling the controller out pauses. `node tools/view.cjs` plays many minutes of fights in one or two and measures how much of the picture stone and the suit take up, and how smoothly the camera keeps its distance.
 
