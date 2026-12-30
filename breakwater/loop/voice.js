@@ -1,0 +1,37 @@
+// Who speaks, and when. Lines are asked for by what happened; the one that
+// matters most is said, never two at once, and never one already heard tonight.
+// What was said on other nights is remembered, so lines take turns.
+import { lines, names } from '../data/lines.js'
+export function createVoice({ sound, hud, keep, storage } = {}) {
+  const cue = new Map(); lines.forEach((l, i) => cue.set(l.on, [...cue.get(l.on) ?? [], { ...l, i }]))
+  let heard, wait = [], busy = 0, still = 0, done, was, first = false; const said = keep?.said ?? {}
+  const reset = () => { heard = new Set(); wait = []; busy = 0; still = 0; done = new Set(); was = { hp: 100, tide: 0, half: false }; first = false }; reset()
+  // Ask for a line. late: say it after this many seconds, if it still makes sense.
+  function ask(on, { late = 0, once = true } = {}) {
+    if (once && done.has(on)) return; const list = (cue.get(on) ?? []).filter(l => !heard.has(l.i)); if (!list.length) return; done.add(on); const least = Math.min(...list.map(l => said[l.i] ?? 0)), l = list.filter(l => (said[l.i] ?? 0) === least)[0]
+    heard.add(l.i); wait.push({ ...l, late, age: 0 })
+  }
+  function say(l) { const time = sound?.speak?.(l.say, l.who) ?? 2.5; busy = Math.max(1.7, time) + .5; said[l.i] = (said[l.i] ?? 0) + 1; hud?.subtitle?.(names[l.who], l.say, Math.max(2.2, time + .9)); keep?.save?.() }
+  const early = { gaff: 0, head: 0 }
+  return {
+    ask, reset, stop() { wait = []; busy = 0 }, get waiting() { return wait.length },
+    step({ dt, state, events, me, foes }) {
+      const w = state.world, m = state.me, quiet = !foes.some(f => f.state !== 0 && Math.hypot(f.x - me.x, f.z - me.z) < 7)
+      for (const e of events) {
+        if (e.tag === 80) { ask('round:' + e.value, { late: e.value === 1 ? .8 : 2.6 }); if (w.night && e.value > 13) ask('crewname', { late: 5 }) } if (e.tag === 81) { ask('cleared:' + e.value, { late: 1.6 }); early.gaff++ }
+        if (e.tag === 82) ask('turn', { late: .7, once: false }); if (e.tag === 45) ask('learned', { late: .4, once: false }); if (e.tag === 51) ask('down', { once: false }); if (e.tag === 52) ask('up', { late: .8, once: false })
+        if (e.tag === 85) ask(e.value === 2 ? 'nopower' : 'poor', { late: .3 }); if (e.tag === 66 && e.kind === 1) ask('power', { late: 1.2 }); if (e.tag === 87) ask('door:' + e.kind, { late: 1 }); if (e.tag === 91) ask('built', { late: 1.4, once: false }); if (e.tag === 92) ask('refitted', { late: 1.6 }); if (e.tag === 90) ask('haul', { late: 1 })
+        if (e.tag === 98 && (e.kind === 4 || e.kind === 5)) ask('many', { late: 1, once: false }); if (e.tag === 83 && e.kind === 14 && w.phase !== 3) ask('boss', { late: 1 }); if (e.tag === 43) ask('hose', { late: .3 }); if (e.tag === 31 && state.foes[e.who]?.kind === 7) ask('bossdead', { late: 2.4 })
+        if (e.tag === 93) ask('page:' + e.kind, { late: 2 }); if (e.tag === 96) ask({ 2: 'boat', 3: 'landed' }[e.kind] ?? '', { late: .6 }); if (e.tag === 97) { wait = []; ask({ 2: 'away', 3: 'home' }[w.over] ?? '', { late: .8 }) }
+        if (e.tag === 94) { const on = { 1: 'turbines', 3: 'key', 15: 'prisms', 20: 'crane', 21: 'shackle', 22: 'winch', 23: 'prism', 25: 'hutopen', 27: 'tapwrong', 28: 'bellup', 30: 'long1', 31: 'long2', 32: 'long3', 33: 'edda', 34: 'edda2', 35: 'bell', 36: 'keep', 16: 'signed' }[e.kind]; if (on) ask(on, { late: { 3: 4, 25: 1.2, 16: 1.6 }[e.kind] ?? .8 }); if (e.kind === 25) ask('hutopen2', { late: 5 }); if (e.kind === 16) ask('signed2', { late: 7 }) }
+      }
+      if (w.round === 1 && m.kills > 0 && !m.gaffs) ask('early:gaff', { late: 1.5 }); if (w.round === 2 && m.kills > 8 && m.heads < 3) ask('early:head', { late: 1 })
+      if (m.hp < 34 && was.hp >= 34 && w.over === 0) ask('low', { late: .3, once: false }); was.hp = m.hp; if (w.round > 3 && w.phase === 1 && w.left === 0 && w.alive === 1) ask('last')
+      if (w.spare[5] === 2 && w.quest_t > .66) ask('half'); if (!first && Math.hypot(me.x - 20.75, me.z + 13) < 2.4) { first = true; ask('hut') }
+      busy -= dt; still = quiet ? still + dt : 0; for (const l of wait) { l.late -= dt; if (l.late <= 0) l.age += dt }
+      // An old line is worse than none; a line that matters cuts the queue.
+      wait = wait.filter(l => l.age < [0, 14, 9, 12][l.w]); if (busy > 0) return
+      const next = wait.filter(l => l.late <= 0 && (l.w > 1 || still > 1.2)).sort((a, b) => b.w - a.w || b.age - a.age)[0]; if (next) { wait.splice(wait.indexOf(next), 1); say(next) }
+    }
+  }
+}

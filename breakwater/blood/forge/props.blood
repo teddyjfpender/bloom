@@ -1,0 +1,392 @@
+/// The small things: what people left behind, what they fixed to the walls, and
+/// the light fittings. Wall pieces have their back at z = 0 and face +z.
+namespace bloodshot
+
+priv fn place_props(f: Form, l: u32, p: V3) -> f32 {
+    match f.id {
+        140 => pp_bench(l,p,f.a)
+        141 => pp_rack(l,p)
+        142 => pp_switches(l,p)
+        143 => pp_tide(l,p)
+        144 => pp_bath(l,p)
+        145 => pp_lever(l,p)
+        146 => pp_cask(l,p,f.a)
+        147 => pp_vault(l,p,f.a,f.b)
+        148 => pp_mast(l,p,f.a)
+        149 => pp_bags(l,p)
+        150 => pp_coil(l,p)
+        151 => pp_net(l,p)
+        152 => pp_ring(l,p)
+        153 => pp_anchor(l,p)
+        154 => pp_coats(l,p)
+        155 => pp_bunk(l,p)
+        156 => pp_lamp(l,p,f.a)
+        157 => pp_pipes(l,p,f.a)
+        158 => pp_steps(l,p)
+        159 => pp_shelf(l,p,f.a)
+        _ => NONE
+    }
+}
+priv fn place_props_extent(f: Form) -> (V3, V3) {
+    let h = 0.5*f.a
+    match f.id {
+        140 => (v3(-0.95,-0.05,-0.05),v3(0.95,2.15,0.62))
+        141 => (v3(-0.85,0.85,-0.04),v3(0.85,1.95,0.20))
+        142 => (v3(-1.7,-0.05,-0.05),v3(1.7,2.6,0.55))
+        143 => (v3(-0.75,0.7,-0.04),v3(0.75,2.3,0.14))
+        144 => (v3(-0.85,-0.05,-0.05),v3(0.85,1.9,0.75))
+        145 => (v3(-0.30,-0.05,-0.05),v3(0.30,1.75,0.45))
+        146 => (v3(-0.5,-0.05,-0.5),v3(0.5,1.05,0.5))
+        147 => (v3(-h-0.05,-0.95,-0.5*f.b-0.05),v3(h+0.05,0.55,0.5*f.b+0.05))
+        148 => (v3(-0.5,-0.1,-0.5),v3(0.5,f.a+0.2,0.5))
+        149 => (v3(-1.05,-0.05,-0.42),v3(1.05,0.75,0.42))
+        150 => (v3(-0.42,-0.05,-0.42),v3(0.42,0.36,0.42))
+        151 => (v3(-1.35,-0.05,-0.05),v3(1.35,2.5,0.24))
+        152 => (v3(-0.42,-0.42,-0.05),v3(0.42,0.42,0.14))
+        153 => (v3(-0.75,-0.05,-0.30),v3(0.75,1.75,0.30))
+        154 => (v3(-1.25,0.45,-0.04),v3(1.25,2.05,0.30))
+        155 => (v3(-1.05,-0.05,-0.05),v3(1.05,1.95,0.92))
+        156 => if f.a < 0.5 { (v3(-0.40,-0.12,-0.40),v3(0.40,3.45,0.40)) } else if f.a < 1.5 { (v3(-0.24,-0.18,-0.44),v3(0.24,0.45,0.24)) } else { (v3(-0.24,-3.0,-0.24),v3(0.24,0.26,0.24)) }
+        157 => (v3(-h-0.05,-0.35,-0.02),v3(h+0.05,0.35,0.30))
+        158 => (v3(-0.32,-1.2,-0.1),v3(0.32,1.2,0.12))
+        159 => (v3(-0.7,-0.05,-0.05),v3(0.7,2.0,0.45))
+        _ => (v3(0.0,0.0,0.0),v3(0.1,0.1,0.1))
+    }
+}
+/// A bench where a machine is made: vice, drawers, tools on the wall. a differs.
+priv fn pp_bench(l: u32, p: V3, seed: f32) -> f32 {
+    let q = v3(ab(p.x),p.y,p.z)
+    match l {
+        2 => {
+            let top = groove(pb(q,-0.1,0.84,0.0,0.90,0.92,0.56,0.012),pl_row(p.z-0.05,0.19),0.005,0.01)
+            let leg = join(pb(q,0.72,0.0,0.44,0.82,0.86,0.53,0.01),pb(q,0.72,0.0,0.02,0.82,0.86,0.11,0.01))
+            let shelf = pb(q,-0.1,0.22,0.03,0.84,0.26,0.50,0.006)
+            let back = groove(pb(q,-0.1,1.12,0.0,0.88,1.96,0.028,0.005),pl_row(p.y,0.17),0.005,0.01)
+            let chest = pb(p,-0.66,0.62,0.06,-0.10,0.84,0.52,0.01)
+            pl_worn(join(join(join(top,leg),shelf),join(back,groove(chest,p.x+0.38,0.006,0.01))),p.mul(5.0),0.007)
+        }
+        3 => {
+            let v = p.sub(v3(0.52,0.92,0.46))
+            let vice = join(pb(v,-0.07,0.0,-0.10,0.07,0.15,0.02,0.015),join(pb(v,-0.065,0.03,0.07,0.065,0.15,0.13,0.012),join(pz(v3(v.x,v.y,v.z-0.10),0.0,0.07,0.16,0.018),px(v,0.07,0.24,0.10,0.009))))
+            // Tools hung in a row, each a little longer than the last.
+            let i = std.f32.clamp(std.f32.floor(p.x/0.17+0.5),-4.0,4.0)
+            let t = v3(p.x-0.17*i,p.y-1.80,p.z-0.055)
+            let k = pl_speck(i,seed,3.0)
+            let shaft = tube(t,v3(0.0,0.0,0.0),v3(0.0,-0.18-0.24*k,0.0),0.011)
+            let head = if k > 0.5 { sdf_round_box(t.sub(v3(0.0,-0.18-0.24*k,0.0)),v3(0.055,0.022,0.018),0.006) } else { pl_ring(t.sub(v3(0.0,-0.20-0.24*k,0.0)),v3(0.0,0.0,0.0),0.032,0.010) }
+            let drum = p.sub(v3(-0.45+0.2*seed*0.3,0.92,0.24))
+            join(join(vice,join(shaft,head)),join(both(hyp(drum.x,drum.z)-0.10,ab(drum.y-0.10)-0.10,0.01),pz(v3(p.x,p.y,p.z-0.3),0.12,0.96,0.2,0.035)))
+        }
+        _ => NONE
+    }
+}
+/// The board a gun hangs from: a shape painted round it, two pegs, a slate.
+priv fn pp_rack(l: u32, p: V3) -> f32 {
+    match l {
+        2 => pl_worn(join(groove(pb(p,-0.80,0.95,0.0,0.80,1.85,0.035,0.006),pl_row(p.y-0.02,0.18),0.006,0.012),join(pb(p,-0.84,1.83,0.0,0.84,1.90,0.07,0.01),pb(p,-0.80,0.90,0.0,0.80,0.96,0.12,0.01))),p.mul(5.0),0.007)
+        3 => {
+            let q = v3(ab(p.x)-0.42,p.y-1.40,p.z)
+            join(tube(q,v3(0.0,0.0,0.0),v3(0.0,0.02,0.13),0.014),tube(q,v3(0.0,0.02,0.13),v3(0.0,0.07,0.14),0.014))
+        }
+        _ => NONE
+    }
+}
+/// The switchboard: slate panels, knife switches, dials, one great lever.
+priv fn pp_switches(l: u32, p: V3) -> f32 {
+    let k = std.f32.clamp(std.f32.floor(p.x/0.62+0.5),-2.0,2.0)
+    let c = v3(p.x-0.62*k,p.y,p.z)
+    match l {
+        1 => join(join(pb(p,-1.60,0.0,0.0,1.60,0.70,0.42,0.02),pb(p,-1.62,2.34,0.0,1.62,2.46,0.30,0.02)),both(pb(c,-0.30,0.72,0.0,0.30,2.32,0.10,0.01),-pb(c,-0.265,0.76,0.07,0.265,2.28,0.2,0.006),0.004))
+        0 => pb(c,-0.262,0.76,0.02,0.262,2.28,0.080,0.004)
+        3 => {
+            let dial = both(ab(hyp(c.x,p.y-2.02)-0.135)-0.018,ab(p.z-0.10)-0.035,0.006)
+            let blade = v3(ab(c.x)-0.11,p.y-1.45,p.z-0.09)
+            let sw = join(join(pb(blade,-0.022,-0.17,0.0,0.022,-0.09,0.055,0.004),pb(blade,-0.022,0.09,0.0,0.022,0.17,0.055,0.004)),tube(blade,v3(0.0,-0.13,0.045),v3(0.0,0.13,0.045+0.06*pl_speck(k,1.0,2.0)),0.013))
+            let bus = both(hyp(pl_few(p.y-1.00,0.10,-1.0,1.0),p.z-0.11)-0.012,ab(p.x)-1.52,0.004)
+            let g = p.sub(v3(0.0,0.70,0.30))
+            let lever = join(both(hyp(g.y,g.z)-0.11,ab(g.x)-0.10,0.01),join(tube(g,v3(0.0,0.0,0.0),v3(0.0,0.50,0.14),0.022),tube(g,v3(-0.09,0.50,0.14),v3(0.09,0.50,0.14),0.026)))
+            join(join(dial,sw),join(bus,lever))
+        }
+        7 => both(hyp(c.x,p.y-2.02)-0.122,ab(p.z-0.105)-0.006,0.002)
+        5 => both(hyp(ab(c.x)-0.19,p.y-1.78)-0.024,ab(p.z-0.10)-0.022,0.01)
+        _ => NONE
+    }
+}
+/// The tide board: a frame round a slate, a brass gauge at the side.
+priv fn pp_tide(l: u32, p: V3) -> f32 {
+    let u = ab(p.x)
+    match l {
+        2 => {
+            let edge = sdf_max(u-0.68,ab(p.y-1.50)-0.72)
+            let hole = sdf_max(u-0.58,ab(p.y-1.50)-0.62)
+            pl_worn(join(both(carve(edge,hole,0.006),ab(p.z-0.035)-0.035,0.008),pb(p,-0.72,2.20,0.0,0.72,2.27,0.13,0.01)),p.mul(5.0),0.006)
+        }
+        0 => pb(p,-0.60,0.86,0.0,0.60,2.14,0.030,0.004)
+        _ => NONE
+    }
+}
+/// The plating bath: a riveted trough with a hood, leads and a crank.
+priv fn pp_bath(l: u32, p: V3) -> f32 {
+    let q = v3(ab(p.x),p.y,p.z)
+    match l {
+        1 => join(carve(pb(q,-0.1,0.42,0.02,0.80,0.98,0.68,0.03),pb(q,-0.1,0.55,0.08,0.73,1.2,0.62,0.03),0.01),join(both(pb(q,-0.1,1.55,0.0,0.82,1.85,0.60,0.03),-(p.y-1.52-0.9*(0.62-p.z)*0.3)*0.8,0.01),pb(q,0.66,0.0,0.08,0.76,0.44,0.62,0.01)))
+        3 => join(join(px(p,1.10,0.35,0.78,0.022),both(hyp(pl_few(p.x,0.30,-2.0,2.0),p.z-0.35)-0.010,ab(p.y-0.95)-0.17,0.003)),join(py(p,-0.70,0.06,0.9,1.7,0.03),studs(q.x-0.77,p.y-0.94,p.z,0.11,0.014)))
+        7 => pb(q,-0.1,0.80,0.09,0.72,0.86,0.61,0.01)
+        _ => NONE
+    }
+}
+/// A lever in a slotted box, to start a trap.
+priv fn pp_lever(l: u32, p: V3) -> f32 {
+    match l {
+        1 => join(join(carve(pb(p,-0.20,0.85,0.0,0.20,1.45,0.22,0.02),pb(p,-0.035,0.95,0.17,0.035,1.38,0.4,0.004),0.004),pb(p,-0.24,1.43,0.0,0.24,1.49,0.26,0.01)),pb(p,-0.045,0.0,0.03,0.045,0.86,0.12,0.01))
+        3 => {
+            let g = p.sub(v3(0.0,1.12,0.16))
+            let bolt = v3(ab(p.x)-0.16,ab(p.y-1.15)-0.24,p.z-0.22)
+            join(join(tube(g,v3(0.0,0.0,0.0),v3(0.0,0.30,0.20),0.018),tube(g,v3(-0.07,0.30,0.20),v3(0.07,0.30,0.20),0.024)),both(hyp(bolt.x,bolt.y)-0.018,ab(bolt.z)-0.012,0.004))
+        }
+        5 => both(hyp(p.x,p.y-1.58)-0.045,ab(p.z-0.10)-0.045,0.02)
+        _ => NONE
+    }
+}
+/// a: 0 a cask, 1 an oil drum, 2 a crate, 3 a crate with its lid off.
+priv fn pp_cask(l: u32, p: V3, kind: f32) -> f32 {
+    let r = hyp(p.x,p.z)
+    let t = (p.y-0.46)/0.46
+    if kind < 0.5 {
+        let side = r-0.345+0.075*t*t
+        let ang = std.f32.atan2(p.x,p.z)
+        return match l {
+            2 => groove(both(both(side,ab(t)*0.46-0.46,0.012),-both(r-0.24,0.435-ab(p.y-0.46),0.004),0.004),pl_row(ang,0.349)*0.33,0.004,0.009)
+            3 => both(ab(side-0.004)-0.010,ab(ab(ab(t)-0.60)-0.22)*0.46-0.022,0.003)
+            _ => NONE
+        }
+    }
+    if kind < 1.5 {
+        let rib = 0.014*std.f32.exp(-std.f32.pow((ab(p.y-0.44)-0.15)*28.0,2.0))
+        return match l {
+            1 => join(both(0.9*(r-0.292-rib),ab(p.y-0.44)-0.435,0.010),both(ab(r-0.292)-0.014,ab(ab(p.y-0.44)-0.435)-0.014,0.004))
+            3 => both(hyp(p.x-0.19,p.z)-0.034,ab(p.y-0.885)-0.016,0.004)
+            _ => NONE
+        }
+    }
+    let q = v3(ab(p.x),p.y-0.30,ab(p.z))
+    let b = sdf_round_box(v3(p.x,p.y-0.30,p.z),v3(0.42,0.29,0.30),0.006)
+    match l {
+        2 => {
+            let rim = join(join(sdf_max(q.x-0.44,sdf_max(0.35-q.x,ab(q.y)-0.30)),sdf_max(ab(ab(q.y)-0.255)-0.045,q.x-0.44)),pl_strut(v3(p.x,p.y,0.0),-0.36,0.06,0.36,0.54,0.040,0.05))
+            let trim = both(rim,ab(q.z-0.305)-0.018,0.003)
+            let inner = sdf_round_box(v3(p.x,p.y-0.36,p.z),v3(0.38,0.30,0.26),0.004)
+            let body = groove(b,pl_row(p.y-0.02,0.145),0.005,0.010)
+            pl_worn(join(if kind > 2.5 { carve(body,inner,0.004) } else { body },trim),p.mul(6.0),0.006)
+        }
+        3 => if kind > 2.5 { both(tube(v3(pl_few(p.x,0.11,-2.0,2.0),p.y-0.34,ab(p.z)-0.10),v3(0.0,-0.1,0.0),v3(0.0,0.13,0.0),0.040),q.x-0.36,0.002) } else { NONE }
+        4 => if kind > 2.5 { sdf_max(sdf_max(q.x-0.37,q.z-0.25),ab(p.y-0.27-0.05*std.f32.sin(p.x*23.0)*std.f32.sin(p.z*27.0))-0.04) } else { NONE }
+        _ => NONE
+    }
+}
+/// The cellar roof: a low vault cut in the rock, a by b, hung with ice.
+priv fn pp_vault(l: u32, p: V3, a: f32, b: f32) -> f32 {
+    let end = sdf_max(ab(p.x)-0.5*a,ab(p.z)-0.5*b)
+    match l {
+        6 => {
+            let rib = 0.16*clamp01(1.0-ab(ab(p.x)-0.5*a)/0.30)
+            let d = 0.8*(ab(p.y-0.25+rib)-0.25-0.12*pl_lump(p.mul(1.3))-0.05*pl_lump(p.mul(3.7)))
+            both(d,end,0.002)
+        }
+        7 => {
+            let g = 0.29
+            let i = std.f32.floor(p.x/g)
+            let j = std.f32.floor(p.z/g)
+            let k = pl_speck(i,j,a+b)
+            if k < 0.62 { return 0.10 }
+            let c = v3(p.x-(i+0.3+0.4*k)*g,p.y,p.z-(j+0.5)*g)
+            let long_ = 0.15+1.7*(k-0.62)
+            both(0.85*(hyp(c.x,c.z)-0.030*clamp01((c.y+long_)/long_)-0.002),sdf_max(-long_-c.y,sdf_max(c.y-0.05,end+0.05)),0.002)
+        }
+        _ => NONE
+    }
+}
+/// A pole for wires, a tall, with a yard and insulators.
+priv fn pp_mast(l: u32, p: V3, a: f32) -> f32 {
+    match l {
+        2 => pl_worn(turned(p,-0.1,0.15,a,0.085,0.01),p.mul(3.0),0.010)
+        3 => join(join(both(hyp(p.y-a+0.55,p.z)-0.035,ab(p.x)-0.46,0.006),hyp(pl_few(p.y-1.0,a-2.0,0.0,1.0),hyp(p.x,p.z)-0.155)-0.02),both(hyp(pl_row(p.y,0.36),p.z)-0.013,sdf_max(ab(ab(p.x)-0.19)-0.11,sdf_max(1.8-p.y,p.y-a+1.0)),0.003))
+        7 => both(hyp(ab(p.x)-0.38,p.z)-0.035-0.016*std.f32.cos(p.y*95.0),ab(p.y-a+0.43)-0.09,0.006)
+        5 => sdf_sphere(p.sub(v3(0.0,a+0.06,0.0)),0.07)
+        _ => NONE
+    }
+}
+priv fn pp_bags(l: u32, p: V3) -> f32 {
+    if l != 4 { return NONE }
+    let row = std.f32.clamp(std.f32.floor(p.y/0.165),0.0,3.0)
+    let odd = row-2.0*std.f32.floor(row*0.5)
+    let lim = 1.5-0.5*odd
+    let x = p.x-0.29*odd
+    let i = std.f32.clamp(std.f32.floor(x/0.58+0.5),-1.0-odd,1.0)
+    let k = pl_speck(i,row,5.0)
+    let c = swing(v3(x-0.58*i,p.y-0.165*row-0.085,p.z-0.05*(k-0.5)),0.16*(k-0.5))
+    let d = sdf_round_box(c,v3(0.285,0.085,0.19-0.015*row),0.075)
+    let pinch = 0.035*clamp01((ab(c.x)-0.20)*10.0)
+    d+pinch*0.5+0.018*pl_lump(p.mul(9.0))
+}
+priv fn pp_coil(l: u32, p: V3) -> f32 {
+    if l != 4 { return NONE }
+    let r = hyp(p.x,p.z)
+    let row = std.f32.clamp(std.f32.floor(p.y/0.058),0.0,4.0)
+    let k = 0.02*std.f32.sin(row*3.0+std.f32.atan2(p.x,p.z)*2.0)
+    let lay_ = join(hyp(r-0.30-k,p.y-0.058*row-0.03)-0.029,hyp(r-0.24-k,p.y-0.058*row-0.03)-0.029)
+    let tail = tube(p,v3(0.28,0.03,0.0),v3(0.36,0.03,0.38),0.028)
+    join(lay_,tail)-0.004*std.f32.sin((std.f32.atan2(p.x,p.z)*0.3+r)*150.0+p.y*60.0)
+}
+/// Net hung on a wall to dry, corks along its top.
+priv fn pp_net(l: u32, p: V3) -> f32 {
+    let drop_ = 2.15-0.28*ab(std.f32.sin(p.x*2.3))
+    let z = 0.09+0.045*std.f32.sin(p.x*9.0+p.y*1.2)+0.03*std.f32.sin(p.x*17.0)
+    match l {
+        4 => {
+            let u = (p.x+p.y)*0.7071
+            let v = (p.x-p.y)*0.7071
+            let mesh = sdf_max(join(ab(pl_row(u,0.115)),ab(pl_row(v,0.115)))-0.013,ab(p.z-z)-0.014)
+            let head = both(hyp(p.y-drop_,p.z-z)-0.024,ab(p.x)-1.28,0.006)
+            join(0.75*sdf_max(mesh,sdf_max(ab(p.x)-1.25,sdf_max(p.y-drop_,0.18+0.12*std.f32.sin(p.x*5.0)-p.y))),0.8*head)
+        }
+        2 => both(egg(v3(pl_few(p.x,0.30,-4.0,4.0),p.y-drop_,p.z-z),v3(0.0,0.0,0.0),v3(0.075,0.052,0.052)),ab(p.x)-1.3,0.01)
+        3 => both(hyp(ab(p.x)-0.68,p.y-2.17)-0.014,ab(p.z-0.07)-0.08,0.004)
+        _ => NONE
+    }
+}
+priv fn pp_ring(l: u32, p: V3) -> f32 {
+    let r = hyp(p.x,p.y)
+    let a = std.f32.atan2(p.x,p.y)
+    match l {
+        1 => both(hyp(r-0.29,p.z-0.055)-0.068,-9.0,0.01)
+        4 => join(both(hyp(r-0.29,p.z-0.055)-0.076,ab(pl_row(a,1.5708))*0.29-0.045,0.006),hyp(r-0.385-0.02*std.f32.cos(a*4.0),p.z-0.055)-0.010)
+        _ => NONE
+    }
+}
+priv fn pp_anchor(l: u32, p: V3) -> f32 {
+    if l != 3 { return NONE }
+    let q = v3(ab(p.x),p.y,p.z)
+    let a = std.f32.atan2(q.x,0.80-p.y)
+    let arm = if a > 1.15 { 9.0 } else { hyp(hyp(q.x,p.y-0.80)-0.68,p.z)-0.055+0.018*a }
+    let fluke = both(both(ab(hyp(q.x,p.y-0.80)-0.60)-0.025,ab(a-1.02)*0.6-0.13,0.01),ab(p.z)-0.13*clamp01(1.35-a)*2.0,0.01)
+    pl_worn(join(join(both(hyp(p.x,p.z)-0.055,ab(p.y-0.86)-0.74,0.01),arm),join(fluke,join(join(tube(p,v3(0.0,1.42,-0.26),v3(0.0,1.42,0.26),0.035),pl_ring(p,v3(0.0,1.66,0.0),0.085,0.018)),pl_ring(v3(p.z,p.y,p.x),v3(0.0,1.42,0.0),0.01,0.04)))),p.mul(6.0),0.010)
+}
+/// Six hooks with six coats, one still dripping.
+priv fn pp_coats(l: u32, p: V3) -> f32 {
+    let i = std.f32.clamp(std.f32.floor(p.x/0.39),-3.0,2.0)
+    let c = v3(p.x-0.39*(i+0.5),p.y,p.z)
+    let k = pl_speck(i,2.0,9.0)
+    match l {
+        2 => pl_worn(pb(p,-1.20,1.78,0.0,1.20,1.92,0.032,0.006),p.mul(6.0),0.006)
+        3 => join(tube(c,v3(0.0,1.85,0.03),v3(0.0,1.82,0.10),0.010),tube(c,v3(0.0,1.82,0.10),v3(0.0,1.87,0.12),0.010))
+        4 => {
+            let t = clamp01((1.83-p.y)/1.25)
+            let w = 0.055+0.135*clamp01(t*5.0)+0.035*t
+            let fold = 0.030*t*std.f32.sin(c.x*46.0+k*9.0)
+            let body = 0.7*(hyp(c.x/w,(p.z-0.105)/(0.055+0.055*t))-1.0)*0.075+fold*0.4
+            let sleeve = tube(v3(ab(c.x),p.y,p.z),v3(0.115,1.66,0.11),v3(0.180,1.08+0.1*k,0.13),0.052-0.004*std.f32.sin(p.y*40.0))
+            let coat = meld(both(body,ab(p.y-1.18+0.05*k)-0.64,0.02),sleeve,0.03)
+            if k < 0.12 { NONE } else { coat }
+        }
+        _ => NONE
+    }
+}
+/// Two bunks, one above the other: blankets squared on one, flung off the other.
+priv fn pp_bunk(l: u32, p: V3) -> f32 {
+    let q = v3(ab(p.x),p.y,ab(p.z-0.43))
+    let up = p.y > 1.02
+    let y = if up { p.y-1.35 } else { p.y-0.42 }
+    match l {
+        2 => pl_worn(join(pb(q,0.93,0.0,0.36,1.01,1.88,0.44,0.01),join(both(ab(sdf_max(q.x-0.96,q.z-0.40))-0.030,ab(y+0.05)-0.075,0.008),sdf_max(ab(pl_row(p.x,0.19))-0.05,sdf_max(q.z-0.40,sdf_max(q.x-0.95,ab(y+0.07)-0.014))))),p.mul(5.0),0.007)
+        4 => {
+            let wave = 0.020*std.f32.sin(p.x*17.0+p.z*9.0)+0.05*pl_lump(p.mul(5.0))
+            let mat = pb(v3(q.x,y,q.z),-0.1,-0.02,-0.1,0.90,0.11,0.355,0.045)+0.4*wave
+            let pillow = egg(v3(p.x+0.68,y-0.15,p.z-0.43),v3(0.0,0.0,0.0),v3(0.19,0.075,0.27))
+            let blanket = if up { pb(v3(p.x-0.25,y,q.z),-0.65,0.08,-0.1,0.66,0.155,0.385,0.035)+0.4*wave } else { both(ab(pb(v3(p.x-0.45,y,p.z-0.62),-0.42,-0.34,-0.34,0.45,0.17,0.30,0.10)+wave)-0.020,-9.0,0.01) }
+            join(join(mat,pillow),blanket)
+        }
+        _ => NONE
+    }
+}
+/// Fittings. a: 0 a pendant under an enamel shade, 1 a caged lamp on a wall
+/// bracket (back at z = -0.4), 2 a post 2.9 m high. The bulb is at the origin.
+priv fn pp_lamp(l: u32, p: V3, kind: f32) -> f32 {
+    let r = hyp(p.x,p.z)
+    let s = spin(p,6.0)
+    if kind < 0.5 {
+        return match l {
+            1 => 0.8*both(ab(p.y-0.20+0.95*r-0.55*r*r)-0.014,r-0.36,0.006)
+            3 => join(py(p,0.0,0.0,0.17,0.34,0.050),py(p,0.0,0.0,0.3,3.4,0.011))
+            5 => egg(p,v3(0.0,0.0,0.0),v3(0.062,0.085,0.062))
+            _ => NONE
+        }
+    }
+    let foot = if kind < 1.5 { NONE } else { join(both(hyp(p.x,p.z)-0.050,ab(p.y+1.55)-1.40,0.004),both(r-0.11,ab(p.y+2.75)-0.18,0.02)) }
+    match l {
+        1 => {
+            let cap = join(turned(p,0.12,0.13,0.21,0.045,0.01),both(r-0.20,ab(p.y-0.125)-0.010,0.004))
+            let arm = if kind < 1.5 { join(hose(p,v3(0.0,0.20,0.0),v3(0.0,0.42,-0.12),v3(0.0,0.16,-0.38),0.018),both(hyp(p.x,p.y-0.14)-0.085,ab(p.z+0.385)-0.016,0.004)) } else { foot }
+            join(cap,arm)
+        }
+        3 => {
+            let cage = both(both(ab(s.x)-0.006,ab(hyp(s.z,sdf_max(-p.y,0.0))-0.115)-0.006,0.002),p.y-0.12,0.002)
+            join(cage,both(ab(r-0.115)-0.007,ab(pl_few(p.y,0.075,-1.0,1.0))-0.007,0.002))
+        }
+        5 => egg(p,v3(0.0,0.02,0.0),v3(0.060,0.095,0.060))
+        7 => NONE
+        _ => NONE
+    }
+}
+/// Three pipes along a wall, a long, with clips and a valve.
+priv fn pp_pipes(l: u32, p: V3, a: f32) -> f32 {
+    let on = ab(p.x)-0.5*a
+    match l {
+        1 => join(both(hyp(p.y-0.16,p.z-0.13)-0.062,on,0.004),both(hyp(p.y-0.16,p.z-0.13)-0.092,ab(pl_row(p.x-0.5,2.0))-0.030,0.006))
+        3 => {
+            let two = both(join(hyp(p.y+0.02,p.z-0.09)-0.030,hyp(p.y+0.12,p.z-0.09)-0.022),on,0.004)
+            let clip = pb(v3(pl_row(p.x,1.0),p.y,p.z),-0.022,-0.17,0.0,0.022,0.24,0.045,0.004)
+            let w = v3(p.x-0.25,p.y+0.02,p.z-0.17)
+            join(two,join(both(clip,on,0.002),join(pl_ring(w,v3(0.0,0.0,0.0),0.075,0.010),both(hyp(w.x,w.y)-0.014,ab(w.z+0.03)-0.05,0.003))))
+        }
+        _ => NONE
+    }
+}
+/// Iron rungs up a wall, or over an edge where something might climb.
+priv fn pp_steps(l: u32, p: V3) -> f32 {
+    if l != 3 { return NONE }
+    join(both(hyp(pl_few(p.y,0.31,-3.0,3.0),p.z-0.085)-0.014,ab(p.x)-0.22,0.003),both(hyp(ab(p.x)-0.23,p.z-0.075)-0.019,ab(p.y)-1.15,0.004))
+}
+/// a: 0 shelves of tins and jars, 1 a steel locker, 2 charts pinned to a board.
+priv fn pp_shelf(l: u32, p: V3, kind: f32) -> f32 {
+    let q = v3(ab(p.x),p.y,p.z)
+    let y = pl_few(p.y-1.0,0.46,-2.0,1.0)
+    if kind < 0.5 {
+        let i = std.f32.floor(p.x/0.135)
+        let k = pl_speck(i,std.f32.floor((p.y-0.77)/0.46),3.0)
+        let c = v3(p.x-(i+0.5)*0.135,y,p.z-0.17)
+        return match l {
+            2 => pl_worn(join(pb(q,0.62,0.0,0.0,0.66,1.92,0.34,0.006),both(sdf_max(ab(y)-0.017,ab(p.z-0.17)-0.17),q.x-0.64,0.004)),p.mul(6.0),0.006)
+            1 => if k > 0.58 || q.x > 0.58 { 0.1 } else { both(both(hyp(c.x,c.z)-0.052,ab(y-0.017-0.055-0.05*k)-0.055-0.05*k,0.004),q.x-0.60,0.002) }
+            7 => if k < 0.80 || q.x > 0.58 { 0.1 } else { both(hyp(c.x,c.z)-0.050,ab(y-0.095)-0.075,0.012) }
+            _ => NONE
+        }
+    }
+    if kind < 1.5 {
+        let door = v3(ab(p.x)-0.30,p.y,p.z)
+        return match l {
+            1 => join(pb(q,-0.1,0.06,0.0,0.62,1.86,0.40,0.012),both(pb(door,-0.275,0.12,0.38,0.275,1.80,0.418,0.008),-sdf_max(ab(door.x)-0.13,sdf_max(ab(pl_few(p.y-1.55,0.055,-1.0,1.0))-0.012,0.40-p.z)),0.002))
+            3 => pb(v3(ab(p.x)-0.09,p.y,p.z),-0.012,0.92,0.41,0.012,1.06,0.45,0.004)
+            _ => NONE
+        }
+    }
+    match l {
+        2 => pb(q,-0.1,0.95,0.0,0.66,1.85,0.022,0.004)
+        4 => {
+            let k = std.f32.floor(p.x/0.42+0.5)
+            let c = lean(v3(p.x-0.42*k,p.y-1.42-0.06*k,p.z-0.03),0.07*std.f32.sin(k*4.0+1.0))
+            both(sdf_max(ab(c.x)-0.17,ab(c.y)-0.24),ab(c.z-0.012*clamp01((-c.y)*6.0))-0.009,0.002)
+        }
+        _ => NONE
+    }
+}
