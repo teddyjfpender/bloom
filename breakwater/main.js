@@ -1,0 +1,101 @@
+// Breakwater. The rules run in Wasm at a fixed 60 a second and decide everything;
+// this file hands them the controls, then shows what they say. See README.md for
+// who owns which module and what each is given.
+import * as T from 'three'
+import { held, load, rooms, sizeOf } from './abi.js'
+import { packDeck } from './data/deck.js'
+import { createLens } from './view/lens.js'
+import { createEye } from './view/eye.js'
+import { createFlash } from './view/flash.js'
+import { createFlares } from './view/flares.js'
+import { createFoundry } from './view/foundry.js'
+import { createPace } from './view/pace.js'
+import { createRecall } from './view/recall.js'
+import { createWorld } from './place/world.js'
+import { createWater } from './place/water.js'
+import { createWeather } from './place/weather.js'
+import { createLight } from './place/light.js'
+import { createHorde } from './dead/horde.js'
+import { createHands } from './arms/hands.js'
+import { createSparks } from './arms/sparks.js'
+import { createGore } from './arms/gore.js'
+import { createImpact } from './arms/impact.js'
+import { takeControls } from './loop/input.js'
+import { createHud } from './loop/hud.js'
+import { createMenu } from './loop/menu.js'
+import { createLog } from './loop/log.js'
+import { createSound } from './loop/sound.js'
+import { createVoice } from './loop/voice.js'
+import { createTale } from './loop/tale.js'
+import { profiles } from '../afterglow/preferences.js'
+
+const TICK = 1 / 60, canvas = document.getElementById('world'), ask = new URLSearchParams(location.search); let storage; try { storage = localStorage } catch { }
+const book = profiles(storage, matchMedia('(prefers-reduced-motion: reduce)').matches), cfg = () => book.active.settings, mode = () => document.body.dataset.view, live = () => mode() === 'play', calm = () => cfg().steady
+const sound = createSound(), hud = createHud(document.getElementById('hud')), log = createLog(document.getElementById('log')), menu = createMenu(document.getElementById('menu'), { book, onStart: go, onRestart: () => { begin(); go() }, onLobby: () => location.assign('/'), onChange: () => listen() })
+const listen = () => sound.volume(cfg().audio ? cfg().volume / 100 : 0)
+const controls = takeControls(canvas, { live, settings: cfg, onLost: () => pause(), onPage: name => { if (name === 'pause') pause(); else if (name === 'view') menu.setView(1 - menu.view); else if (mode() === 'log') shut(); else { log.open(state); document.body.dataset.view = 'log' } } })
+menu.show('loading', { go: 'Loading', ready: false, line: 'Outpost 44, a rock with a dead lighthouse. The relief boat is late and the sea is coming up the steps.' })
+
+let state, watch, deck, recall, eye, lens, parts, ready = false, seed = 1, carry = 0, clock = 0, last = performance.now(), before = 0, taps = 0, gone = 0, slow = { rate: 1, left: 0 }, frames = 0, target = { on: false, slip: 0 }; const times = [], renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }), scene = new T.Scene(), camera = new T.PerspectiveCamera(57, 1.5, .05, 400), speed = createPace(), flash = createFlash({ calm })
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap; renderer.toneMapping = T.NoToneMapping; renderer.toneMappingExposure = 1; renderer.info.autoReset = false; scene.background = null
+
+// A new night: the same place, another seed.
+function begin(n = (Math.random() * 2 ** 31 | 0) + 1) { seed = n; state.u.fill(0); packDeck(deck, seed); watch.boot(state.ptr, deck.ptr); recall.keep(); before = taps = carry = gone = 0; controls.look.yaw = state.me.yaw; controls.look.pitch = 0; controls.clear(); parts?.gore.clear(); hud.reset() }
+const shut = () => { log.close(); document.body.dataset.view = 'play'; controls.clear() }
+function go() { if (!ready) return; sound.wake(); listen(); if (mode() === 'end') begin(); document.body.dataset.view = 'play'; document.activeElement?.blur(); controls.clear(); controls.grab(); last = performance.now() }
+function pause() { if (!live()) return; menu.show('pause', { title: 'Paused', go: 'Resume', line: `Round ${state.world.round}`, words: controls.labels() }); document.exitPointerLock?.() }
+function finish() { const m = state.me, t = state.world.clock, a = parts.tale.over(state.world.over); menu.show('end', { title: a.title, go: 'Stand up again', line: `Round ${state.world.round}. ${m.kills} put down, ${m.heads} by the head, ${m.gaffs} with the boathook. ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')} on watch.`, words: controls.labels() }); document.exitPointerLock?.() }
+
+// The scene is drawn at a share of the screen's own points and rebuilt over several frames.
+const ratio = () => Math.min(2, devicePixelRatio || 1), share = () => Number(ask.get('share')) || (ratio() > 1.4 ? .62 : .85) * speed.share
+function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(ratio()); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); lens?.resize(w, h, ratio(), ratio() * share()) }
+addEventListener('resize', resize)
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
+
+function advance(dt, input) {
+  const i = state.input, events = []; taps |= input.taps ?? 0; if (slow.left > 0) { slow.left -= dt; dt *= slow.rate } carry += Math.min(dt, .1); let n = 0
+  while (carry >= TICK && n < 3) {
+    carry -= TICK; n++; recall.keep()
+    const now = input.bits | taps; i.pressed = now & ~before | taps; i.held = now; before = input.bits; taps = 0; i.move_x = input.x; i.move_y = input.y; i.yaw = controls.look.yaw; i.pitch = controls.look.pitch; i.view = eye.third > .5 ? 1 : 0; i.cam_x = camera.position.x; i.cam_y = camera.position.y; i.cam_z = camera.position.z; i.seq++
+    watch.tick(state.ptr); for (let k = 0; k < state.event_count; k++) { const e = state.events[k]; events.push({ tag: e.tag, who: e.who, kind: e.kind, value: e.value, x: e.x, y: e.y, z: e.z, nx: e.nx, ny: e.ny, nz: e.nz, a: e.a, b: e.b }) }
+  }
+  if (n === 3) carry = Math.min(carry, TICK); return events
+}
+const buzz = { 1: [40, .15, .45], 5: [50, .1, .3], 31: [55, .3, .3], 50: [170, .8, .4], 55: [30, .1, .2], 87: [260, .4, .2] }
+
+function frame(now) {
+  requestAnimationFrame(frame); const raw = Math.min(.25, (now - last) / 1000); last = now; if (ready) draw(raw)
+}
+function draw(raw) {
+  const dt = Math.min(raw, .1), input = controls.sample(dt, target), on = live(); if (mode() === 'log' && input.edge & (1 << 17 | 1 << 13 | 1 << 9 | 1 << 8 | 3)) shut(); else menu.press(input.edge)
+  const events = on ? advance(dt, input) : [], shown = recall.blend(on ? Math.min(1, carry / TICK) : 1), me = shown.me, w = state.world, step = on ? dt : 0; clock += step; flash.step(dt)
+  eye.step(dt || .001, me, controls.look, { over: w.over === 1, asked: menu.view === 1 && !w.over, open: w.open, fov: 2 * Math.atan(Math.tan(cfg().fov * Math.PI / 360) * 1.54) * 180 / Math.PI, zoom: 1 + .28 * me.aim, calm: calm() })
+  const foes = shown.foes.filter(f => f.on && f.state !== 8), hits = events.filter(e => e.tag >= 30 && e.tag <= 32), f = { dt: step, real: dt, clock, state, shown, me, foes, events, look: controls.look, camera, view: eye, water: w.water, calm: calm(), height: renderer.domElement.height * share(), words: controls.labels(), slow: (rate, time) => { slow = { rate, left: time } } }
+  // The view goes with a body only as fast as it crosses the picture.
+  const t = state.me.target_foe < 32 && state.me.target > 1 ? state.foes[state.me.target_foe] : null, d = t ? Math.max(1, state.me.target_far) : 1; target = { on: !!t, slip: t ? -((t.vx - me.vx) * Math.cos(f.look.yaw) - (t.vz - me.vz) * Math.sin(f.look.yaw)) / d : 0 }
+  const p = parts, marks = performance.now(); if (step || frames < 4) { p.horde.step({ ...f, foes: { u: shown.u.subarray(shown.at.foes, shown.at.foes + 32 * (shown.at.things - shown.at.foes) / 32) }, hits }) }
+  p.hands.step({ ...f, dt: step || .001 }); p.sparks.step({ ...f, muzzle: p.hands.muzzle }); if (step) p.gore.step({ ...f, gore: p.horde.gore() }); p.world.step(f); p.water.step(f); p.weather.step(f); p.light.step(f); p.impact.hear(events); p.impact.step(dt); p.flares.step(dt)
+  const thought = performance.now(); const hurt = Math.min(1, Math.max(0, 1 - state.me.hp / state.me.hp_max) * .75 + (w.over ? .5 : 0))
+  lens.render({ hurt, clock: performance.now() / 1000, keyDir: p.light.key, bodies: foes.map(o => ({ id: o.at, x: o.x, z: o.z, r: .4 })) })
+  if (on) { hud.step(f); sound.step(f); p.voice.step(f); p.tale.step(f); for (const e of events) { const b = buzz[e.tag]; if (b && !e.a) controls.rumble(...b) } if (w.over) { gone += dt; if (gone > 2.4) finish() } }
+  frames++; const quiet = !on || !foes.some(o => Math.hypot(o.x - me.x, o.z - me.z) < 14); if (!ask.has('share') && speed.step(raw, quiet, .72)) resize()
+  times.push({ gap: raw * 1000, think: thought - marks, all: performance.now() - marks }); if (times.length > 1800) times.shift()
+  if (cfg().debug || ask.has('debug')) { hud.fps.hidden = false; if (frames % 20 === 0) { const l = times.slice(-60), mean = k => l.reduce((n, o) => n + o[k], 0) / l.length; hud.fps.textContent = `${(1000 / mean('gap')).toFixed(0)} fps  think ${mean('think').toFixed(1)}  js ${mean('all').toFixed(1)} ms\n${lens.frame.calls} calls ${(lens.frame.triangles / 1000).toFixed(0)}k  share ${share().toFixed(2)}\n${foes.length} dead` } }
+}
+
+async function open() {
+  const get = async name => WebAssembly.compile(await (await fetch(new URL(`./wasm/${name}.wasm`, import.meta.url))).arrayBuffer()), [rules, ...codes] = await Promise.all(['watch', 'dead', 'hands', 'spray', 'sea'].map(async n => load(await get(n))))
+  watch = rules; [deck, state] = rooms(rules, ['Deck'], ['State', rules.watch_words() >>> 0])
+  // Each drawing module as { pack, run }.
+  const kit = Object.fromEntries([['dead', 'DeadPack'], ['hands', 'HandsPack'], ['spray', 'SprayPack'], ['sea', 'SeaPack']].map(([name, pack], i) => { const more = codes[i][name + '_words'], [p] = rooms(codes[i], more ? [pack, more() >>> 0] : [pack]); return [name, { pack: p, run: () => codes[i][name](p.ptr) }] }))
+  recall = createRecall(state); eye = createEye(camera); lens = createLens(renderer, scene, camera); const flares = createFlares(scene), foundry = createFoundry(), ctx = { T, scene, camera, renderer, lens, flash, flares, foundry, calm, state, deck, ...kit }
+  parts = { flares, foundry, world: createWorld(ctx), light: createLight(ctx), water: createWater(ctx), weather: createWeather(ctx), horde: createHorde(ctx), hands: createHands(ctx), sparks: createSparks(ctx), gore: createGore(ctx), impact: createImpact(ctx), voice: createVoice(ctx), tale: createTale(ctx) }; lens.after.push(parts.impact)
+  sound.prepare(); begin(Number(ask.get('seed')) || undefined); resize(); await Promise.all([lens.compile(), lens.glaze()]); await Promise.all([parts.world.ready, parts.horde.ready, parts.hands.ready])
+  // Draw a few frames behind the menu, so that nothing is made for the first time in a fight.
+  ready = true; for (let i = 0; i < 3; i++) { draw(1 / 60); await new Promise(r => setTimeout(r)) } times.length = 0; document.documentElement.dataset.ready = Math.round(performance.now())
+  menu.show('intro', { go: 'Take the watch', line: 'Hold Outpost 44 against what comes up with the tide. Shoot, buy, mend, open the way, and keep moving.', words: controls.labels() }); if (ask.has('go')) go()
+}
+requestAnimationFrame(frame)
+// For the tools that drive the page; nothing in the game reads it.
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.bw = { get state() { return state }, get watch() { return watch }, get deck() { return deck }, get parts() { return parts }, get eye() { return eye }, get lens() { return lens }, controls, camera, scene, renderer, menu, flash, times, begin, go, draw, share, speed, ask(what, n) { state.input.choice = n; watch.ask(state.ptr, what) }, hold(on) { ready = !on; last = performance.now() } }
+open().catch(e => { console.error(e); menu.show('loading', { go: 'Could not start', ready: false, line: 'Breakwater could not start: ' + (e.message ?? e) }) })

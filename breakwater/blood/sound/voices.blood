@@ -1,0 +1,785 @@
+/// Every sound of the game, made of nothing: sweeps, struck metal, breath and
+/// throats, laid over each other in one long strip of samples. The page asks for
+/// them all while it loads and plays them back; sound.js says which is which.
+/// The same number and seed give the same samples.
+namespace breakwater
+
+pub const LONG: u32 = 262144
+@repr(C)
+pub struct SoundPack { id: u32, seed: u32, rate: f32, count: u32, arg: f32, spare: [u32; 3], out: [f32; 262144] }
+
+@inline priv fn clamp01(x: f32) -> f32 { std.f32.clamp(x,0.0,1.0) }
+@inline priv fn mix(a: f32, b: f32, t: f32) -> f32 { a+(b-a)*t }
+@inline priv fn wave(x: f32) -> f32 { std.f32.sin(x*6.2831853) }
+@inline priv fn slide(a: f32, b: f32, t: f32) -> f32 { a*std.f32.pow(b/a,t) }
+/// White noise, -1 to 1.
+@overflow(wrap)
+priv fn white(mut p: SoundPack) -> f32 {
+    p.seed = p.seed+1831565813
+    let t = p.seed
+    t = (t^(t>>15))*(1|t)
+    t = (t+((t^(t>>7))*(61|t)))^t
+    ((t^(t>>14))>>8).to_f32()/8388608.0-1.0
+}
+/// Between a and b, by chance.
+priv fn any(mut p: SoundPack, a: f32, b: f32) -> f32 { mix(a,b,white(mut p)*0.5+0.5) }
+@inline priv fn frame(p: SoundPack, t: f32) -> u32 { std.num.min<u32>(LONG-1,(std.f32.max(0.0,t)*p.rate).to_u32()) }
+priv fn reach(mut p: SoundPack, t: f32) { p.count = std.num.max<u32>(p.count,frame(p,t)) }
+/// How loud: up in rise, then dying away to a thousandth by the end.
+@inline priv fn env(t: f32, long: f32, rise: f32) -> f32 {
+    let k = if t < rise { t/rise } else { std.f32.exp(-6.9*(t-rise)/std.f32.max(0.001,long-rise)) }
+    k*clamp01((long-t)*400.0)
+}
+
+/// A note that slides from one pitch to another.
+priv fn boom(mut p: SoundPack, at: f32, long: f32, f0: f32, f1: f32, bend: f32, gain: f32, rise: f32) {
+    let a = frame(p,at)
+    let n = frame(p,at+long)-a
+    let phase = 0.0f32
+    for i in 0..n {
+        let t = i.to_f32()/p.rate
+        phase += slide(f0,f1,clamp01(t/bend))/p.rate
+        if phase > 1.0 { phase -= 1.0 }
+        p.out[a+i] += wave(phase)*env(t,long,rise)*gain
+    }
+    reach(mut p,at+long)
+}
+/// Air through a filter that slides: kind 0 low, 1 band, 2 high.
+priv fn air(mut p: SoundPack, at: f32, long: f32, f0: f32, f1: f32, q: f32, gain: f32, rise: f32, kind: u32) {
+    let a = frame(p,at)
+    let n = frame(p,at+long)-a
+    let s1 = 0.0f32
+    let s2 = 0.0f32
+    let k = 1.0/q
+    let g = 0.0f32
+    for i in 0..n {
+        let t = i.to_f32()/p.rate
+        if i%16 == 0 { g = std.f32.tan(3.14159265*std.f32.min(0.45,slide(f0,f1,t/long)/p.rate)) }
+        let x = white(mut p)
+        let h = (x-(g+k)*s1-s2)/(1.0+g*(g+k))
+        let b = g*h+s1
+        s1 = g*h+b
+        let l = g*b+s2
+        s2 = g*b+l
+        let y = if kind == 0 { l } else { if kind == 1 { b*k } else { h } }
+        p.out[a+i] += y*env(t,long,rise)*gain
+    }
+    reach(mut p,at+long)
+}
+/// One mode of something struck.
+priv fn ring(mut p: SoundPack, at: f32, f: f32, long: f32, gain: f32) { boom(mut p,at,long,f,f*0.999,long,gain,0.0008) }
+/// Struck metal: six modes that are not in tune with each other.
+priv fn iron(mut p: SoundPack, at: f32, f: f32, long: f32, gain: f32) {
+    let ratio = [1.0f32,1.51,2.03,2.76,4.07,5.43]
+    for k in 0..6u32 {
+        let r = ratio[k]*any(mut p,0.985,1.015)
+        ring(mut p,at,f*r,long/(1.0+k.to_f32()*0.55),gain/(1.0+k.to_f32()*0.7))
+    }
+}
+/// Struck wood: short, and dull.
+priv fn timber(mut p: SoundPack, at: f32, f: f32, gain: f32) {
+    ring(mut p,at,f,0.11,gain)
+    ring(mut p,at,f*2.4,0.05,gain*0.5)
+    ring(mut p,at,f*4.1,0.03,gain*0.3)
+    air(mut p,at,0.05,1800.0,500.0,0.8,gain*0.6,0.001,1)
+}
+/// Something that sticks and slips: a hinge, a rope, a dry throat. Clicks at a
+/// rate that slides, each ringing in a hollow of pitch f.
+priv fn creak(mut p: SoundPack, at: f32, long: f32, r0: f32, r1: f32, f: f32, q: f32, rough: f32, gain: f32) {
+    let a = frame(p,at)
+    let n = frame(p,at+long)-a
+    let s1 = 0.0f32
+    let s2 = 0.0f32
+    let t1 = 0.0f32
+    let t2 = 0.0f32
+    let k = 1.0/q
+    let g = std.f32.tan(3.14159265*std.f32.min(0.45,f/p.rate))
+    let g2 = std.f32.tan(3.14159265*std.f32.min(0.45,f*2.63/p.rate))
+    let phase = 0.0f32
+    let size = 1.0f32
+    for i in 0..n {
+        let u = i.to_f32()/n.to_f32()
+        phase += slide(r0,r1,u)/p.rate*(1.0+rough*0.4*white(mut p))
+        let x = 0.0f32
+        if phase > 1.0 {
+            phase -= 1.0+rough*0.2*white(mut p)
+            size = 1.0+rough*0.7*white(mut p)
+            x = size*14.0
+        }
+        let h = (x-(g+k)*s1-s2)/(1.0+g*(g+k))
+        let b = g*h+s1
+        s1 = g*h+b
+        s2 = s2+2.0*g*b
+        let h2 = (x-(g2+k)*t1-t2)/(1.0+g2*(g2+k))
+        let b2 = g2*h2+t1
+        t1 = g2*h2+b2
+        t2 = t2+2.0*g2*b2
+        p.out[a+i] += (b+0.45*b2)*wave(u*0.5)*gain
+    }
+    reach(mut p,at+long)
+}
+/// The hollows of a mouth, by vowel: 0 ah, 1 eh, 2 ee, 3 oh, 4 oo, 5 a drowned one.
+priv fn mouth(v: u32, k: u32) -> f32 {
+    let table = [730.0f32,1090.0,2440.0,530.0,1840.0,2480.0,270.0,2290.0,3010.0,570.0,840.0,2410.0,300.0,870.0,2240.0,360.0,640.0,1450.0]
+    table[std.num.min<u32>(v,5)*3+k]
+}
+/// A throat. Pitch slides; the mouth moves from one vowel to another; breath is
+/// how much of it is only air; rough is how badly the cords close; size makes
+/// the whole head larger or smaller.
+priv fn throat(mut p: SoundPack, at: f32, long: f32, f0: f32, f1: f32, va: u32, vb: u32, breath: f32, rough: f32, size: f32, gain: f32, rise: f32) {
+    let a = frame(p,at)
+    let n = frame(p,at+long)-a
+    let s = [0.0f32,0.0,0.0,0.0,0.0,0.0]
+    let g = [0.0f32,0.0,0.0]
+    let level = [1.0f32,0.55,0.26]
+    let phase = 0.0f32
+    let shake = 0.0f32
+    let half = 1.0f32
+    let last = 0.0f32
+    for i in 0..n {
+        let t = i.to_f32()/p.rate
+        let u = i.to_f32()/n.to_f32()
+        let x = white(mut p)
+        shake = shake*0.9992+x*0.0008*30.0
+        phase += slide(f0,f1,u)/p.rate*(1.0+rough*0.35*shake+0.012*wave(t*5.1))
+        if phase > 1.0 {
+            phase -= 1.0
+            // A cord that misses every other beat: the rattle of a bad throat.
+            half = if rough > 0.3 { 1.0+rough*0.8*white(mut p) } else { 1.0 }
+        }
+        // Open for six tenths of the beat, then shut hard.
+        let open = if phase < 0.6 { std.f32.sin(phase/0.6*3.14159265) } else { 0.0 }
+        let push = (open-last)*3.0
+        last = open
+        let source = (push*(1.0-breath)*half+x*(0.10+0.9*open)*breath*0.55)
+        if i%32 == 0 { for k in 0..3u32 { g[k] = std.f32.tan(3.14159265*std.f32.min(0.45,mix(mouth(va,k),mouth(vb,k),clamp01(u*1.3-0.1))*size/p.rate)) } }
+        let y = 0.0f32
+        for k in 0..3u32 {
+            let d = 0.09+0.05*k.to_f32()+0.06*breath
+            let h = (source-(g[k]+d)*s[k*2]-s[k*2+1])/(1.0+g[k]*(g[k]+d))
+            let b = g[k]*h+s[k*2]
+            s[k*2] = g[k]*h+b
+            s[k*2+1] = s[k*2+1]+2.0*g[k]*b
+            y += b*level[k]*d*7.0
+        }
+        let e = clamp01(t/rise)*clamp01((long-t)/std.f32.min(long*0.45,0.28))
+        p.out[a+i] += y*e*gain
+    }
+    reach(mut p,at+long)
+}
+/// Wet: many small bubbles and slaps.
+priv fn wet(mut p: SoundPack, at: f32, long: f32, n: u32, gain: f32) {
+    for _ in 0..n {
+        let u = any(mut p,0.0,1.0)
+        let t = at+u*u*long
+        let f = any(mut p,260.0,1300.0)
+        boom(mut p,t,any(mut p,0.012,0.05),f,f*any(mut p,1.3,2.2),0.05,gain*any(mut p,0.2,1.0)*(1.0-0.6*u),0.002)
+    }
+    air(mut p,at,long*0.7,1500.0,380.0,0.7,gain*0.9,0.003,0)
+}
+/// Everything so far through something that gives out before it is as loud as asked.
+priv fn drive(mut p: SoundPack, hard: f32) {
+    for i in 0..p.count { p.out[i] = std.f32.tanh(p.out[i]*hard) }
+}
+/// Off a wall, and off another, each duller than the last. How a shot tells you where you are.
+priv fn walls(mut p: SoundPack, first: f32, n: u32, gain: f32, dull: f32) {
+    let was = p.count
+    let t = first
+    let g = gain
+    for _ in 0..n {
+        let d = frame(p,t)
+        let low = 0.0f32
+        let end = std.num.min<u32>(LONG,was+d)
+        // From the back, so that an echo is not echoed in the same pass.
+        for j in 0..was {
+            let i = was-1-j
+            if i+d >= end { continue }
+            low += (p.out[i]-low)*dull
+            p.out[i+d] += low*g
+        }
+        p.count = std.num.max<u32>(p.count,end)
+        t = t*any(mut p,1.45,1.8)
+        g = g*0.55
+    }
+}
+/// Take out what cannot be heard, end in silence and stand at a set height.
+priv fn finish(mut p: SoundPack, peak: f32) {
+    let dc = 0.0f32
+    let was = 0.0f32
+    let top = 0.0001f32
+    let k = 1.0-190.0/p.rate
+    for i in 0..p.count {
+        let x = p.out[i]
+        dc = k*(dc+x-was)
+        was = x
+        p.out[i] = dc
+        top = std.f32.max(top,std.f32.abs(dc))
+    }
+    let g = peak/top
+    let tail = std.num.min<u32>(p.count,900)
+    for i in 0..p.count {
+        let left = p.count-1-i
+        p.out[i] = p.out[i]*g*(if left < tail { left.to_f32()/tail.to_f32() } else { 1.0 })
+    }
+}
+/// The end runs into the beginning, for sounds that never stop.
+priv fn loops(mut p: SoundPack, long: f32, over: f32, peak: f32) {
+    let n = frame(p,long)
+    let m = frame(p,over)
+    let top = 0.0001f32
+    for i in 0..m {
+        let u = i.to_f32()/m.to_f32()
+        p.out[i] = p.out[i]*std.f32.sqrt(u)+p.out[n+i]*std.f32.sqrt(1.0-u)
+    }
+    p.count = n
+    for i in 0..n { top = std.f32.max(top,std.f32.abs(p.out[i])) }
+    for i in 0..n { p.out[i] = p.out[i]*peak/top }
+}
+
+/// A gun: the crack, the push behind it, the breath after, and its own works.
+priv fn gun(mut p: SoundPack, crack: f32, body: f32, low: f32, long: f32, hard: f32) {
+    let v = any(mut p,0.95,1.06)
+    air(mut p,0.0,0.012,9000.0,5000.0,0.6,1.3*crack,0.0002,2)
+    air(mut p,0.0,0.07,5200.0,900.0,0.7,1.5*crack,0.0004,1)
+    boom(mut p,0.0,0.16,low*3.4*v,low*v,0.035,1.7*body,0.0006)
+    boom(mut p,0.004,0.30,low*1.5*v,low*0.62*v,0.09,1.2*body,0.002)
+    air(mut p,0.002,long,1900.0,240.0,0.55,0.9,0.003,0)
+    drive(mut p,hard)
+}
+
+priv fn guns(mut p: SoundPack) {
+    let id = p.id
+    if id == 1 {
+        gun(mut p,1.0,0.9,74.0,0.34,1.7)
+        walls(mut p,0.07,3,0.20,0.28)
+        iron(mut p,0.05,2300.0,0.05,0.02)
+    }
+    if id == 2 {
+        gun(mut p,1.25,1.2,58.0,0.62,2.2)
+        walls(mut p,0.11,4,0.28,0.18)
+    }
+    if id == 3 {
+        gun(mut p,0.9,1.6,46.0,0.50,2.8)
+        air(mut p,0.0,0.22,700.0,150.0,0.8,1.1,0.001,0)
+        walls(mut p,0.08,3,0.24,0.2)
+        // The pump, back and home.
+        air(mut p,0.27,0.06,2600.0,1500.0,1.6,0.16,0.01,1)
+        timber(mut p,0.31,310.0,0.14)
+        air(mut p,0.41,0.05,1800.0,3000.0,1.6,0.15,0.01,1)
+        timber(mut p,0.455,380.0,0.17)
+    }
+    if id == 4 {
+        gun(mut p,0.9,0.6,92.0,0.13,1.9)
+        timber(mut p,0.028,620.0,0.12)
+        walls(mut p,0.05,2,0.14,0.3)
+    }
+    if id == 11 {
+        gun(mut p,1.1,1.1,66.0,0.18,2.6)
+        iron(mut p,0.012,900.0,0.05,0.10)
+        walls(mut p,0.07,2,0.2,0.25)
+    }
+    if id == 5 {
+        // The anchor goes, and the drum pays out after it.
+        gun(mut p,0.5,1.3,62.0,0.16,1.8)
+        iron(mut p,0.0,410.0,0.5,0.20)
+        creak(mut p,0.05,0.55,240.0,60.0,1500.0,5.0,0.4,0.5)
+    }
+    if id == 6 {
+        // Forty pieces of iron, all at once.
+        boom(mut p,0.0,0.34,60.0,130.0,0.3,0.9,0.02)
+        for _ in 0..16u32 { let t = any(mut p,0.0,0.09)
+            let f = any(mut p,900.0,3600.0)
+            iron(mut p,t,f,any(mut p,0.05,0.2),0.13) }
+        air(mut p,0.0,0.3,3000.0,700.0,0.8,0.5,0.004,1)
+        drive(mut p,1.4)
+    }
+    if id == 8 {
+        // Lightning on a leash.
+        for k in 0..9u32 {
+            let t = k.to_f32()*0.026+any(mut p,0.0,0.02)
+            air(mut p,t,0.03,7000.0,2600.0,0.8,any(mut p,0.4,1.3),0.0004,1)
+            boom(mut p,t,0.03,190.0,90.0,0.02,0.6,0.001)
+        }
+        creak(mut p,0.0,0.3,100.0,100.0,2400.0,3.0,0.1,0.5)
+        drive(mut p,1.8)
+    }
+    if id == 9 {
+        // A shove of air: more felt than heard.
+        boom(mut p,0.0,0.75,96.0,41.0,0.4,1.6,0.012)
+        boom(mut p,0.0,0.75,145.0,62.0,0.4,0.8,0.012)
+        air(mut p,0.0,0.6,900.0,130.0,0.7,1.2,0.01,0)
+        throat(mut p,0.0,0.7,92.0,58.0,3,4,0.25,0.2,0.7,0.8,0.02)
+        drive(mut p,1.8)
+        walls(mut p,0.13,3,0.25,0.12)
+    }
+    if id == 10 {
+        boom(mut p,0.0,0.2,240.0,70.0,0.1,1.2,0.002)
+        air(mut p,0.0,0.25,1400.0,300.0,1.2,0.7,0.01,1)
+    }
+    if id == 7 {
+        // Light, if it could be heard: glass, singing.
+        for k in 0..7u32 { let f = 880.0*(1.0+k.to_f32()*0.5)
+            ring(mut p,0.0,f*any(mut p,0.997,1.003),1.3/(1.0+k.to_f32()*0.3),0.3/(1.0+k.to_f32())) }
+        air(mut p,0.0,0.9,2400.0,7800.0,2.0,0.4,0.15,1)
+        boom(mut p,0.0,0.9,110.0,55.0,0.6,0.9,0.01)
+    }
+}
+priv fn works(mut p: SoundPack) {
+    let id = p.id
+    let v = any(mut p,0.94,1.07)
+    if id == 12 { iron(mut p,0.0,2700.0*v,0.03,0.6)
+        timber(mut p,0.004,900.0*v,0.5) }
+    if id == 13 { iron(mut p,0.0,1900.0*v,0.05,0.4)
+        air(mut p,0.0,0.05,3000.0,5200.0,1.6,0.6,0.012,1)
+        timber(mut p,0.05,700.0*v,0.6) }
+    if id == 14 { iron(mut p,0.0,1250.0*v,0.07,0.5)
+        air(mut p,0.02,0.09,1600.0,3400.0,1.4,0.5,0.03,1)
+        timber(mut p,0.10,420.0*v,0.7)
+        iron(mut p,0.105,2100.0*v,0.05,0.3) }
+    if id == 15 { timber(mut p,0.0,520.0*v,0.9)
+        iron(mut p,0.002,1700.0*v,0.08,0.5) }
+    if id == 16 { timber(mut p,0.0,640.0*v,0.6)
+        air(mut p,0.03,0.08,1500.0,2800.0,2.0,0.6,0.03,1)
+        timber(mut p,0.12,430.0*v,0.7)
+        air(mut p,0.20,0.07,2800.0,1500.0,2.0,0.6,0.02,1)
+        iron(mut p,0.27,1500.0*v,0.06,0.5)
+        timber(mut p,0.27,560.0*v,0.9) }
+    if id == 17 { air(mut p,0.0,0.16,500.0,1500.0,0.8,0.8,0.05,1)
+        air(mut p,0.12,0.10,1700.0,700.0,0.9,0.5,0.03,1)
+        timber(mut p,0.17,360.0*v,0.5) }
+    if id == 18 { for _ in 0..3u32 { let t = any(mut p,0.0,0.22)
+        let f = any(mut p,2600.0,4400.0)
+        iron(mut p,t,f,0.06,any(mut p,0.2,0.6)) } }
+}
+priv fn blows(mut p: SoundPack) {
+    let id = p.id
+    let v = any(mut p,0.9,1.1)
+    if id == 20 { air(mut p,0.0,0.26,420.0,1700.0,1.1,1.2,0.12,1)
+        air(mut p,0.05,0.18,900.0,3200.0,1.4,0.5,0.08,1) }
+    if id == 21 { boom(mut p,0.0,0.09,190.0*v,70.0,0.04,1.0,0.001)
+        wet(mut p,0.0,0.12,7,0.55) }
+    if id == 22 {
+        // A head: bone first, and then what is in it.
+        ring(mut p,0.0,1350.0*v,0.035,0.9)
+        ring(mut p,0.0,2280.0*v,0.02,0.6)
+        boom(mut p,0.0,0.12,240.0,62.0,0.05,1.1,0.0006)
+        air(mut p,0.0,0.04,6000.0,1800.0,0.7,1.1,0.0004,1)
+        wet(mut p,0.015,0.34,20,0.62)
+        drive(mut p,1.5)
+    }
+    if id == 23 { boom(mut p,0.0,0.14,150.0*v,48.0,0.05,1.4,0.001)
+        timber(mut p,0.0,260.0*v,0.8)
+        air(mut p,0.0,0.07,3400.0,700.0,0.8,1.0,0.0006,1)
+        wet(mut p,0.02,0.2,10,0.5)
+        drive(mut p,1.6) }
+    if id == 24 { boom(mut p,0.0,0.22,95.0*v,38.0,0.08,1.4,0.003)
+        air(mut p,0.0,0.18,500.0,140.0,0.7,1.1,0.003,0)
+        wet(mut p,0.03,0.3,6,0.25)
+        timber(mut p,0.09,140.0*v,0.5) }
+    if id == 25 { boom(mut p,0.0,0.24,170.0*v,44.0,0.07,1.4,0.001)
+        air(mut p,0.0,0.06,7000.0,2200.0,0.7,1.2,0.0006,1)
+        wet(mut p,0.0,0.6,38,0.8)
+        creak(mut p,0.01,0.10,90.0,240.0,1100.0,3.0,0.9,0.6)
+        drive(mut p,1.5) }
+    if id == 26 { ring(mut p,0.0,900.0*v,0.03,0.8)
+        creak(mut p,0.0,0.07,160.0,420.0,1300.0,3.0,0.8,0.8)
+        wet(mut p,0.02,0.26,14,0.6) }
+}
+priv fn dead(mut p: SoundPack) {
+    let id = p.id
+    let v = any(mut p,0.86,1.16)
+    // A Hand that has not seen you, or has and is in no hurry.
+    if id == 30 {
+        let long = any(mut p,0.9,1.7)
+        let a = 3+(any(mut p,0.0,2.9)).to_u32()
+        throat(mut p,0.0,long,82.0*v,64.0*v,a,5,0.45,0.75,any(mut p,0.82,0.96),1.0,0.18)
+        creak(mut p,long*0.4,long*0.6,24.0,11.0,420.0*v,4.0,0.8,0.30)
+        wet(mut p,long*0.2,long*0.7,9,0.12)
+    }
+    // Drawing breath to strike: it climbs, and stops short.
+    if id == 31 {
+        throat(mut p,0.0,0.50,96.0*v,215.0*v,4,0,0.38,0.85,0.94,1.2,0.03)
+        throat(mut p,0.02,0.46,143.0*v,300.0*v,3,1,0.55,0.9,1.05,0.6,0.05)
+        creak(mut p,0.0,0.42,30.0,120.0,640.0*v,4.0,0.7,0.45)
+        drive(mut p,1.6)
+    }
+    // Running at you.
+    if id == 32 {
+        throat(mut p,0.0,0.62,170.0*v,118.0*v,0,3,0.35,0.95,0.98,1.2,0.04)
+        throat(mut p,0.0,0.58,255.0*v,160.0*v,1,0,0.6,1.0,1.08,0.6,0.05)
+        drive(mut p,1.9)
+    }
+    // Dying, again.
+    if id == 33 {
+        throat(mut p,0.0,0.7,150.0*v,58.0*v,0,5,0.55,0.8,0.9,1.0,0.01)
+        wet(mut p,0.05,0.6,16,0.4)
+    }
+    // The Crier: a breath in through open ribs, then a call that is nearly a word.
+    if id == 34 {
+        air(mut p,0.0,1.15,500.0,2600.0,3.0,0.9,0.9,1)
+        creak(mut p,0.1,1.0,18.0,46.0,900.0,6.0,0.5,0.35)
+    }
+    if id == 35 {
+        throat(mut p,0.0,1.7,390.0,300.0,2,0,0.22,0.3,1.12,1.0,0.12)
+        throat(mut p,0.03,1.66,584.0,452.0,1,3,0.3,0.35,1.16,0.7,0.15)
+        throat(mut p,0.06,1.6,196.0,150.0,0,3,0.35,0.5,1.0,0.6,0.15)
+        drive(mut p,1.5)
+        walls(mut p,0.17,3,0.3,0.3)
+    }
+    if id == 36 { wet(mut p,0.0,0.7,26,0.8)
+        throat(mut p,0.05,0.55,70.0*v,120.0*v,5,4,0.4,0.9,0.8,0.8,0.1) }
+    if id == 37 { air(mut p,0.0,0.75,900.0,2400.0,4.0,0.9,0.3,1)
+        creak(mut p,0.0,0.75,70.0,150.0,1700.0,6.0,0.5,0.8)
+        iron(mut p,0.05,180.0*v,0.6,0.25) }
+    if id == 38 { for k in 0..3u32 { let t = k.to_f32()*0.42
+        air(mut p,t,0.36,260.0,1100.0,1.2,1.0,0.2,1)
+        iron(mut p,t+0.2,700.0,0.1,0.10) } }
+    if id == 39 { creak(mut p,0.0,0.8,14.0,60.0,340.0,7.0,0.3,1.0)
+        boom(mut p,0.2,0.6,70.0,140.0,0.6,0.8,0.3) }
+    if id == 40 { boom(mut p,0.0,0.6,90.0,32.0,0.2,1.6,0.002)
+        wet(mut p,0.0,0.9,50,0.8)
+        air(mut p,0.0,0.7,2600.0,200.0,0.6,1.5,0.002,0)
+        drive(mut p,1.6) }
+    // The Diver: an iron head under water, and her knock on it.
+    if id == 41 {
+        iron(mut p,0.0,97.0,3.4,0.6)
+        iron(mut p,0.0,146.0,2.6,0.35)
+        boom(mut p,0.0,0.5,82.0,49.0,0.2,1.3,0.002)
+        air(mut p,0.0,0.05,2500.0,700.0,0.8,0.6,0.001,1)
+        walls(mut p,0.21,3,0.35,0.12)
+    }
+    if id == 42 { air(mut p,0.0,1.5,300.0,900.0,2.2,0.9,0.8,1)
+        air(mut p,1.55,1.3,800.0,240.0,2.0,0.9,0.12,1)
+        wet(mut p,1.6,1.1,18,0.2) }
+}
+priv fn feet(mut p: SoundPack) {
+    let id = p.id
+    let v = any(mut p,0.88,1.12)
+    if id == 50 { boom(mut p,0.0,0.07,120.0*v,60.0,0.03,0.9,0.002)
+        air(mut p,0.0,0.05,1700.0*v,500.0,0.8,0.7,0.001,1)
+        air(mut p,0.035,0.06,3200.0,1400.0,0.9,0.28,0.01,1) }
+    if id == 51 { boom(mut p,0.0,0.06,110.0*v,60.0,0.03,0.6,0.002)
+        air(mut p,0.0,0.16,2300.0*v,700.0,0.7,0.8,0.01,1)
+        wet(mut p,0.01,0.14,8,0.3) }
+    if id == 52 { timber(mut p,0.0,170.0*v,0.8)
+        boom(mut p,0.0,0.1,105.0*v,55.0,0.04,0.9,0.002)
+        creak(mut p,0.03,0.12,30.0,55.0,500.0,5.0,0.6,0.15) }
+    if id == 53 { iron(mut p,0.0,330.0*v,0.16,0.4)
+        boom(mut p,0.0,0.08,115.0*v,60.0,0.03,0.9,0.002) }
+    if id == 54 { boom(mut p,0.0,0.16,110.0,42.0,0.06,1.4,0.002)
+        air(mut p,0.0,0.14,1400.0,300.0,0.7,0.9,0.002,0) }
+    if id == 55 { air(mut p,0.0,0.6,1500.0,500.0,0.8,1.0,0.06,1)
+        air(mut p,0.05,0.5,4200.0,2000.0,1.1,0.4,0.05,1) }
+    if id == 56 { boom(mut p,0.0,0.2,150.0,55.0,0.08,0.8,0.003)
+        air(mut p,0.0,0.55,2600.0,500.0,0.6,1.0,0.02,1)
+        wet(mut p,0.03,0.5,26,0.35) }
+    if id == 57 { air(mut p,0.0,0.18,700.0,1900.0,0.8,0.8,0.06,1) }
+}
+priv fn place(mut p: SoundPack) {
+    let id = p.id
+    let v = any(mut p,0.92,1.08)
+    if id == 60 { timber(mut p,0.0,150.0*v,1.0)
+        boom(mut p,0.0,0.16,90.0,50.0,0.06,0.9,0.002)
+        creak(mut p,0.02,0.10,60.0,110.0,700.0,4.0,0.9,0.25) }
+    if id == 61 { timber(mut p,0.0,240.0*v,1.0)
+        creak(mut p,0.0,0.22,60.0,260.0,980.0,4.0,0.8,0.8)
+        timber(mut p,0.24,190.0*v,0.5)
+        timber(mut p,0.36,220.0*v,0.3) }
+    if id == 62 { timber(mut p,0.0,330.0*v,1.0)
+        iron(mut p,0.0,2100.0*v,0.05,0.35)
+        timber(mut p,0.16,350.0*v,0.8)
+        iron(mut p,0.16,2200.0*v,0.05,0.3) }
+    if id == 63 {
+        // A door that has not moved for six weeks.
+        iron(mut p,0.0,150.0,0.8,0.5)
+        creak(mut p,0.08,1.3,16.0,62.0,300.0,8.0,0.5,1.0)
+        air(mut p,0.1,1.3,240.0,110.0,0.8,1.3,0.2,0)
+        boom(mut p,1.32,0.5,85.0,36.0,0.1,1.3,0.003)
+        iron(mut p,1.32,210.0,0.7,0.35)
+    }
+    if id == 64 { air(mut p,0.0,0.3,900.0,300.0,1.0,0.6,0.1,1)
+        boom(mut p,0.28,0.7,95.0,30.0,0.12,1.8,0.002)
+        iron(mut p,0.28,118.0,1.6,0.7)
+        drive(mut p,1.4) }
+    if id == 65 {
+        // Turbines: up from nothing.
+        let a = frame(p,4.6)
+        let ph = 0.0f32
+        for i in 0..a {
+            let u = i.to_f32()/a.to_f32()
+            ph += slide(18.0,196.0,u*u*(3.0-2.0*u))/p.rate
+            let e = clamp01(u*6.0)*(0.3+0.7*u)*clamp01((1.0-u)*8.0)
+            p.out[i] += (wave(ph)*0.6+wave(ph*2.01)*0.35+wave(ph*3.02)*0.22+wave(ph*7.1)*0.08*u)*e
+        }
+        reach(mut p,4.6)
+        air(mut p,0.0,4.6,200.0,2400.0,1.4,0.5,3.6,1)
+        iron(mut p,0.0,190.0,0.6,0.4)
+    }
+    if id == 66 { iron(mut p,0.0,240.0,0.9,0.7)
+        boom(mut p,0.0,0.7,49.0,98.0,0.3,1.4,0.004)
+        boom(mut p,0.1,1.8,98.0,98.0,1.0,0.6,0.3)
+        boom(mut p,0.1,1.8,196.0,196.0,1.0,0.35,0.4)
+        for k in 0..5u32 { air(mut p,k.to_f32()*0.11+0.05,0.05,6000.0,2200.0,1.0,0.6,0.001,1) } }
+    if id == 67 { creak(mut p,0.0,1.6,13.0,13.0,620.0,5.0,0.2,0.9)
+        for k in 0..12u32 { iron(mut p,k.to_f32()*0.13,1150.0*v,0.05,0.24) } }
+    if id == 68 { for k in 0..14u32 { let t = k.to_f32()*0.08+any(mut p,0.0,0.05)
+        air(mut p,t,0.05,8000.0,2000.0,0.8,any(mut p,0.3,1.2),0.0004,1) }
+        boom(mut p,0.0,1.6,55.0,220.0,1.4,0.9,0.5)
+        iron(mut p,1.35,520.0,1.4,0.6)
+        wet(mut p,0.0,1.4,40,0.25) }
+    if id == 69 { creak(mut p,0.0,2.2,118.0,121.0,1900.0,3.0,0.12,1.0) }
+    if id == 70 { iron(mut p,0.0,430.0*v,0.12,0.8)
+        timber(mut p,0.05,260.0,0.8)
+        iron(mut p,0.17,320.0*v,0.2,0.6) }
+    if id == 71 { boom(mut p,0.0,4.2,44.0,29.0,2.0,1.4,0.03)
+        air(mut p,0.0,0.5,5200.0,500.0,0.6,1.1,0.002,0)
+        for _ in 0..8u32 { let t = any(mut p,0.1,2.6)
+            air(mut p,t,any(mut p,0.4,1.4),260.0,70.0,0.7,any(mut p,0.4,1.4),0.06,0) }
+        drive(mut p,1.6) }
+    if id == 72 { air(mut p,0.0,2.8,500.0,130.0,0.5,1.8,0.25,0)
+        air(mut p,0.2,2.4,3800.0,900.0,0.5,0.8,0.35,1)
+        boom(mut p,0.05,1.2,62.0,31.0,0.5,1.4,0.02)
+        wet(mut p,0.4,2.0,60,0.12)
+        drive(mut p,1.3) }
+    if id == 73 { air(mut p,0.0,2.5,2200.0,260.0,1.6,1.0,2.2,1)
+        boom(mut p,0.0,2.5,36.0,58.0,2.4,0.8,2.2) }
+}
+/// The horns and bells that tell the time. Written for this place: a fourth that
+/// will not settle, a breath apart, and a third voice under it that is flat.
+priv fn signals(mut p: SoundPack) {
+    let id = p.id
+    if id == 80 || id == 82 {
+        let f = if id == 80 { 87.3f32 } else { 116.5 }
+        let long = if id == 80 { 3.4f32 } else { 1.7 }
+        for k in 0..3u32 {
+            let at = k.to_f32()*0.34
+            let n = f*(if k == 0 { 1.0f32 } else { if k == 1 { 1.335 } else { 0.4958 } })
+            throat(mut p,at,long,n*0.985,n,3,3,0.10,0.06,0.62,1.0,0.35)
+            throat(mut p,at,long,n*2.0,n*2.004,3,4,0.14,0.05,0.70,0.5,0.45)
+        }
+        air(mut p,0.0,long,240.0,420.0,1.2,0.45,0.6,1)
+        drive(mut p,1.3)
+        walls(mut p,0.31,3,0.34,0.10)
+    }
+    // Slack water: a ship's bell, two and one.
+    if id == 81 { for k in 0..3u32 { let at = if k == 0 { 0.0f32 } else { if k == 1 { 0.32 } else { 1.0 } }
+        iron(mut p,at,742.0,2.6,0.5)
+        ring(mut p,at,371.0,3.0,0.4) } }
+    // The lamps go: something winding down, and then nothing.
+    if id == 83 { boom(mut p,0.0,2.2,196.0,24.0,2.1,1.0,0.01)
+        boom(mut p,0.0,2.2,392.0,47.0,2.1,0.5,0.01)
+        iron(mut p,2.0,90.0,1.6,0.7)
+        air(mut p,0.0,0.2,6000.0,1000.0,0.8,0.8,0.001,1) }
+    // The great bell, once.
+    if id == 84 { let ratio = [0.5f32,1.0,1.183,1.506,2.0,2.514,3.011,4.166]
+        for k in 0..8u32 { ring(mut p,0.0,131.0*ratio[k],5.2/(1.0+k.to_f32()*0.32),0.6/(1.0+k.to_f32()*0.35))
+            ring(mut p,0.0,131.0*ratio[k]*1.0032,5.0/(1.0+k.to_f32()*0.32),0.35/(1.0+k.to_f32()*0.35)) }
+        air(mut p,0.0,0.04,3000.0,900.0,0.7,0.6,0.001,1) }
+    if id == 85 { for k in 0..3u32 { ring(mut p,k.to_f32()*0.09,523.0*(1.0+k.to_f32()*0.335),0.7,0.4)
+        ring(mut p,k.to_f32()*0.09,1046.0*(1.0+k.to_f32()*0.335),0.35,0.14) } }
+}
+priv fn small(mut p: SoundPack) {
+    let id = p.id
+    let v = any(mut p,0.96,1.05)
+    if id == 90 { iron(mut p,0.0,3100.0*v,0.07,0.4) }
+    if id == 91 { timber(mut p,0.0,300.0,0.7)
+        for k in 0..4u32 { iron(mut p,0.05+k.to_f32()*0.045,2500.0+k.to_f32()*260.0,0.12,0.35) } }
+    if id == 92 { timber(mut p,0.0,170.0,0.9)
+        timber(mut p,0.12,140.0,0.9) }
+    if id == 93 { air(mut p,0.0,0.22,3600.0,6200.0,1.4,0.7,0.08,1)
+        air(mut p,0.16,0.14,5200.0,2800.0,1.4,0.6,0.04,1) }
+    if id == 94 { iron(mut p,0.0,880.0,1.1,0.35)
+        iron(mut p,0.11,1320.0,1.2,0.35) }
+    if id == 95 { ring(mut p,0.0,392.0,0.9,0.5)
+        ring(mut p,0.13,523.0,0.9,0.5)
+        ring(mut p,0.26,784.0,1.3,0.5)
+        iron(mut p,0.26,1568.0,0.5,0.1) }
+    if id == 96 { timber(mut p,0.0,900.0*v,0.4)
+        air(mut p,0.0,0.03,3000.0,2000.0,1.0,0.3,0.001,1) }
+    if id == 97 { timber(mut p,0.0,520.0*v,0.6)
+        iron(mut p,0.012,1500.0,0.08,0.2) }
+    // What the tide left: a wave drawing back over shingle, and one clear note.
+    if id == 98 { air(mut p,0.0,0.8,1200.0,5200.0,0.9,0.5,0.5,1)
+        ring(mut p,0.36,659.0,1.2,0.5)
+        ring(mut p,0.36,988.0,0.9,0.3) }
+    if id == 100 { boom(mut p,0.0,0.3,130.0*v,40.0,0.07,1.6,0.001)
+        air(mut p,0.0,0.12,2200.0,400.0,0.7,1.1,0.001,1)
+        wet(mut p,0.0,0.2,8,0.4)
+        throat(mut p,0.05,0.26,190.0*v,130.0*v,0,1,0.45,0.35,1.02,0.5,0.02)
+        drive(mut p,1.7) }
+    if id == 101 { boom(mut p,0.0,0.16,64.0,40.0,0.06,1.4,0.006)
+        boom(mut p,0.19,0.2,56.0,36.0,0.07,1.1,0.006) }
+    if id == 102 { throat(mut p,0.0,0.5,140.0,240.0,4,0,0.9,0.2,1.02,1.0,0.3)
+        air(mut p,0.0,0.45,600.0,2600.0,1.6,0.7,0.35,1) }
+    if id == 103 { boom(mut p,0.0,1.6,110.0,28.0,1.2,1.6,0.004)
+        air(mut p,0.0,1.4,1200.0,120.0,0.7,1.0,0.01,0) }
+    // The wireless: a key pressed short and long, its click, and a bed of static.
+    if id == 110 || id == 111 {
+        let long = if id == 110 { 0.10f32 } else { 0.34 }
+        let n = frame(p,long)
+        for i in 0..n { let t = i.to_f32()/p.rate
+            p.out[i] += wave(t*690.0)*clamp01(t*300.0)*clamp01((long-t)*300.0)*0.8 }
+        reach(mut p,long)
+    }
+    if id == 112 { air(mut p,0.0,0.05,2600.0,1500.0,2.0,0.9,0.001,1)
+        air(mut p,0.03,0.14,1800.0,1700.0,1.6,0.4,0.03,1) }
+}
+/// Beds: weather and engines that go on for as long as they are wanted.
+priv fn beds(mut p: SoundPack) {
+    let id = p.id
+    let long = 4.4f32
+    let over = 0.9f32
+    let n = frame(p,long+over)
+    let a = 0.0f32
+    let b = 0.0f32
+    let c = 0.0f32
+    let d = 0.0f32
+    let ph = 0.0f32
+    for i in 0..n {
+        let t = i.to_f32()/p.rate
+        let x = white(mut p)
+        // Three slopes of noise: rough, soft, softest.
+        a += (x-a)*0.22
+        b += (a-b)*0.035
+        c += (b-c)*0.012
+        let y = 0.0f32
+        // The sea: slow heaves of two lengths, foam on the backs of them.
+        if id == 120 { let s = 0.5+0.5*wave(t/long*1.0)
+            let q = 0.5+0.5*wave(t/long*2.0+0.3)
+            y = c*7.0*(0.5+0.5*s)+b*2.2*(0.2+0.8*q*q)+a*0.16*q*q*q }
+        // Wind: a band that wanders.
+        if id == 121 { let f = 0.028+0.018*wave(t/long)+0.008*wave(t/long*3.0+0.2)
+            d += (x-d-ph*0.12)*f
+            ph += d*f
+            y = d*3.0+ph*1.6 }
+        // Rain on stone, and nearer drops.
+        if id == 122 { y = (x-a)*0.30+a*0.12
+            if white(mut p) > 0.9988 { d = 1.0 }
+            d = d*0.93
+            y += d*x*1.1 }
+        // Rain on an iron roof.
+        if id == 123 { if white(mut p) > 0.9972 { d += 1.0
+            c = c+0.2 }
+            d = d*0.86
+            y = d*a*2.2+b*1.4 }
+        // The hall's turbines, at speed.
+        if id == 124 { let w = t*220.0/4.4*4.0
+            y = wave(w)*0.5+wave(w*2.0)*0.28+wave(w*3.0)*0.14+wave(w*0.5)*0.4+b*0.9 }
+        // Static, with something under it that is nearly a voice.
+        if id == 125 { y = (x-b)*0.10*(0.7+0.3*wave(t/long*5.0))
+            if white(mut p) > 0.9994 { d = 1.0 }
+            d = d*0.9
+            y += d*x*0.5 }
+        // A winch under load.
+        if id == 126 { let w = t*50.0/4.4*4.4
+            y = wave(w)*0.5+wave(w*3.0)*0.2+b*1.0
+            let k = t*10.0/4.4*4.4
+            let e = k-std.f32.floor(k)
+            y += std.f32.exp(-e*22.0)*a*2.4 }
+        p.out[i] = y
+    }
+    p.count = n
+    loops(mut p,long,over,0.7)
+}
+/// What the score is played on: one note each, to be stretched to the rest.
+priv fn players(mut p: SoundPack) {
+    let id = p.id
+    // A bowed string, low, near the bridge. A at 55.
+    if id == 130 { for k in 0..14u32 { let h = (k+1).to_f32()
+        let f = 55.0*h*(1.0+0.00012*h*h)
+        let g = 0.5/h*(if k%5 == 4 { 0.3f32 } else { 1.0 })
+        boom(mut p,0.0,4.2,f*0.9985,f*1.0004,0.5,g*0.6,0.22)
+        boom(mut p,0.0,4.2,f*1.0022,f*1.0018,0.5,g*0.45,0.30) }
+        air(mut p,0.0,1.4,2600.0,1500.0,1.2,0.05,0.1,1) }
+    // Felt on iron strings, a long way off. A at 220.
+    if id == 131 { for k in 0..9u32 { let h = (k+1).to_f32()
+        ring(mut p,0.0,220.0*h*(1.0+0.0005*h*h),3.6/(1.0+0.35*k.to_f32()),0.55/(h*std.f32.sqrt(h))) }
+        timber(mut p,0.0,180.0,0.05) }
+    // A great drum with slack in the skin.
+    if id == 132 { boom(mut p,0.0,1.3,96.0,49.0,0.05,1.5,0.002)
+        boom(mut p,0.0,0.7,148.0,84.0,0.05,0.6,0.002)
+        air(mut p,0.0,0.09,900.0,200.0,0.7,0.9,0.001,0) }
+    // A hammer on a hull.
+    if id == 133 { iron(mut p,0.0,233.0,1.0,0.6)
+        boom(mut p,0.0,0.2,120.0,60.0,0.05,1.0,0.001)
+        air(mut p,0.0,0.05,3200.0,900.0,0.7,0.7,0.001,1)
+        walls(mut p,0.12,2,0.25,0.15) }
+    // Chain, shaken once.
+    if id == 134 { for _ in 0..9u32 { let t = any(mut p,0.0,0.07)
+        let f = any(mut p,3000.0,7000.0)
+        iron(mut p,t,f,any(mut p,0.03,0.09),0.2) }
+        air(mut p,0.0,0.09,9000.0,6000.0,0.8,0.4,0.004,2) }
+    // Men's voices, five of them, who are not quite together. A at 110.
+    if id == 135 { for k in 0..5u32 { let f = 110.0*any(mut p,0.991,1.009)
+        let at = any(mut p,0.0,0.18)
+        throat(mut p,at,4.0,f*0.985,f,3,(k%2)*3,0.16,0.10,any(mut p,0.88,1.06),0.5,0.7) } }
+    // A low horn. A at 55.
+    if id == 136 { throat(mut p,0.0,3.4,54.0,55.0,3,3,0.06,0.12,0.6,1.0,0.25)
+        throat(mut p,0.0,3.4,110.0,110.3,3,0,0.08,0.10,0.7,0.6,0.35)
+        drive(mut p,1.6) }
+    // Something small and dry, for the running.
+    if id == 137 { timber(mut p,0.0,410.0,0.8)
+        air(mut p,0.0,0.03,5000.0,3000.0,1.0,0.5,0.001,1) }
+}
+/// One syllable of somebody talking a long way off: arg is the vowel, 0 to 4,
+/// plus 8 for a hard start and 16 for a hissed one. Low for him, higher for her.
+priv fn syllable(mut p: SoundPack) {
+    let a = p.arg.to_u32()
+    let v = a&7
+    let f = if p.id == 151 { 196.0f32 } else { if p.id == 152 { 92.0 } else { 128.0 } }
+    let size = if p.id == 151 { 1.16f32 } else { if p.id == 152 { 0.9 } else { 1.0 } }
+    let at = 0.0f32
+    if a&8 != 0 { air(mut p,0.0,0.022,2400.0,1200.0,0.8,0.7,0.001,1)
+        at = 0.02 }
+    if a&16 != 0 { air(mut p,0.0,0.09,5200.0,4300.0,1.2,0.45,0.02,1)
+        at = 0.07 }
+    throat(mut p,at,0.21,f*1.04,f*0.95,v,(v+1)%5,0.10,0.10,size,1.0,0.02)
+    let lo = 0.0f32
+    let hi = 0.0f32
+    // Through a small bad speaker: nothing low, nothing high, and pushed too hard.
+    for i in 0..p.count { let x = p.out[i]
+        lo += (x-lo)*0.42
+        hi += (lo-hi)*0.055
+        p.out[i] = std.f32.tanh((lo-hi)*3.2) }
+}
+/// Rooms: what comes back after a clap. arg: 0 the open yard and the sea, 1 the
+/// hall, 2 the ice cellar. Left and right are two seeds.
+priv fn room(mut p: SoundPack) {
+    let a = p.arg.to_u32()
+    let long = if a == 0 { 2.6f32 } else { if a == 1 { 2.0 } else { 1.1 } }
+    let n = frame(p,long)
+    let low = 0.0f32
+    let hum = 0.0f32
+    for i in 0..n {
+        let t = i.to_f32()/p.rate
+        let u = t/long
+        let dull = (if a == 0 { 0.16f32 } else { if a == 1 { 0.34 } else { 0.5 } })*(1.0-0.85*u)
+        low += (white(mut p)-low)*dull
+        hum += (low-hum)*0.01
+        // Outdoors there is little at first, and then the cliffs answer.
+        let e = std.f32.exp(-6.2*u)*(if a == 0 { 0.25+0.75*clamp01((t-0.12)*9.0) } else { clamp01(t*160.0) })
+        p.out[i] = (low-hum)*e
+    }
+    let taps = if a == 0 { 5u32 } else { 9 }
+    for _ in 0..taps { let t = any(mut p,0.006,if a == 0 { 0.42 } else { 0.07 })
+        let i = frame(p,t)
+        p.out[i] += any(mut p,-0.7,0.7)*(1.0-t) }
+    p.count = n
+}
+
+@export("voice")
+pub fn voice(mut p: SoundPack) {
+    for i in 0..LONG { p.out[i] = 0.0 }
+    p.count = 0
+    let id = p.id
+    if id < 12 { guns(mut p) } else { if id < 20 { works(mut p) } else { if id < 30 { blows(mut p) } else { if id < 50 { dead(mut p) } else { if id < 60 { feet(mut p) } else { if id < 80 { place(mut p) } else { if id < 90 { signals(mut p) } else { if id < 120 { small(mut p) } } } } } } } }
+    if id >= 120 && id < 130 {
+        beds(mut p)
+        return
+    }
+    if id >= 130 && id < 150 { players(mut p) }
+    if id >= 150 && id < 160 { syllable(mut p) }
+    if id == 200 { room(mut p) }
+    if p.count == 0 { return }
+    finish(mut p,0.89)
+}

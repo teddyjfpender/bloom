@@ -1,0 +1,48 @@
+/// The sea and the sky: how high the water stands, the wind, the sweep of the
+/// harbour lamp. Waves, lightning and what breaks are still to come.
+/// CORE'S WORKING VERSION, for the place's owner to replace.
+namespace breakwater
+@repr(C)
+@derive(Copy)
+pub struct TideMind { rate: f32, spare: [f32; 7] }
+
+pub fn tide_boot(mut w: Watch) {
+    w.s.world.tide = 1
+    w.s.world.water = w.deck.tide[1]
+    w.s.world.water_to = w.deck.tide[1]
+    w.s.world.wind_x = 0.5
+    w.s.world.storm = 0.3
+}
+/// How deep the water is over the floor here, 0 where it is dry.
+pub fn water_at(w: Watch, x: f32, z: f32) -> f32 {
+    let h = floor_at(w,x,z)
+    if h < -40.0 { return 0.0 }
+    std.f32.max(0.0,w.s.world.water-h)
+}
+/// Turn the tide: it takes twelve seconds to get there.
+pub fn tide_turn(mut w: Watch, tide: u32) {
+    w.s.world.tide = tide
+    w.s.world.water_to = w.deck.tide[tide]
+    w.tide.rate = std.f32.abs(w.s.world.water_to-w.s.world.water)/12.0
+    emit(mut w,said(60,NOBODY,tide,w.s.world.water_to,0.0,0.0,0.0))
+}
+pub fn tide_step(mut w: Watch) {
+    w.s.world.water = toward(w.s.world.water,w.s.world.water_to,w.tide.rate*DT)
+    w.s.world.sweep = wrap(w.s.world.clock*std.f32.TAU/12.0)
+    let r = std.f32.min(18.0,w.s.world.round.to_f32())
+    w.s.world.storm = 0.3+0.7*r/18.0
+    w.s.world.wind_x = w.s.world.storm*(0.8+0.3*std.f32.sin(w.s.world.clock*0.43))
+    w.s.world.wind_z = w.s.world.storm*0.35*std.f32.sin(w.s.world.clock*0.29)
+    // Caught by it: lifted out on to the nearest dry ground, the worse for wear.
+    if w.s.world.over == 0 && w.s.me.air == 0 && w.s.me.stance != 3 && w.s.world.water-w.s.me.y > DEEP+0.08 {
+        let c = nav_shore(w,w.s.me.x,w.s.me.z)
+        if c != NONE {
+            w.s.me.x = cell_x(c)
+            w.s.me.z = cell_z(c)
+            w.s.me.y = floor_at(w,w.s.me.x,w.s.me.z)
+            w.s.me.vx = 0.0
+            w.s.me.vz = 0.0
+            hurt_me(mut w,20.0,v3(w.s.me.x+1.0,w.s.me.y,w.s.me.z),2)
+        }
+    }
+}

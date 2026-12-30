@@ -1,0 +1,537 @@
+/// What salvage buys, and everything done by holding the use button. One look
+/// round a tick finds the nearest thing worth using, says what it costs or why
+/// not, and one hold does it. Prices come with the deck, from data/shop.js.
+///
+/// Me.use_kind is a Spot's kind (map.js), or: 30 a shut door, 31 a bulkhead to
+/// drop, 40 something the winch brought up (use_id what), 50 a step of the story
+/// (use_id which, see quest.blood).
+/// Me.use_why: 0 allowed, 1 too poor, 2 no power, 3 needs a part, 4 no charge,
+/// 5 no place left on your skin, 6 full or busy, 7 only in slack water.
+namespace breakwater
+@repr(C)
+@derive(Copy)
+pub struct ShopMind {
+    held: f32, kind: u32, id: u32, spent: u32
+    /// Lifelines bought so far, whether this round's bulkhead is used, how long the haul lies there.
+    lines: u32, dropped: u32, lying: f32, hauls: u32
+    /// Kills in this one tick, and what did it, for the reward for many at once.
+    tick_kills: u32, tick_how: u32, warm: f32, given: u32
+}
+/// World.spare, by what this module and its neighbours keep there.
+/// 0 what the tide left you (kind, and ticks left above bit 8). 1 a choice that
+/// is up: 1 an oath, 2 the ending. 2 its three answers, a byte each. 3 oaths
+/// sworn, a bit each. 4 what has been tapped on the key. 5 what quest_t counts.
+/// 6 how the night was set: bits 0 to 1 how hard, 2 the day's own night, 3 the second book.
+pub const LEFT: u32 = 0
+pub const CHOICE: u32 = 1
+pub const ANSWERS: u32 = 2
+pub const OATHS: u32 = 3
+pub const TAPS: u32 = 4
+pub const COUNTS: u32 = 5
+pub const NIGHT: u32 = 6
+
+pub fn earn(mut w: Watch, n: u32, how: u32) {
+    if n == 0 { return }
+    w.s.me.salvage += n
+    w.s.me.earned += n
+    emit(mut w,said(84,NOBODY,how,n.to_f32(),w.s.me.x,w.s.me.y,w.s.me.z))
+}
+@inline pub fn sworn(w: Watch, oath: u32) -> bool { w.s.world.spare[OATHS]&(1<<oath) != 0 }
+/// Is there a current in the wires? Not in a blackout.
+@inline pub fn powered(w: Watch) -> bool { w.s.world.power > 0 && !(w.s.world.special == 1 && w.s.world.phase != 0) }
+/// Every kill goes through here. how is the Blow's.
+pub fn pay(mut w: Watch, i: u32, how: u32) {
+    let f = w.s.foes[i]
+    w.s.me.kills += 1
+    let base = w.deck.kin[f.kind].pay
+    let n = base
+    let head = f.lost&16 != 0 && how == 1
+    if head {
+        n = base+30
+        w.s.me.heads += 1
+    }
+    if how == 2 {
+        n = base+50
+        w.s.me.gaffs += 1
+    }
+    if how == 3 || how == 4 { n = base+10 }
+    if how == 5 { n = std.num.min<u32>(base,30) }
+    if hyp2(f.x-w.s.me.x,f.z-w.s.me.z) < 2.5 { n += 20 }
+    if w.s.me.wade > 0.1 { n += 20 }
+    if sworn(w,0) { n += 25 }
+    if sworn(w,1) { if head { n += 40 } else { n = if n > 30 { n-20 } else { 10 } } }
+    if sworn(w,4) { n += 25 }
+    if w.s.world.spare[LEFT]&255 == 4 { n = n*2 }
+    earn(mut w,n,how)
+    // One after another without a pause: every eighth leaves something behind.
+    w.s.me.streak += 1
+    w.s.me.streak_t = 3.2
+    w.shop.tick_kills = if w.shop.tick_how == how { w.shop.tick_kills+1 } else { 1 }
+    w.shop.tick_how = how
+    if w.s.me.streak%8 == 0 && w.shop.given < 2 && f.kind != 7 { left_behind(mut w,f.x,f.z) }
+    if how == 2 && sworn(w,2) { w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+20.0) }
+    deeds_kill(mut w,i,how)
+    if w.s.me.down > 0.0 { back_up(mut w) }
+}
+/// A kill from the ground: up again, and whoever is close goes over backwards.
+/// It costs the lifeline and the newest tattoo.
+priv fn back_up(mut w: Watch) {
+    get_up(mut w)
+    ink_drop(mut w,1)
+    let last = 0u32
+    for k in 0..5u32 { if w.s.me.ink[k] > 0 { last = w.s.me.ink[k] } }
+    if last > 0 { ink_drop(mut w,last) }
+    w.legs.quiet = 9.0
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        let dx = f.x-w.s.me.x
+        let dz = f.z-w.s.me.z
+        let d = std.f32.max(0.1,hyp2(dx,dz))
+        if !living(f) || f.state == 0 || d > 5.0 { continue }
+        let _ = dead_hurt(mut w,i,Blow { how: 7, part: 0, damage: 1.0, at: v3(f.x,f.y+1.0,f.z), dir: v3(dx/d,0.1,dz/d), push: 7.0, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 })
+    }
+}
+
+/// Things that lie about for the taking are Things of kind 13 in the last
+/// sixteen places, so that they never meet what the weapons throw. state says
+/// what: 1 to 4 left by the tide, 10 + id a machine's core part, 21 to 26 a page
+/// of the log, 30 the tower key, 31 the slate, 50 where the great beam lands.
+/// A prism is kind 14.
+pub fn lay(mut w: Watch, k: u32, kind: u32, state: u32, x: f32, z: f32, ttl: f32) {
+    let y = floor_at(w,x,z)
+    w.s.things[k] = Thing { on: 1, kind, state, owner: NOBODY, ttl, x, y, z, vx: 0.0, vy: 0.0, vz: 0.0, a: 0.0, b: 0.0, c: 0.0, d: 0.0, link: 0 }
+}
+/// What the tide leaves: 1 cartridges, 2 the black bottle (every blow kills),
+/// 3 the undertow (the sea takes them), 4 the paymaster's bag (double pay).
+priv fn left_behind(mut w: Watch, x: f32, z: f32) {
+    for k in 92..96u32 {
+        if w.s.things[k].on > 0 && w.s.things[k].kind != 11 { continue }
+        // Never the same one twice running, and cartridges when they are short.
+        let what = 1+(w.shop.hauls+w.shop.given+(roll(mut w)*3.0).to_u32())%4
+        let short = w.s.arms[w.s.me.slot].reserve < w.deck.guns[w.s.arms[w.s.me.slot].id].reserve/4
+        if short && roll(mut w) < 0.7 { what = 1 }
+        if what == w.s.world.spare[LEFT]&255 { what = 1+what%4 }
+        lay(mut w,k,13,what,x,z,22.0)
+        w.shop.given += 1
+        emit(mut w,said(83,NOBODY,20+what,0.0,x,floor_at(w,x,z),z))
+        return
+    }
+}
+priv fn left_take(mut w: Watch, what: u32) {
+    let at = v3(w.s.me.x,w.s.me.y,w.s.me.z)
+    emit(mut w,said(86,NOBODY,60,what.to_f32(),at.x,at.y,at.z))
+    if what == 1 {
+        arms_fill(mut w)
+        for k in 0..2u32 { if w.s.arms[k].id > 0 && w.s.arms[k].id < 5 { w.s.arms[k].mag = full(w.deck.guns[w.s.arms[k].id],w.s.arms[k]) } }
+        return
+    }
+    if what == 3 {
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            if !living(f) || f.kind == 7 || f.kind == 3 || hyp2(f.x-at.x,f.z-at.z) > 26.0 { continue }
+            let _ = dead_hurt(mut w,i,Blow { how: 4, part: 0, damage: 99999.0, at: v3(f.x,f.y+1.0,f.z), dir: v3(0.3,-0.2,0.6), push: 2.0, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 })
+        }
+        return
+    }
+    w.s.world.spare[LEFT] = what+((if what == 2 { 12u32 } else { 25 })*60<<8)
+}
+
+/// Kit and difficulty, at the start of a night.
+pub fn shop_boot(mut w: Watch) {
+    let kit = w.deck.doors[9]
+    w.s.world.spare[NIGHT] = w.deck.doors[10]
+    w.s.world.spare[OATHS] = w.deck.doors[11]&255
+    w.s.world.night = (w.deck.doors[10]>>3)&1
+    for o in 0..6u32 { if sworn(w,o) { oath_weight(mut w,o) } }
+    if w.deck.inks[0] > 0 { w.s.me.salvage = w.deck.inks[0] }
+    if kit == 1 {
+        w.s.me.salvage -= 250
+        w.s.me.belts = 2
+        w.s.me.belt = 2
+        w.s.me.tins = 3
+    }
+    if kit == 2 {
+        w.s.me.salvage -= 400
+        w.s.me.belts = 1
+        w.s.me.belt = 1
+    }
+    if kit == 3 {
+        w.s.me.salvage = 0
+        let _ = arms_give(mut w,2)
+        w.s.arms[1].reserve = 16
+        w.s.me.act = 0
+    }
+}
+/// What an oath does to the tables themselves.
+priv fn oath_weight(mut w: Watch, oath: u32) {
+    if oath == 4 { for k in 0..8u32 { w.deck.kin[k].harm = w.deck.kin[k].harm*1.34 } }
+    if oath == 5 { for k in 0..20u32 { w.deck.tally[k].cutters = std.f32.min(0.7,w.deck.tally[k].cutters+0.25) } }
+}
+/// The page answers a choice: an oath, or how it ends.
+pub fn shop_choose(mut w: Watch, n: u32) {
+    let up = w.s.world.spare[CHOICE]
+    if up == 0 { return }
+    w.s.world.spare[CHOICE] = 0
+    if up == 1 {
+        let oath = (w.s.world.spare[ANSWERS]>>(std.num.min<u32>(n,2)*8))&255
+        w.s.world.spare[OATHS] = w.s.world.spare[OATHS]|(1<<oath)
+        oath_weight(mut w,oath)
+        emit(mut w,said(98,NOBODY,100+oath,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
+        return
+    }
+    quest_choose(mut w,n)
+}
+
+priv fn offer(mut w: Watch, kind: u32, id: u32, cost: u32, why: u32) {
+    w.s.me.use_kind = kind
+    w.s.me.use_id = id
+    w.s.me.use_cost = cost
+    w.s.me.use_why = if why == 0 && cost > w.s.me.salvage { 1 } else { why }
+}
+@inline priv fn carries(w: Watch, id: u32) -> u32 { if w.s.arms[0].id == id { 0 } else { if w.s.arms[1].id == id { 1 } else { NONE } } }
+/// A weapon is only in the game once its row in data/guns.js has been written.
+@inline pub fn made(w: Watch, id: u32) -> bool { id < 16 && w.deck.guns[id].rate > 0.0 }
+/// What a spot has to say to somebody standing at it. False when it has nothing.
+priv fn spot_says(mut w: Watch, i: u32) -> bool {
+    let p = w.deck.spots[i]
+    let me = w.s.me
+    let slack = w.s.world.phase == 0
+    if p.kind == 3 {
+        if boards_of(w,i) >= 5 { return false }
+        for k in 0..FOES { if living(w.s.foes[k]) && w.s.foes[k].state == 0 && w.s.foes[k].act == 15 && w.dead.soul[k].spot == i { return false } }
+        offer(mut w,3,i,0,0)
+        return true
+    }
+    if p.kind == 20 {
+        let k = carries(w,p.id)
+        if k == NONE {
+            offer(mut w,20,p.id,p.price,0)
+            return true
+        }
+        // Rounds for one that has been through the tank cost more: they do more.
+        offer(mut w,20,p.id,if w.s.arms[k].refit > 0 { 4500 } else { p.price/2 },if w.s.arms[k].reserve >= w.deck.guns[p.id].reserve { 6 } else { 0 })
+        return true
+    }
+    if p.kind == 21 {
+        if !made(w,p.id) || carries(w,p.id) != NONE { return false }
+        let bit = 1u32<<(p.id-5)
+        // Built once, it waits at its bench for the cost of a hand's work.
+        let again = w.quest.built&bit != 0
+        offer(mut w,21,p.id,if again { 250 } else { p.price },if !again && me.parts&bit == 0 { 3 } else { 0 })
+        return true
+    }
+    if p.kind == 22 {
+        if inked(w,p.id) { return false }
+        let cost = w.deck.inks[p.id]
+        if p.id == 1 { cost = if w.shop.lines == 0 { cost } else { if w.shop.lines == 1 { cost*3 } else { cost*6 } } }
+        offer(mut w,22,p.id,cost,if ink_room(w) { 0 } else { 5 })
+        return true
+    }
+    if p.kind == 12 {
+        let arm = w.s.arms[me.slot]
+        if arm.id == 0 { return false }
+        offer(mut w,12,arm.id,p.price,if arm.refit > 0 { 6 } else { if !powered(w) { 2 } else { if w.s.world.tank < 1.0 { 4 } else { 0 } } })
+        return true
+    }
+    if p.kind == 23 {
+        if me.belts&1 != 0 { return false }
+        offer(mut w,23,1,p.price,0)
+        return true
+    }
+    if p.kind == 24 {
+        offer(mut w,24,2,p.price,if me.tins >= 3 { 6 } else { 0 })
+        return true
+    }
+    if p.kind == 25 {
+        if w.s.world.haul_at > 0 { return false }
+        offer(mut w,25,p.id,p.price,0)
+        return true
+    }
+    if p.kind == 26 {
+        let on = w.s.world.trap[p.id]
+        offer(mut w,26,p.id,if inked(w,7) { p.price/2 } else { p.price },if !powered(w) { 2 } else { if on > 0 { 6 } else { 0 } })
+        return true
+    }
+    if p.kind == 10 {
+        if w.s.world.power > 0 || w.s.world.spare[COUNTS] == 1 { return false }
+        offer(mut w,10,0,0,0)
+        return true
+    }
+    if p.kind == 14 {
+        let what = boat_says(w)
+        if what == 0 { return false }
+        offer(mut w,50,what,0,if what == 9 && !slack { 7 } else { 0 })
+        return true
+    }
+    false
+}
+/// The nearest thing worth using.
+priv fn shop_look(mut w: Watch) {
+    let me = w.s.me
+    offer(mut w,0,0,0,0)
+    let fx = -std.f32.sin(me.yaw)
+    let fz = -std.f32.cos(me.yaw)
+    let best = 1.75f32
+    for i in 0..w.deck.walls_n {
+        let a = w.deck.walls[i]
+        if a.door == 0 { continue }
+        let bit = 1u32<<(a.door-1)
+        let open = w.s.world.open&bit != 0
+        if open && (w.s.world.shut > 0 || w.shop.dropped > 0 || !powered(w) || w.s.world.phase == 0) { continue }
+        if std.f32.abs(a.base-me.y) > 1.2 { continue }
+        if !open {
+            let dx = std.f32.clamp(me.x,a.x0,a.x1)-me.x
+            let dz = std.f32.clamp(me.z,a.z0,a.z1)-me.z
+            let d = hyp2(dx,dz)
+            if d >= best || dx*fx+dz*fz < 0.35*d { continue }
+            best = d
+            offer(mut w,30,a.door,w.deck.doors[a.door-1],0)
+            continue
+        }
+        // The lever for the bulkhead is on either jamb, out of the way of running feet.
+        // Only from outside the passage, so that nobody shuts himself in.
+        if floor_of(w,me.x,me.z) != a.floor || w.deck.floors[a.floor].door > 0 { continue }
+        for e in 0..2u32 {
+            let dx = (if e == 0 { a.x0 } else { a.x1 })-me.x
+            let dz = (if e == 0 { a.z0 } else { a.z1 })-me.z
+            let d = hyp2(dx,dz)
+            if d >= std.f32.min(best,0.95) || dx*fx+dz*fz < 0.45*d { continue }
+            best = d
+            offer(mut w,31,a.door,w.deck.spots[0].price,0)
+        }
+    }
+    for i in 0..w.deck.spots_n {
+        let p = w.deck.spots[i]
+        if p.kind != 3 && p.kind < 10 { continue }
+        let dx = p.x-me.x
+        let dz = p.z-me.z
+        let d = hyp2(dx,dz)
+        if d >= best || (d > 0.7 && dx*fx+dz*fz < 0.2*d) || std.f32.abs(floor_at(w,p.x,p.z)-me.y) > 1.2 { continue }
+        let was = w.s.me
+        if spot_says(mut w,i) { best = d } else { w.s.me = was }
+    }
+    // What the winch has brought up lies there in two heaps.
+    if w.s.world.haul_a > 0 || w.s.world.haul_b > 0 {
+        for k in 88..90u32 {
+            let t = w.s.things[k]
+            let what = if k == 88 { w.s.world.haul_a } else { w.s.world.haul_b }
+            let dx = t.x-me.x
+            let dz = t.z-me.z
+            let d = hyp2(dx,dz)
+            if what == 0 || t.on == 0 || t.kind != 13 || d > 1.9 || dx*fx+dz*fz < 0.6*d { continue }
+            // Of the two, the one that is looked at.
+            let straight = 1.0-(dx*fx+dz*fz)/std.f32.max(0.1,d)
+            if straight*3.0 >= best { continue }
+            best = straight*3.0
+            offer(mut w,40,what,0,0)
+        }
+    }
+    let (what,why,d) = quest_says(w)
+    if what > 0 && d < best { offer(mut w,50,what,0,why) }
+}
+
+/// The net: two things in it, never two the same. 2 to 4 guns, 5 to 10 a
+/// machine not yet built, 11 the wreck gun, 20 every round you can carry, 21 tins.
+priv fn haul_pick(mut w: Watch, not: u32) -> u32 {
+    for _ in 0..12u32 {
+        let r = roll(mut w)
+        let what = 20u32
+        if r < 0.17 { what = 5+(roll(mut w)*6.0).to_u32() } else { if r < 0.62 { what = 2+(roll(mut w)*3.0).to_u32() } else { if r < 0.72 { what = 11 } else { if r < 0.86 { what = 21 } } } }
+        if what == not || what < 5 && carries(w,what) != NONE { continue }
+        if what >= 5 && what <= 11 && (!made(w,what) || carries(w,what) != NONE) { continue }
+        if what >= 5 && what <= 10 && w.quest.built&(1<<(what-5)) != 0 { continue }
+        if what == 21 && w.s.me.tins >= 3 { continue }
+        return what
+    }
+    if not == 20 { 21 } else { 20 }
+}
+priv fn haul_step(mut w: Watch) {
+    if w.s.world.haul_at == 0 { return }
+    let p = w.deck.spots[w.s.world.haul_at-1]
+    if w.s.world.haul_a == 0 && w.s.world.haul_b == 0 {
+        w.s.world.haul_t = w.s.world.haul_t-DT
+        if w.s.world.haul_t > 0.0 { return }
+        w.s.world.haul_a = haul_pick(mut w,0)
+        let a = w.s.world.haul_a
+        w.s.world.haul_b = haul_pick(mut w,a)
+        // Side by side across the way the player stands.
+        let dx = w.s.me.x-p.x
+        let dz = w.s.me.z-p.z
+        let d = std.f32.max(0.3,hyp2(dx,dz))
+        lay(mut w,88,13,40+a,p.x-dz/d*0.62,p.z+dx/d*0.62,30.0)
+        let b = w.s.world.haul_b
+        lay(mut w,89,13,40+b,p.x+dz/d*0.62,p.z-dx/d*0.62,30.0)
+        w.shop.lying = 14.0
+        let e = said(90,NOBODY,1,a.to_f32(),p.x,0.0,p.z)
+        e.a = b.to_f32()
+        emit(mut w,e)
+        return
+    }
+    w.shop.lying -= DT
+    if w.shop.lying <= 0.0 { haul_done(mut w) }
+}
+priv fn haul_done(mut w: Watch) {
+    w.s.world.haul_at = 0
+    w.s.world.haul_a = 0
+    w.s.world.haul_b = 0
+    w.s.things[88].on = 0
+    w.s.things[89].on = 0
+}
+priv fn tins_give(mut w: Watch) {
+    w.s.me.tins = 3
+    w.s.me.belts = w.s.me.belts|2
+    w.s.me.belt = 2
+}
+
+priv fn buy(mut w: Watch, kind: u32, id: u32, cost: u32) {
+    let me = w.s.me
+    if kind == 30 {
+        w.s.world.open = w.s.world.open|(1<<(id-1))
+        emit(mut w,said(87,NOBODY,id,cost.to_f32(),me.x,me.y,me.z))
+        return
+    }
+    if kind == 31 {
+        w.s.world.shut = 1<<(id-1)
+        w.s.world.shut_t = 12.0
+        w.shop.dropped = 1
+        emit(mut w,said(88,NOBODY,id,1.0,me.x,me.y,me.z))
+        return
+    }
+    if kind == 50 {
+        quest_do(mut w,id)
+        return
+    }
+    if kind == 3 {
+        boards_set(mut w,id,boards_of(w,id)+1)
+        if w.round.mended < 6 {
+            w.round.mended += 1
+            earn(mut w,10,7)
+        }
+    }
+    if kind == 20 {
+        let k = carries(w,id)
+        if k == NONE { let _ = arms_give(mut w,id) } else { arms_load(mut w,k) }
+    }
+    if kind == 21 {
+        let bit = 1u32<<(id-5)
+        w.s.me.parts = w.s.me.parts-(w.s.me.parts&bit)
+        w.quest.built = w.quest.built|bit
+        let _ = arms_give(mut w,id)
+        emit(mut w,said(91,NOBODY,id,cost.to_f32(),me.x,me.y,me.z))
+        return
+    }
+    if kind == 22 {
+        ink_take(mut w,id)
+        return
+    }
+    if kind == 12 {
+        w.s.world.tank = w.s.world.tank-1.0
+        w.s.arms[me.slot].refit = 1
+        arms_load(mut w,me.slot)
+        if id < 5 { w.s.arms[me.slot].mag = full(w.deck.guns[id],w.s.arms[me.slot]) }
+        emit(mut w,said(92,NOBODY,id,cost.to_f32(),me.x,me.y,me.z))
+        return
+    }
+    if kind == 23 {
+        w.s.me.belts = me.belts|1
+        w.s.me.belt = 1
+    }
+    if kind == 24 { tins_give(mut w) }
+    if kind == 25 {
+        for i in 0..w.deck.spots_n { if w.deck.spots[i].kind == 25 && w.deck.spots[i].id == id { w.s.world.haul_at = i+1 } }
+        w.s.world.haul_t = 6.0
+        w.shop.hauls += 1
+        emit(mut w,said(90,NOBODY,0,cost.to_f32(),me.x,me.y,me.z))
+        return
+    }
+    if kind == 40 {
+        if id < 11 {
+            if id > 4 {
+                w.quest.built = w.quest.built|(1<<(id-5))
+                let _ = arms_give(mut w,id)
+            } else {
+                let _ = arms_give(mut w,id)
+                for k in 0..2u32 { if w.s.arms[k].id == id { w.s.arms[k].reserve = w.deck.guns[id].reserve/2 } }
+            }
+        }
+        if id == 11 { let _ = arms_give(mut w,11) }
+        if id == 20 { arms_fill(mut w) }
+        if id == 21 { tins_give(mut w) }
+        haul_done(mut w)
+    }
+    if kind == 26 {
+        // The traps themselves run in traps.blood; this only throws the switch.
+        w.s.world.trap[id] = 1
+        w.s.world.trap_t[id] = if inked(w,7) { 45.0 } else { 30.0 }
+    }
+    if kind == 10 {
+        quest_turbines(mut w)
+        return
+    }
+    let e = said(86,NOBODY,kind,id.to_f32(),me.x,me.y,me.z)
+    e.a = cost.to_f32()
+    emit(mut w,e)
+}
+pub fn shop_step(mut w: Watch) {
+    // Many at one blow.
+    if w.shop.tick_kills >= 5 { earn(mut w,100,10) }
+    if w.shop.tick_kills >= 5 { deed(mut w,if w.shop.tick_kills >= 10 { 5 } else { 4 }) }
+    w.shop.tick_kills = 0
+    if w.s.me.streak > 0 {
+        w.s.me.streak_t = w.s.me.streak_t-DT
+        if w.s.me.streak_t <= 0.0 { w.s.me.streak = 0 }
+    }
+    let left = w.s.world.spare[LEFT]
+    if left > 0 {
+        if left>>8 <= 1 { w.s.world.spare[LEFT] = 0 } else { w.s.world.spare[LEFT] = left-256 }
+    }
+    // Lying about: what the tide left is taken by walking over it.
+    for k in 92..96u32 {
+        let t = w.s.things[k]
+        if t.on > 0 && t.kind == 13 && t.state < 5 && hyp2(t.x-w.s.me.x,t.z-w.s.me.z) < 1.15 && std.f32.abs(t.y-w.s.me.y) < 1.5 {
+            w.s.things[k].on = 0
+            left_take(mut w,t.state)
+        }
+    }
+    ink_step(mut w)
+    haul_step(mut w)
+    if w.s.world.shut > 0 {
+        w.s.world.shut_t = w.s.world.shut_t-DT
+        if w.s.world.shut_t <= 0.0 || w.s.world.phase == 0 {
+            w.s.world.shut = 0
+            w.s.world.shut_t = 0.0
+            emit(mut w,said(88,NOBODY,0,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
+        }
+    }
+    shop_look(mut w)
+    let me = w.s.me
+    let able = me.stance < 2 && me.down <= 0.0
+    if me.use_kind != w.shop.kind || me.use_id != w.shop.id || !on(w,USE) || !able {
+        w.shop.kind = me.use_kind
+        w.shop.id = me.use_id
+        w.shop.held = 0.0
+        // Let go between one thing and the next: a long press buys once.
+        if !on(w,USE) { w.shop.spent = 0 }
+    }
+    // Long holds are for what takes both hands: a mistake there costs most.
+    let need = 0.25f32
+    if me.use_kind == 3 { need = 0.75 }
+    if me.use_kind == 22 { need = 0.9 }
+    if me.use_kind == 21 || me.use_kind == 12 { need = 0.8 }
+    if me.use_kind == 31 { need = 0.35 }
+    if me.use_kind == 10 { need = 1.2 }
+    if me.use_kind == 50 { need = quest_need(me.use_id) }
+    if me.use_kind > 0 && on(w,USE) && able && w.shop.spent == 0 {
+        if me.use_why > 0 {
+            if hit_now(w,USE) { emit(mut w,said(85,NOBODY,me.use_kind,me.use_why.to_f32(),me.x,me.y,me.z)) }
+        } else { w.shop.held += DT }
+    }
+    w.s.me.use_k = clamp01(w.shop.held/need)
+    if w.shop.held < need || me.use_kind == 0 { return }
+    w.shop.held = 0.0
+    w.s.me.use_k = 0.0
+    // One thing a press, but boards go on for as long as it is held.
+    w.shop.spent = if me.use_kind == 3 { 0 } else { 1 }
+    w.s.me.salvage = me.salvage-me.use_cost
+    buy(mut w,me.use_kind,me.use_id,me.use_cost)
+}

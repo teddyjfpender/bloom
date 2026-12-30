@@ -1,0 +1,155 @@
+/// The drowned in motion. Every living body is posed here each frame, limbs by
+/// Bloodshot's two-bone solver; every dead one is a jointed ragdoll that can be
+/// parted along any plane. The rules decide what each body does; nothing here
+/// decides that. Adapted from afterglow/studio/kin.blood.
+///
+/// A body is built up in layers: how its kind stands and travels, then the act
+/// laid over that with the hips leading and the hands last, then feet that hold
+/// the spot they stand on and step when the body leaves them, then springs for
+/// what it cannot help: blows, footfalls, braking, cloth and hair. Last, it is
+/// moved the few centimetres that bring its head to where the rules aim at it.
+namespace breakwater
+
+priv const LIVING: u32 = 32
+priv const DOLLS: u32 = 40
+priv const KNOTS: u32 = 20
+priv const BONES: u32 = 22
+priv const ROW: u32 = 368
+priv const STATE: u32 = 352
+
+/// build: 0 a man, 1 swollen, 3 tall and thin, 4 broad, 5 the Diver, 6 on all
+/// fours. act: 0 roam, 1 claw, 2 pounce, 3 fists, 4 rush, 5 net, 6 reel, 7 sweep,
+/// 8 call, 9 gasp, 10 stamp, 11 grab, 12 climb, 13 batter, 14 fall in, 15 swell,
+/// 16 lure, 17 throw. u runs 0 to 1 up to the blow and 1 to 2 after.
+/// fate: 0 alive, 1 fall, 2 parted by the plane n at height nh, 3 burst, 4 beheaded.
+@repr(C)
+@derive(Copy)
+pub struct KinFoe {
+    on: f32, build: f32, act: f32, fate: f32
+    x: f32, y: f32, z: f32, yaw: f32
+    scale: f32, u: f32, fwd: f32, side: f32
+    fresh: f32, heat: f32, seed: f32, kind: f32
+    jx: f32, jy: f32, jz: f32, bare: f32
+    nx: f32, ny: f32, nz: f32, nh: f32
+    // A blow at a place: its push, how high up the body (0 sole, 1 crown) and
+    // how far to its right (1) or left (-1). Then what it has to live with.
+    px: f32, py: f32, pz: f32, high: f32
+    off: f32, limp: f32, lost: f32, down: f32
+    // How deep it stands in water, and how far above its feet the edge is that
+    // it is climbing; both as shares of its scale.
+    wade: f32, edge: f32, way: f32, look: f32
+}
+/// Lengths are shares of the body's scale. Hips, feet and planted hands (ga,
+/// gb) are measured from the ground under the body, free hands (ha, hb) from the
+/// chest. neck is where the face looks, not the bend that gets it there. four
+/// is how far the hands are planted, two how far both hold the haft, air how
+/// far the feet have left the ground, and toe the pitch of each foot.
+@repr(C)
+@derive(Copy)
+priv struct KinPose {
+    hip: V3, hipr: V3, spine: V3, neck: V3
+    ha: V3, hb: V3, ga: V3, gb: V3, fa: V3, fb: V3
+    prop: V3, wa: V3, wb: V3, toe: V3, claw: V3
+    two: f32, four: f32, air: f32, jaw: f32
+}
+@repr(C)
+@derive(Copy)
+priv struct KinFrame { x: V3, y: V3, z: V3, o: V3 }
+/// Where one foot stands on the floor, or the step it is in the middle of.
+@repr(C)
+@derive(Copy)
+priv struct KinFoot { at: V3, from: V3, t: f32, yaw: f32 }
+@repr(C)
+@derive(Copy)
+priv struct KinLife {
+    phase: f32, clock: f32, face: f32, spin: f32
+    lean: V3, push: V3, vel: V3, pace: V3, slip: V3, last: V3
+    sink: f32, drop: f32, crawl: f32, key: f32, u: f32, gone: f32
+    foot: [KinFoot; 4], robe: [f32; 4], tail: [f32; 4], hair: [f32; 12], ground: [f32; 4], miss: f32
+    // The pose last shown, and what is left of the jump into this act.
+    pose: KinPose, off: KinPose, knot: [V3; 20], was: [V3; 20]
+}
+@repr(C)
+@derive(Copy)
+priv struct KinDoll {
+    age: f32, build: f32, scale: f32, fate: f32, heat: f32, glow: f32, still: f32, bare: f32
+    stand: f32, seed: f32, flip: f32, spare: f32, kind: f32, sea: f32, wet: f32, lost: f32
+    ground: [f32; 20]
+    knot: [V3; 20], vel: [V3; 20], rest: [f32; 40], solid: [f32; 20]
+    hint: [V3; 8], tie: [KinFrame; 11], plane: [f32; 88]
+}
+
+@inline priv fn kin_put(f: KinFrame, p: V3) -> V3 { f.o.add(f.x.mul(p.x)).add(f.y.mul(p.y)).add(f.z.mul(p.z)) }
+@inline priv fn kin_way(f: KinFrame, p: V3) -> V3 { f.x.mul(p.x).add(f.y.mul(p.y)).add(f.z.mul(p.z)) }
+@inline priv fn kin_unway(f: KinFrame, v: V3) -> V3 { v3(v.dot(f.x),v.dot(f.y),v.dot(f.z)) }
+priv fn kin_child(f: KinFrame, at: V3, r: V3) -> KinFrame {
+    KinFrame { x: kin_way(f,turn(v3(1.0,0.0,0.0),r.y,r.x,r.z)), y: kin_way(f,turn(v3(0.0,1.0,0.0),r.y,r.x,r.z)), z: kin_way(f,turn(v3(0.0,0.0,1.0),r.y,r.x,r.z)), o: kin_put(f,at) }
+}
+/// A frame whose -Y runs from one joint to the next and whose +Z leans to hint.
+priv fn kin_bone(from: V3, to: V3, hint: V3) -> KinFrame { kin_stand(from,from.sub(to).unit(),hint) }
+priv fn kin_stand(o: V3, y: V3, hint: V3) -> KinFrame {
+    let z = hint.sub(y.mul(hint.dot(y)))
+    if z.length() < 0.001 { z = v3(y.y,y.z,y.x).cross(y) }
+    z = z.unit()
+    KinFrame { x: y.cross(z), y, z, o }
+}
+@inline priv fn hyp2(a: f32, b: f32) -> f32 { std.f32.sqrt(a*a+b*b) }
+@inline priv fn clamp01(x: f32) -> f32 { std.f32.clamp(x,0.0,1.0) }
+@inline priv fn kin_soft(x: f32, lo: f32, hi: f32) -> f32 { smoother(clamp01((x-lo)/(hi-lo))) }
+/// A fixed random number for this body, 0 to 1.
+priv fn kin_dice(seed: f32, n: f32) -> f32 { frame_dice(seed,n) }
+priv fn kin_blend(a: KinPose, b: KinPose, t: f32) -> KinPose { kin_mix(a,b,t,t,t,t) }
+/// Moves toward b with the hips, trunk, arms and hands each on their own time.
+priv fn kin_mix(a: KinPose, b: KinPose, hips: f32, trunk: f32, arms: f32, hands: f32) -> KinPose {
+    KinPose { hip: a.hip.lerp(b.hip,hips), hipr: a.hipr.lerp(b.hipr,hips), spine: a.spine.lerp(b.spine,trunk), neck: a.neck.lerp(b.neck,trunk)
+        ha: a.ha.lerp(b.ha,arms), hb: a.hb.lerp(b.hb,arms), ga: a.ga.lerp(b.ga,arms), gb: a.gb.lerp(b.gb,arms)
+        fa: a.fa.lerp(b.fa,hips), fb: a.fb.lerp(b.fb,hips), prop: a.prop.lerp(b.prop,arms)
+        wa: a.wa.lerp(b.wa,hands), wb: a.wb.lerp(b.wb,hands), toe: a.toe.lerp(b.toe,hips), claw: a.claw.lerp(b.claw,hands)
+        two: std.f32.lerp(a.two,b.two,arms), four: std.f32.lerp(a.four,b.four,arms), air: std.f32.lerp(a.air,b.air,hips), jaw: std.f32.lerp(a.jaw,b.jaw,hands) }
+}
+
+/// One foot over a stride, as pitch, height and reach. It lands on the heel,
+/// lies flat, rolls off the toes, kicks through and reaches again.
+priv fn kin_step(u0: f32, stride: f32, hold: f32, lift: f32) -> V3 {
+    let u = u0-std.f32.floor(u0)
+    let reach = 0.5*hold*stride
+    if u < hold {
+        let s = u/hold
+        let heel = clamp01((s-0.62)/0.38)
+        let toe = clamp01(1.0-s/0.18)
+        return v3(0.75*heel*heel-0.26*toe*toe,0.075*heel*heel+0.018*toe*toe,reach-u*stride)
+    }
+    let s = (u-hold)/(1.0-hold)
+    let up = if s < 0.42 { smoother(s/0.42) } else { 1.0-smoother((s-0.42)/0.58) }
+    let pitch = std.f32.lerp(0.75,-0.26,smoother(clamp01(s*1.12)))+0.35*std.f32.sin(std.f32.PI*clamp01(s*2.0))
+    v3(pitch,std.f32.lerp(0.075,0.018,s)+lift*up,reach-u*stride+stride*smoother(s))
+}
+
+/// Small sums the poses share. Bloodshot's analytic solver works in a plane:
+/// the ray from root to target is its x and the way the joint bends its y.
+@inline priv fn glide_to(from: f32, target: f32, rate: f32, dt: f32) -> f32 { target+(from-target)*std.f32.exp(-rate*dt) }
+@inline priv fn signed_angle(x: f32) -> f32 { std.f32.atan2(std.f32.sin(x),std.f32.cos(x)) }
+priv struct MotionHinge { distance: f32, upper: f32, lower: f32, softness: f32, along: f32, height: f32, extent: f32, valid: f32 }
+priv fn solve_hinge(mut h: MotionHinge) {
+    let target = RigPoint { x: h.distance.to_f64() }
+    let options = TwoBoneOptions { bend: .Negative, softness: h.softness.to_f64() }
+    let chain = ik_two_bone(RigPoint {},target,h.upper.to_f64(),h.lower.to_f64(),options) catch {
+        RigError { .. } => { h.valid = 0.0; return }
+    }
+    h.along = chain.0.tip.x.to_f32()
+    h.height = chain.0.tip.y.to_f32()
+    h.extent = chain.1.tip.x.to_f32()
+    h.valid = 1.0
+}
+/// Rotations are yaw, then pitch, then roll.
+priv fn turn(v: V3, yaw: f32, pitch: f32, roll: f32) -> V3 {
+    let cr = std.f32.cos(roll)
+    let sr = std.f32.sin(roll)
+    let a = v3(cr*v.x-sr*v.y,sr*v.x+cr*v.y,v.z)
+    let cp = std.f32.cos(pitch)
+    let sp = std.f32.sin(pitch)
+    let b = v3(a.x,cp*a.y-sp*a.z,sp*a.y+cp*a.z)
+    let cy = std.f32.cos(yaw)
+    let sy = std.f32.sin(yaw)
+    v3(cy*b.x+sy*b.z,b.y,cy*b.z-sy*b.x)
+}

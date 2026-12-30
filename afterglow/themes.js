@@ -18,7 +18,7 @@ export const themes = [
     emblem:'M2 5l5 4 5-7 5 7 5-4-2 11H4zm2 13h16v3H4z'
   },
   {
-    id:'wwii', era:2, map:maps.outpost, name:'Breakwater', label:'WWII', place:'Outpost 44', region:'South Pacific',
+    id:'wwii', era:2, map:maps.outpost, name:'Breakwater', label:'WWII', place:'Outpost 44', region:'South Pacific', href:'/breakwater',
     description:'Protect a coastal signal post in 1944. Repel five waves of the lost patrol with salvaged supplies.',
     accent:'#f6e3aa', ink:'#222b21', sky:0xc4d1cc, sun:0xffe3ad, fog:0xaebda7,
     weapons:['CARBINE','TRENCH GUN','MARKSMAN'], mob:['Scout','Runner','Heavy'],

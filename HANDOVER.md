@@ -9,7 +9,9 @@ npm ci
 npm start
 ```
 
-Open the address it prints. Ashen Vigil is at `/vigil`, the design studio is
+Open the address it prints. Ashen Vigil is at `/vigil`, an early preview of the
+WWII siege game is at `/breakwater` ([its notes](breakwater/README.md),
+`npm run test:breakwater`), the design studio is
 described in [design/README.md](design/README.md), and the four other worlds
 are in the lobby at `/`. Tests: `npm test` and `npm run test:design`.
 

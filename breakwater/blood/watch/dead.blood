@@ -1,0 +1,790 @@
+/// The dead: how they come in, go round each other, take turns to strike, take
+/// harm and fall. Here is the Hand, the ordinary one.
+/// CORE'S WORKING VERSION. The dead's owner may replace everything here but the names in DESIGN.md section 8.
+namespace breakwater
+
+/// What only the rules know of each body.
+@repr(C)
+@derive(Copy)
+pub struct Soul {
+    pace: f32, legs: f32, aim_x: f32, aim_z: f32
+    from_x: f32, from_y: f32, from_z: f32, to_x: f32
+    to_y: f32, to_z: f32, top: f32, len: f32
+    spot: u32, side: f32, stuck: f32, rest: f32
+    was_x: f32, was_z: f32, gone: f32, think: f32
+    turn: f32, bumped: f32, direct: u32, landed: u32
+}
+@repr(C)
+pub struct DeadMind {
+    soul: [Soul; 32]
+    lull: f32, striking: u32
+    /// Which way is in from each spot, how high the wall over it is and when it was last used.
+    in_x: [f32; 96]
+    in_z: [f32; 96]
+    over: [f32; 96]
+    used: [f32; 96]
+    /// Each spot's place among the shutters, from 1.
+    boards: [u32; 96]
+}
+@repr(C)
+@derive(Copy)
+pub struct Blow { how: u32, part: u32, damage: f32, at: V3, dir: V3, push: f32, plane: V3, height: f32, cut: u32 }
+@repr(C)
+@derive(Copy)
+pub struct DeadHit { foe: u32, part: u32, t: f32, at: V3, n: V3 }
+
+/// Three bits a shutter: how many boards it still has, five when whole.
+pub fn boards_of(w: Watch, spot: u32) -> u32 {
+    let k = w.dead.boards[spot]
+    if k == 0 { return 0 }
+    (w.s.world.boards>>((k-1)*3))&7
+}
+pub fn boards_set(mut w: Watch, spot: u32, n: u32) {
+    let k = w.dead.boards[spot]
+    if k == 0 { return }
+    let at = (k-1)*3
+    let old = (w.s.world.boards>>at)&7
+    w.s.world.boards = w.s.world.boards-(old<<at)+(n<<at)
+}
+pub fn dead_boot(mut w: Watch) {
+    let windows = 0u32
+    for i in 0..w.deck.spots_n {
+        let p = w.deck.spots[i]
+        if p.kind > 5 { continue }
+        let best = 9.0f32
+        for k in 0..w.deck.walls_n {
+            let a = w.deck.walls[k]
+            let dx = p.x-std.f32.clamp(p.x,a.x0,a.x1)
+            let dz = p.z-std.f32.clamp(p.z,a.z0,a.z1)
+            let d = hyp2(dx,dz)
+            if d >= best || dx*a.nx+dz*a.nz < 0.0 { continue }
+            best = d
+            w.dead.in_x[i] = a.nx
+            w.dead.in_z[i] = a.nz
+            w.dead.over[i] = a.top
+        }
+        w.dead.used[i] = -9.0
+        if p.kind == 3 && windows < 10 {
+            windows += 1
+            w.dead.boards[i] = windows
+            boards_set(mut w,i,5)
+        }
+    }
+}
+/// Is there a window here in the wall, that a shot can pass through?
+pub fn window_at(w: Watch, x: f32, y: f32, z: f32) -> bool {
+    for i in 0..w.deck.spots_n {
+        let p = w.deck.spots[i]
+        if p.kind != 3 { continue }
+        let dx = x-p.x
+        let dz = z-p.z
+        if dx*dx+dz*dz > 2.0 { continue }
+        let along = std.f32.abs(dx*w.dead.in_z[i])+std.f32.abs(dz*w.dead.in_x[i])
+        let h = y-floor_at(w,p.x,p.z)
+        if along < 0.62 && h > 0.75 && h < 2.1 { return true }
+    }
+    false
+}
+
+/// Send one in by a spot. Returns its slot, or NONE if there is no room.
+pub fn dead_enter(mut w: Watch, kind: u32, spot: u32) -> u32 {
+    let i = NONE
+    for k in 0..FOES { if w.s.foes[k].on == 0 && w.dead.soul[k].gone <= 0.0 { i = k
+        break } }
+    if i == NONE { return NONE }
+    let p = w.deck.spots[spot]
+    let row = w.deck.tally[round_row(w.s.world.round)]
+    let body = w.deck.kin[kind]
+    let f = w.s.foes[i]
+    let s = w.dead.soul[i]
+    let r = roll(mut w)
+    let gait = if r < row.run { body.run } else { if r < row.run+row.lurch { 2.9 } else { body.walk } }
+    if w.s.world.round > 13 && r < row.run { gait += 0.6 }
+    f.on = 1
+    f.kind = kind
+    f.state = 0
+    f.act = if p.kind == 3 { 16 } else { 15 }
+    f.way = p.kind
+    fresh_body(mut f)
+    f.hp_max = round_health(w,w.s.world.round)
+    f.hp = f.hp_max
+    f.seed = (roll(mut w)*65535.0).to_u32()
+    f.size = 0.94+0.12*roll(mut w)
+    f.role = if roll(mut w) < row.cutters { 1 } else { 0 }
+    f.fresh = 1
+    let nx = w.dead.in_x[spot]
+    let nz = w.dead.in_z[spot]
+    let floor = floor_at(w,p.x,p.z)
+    s.pace = gait*(0.93+0.14*roll(mut w))
+    s.legs = 0.0
+    s.side = if roll(mut w) < 0.5 { 1.0 } else { -1.0 }
+    s.spot = spot
+    s.stuck = 0.0
+    s.rest = 0.2
+    s.think = 0.0
+    s.bumped = 0.0
+    s.landed = 0
+    s.gone = 0.0
+    s.to_x = p.x
+    s.to_y = floor
+    s.to_z = p.z
+    s.from_x = p.x
+    s.from_z = p.z
+    s.top = floor
+    s.from_y = floor-1.9
+    s.len = 1.25
+    // Over the wall or the rail, up out of a drain, down from the roof, out of the water, or in at a window.
+    if p.kind == 1 || p.kind == 3 {
+        s.from_x = p.x-nx*1.35
+        s.from_z = p.z-nz*1.35
+        s.top = if p.kind == 3 { floor+0.95 } else { std.f32.max(floor+0.6,w.dead.over[spot]) }
+        s.from_y = if p.kind == 3 { floor } else { s.top-2.3 }
+        s.len = if s.top-floor > 2.0 { 1.7 } else { 1.35 }
+    }
+    if p.kind == 4 {
+        let k = floor_of(w,p.x,p.z)
+        s.from_y = floor+std.f32.max(3.0,w.deck.floors[k].roof)-0.3
+        s.len = 0.95
+    }
+    f.x = s.from_x
+    f.y = s.from_y
+    f.z = s.from_z
+    f.yaw = std.f32.atan2(nx,nz)
+    if p.kind == 2 || p.kind == 4 || p.kind == 5 { f.yaw = std.f32.atan2(w.s.me.x-p.x,w.s.me.z-p.z) }
+    s.was_x = f.x
+    s.was_z = f.z
+    s.aim_x = p.x
+    s.aim_z = p.z
+    w.s.foes[i] = f
+    w.dead.soul[i] = s
+    w.dead.used[spot] = w.s.world.clock
+    emit(mut w,said(40,i,p.kind,spot.to_f32(),p.x,floor,p.z))
+    i
+}
+priv fn fresh_body(mut f: Foe) {
+    f.u = 0.0
+    f.vx = 0.0
+    f.vy = 0.0
+    f.vz = 0.0
+    f.fwd = 0.0
+    f.side = 0.0
+    f.lost = 0
+    f.plate = 0.0
+    f.wet = 0.0
+    f.shock = 0.0
+    f.burn = 0.0
+    f.slow = 0.0
+    f.tether = 0
+    f.fate = 0
+    f.blow_x = 0.0
+    f.blow_y = 0.0
+    f.blow_z = 0.0
+    f.nx = 0.0
+    f.ny = 1.0
+    f.nz = 0.0
+    f.nh = 0.0
+    f.hit_high = 0.0
+    f.hit_side = 0.0
+    f.reel = 0.0
+    f.look = 0.0
+}
+@inline pub fn living(f: Foe) -> bool { f.on > 0 && f.state != 8 }
+pub fn dead_alive(w: Watch) -> u32 {
+    let n = 0u32
+    for i in 0..FOES { if living(w.s.foes[i]) { n += 1 } }
+    n
+}
+/// Everyone alive within r of a place, by slot. Gives how many.
+pub fn dead_near(w: Watch, x: f32, z: f32, r: f32, mut out: [u32; 32]) -> u32 {
+    let n = 0u32
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if living(f) && hyp2(f.x-x,f.z-z) < r {
+            out[n] = i
+            n += 1
+        }
+    }
+    n
+}
+
+priv fn ray_ball(from: V3, dir: V3, cx: f32, cy: f32, cz: f32, r: f32) -> f32 {
+    let ox = from.x-cx
+    let oy = from.y-cy
+    let oz = from.z-cz
+    let b = ox*dir.x+oy*dir.y+oz*dir.z
+    let c = ox*ox+oy*oy+oz*oz-r*r
+    let d = b*b-c
+    if d < 0.0 { return -1.0 }
+    let t = -b-std.f32.sqrt(d)
+    if t < 0.0 && c < 0.0 { return 0.0 }
+    t
+}
+/// Where a line enters a rod with round ends.
+priv fn ray_rod(from: V3, dir: V3, a: V3, b: V3, r: f32) -> f32 {
+    let bx = b.x-a.x
+    let by = b.y-a.y
+    let bz = b.z-a.z
+    let ox = from.x-a.x
+    let oy = from.y-a.y
+    let oz = from.z-a.z
+    let bb = bx*bx+by*by+bz*bz
+    let bd = bx*dir.x+by*dir.y+bz*dir.z
+    let bo = bx*ox+by*oy+bz*oz
+    let od = ox*dir.x+oy*dir.y+oz*dir.z
+    let oo = ox*ox+oy*oy+oz*oz
+    let k = bb-bd*bd
+    let h = bb*od-bo*bd
+    let c = bb*oo-bo*bo-r*r*bb
+    if k > 0.00001 {
+        let d = h*h-k*c
+        if d < 0.0 { return -1.0 }
+        let t = (-h-std.f32.sqrt(d))/k
+        let y = bo+t*bd
+        if y > 0.0 && y < bb { return t }
+    }
+    let p = ray_ball(from,dir,a.x,a.y,a.z,r)
+    let q = ray_ball(from,dir,b.x,b.y,b.z,r)
+    if p < 0.0 { return q }
+    if q < 0.0 { return p }
+    std.f32.min(p,q)
+}
+/// The first of the dead a line meets. skip has a bit for each slot to pass over.
+/// part: 0 trunk, 1 head, 2 legs.
+pub fn dead_ray(w: Watch, from: V3, dir: V3, far: f32, skip: u32) -> DeadHit {
+    let h = DeadHit { foe: NONE, part: 0, t: far, at: from, n: v3(0.0,1.0,0.0) }
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || skip&(1<<i) != 0 { continue }
+        // Near enough to the line to be worth a look?
+        let ox = f.x-from.x
+        let oy = f.y+0.9-from.y
+        let oz = f.z-from.z
+        let along = ox*dir.x+oy*dir.y+oz*dir.z
+        if along < -1.4 || along > h.t+1.4 { continue }
+        if ox*ox+oy*oy+oz*oz-along*along > 2.2 { continue }
+        let b = frame_of(f)
+        let t = ray_ball(from,dir,b.hx,b.hy,b.hz,b.head)
+        let part = 1u32
+        let u = ray_rod(from,dir,v3(b.nx,b.ny,b.nz),v3(b.px,b.py,b.pz),b.trunk)
+        if u >= 0.0 && (t < 0.0 || u < t-0.02) {
+            t = u
+            part = 0
+        }
+        if b.leg > 0.0 {
+            let l = ray_rod(from,dir,v3(b.px,b.py-0.2,b.pz),v3(f.x,f.y+0.18,f.z),b.leg)
+            if l >= 0.0 && (t < 0.0 || l < t-0.02) {
+                t = l
+                part = 2
+            }
+        }
+        if t < 0.0 || t >= h.t { continue }
+        let at = v3(from.x+dir.x*t,from.y+dir.y*t,from.z+dir.z*t)
+        let mx = if part == 1 { b.hx } else { f.x }
+        let mz = if part == 1 { b.hz } else { f.z }
+        let d = std.f32.max(0.01,hyp2(at.x-mx,at.z-mz))
+        h = DeadHit { foe: i, part, t, at, n: v3((at.x-mx)/d,0.0,(at.z-mz)/d) }
+    }
+    h
+}
+
+/// The only way to harm the dead. True if it killed.
+/// how: 1 a round, 2 the gaff, 3 a machine, 4 the sea, 5 a trap, 6 a blast, 7 a body thrown at it.
+pub fn dead_hurt(mut w: Watch, i: u32, b: Blow) -> bool {
+    if i >= FOES { return false }
+    let f = w.s.foes[i]
+    if !living(f) { return false }
+    let s = w.dead.soul[i]
+    f.hp = f.hp-b.damage
+    let share = b.damage/std.f32.max(1.0,f.hp_max)
+    // Which way it rocks: back from the front, and round from the side.
+    let sy = std.f32.sin(f.yaw)
+    let cy = std.f32.cos(f.yaw)
+    f.hit_high = std.f32.clamp(-(b.dir.x*sy+b.dir.z*cy),-1.0,1.0)
+    f.hit_side = std.f32.clamp(b.dir.x*cy-b.dir.z*sy+(if b.part == 1 { 0.4f32 } else { 0.0 })*s.side,-1.0,1.0)
+    f.reel = std.f32.max(f.reel,0.12+0.5*clamp01(share))
+    f.slow = std.f32.max(f.slow,0.35)
+    let e = said(30,i,b.part,b.damage,b.at.x,b.at.y,b.at.z)
+    e.nx = b.dir.x
+    e.ny = b.dir.y
+    e.nz = b.dir.z
+    e.a = b.how.to_f32()
+    emit(mut w,e)
+    let mass = w.deck.kin[f.kind].mass/80.0
+    if f.state != 0 {
+        f.vx += b.dir.x*b.push/mass
+        f.vz += b.dir.z*b.push/mass
+    }
+    if f.hp <= 0.0 {
+        f.hp = 0.0
+        f.fate = if b.part == 1 && b.how < 3 { 4 } else { if b.how == 6 || (b.how == 1 && b.push > 5.0) { 3 } else { if b.how == 4 { 5 } else { if b.cut > 0 { 2 } else { 1 } } } }
+        if f.fate == 4 { f.lost = f.lost|16 }
+        f.state = 8
+        f.u = 0.0
+        f.blow_x = b.dir.x*(1.6+b.push)
+        f.blow_y = 1.0+b.push*0.25
+        f.blow_z = b.dir.z*(1.6+b.push)
+        f.nx = b.plane.x
+        f.ny = b.plane.y
+        f.nz = b.plane.z
+        f.nh = b.height
+        s.gone = 0.35
+        w.s.foes[i] = f
+        w.dead.soul[i] = s
+        let k = said(31,i,b.how,f.fate.to_f32(),f.x,f.y,f.z)
+        k.nx = b.dir.x
+        k.nz = b.dir.z
+        k.a = b.part.to_f32()
+        emit(mut w,k)
+        pay(mut w,i,b.how)
+        return true
+    }
+    // A leg only takes so much. Without it, it comes on its elbows.
+    if b.part == 2 {
+        s.legs += b.damage
+        if s.legs > f.hp_max*0.45 && f.lost&12 == 0 && f.state != 0 {
+            f.lost = f.lost|(if roll(mut w) < 0.5 { 4u32 } else { 8 })
+            f.state = 6
+            f.u = 0.0
+            f.act = 0
+            s.pace = 1.1
+            emit(mut w,said(32,i,2,(f.lost&12).to_f32(),f.x,f.y+0.5,f.z))
+        }
+    }
+    // Hard enough, and it loses its footing and its turn.
+    if (share > 0.33 || b.push > 3.5) && f.state != 0 && f.lost&12 == 0 {
+        f.state = 4
+        f.act = 0
+        f.u = 0.0
+        f.reel = if b.push > 3.5 { 0.9 } else { 0.45 }
+    }
+    w.s.foes[i] = f
+    w.dead.soul[i] = s
+    false
+}
+
+/// The player walks into x, z: one body gives way, two abreast do not, and a
+/// slide takes the legs from under whoever it meets.
+pub fn dead_shoulder(mut w: Watch, x: f32, z: f32) -> (f32,f32) {
+    let sliding = w.s.me.stance == 2
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.state == 0 || std.f32.abs(f.y-w.s.me.y) > 1.2 { continue }
+        let r = ME_R+girth_of(w,f)
+        let dx = f.x-x
+        let dz = f.z-z
+        let d = std.f32.max(0.01,hyp2(dx,dz))
+        if d >= r { continue }
+        let v = hyp2(w.s.me.vx,w.s.me.vz)
+        if sliding && w.dead.soul[i].bumped <= 0.0 {
+            w.dead.soul[i].bumped = 1.0
+            let sx = w.s.me.vx/std.f32.max(0.1,v)
+            let sz = w.s.me.vz/std.f32.max(0.1,v)
+            let _ = dead_hurt(mut w,i,Blow { how: 7, part: 2, damage: 12.0, at: v3(f.x,f.y+0.4,f.z), dir: v3(sx*0.6+dx/d*0.4,0.0,sz*0.6+dz/d*0.4), push: 4.6, plane: v3(0.0,1.0,0.0), height: 0.4, cut: 0 })
+            continue
+        }
+        // Only where there is somewhere for it to go.
+        let give = (r-d)*(if sliding { 1.0f32 } else { 0.55 })
+        let gx = f.x+dx/d*give
+        let gz = f.z+dz/d*give
+        let room = true
+        for k in 0..FOES {
+            let o = w.s.foes[k]
+            if k == i || !living(o) { continue }
+            if hyp2(o.x-gx,o.z-gz) < girth_of(w,f)+girth_of(w,o)+0.01 { room = false }
+        }
+        if !room { continue }
+        let (px,pz) = place_push(w,gx,gz,f.y,girth_of(w,f),MANTLE)
+        w.s.foes[i].x = px
+        w.s.foes[i].z = pz
+    }
+    (x,z)
+}
+/// And whoever would not give way holds the player off.
+pub fn dead_block(w: Watch, x0: f32, z0: f32) -> (f32,f32) {
+    let x = x0
+    let z = z0
+    for _ in 0..3u32 {
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            if !living(f) || std.f32.abs(f.y-w.s.me.y) > 1.2 { continue }
+            let r = ME_R+girth_of(w,f)
+            let dx = x-f.x
+            let dz = z-f.z
+            let d = std.f32.max(0.01,hyp2(dx,dz))
+            if d >= r { continue }
+            x = f.x+dx/d*r
+            z = f.z+dz/d*r
+        }
+    }
+    // Pressed from both sides: stand still sooner than stand in somebody.
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || std.f32.abs(f.y-w.s.me.y) > 1.2 { continue }
+        let r = ME_R+girth_of(w,f)
+        let now = hyp2(x-f.x,z-f.z)
+        if now < r-0.012 && now < hyp2(w.s.me.x-f.x,w.s.me.z-f.z) { return (w.s.me.x,w.s.me.z) }
+    }
+    (x,z)
+}
+@inline pub fn girth_of(w: Watch, f: Foe) -> f32 { w.deck.kin[f.kind].girth*f.size }
+
+/// Coming in. u runs 0 to 1.
+priv fn dead_in(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    let s = w.dead.soul[i]
+    if f.act == 16 {
+        // At a boarded window: a board a blow, then in over the sill.
+        if boards_of(w,s.spot) == 0 {
+            f.act = 15
+            f.u = 0.0
+        } else {
+            f.u += DT/1.05
+            if f.u >= 1.0 {
+                f.u = 0.0
+                boards_set(mut w,s.spot,boards_of(w,s.spot)-1)
+                emit(mut w,said(42,i,s.spot,boards_of(w,s.spot).to_f32(),s.to_x-w.dead.in_x[s.spot]*0.6,s.to_y+1.3,s.to_z-w.dead.in_z[s.spot]*0.6))
+            }
+        }
+        w.s.foes[i] = f
+        return
+    }
+    f.u += DT/s.len
+    let u = clamp01(f.u)
+    if f.way == 1 || f.way == 3 {
+        let up = ease(clamp01(u/0.55))
+        let down = clamp01((u-0.6)/0.28)
+        f.y = if u < 0.6 { mix(s.from_y,s.top,up) } else { mix(s.top,s.to_y,down*down) }
+        let k = ease(clamp01((u-0.35)/0.5))
+        f.x = mix(s.from_x,s.to_x,k)
+        f.z = mix(s.from_z,s.to_z,k)
+    } else { if f.way == 4 {
+        let k = clamp01(u/0.6)
+        f.y = mix(s.from_y,s.to_y,k*k)
+    } else { f.y = mix(s.from_y,s.to_y,ease(u)) } }
+    if f.u >= 1.0 {
+        f.state = 1
+        f.act = 0
+        f.u = 0.0
+        f.y = s.to_y
+        s.was_x = f.x
+        s.was_z = f.z
+    }
+    w.s.foes[i] = f
+    w.dead.soul[i] = s
+}
+
+/// The way to walk that makes most ground without running into anybody.
+priv fn dead_way(w: Watch, i: u32, wx: f32, wz: f32, v: f32) -> (f32,f32,f32) {
+    let f = w.s.foes[i]
+    let s = w.dead.soul[i]
+    let best = -99.0f32
+    let turn = 0.0f32
+    let slow = 1.0f32
+    let mine = girth_of(w,f)
+    let a = std.f32.atan2(wx,wz)
+    for k in 0..9u32 {
+        // Straight on first, then a little to its own side, then the other.
+        let step = ((k+1)/2).to_f32()*0.38
+        let t = if k%2 == 1 { step*s.side } else { -step*s.side }
+        let dx = std.f32.sin(a+t)
+        let dz = std.f32.cos(a+t)
+        let soon = 1.0f32
+        for j in 0..FOES {
+            if j == i { continue }
+            let o = w.s.foes[j]
+            if !living(o) || (o.state == 0 && o.act == 16) { continue }
+            let rx = o.x-f.x
+            let rz = o.z-f.z
+            let far = rx*rx+rz*rz
+            if far > 12.0 { continue }
+            let ux = dx*v-o.vx
+            let uz = dz*v-o.vz
+            let r = mine+girth_of(w,o)+0.07
+            let toward_it = rx*ux+rz*uz
+            if toward_it <= 0.0 { continue }
+            let c = far-r*r
+            if c <= 0.0 {
+                soon = 0.0
+                break
+            }
+            let q = ux*ux+uz*uz
+            let e = toward_it*toward_it-q*c
+            if e < 0.0 { continue }
+            soon = std.f32.min(soon,(toward_it-std.f32.sqrt(e))/std.f32.max(0.01,q))
+        }
+        let score = std.f32.cos(t)-1.5*(1.0-soon)
+        if !nav_walk(w,cell_of(f.x+dx*0.55,f.z+dz*0.55)) { score -= 1.6 }
+        if score > best+0.001 {
+            best = score
+            turn = t
+            slow = soon
+        }
+    }
+    (std.f32.sin(a+turn),std.f32.cos(a+turn),std.f32.max(0.25,std.f32.min(1.0,slow*1.6)))
+}
+
+priv fn dead_think(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    let s = w.dead.soul[i]
+    let body = w.deck.kin[f.kind]
+    let row = w.deck.tally[round_row(w.s.world.round)]
+    let me = w.s.me
+    let dx = me.x-f.x
+    let dz = me.z-f.z
+    let d = std.f32.max(0.01,hyp2(dx,dz))
+    let crawls = f.lost&12 != 0
+    let face = std.f32.atan2(dx,dz)
+    let off = wrap(face-f.yaw)
+    s.rest = std.f32.max(0.0,s.rest-DT)
+    s.bumped = std.f32.max(0.0,s.bumped-DT)
+    f.slow = std.f32.max(0.0,f.slow-DT)
+    f.reel = std.f32.max(0.0,f.reel-DT)
+    f.shock = std.f32.max(0.0,f.shock-DT)
+    f.look = std.f32.clamp(off,-1.1,1.1)
+    let pace = s.pace
+    let few = w.s.world.left+w.s.world.alive <= 2
+    if few && !crawls { pace = std.f32.max(pace,body.run) }
+    if f.slow > 0.0 { pace = pace*0.62 }
+    let depth = std.f32.max(0.0,w.s.world.water-f.y)
+    if depth > 0.1 { pace = pace*0.85 }
+    f.wet = if depth > 0.1 { 1.0 } else { std.f32.max(0.0,f.wet-DT*0.05) }
+    let want_x = 0.0f32
+    let want_z = 0.0f32
+    let turn_to = f.yaw
+    let quick = body.turn
+    let grip = 13.0f32
+    let level = std.f32.abs(me.y-f.y) < 1.5
+
+    if f.state == 4 {
+        // Off its feet or nearly: carried by the blow till it has its balance back.
+        grip = 5.0
+        if f.reel <= 0.0 { f.state = 1 }
+    } else { if f.state == 2 {
+        f.u += DT/body.windup
+        turn_to = face
+        quick = body.turn*0.5
+        // It comes on through the blow, so standing just out of reach is no answer; moving is.
+        let v = if d > 1.0 { std.f32.min(pace,3.4)*0.85 } else { 0.0f32 }
+        want_x = std.f32.sin(f.yaw)*v
+        want_z = std.f32.cos(f.yaw)*v
+        if f.u >= 1.0 {
+            f.state = 3
+            let ducked = me.stance == 2 && me.slide > 0.12
+            if d < body.reach && std.f32.abs(off) < 0.95 && level && !ducked && clear_line(w,v3(f.x,f.y+1.0,f.z),v3(me.x,me.y+0.9,me.z)) {
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                hurt_me(mut w,body.harm*(if crawls { 0.6f32 } else { 1.0 }),v3(f.x,f.y+1.2,f.z),0)
+            }
+        }
+    } else { if f.state == 3 {
+        f.u += DT/body.recover
+        if f.u >= 2.0 {
+            f.state = if crawls { 6 } else { 1 }
+            f.act = 0
+            f.u = 0.0
+            s.rest = 0.25+0.5*roll(mut w)
+        }
+    } else {
+        // Choose a way a few times a second, in turn, so no tick is heavier than another.
+        s.think -= DT
+        if s.think <= 0.0 {
+            s.think = 0.07+0.03*(i%3).to_f32()
+            let field = 1u32
+            if f.role == 1 && d > 5.0 && nav_far(w,2,cell_of(f.x,f.z)) < AWAY && nav_far(w,2,cell_of(f.x,f.z)) > 1.5 { field = 2 }
+            s.direct = 0
+            if d < 16.0 && field == 1 && nav_line(w,f.x,f.z,me.x,me.z) {
+                s.direct = 1
+                s.aim_x = me.x
+                s.aim_z = me.z
+            } else {
+                let (ax,az) = nav_aim(w,field,f.x,f.z)
+                s.aim_x = ax
+                s.aim_z = az
+            }
+            let gx = s.aim_x-f.x
+            let gz = s.aim_z-f.z
+            let g = std.f32.max(0.01,hyp2(gx,gz))
+            let v = pace
+            // The last step to the player is taken slower, so they press and do not bounce.
+            if s.direct > 0 { v = std.f32.min(pace,std.f32.max(0.0,(d-0.86)*5.0)) }
+            w.dead.soul[i] = s
+            if v > 0.1 {
+                let (nx,nz,k) = dead_way(w,i,gx/g,gz/g,v)
+                s.turn = std.f32.atan2(nx,nz)
+                // Passing on one side, it keeps to that side.
+                let bent = wrap(s.turn-std.f32.atan2(gx,gz))
+                if bent > 0.3 { s.side = 1.0 }
+                if bent < -0.3 { s.side = -1.0 }
+                s.landed = (k*100.0).to_u32()
+            } else { s.landed = 0 }
+        }
+        let gap = std.f32.max(0.0,(d-0.86)*5.0)
+        let v = if s.direct > 0 { std.f32.min(pace,gap) } else { pace }
+        v = v*s.landed.to_f32()/100.0
+        want_x = std.f32.sin(s.turn)*v
+        want_z = std.f32.cos(s.turn)*v
+        turn_to = if d < 2.4 && s.direct > 0 { face } else { s.turn }
+        // Somebody near enough, facing, with a turn to take.
+        let start = if pace > 4.0 { body.reach+0.55 } else { body.reach+0.05 }
+        if d < start && std.f32.abs(off) < 0.6 && level && s.rest <= 0.0 && s.direct > 0 && w.dead.striking < row.turns && w.dead.lull <= 0.0 && me.down <= 0.0 {
+            f.state = 2
+            f.act = if pace > 4.0 && d > 1.5 { 2 } else { 1 }
+            f.u = 0.0
+            w.dead.striking += 1
+            w.dead.lull = 0.32
+            emit(mut w,said(33,i,f.act,body.windup,f.x,f.y+1.3,f.z))
+        }
+        // Not getting anywhere: try the other side, and after six seconds start again elsewhere.
+        if v > 0.5 && hyp2(f.vx,f.vz) < 0.35 && d > 2.5 { s.stuck += DT } else { s.stuck = std.f32.max(0.0,s.stuck-DT*2.0) }
+        if s.stuck > 0.6 && s.stuck < 0.62 { s.side = -s.side }
+        if s.stuck > (if few { 4.0f32 } else { 6.0 }) {
+            w.s.foes[i] = f
+            w.dead.soul[i] = s
+            dead_again(mut w,i)
+            return
+        }
+    } } }
+    let grab = if hyp2(f.vx,f.vz) > pace+0.6 { 9.0f32 } else { grip }
+    let ex = want_x-f.vx
+    let ez = want_z-f.vz
+    let e = hyp2(ex,ez)
+    if e > 0.0001 {
+        let k = std.f32.min(e,grab*DT)
+        f.vx += ex/e*k
+        f.vz += ez/e*k
+    }
+    f.yaw = wrap(f.yaw+std.f32.clamp(wrap(turn_to-f.yaw),-quick*DT,quick*DT))
+    w.s.foes[i] = f
+    w.dead.soul[i] = s
+}
+/// Out of sight, and in again by a better way.
+pub fn dead_again(mut w: Watch, i: u32) {
+    let spot = round_spot(mut w)
+    if spot == NONE { return }
+    let f = w.s.foes[i]
+    let hp = f.hp
+    let lost = f.lost
+    let pace = w.dead.soul[i].pace
+    w.s.foes[i].on = 0
+    w.dead.soul[i].gone = 0.0
+    let k = dead_enter(mut w,f.kind,spot)
+    if k == NONE { return }
+    w.s.foes[k].hp = std.f32.min(hp,w.s.foes[k].hp_max)
+    w.s.foes[k].lost = lost
+    w.dead.soul[k].pace = pace
+}
+
+pub fn dead_step(mut w: Watch) {
+    w.dead.lull = std.f32.max(0.0,w.dead.lull-DT)
+    let busy = 0u32
+    for i in 0..FOES {
+        let s = w.dead.soul[i]
+        if s.gone > 0.0 {
+            s.gone = s.gone-DT
+            w.dead.soul[i] = s
+            if s.gone <= 0.0 {
+                w.s.foes[i].on = 0
+                w.dead.soul[i].gone = 0.0
+            }
+        }
+        if living(w.s.foes[i]) && w.s.foes[i].state == 2 { busy += 1 }
+    }
+    w.dead.striking = busy
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) { continue }
+        if f.state == 0 { dead_in(mut w,i) } else { dead_think(mut w,i) }
+        w.s.foes[i].fresh = if w.dead.soul[i].spot != NONE && f.fresh > 0 && f.u > 0.05 { 0 } else { w.s.foes[i].fresh }
+    }
+    // Step, then settle: nobody inside anybody, nobody inside a wall.
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.state == 0 { continue }
+        w.dead.soul[i].from_x = f.x
+        w.dead.soul[i].from_z = f.z
+        w.s.foes[i].x = f.x+f.vx*DT
+        w.s.foes[i].z = f.z+f.vz*DT
+    }
+    for _ in 0..8u32 {
+        for i in 0..FOES {
+            let a = w.s.foes[i]
+            if !living(a) || (a.state == 0 && a.act == 16) { continue }
+            let ra = girth_of(w,a)
+            for j in (i+1)..FOES {
+                let b = w.s.foes[j]
+                if !living(b) || (b.state == 0 && b.act == 16) || (a.state == 0 && b.state == 0) { continue }
+                let dx = b.x-a.x
+                let dz = b.z-a.z
+                let r = ra+girth_of(w,b)+0.004
+                let q = dx*dx+dz*dz
+                if q >= r*r || std.f32.abs(b.y-a.y) > 1.6 { continue }
+                let d = std.f32.sqrt(q)
+                // Exactly on top of each other: part them by their numbers.
+                if d < 0.001 {
+                    dx = 0.001
+                    d = 0.001
+                }
+                let k = if a.state == 0 { 1.0f32 } else { if b.state == 0 { 0.0 } else { 0.5 } }
+                let m = (r-d)/d
+                w.s.foes[j].x += dx*m*k
+                w.s.foes[j].z += dz*m*k
+                w.s.foes[i].x -= dx*m*(1.0-k)
+                w.s.foes[i].z -= dz*m*(1.0-k)
+                a = w.s.foes[i]
+            }
+        }
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            if !living(f) || f.state == 0 { continue }
+            let r = ME_R+girth_of(w,f)+0.006
+            let dx = f.x-w.s.me.x
+            let dz = f.z-w.s.me.z
+            let d = std.f32.max(0.001,hyp2(dx,dz))
+            if d < r && std.f32.abs(f.y-w.s.me.y) < 1.6 {
+                f.x = w.s.me.x+dx/d*r
+                f.z = w.s.me.z+dz/d*r
+            }
+            let (x,z) = place_push(w,f.x,f.z,f.y,girth_of(w,f),MANTLE)
+            f.x = x
+            f.z = z
+            // Squeezed right through a shut door or a wall: back to where it stood.
+            if !open_at(w,x,z) && open_at(w,w.dead.soul[i].from_x,w.dead.soul[i].from_z) {
+                f.x = w.dead.soul[i].from_x
+                f.z = w.dead.soul[i].from_z
+            }
+            w.s.foes[i] = f
+        }
+    }
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.state == 0 { continue }
+        let s = w.dead.soul[i]
+        if water_at(w,f.x,f.z) > DEEP+0.1 {
+            dead_again(mut w,i)
+            continue
+        }
+        let vx = (f.x-s.from_x)/DT
+        let vz = (f.z-s.from_z)/DT
+        // Nobody is thrown by being squeezed: the walk only ever loses speed to a crowd.
+        let own = hyp2(f.vx,f.vz)
+        let got = hyp2(vx,vz)
+        if got < own || f.state == 4 {
+            f.vx = mix(f.vx,vx,0.5)
+            f.vz = mix(f.vz,vz,0.5)
+        }
+        let sy = std.f32.sin(f.yaw)
+        let cy = std.f32.cos(f.yaw)
+        f.fwd = mix(f.fwd,vx*sy+vz*cy,0.25)
+        f.side = mix(f.side,vx*cy-vz*sy,0.25)
+        // Up over low blocks on hands and knees; down off them at a drop.
+        let h = floor_at(w,f.x,f.z)
+        let low = low_block(w,f.x,f.z)
+        if low > h { h = low }
+        if h > f.y+0.25 {
+            f.y = f.y+2.6*DT
+            f.vx = f.vx*0.86
+            f.vz = f.vz*0.86
+        } else { f.y = if f.y-h > 0.3 { std.f32.max(h,f.y-5.0*DT) } else { toward(f.y,h,3.5*DT) } }
+        w.s.foes[i] = f
+    }
+}
