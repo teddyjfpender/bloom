@@ -9,7 +9,7 @@ npm ci
 npm start
 ```
 
-Open the address it prints. Ashen Vigil is at `/vigil`, an early preview of the
+Open the address it prints. Ashen Vigil is at `/vigil`, a preview of the
 WWII siege game is at `/breakwater` ([its notes](breakwater/README.md),
 `npm run test:breakwater`), the design studio is
 described in [design/README.md](design/README.md), and the four other worlds
@@ -50,7 +50,9 @@ piece is unfinished its branch may lack regenerated files in `design/casts`.
 | `wip/close` | Close-up detail, executions, a mood for each stage |
 | `wip/gold` | Those three joined |
 | `wip/siege` | The WWII world as its own siege game, in `breakwater/` |
+| `wip/solid`, `wip/signs`, `wip/grip` | WWII: no unseen blockers, clear doors and prices, better gun animation; joined in `wip/feel` |
+| `wip/rush`, `wip/speed`, `wip/armoury` | WWII: faster and heavier enemies, motion blur and movement, more guns; everything joined in `wip/onslaught` |
 | `wip/place`, `wip/dead`, `wip/arms`, `wip/loop` | Its map, enemies, weapons and systems |
 
 Next: join `power` and `gold`, test, and bring the result to
-`codex/bloom-afterglow`. Then the same for `siege`.
+`codex/bloom-afterglow`. Then the same for `onslaught`.
