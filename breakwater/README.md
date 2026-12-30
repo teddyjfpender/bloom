@@ -1,5 +1,7 @@
 # Breakwater: how to work on it
 
+**Read [BRIEF.md](BRIEF.md) first**: what the game must be, and how work is judged.
+
 The game at `/breakwater`, opened by the WWII card in the lobby. [DESIGN.md](DESIGN.md)
 says what it should become and who owns which file; this says what is here now.
 What is here is the core: true rules, a grey-box island, and a stand-in at every

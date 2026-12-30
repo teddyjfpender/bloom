@@ -2,6 +2,10 @@
 
 Updated 30 December 2026. Everything is on this fork, `teddyjfpender/bloom`.
 
+**Working on the WWII game? Start with [breakwater/BRIEF.md](breakwater/BRIEF.md)**:
+what is asked for, the visual standard, the rules for interaction, animation
+and feel, and how work is accepted.
+
 ## Ready to play: `codex/bloom-afterglow`
 
 ```sh
