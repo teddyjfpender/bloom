@@ -132,7 +132,7 @@ export function createSound() {
 export function syllables(text) {
   const out = [], words = text.split(/\s+/).filter(Boolean), total = Math.max(1, words.length)
   for (const [i, raw] of words.entries()) { const word = raw.toLowerCase().replace(/[^a-z]/g, ''), end = /[.!?…]$/.test(raw) ? 2 : /[,;:]$/.test(raw) ? 1 : 0, ask = /\?/.test(raw), parts = word.match(/[^aeiouy]*[aeiouy]+/g) ?? (word ? [word] : [])
-    if (parts.length > 1 && /[^l]e$/.test(word)) parts.pop()
+    if (parts.length > 1 && /[^l]e$|[^td]ed$/.test(word)) parts.pop()
     for (const [k, p] of parts.entries()) { const v = (/[aeiouy]/.exec(p) ?? ['e'])[0], last = k === parts.length - 1; out.push({ vowel: { a: 0, e: 1, i: 2, y: 2, o: 3, u: 4 }[v], start: /^[sfhzx]|^th|^ch/.test(p) ? 16 : /^[bcdgkpqt]/.test(p) ? 8 : 0, push: k === 0 ? 1 : .7, lift: 1.10 - .16 * (i / total) + (k === 0 && word.length > 3 ? .06 : 0) + (ask && last ? .2 : 0) - (end === 2 && !ask && last ? .08 : 0), long: (last ? .185 : .145) + (last && end ? end * .17 : 0) }) } }
   return out
 }

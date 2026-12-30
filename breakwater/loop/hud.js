@@ -33,7 +33,7 @@ export function createHud(root, { keep } = {}) {
     subtitle(name, text, time) { if (keep && !keep.settings.subs) return; o.words.innerHTML = `<b>${name}</b>${text}`; speech = time },
     reset() { blows = []; queue = []; mark = call = praise = speech = fired = 0; lag = 1; for (const k of ['say', 'deed', 'words']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
     step({ dt, state, me, events, look, camera, view, words, foes, fine }) {
-      const { me: now, world: w } = state, arm = state.arms[now.slot], g = guns[arm.id] ?? guns[1], other = state.arms[1 - now.slot], left = w.spare[0]
+      const { me: now, world: w } = state, over = w.over > 0, arm = state.arms[now.slot], g = guns[arm.id] ?? guns[1], other = state.arms[1 - now.slot], left = w.spare[0]
       for (const e of events) {
         if (e.tag === 1) fired = .1; if (e.tag === 30 && e.a >= 0 && (mark < .16 || e.kind === 1)) { mark = .16; o.tick.className = e.kind === 1 ? 'head' : '' }
         if (e.tag === 31) { mark = .28; o.tick.className = 'kill' + (state.foes[e.who]?.lost & 16 ? ' head' : '') } if (e.tag === 50) blows.push({ x: e.nx, z: e.nz, t: 1.4 })
@@ -48,6 +48,7 @@ export function createHud(root, { keep } = {}) {
         if (e.tag === 5) learnt(1); if (e.tag === 1) learnt(2); if (e.tag === 86 || e.tag === 87) learnt(3); if (e.tag === 66 && e.kind === 1) shout('Current', 'Traps, lift, tank and lamps', 3)
       }
       if (Math.hypot(me.vx, me.vz) > 3) learnt(0); if (Math.hypot(me.vx, me.vz) > 5.6) learnt(4)
+      if (was.over !== over) root.classList.toggle('over', was.over = over)
       // The cross.
       const px = innerHeight / 2 / Math.tan(camera.fov * Math.PI / 360), gap = Math.max(3, Math.tan(now.spread) * px + 2), put = (n, x, y) => { n.style.transform = `translate(${x}px,${y}px)` }; put(up, 0, -gap - 9); put(dn, 0, gap); put(lt, -gap - 9, 0); put(rt, gap, 0)
       const cls = (now.target === 3 ? 'head on' : now.target === 2 ? 'on' : '') + (me.aim > .6 && !view.body ? ' aim' : ''); if (o.cross.className !== cls) o.cross.className = cls; const stopped = view.third > .5 && now.muzzle_blocked; show('cross', !stopped); show('block', stopped)

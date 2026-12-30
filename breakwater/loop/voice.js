@@ -26,7 +26,7 @@ export function createVoice({ sound, hud, keep, storage } = {}) {
         if (e.tag === 94) { const on = { 1: 'turbines', 3: 'key', 15: 'prisms', 20: 'crane', 21: 'shackle', 22: 'winch', 23: 'prism', 25: 'hutopen', 27: 'tapwrong', 28: 'bellup', 30: 'long1', 31: 'long2', 32: 'long3', 33: 'edda', 34: 'edda2', 35: 'bell', 36: 'keep', 16: 'signed' }[e.kind]; if (on) ask(on, { late: { 3: 4, 25: 1.2, 16: 1.6 }[e.kind] ?? .8 }); if (e.kind === 25) ask('hutopen2', { late: 5 }); if (e.kind === 16) ask('signed2', { late: 7 }) }
       }
       if (w.round === 1 && m.kills > 0 && !m.gaffs) ask('early:gaff', { late: 1.5 }); if (w.round === 2 && m.kills > 8 && m.heads < 3) ask('early:head', { late: 1 })
-      if (m.hp < 34 && was.hp >= 34 && w.over === 0) ask('low', { late: .3, once: false }); was.hp = m.hp; if (w.round > 3 && w.phase !== 0 && w.left === 0 && w.alive === 1) ask('last')
+      if (m.hp < 34 && was.hp >= 34 && w.over === 0) ask('low', { late: .3, once: false }); was.hp = m.hp; if (w.round > 3 && w.phase === 1 && w.left === 0 && w.alive === 1) ask('last')
       if (w.spare[5] === 2 && w.quest_t > .66) ask('half'); if (!first && Math.hypot(me.x - 20.75, me.z + 13) < 2.4) { first = true; ask('hut') }
       busy -= dt; still = quiet ? still + dt : 0; for (const l of wait) { l.late -= dt; if (l.late <= 0) l.age += dt }
       // An old line is worse than none; a line that matters cuts the queue.

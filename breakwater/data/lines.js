@@ -33,7 +33,9 @@ round:14 2 tam I had tea before you came. The cup's still warm.
 round:15 3 tam Dark again. Second time tonight. Or is it the same time?
 cleared:15 2 joss Still there? Stubborn. I like stubborn. Flare if you want me.
 round:16 2 tam You're good at this. I'm sorry you're good at this.
+round:17 2 tam I can hear every one of them. I know some names.
 round:18 3 tam That's the whole sea stood up. Hold on to something!
+round:19 2 tam If I stop talking, keep going. I shan't stop talking.
 round:20 3 tam She's back. Two hoses. She always wore two of everything.
 cleared:20 2 joss Twenty. My crew don't believe me. Flare, any time.
 round:21 2 tam Nobody's ever sat this late with me.

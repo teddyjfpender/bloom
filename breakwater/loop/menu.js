@@ -55,6 +55,8 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
     back() { if (page === 'settings' || page === 'records') leave(); else if (page === 'pause') onStart(); else if (page === 'end') api.show('intro') },
     // name: loading, intro, pause, oath, ending or end. fresh: deeds done tonight. sheet: [number, word] pairs.
     show(name, given = {}) { told = { ...given, head: [given.title ?? heads[name]?.[0] ?? 'Breakwater', given.line ?? heads[name]?.[1] ?? ''] }; words = given.words ?? words; document.body.dataset.view = name; title(...told.head); go(name) },
+    // The names of the buttons, when the player picks up the pad or puts it down.
+    words(w) { words = w; const at = document.activeElement?.id; if (shown()) paint(at) },
     // Back from the log: the page that was up, as it was.
     again() { document.body.dataset.view = ['settings', 'records'].includes(page) ? back : page; paint('book') },
     // The pad's new presses while a menu is up. A value also goes back and forth on L1 and R1.
