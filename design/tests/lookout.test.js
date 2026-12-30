@@ -8,7 +8,7 @@ const map = maps.necropolis, [half, near, far] = map.hall, rad = Math.PI / 180, 
 const night = (fallen, late) => { const s = createArena().state; for (const p of s.props) { if (fallen && p.kind === 'pillar') p.state = 'fallen'; if (late && p.kind === 'keystone') p.state = 'fallen'; if (late && p.kind === 'screens') p.state = 'broken' } Object.assign(s, layout(map, new Map(s.props.map(p => [p.id, p.state])))); s.turn += 1 + 2 * fallen + late; return s }
 // The fighter alone, and a view like the player's.
 const player = (x, z, more) => ({ x, z, foes: [], cues: [], clip: 'idle', tale: { phase: 'walk' }, ...more }), view = (azimuth, elevation = 12, more) => ({ azimuth, elevation, distance: 6.4, shoulder: 1.6, calm: false, ...more })
-const TOP = 21.6 // metres a second: no frame may carry the camera faster round the fighter
+const TOP = 22.1 // metres a second: no frame may carry the camera faster round the fighter
 const spots = (s, room, step) => { const out = []; for (let x = -half; x <= half; x += step) for (let z = near; z <= far; z += step) if (s.stones.every(([a, b]) => Math.hypot(x - a, z - b) >= 1.1 + room) && s.walls.every(w => toBox(x, z, w) >= room)) out.push([x, z]); return out }
 // Stone in the way at a point, unless it has been thinned away there.
 const solid = (s, x, y, z, { posts, sides }) => s.walls.some(w => { const i = map.walls.indexOf(w), great = i >= 0 && i < 4; return toBox(x, z, w) < .02 && (great ? !(y > 1.15 && sides[i] > .95) : y < 1.4) }) || s.stones.some(([a, b]) => y < .8 && Math.hypot(x - a, z - b) < 1.1) || pillars.some(p => s.props.find(q => q.id === p.id).state === 'standing' && !(y > .9 && posts.some(q => q[0] === p.x && q[1] === p.z && q[2] > .95)) && Math.hypot(x - p.x, z - p.z) < .7)

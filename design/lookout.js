@@ -142,8 +142,8 @@ export function createLookout(map) {
   // shoulder], each at several heights and distances. cost is what straying that
   // far from the player's own view counts for.
   const arc = [[0, 1], [0, 1.4], [0, 1.8], [-12, 1.8], [-25, 1.8], [-38, 1.8], [-54, 1.8], [0, .45], [0, -1], [0, -1.5], [12, -1.6], [26, -1.7], [40, -1.7], [54, -1.7]], tries = []
-  for (const up of [0, 10, 22, 36]) for (const far of [1, 1.25, 1.55, 1.9, .76, .56]) for (const [sw, side] of arc) tries.push({ sw, side, up, far, cost: sw * sw * .0004 + (side < 0 ? .4 - side * .3 : Math.abs(side - 1) * .3) + up * up * .0005 + (far > 1 ? (far - 1) * 1.3 : (1 - far) * 1.7) })
-  const SHARE = 100, AHEAD = [.12, .3, .6], LIMIT = 21.5, SHAKEN = 24.5
+  for (const up of [0, 12, 26, 40]) for (const far of [1, 1.25, 1.55, 1.9, .76, .56]) for (const [sw, side] of arc) tries.push({ sw, side, up, far, cost: sw * sw * .0004 + (side < 0 ? .4 - side * .3 : Math.abs(side - 1) * .3) + up * up * .0005 + (far > 1 ? (far - 1) * 1.3 : (1 - far) * 1.7) })
+  const SHARE = 100, AHEAD = [.12, .3, .6], LIMIT = 22, SHAKEN = 24.5
   let q = null, v = null, plan = tries[0], turnAt = 0, was = null, faced = 0, tilt = 0, spin = 0, pace = [0, 0], gun = 0, wider = 0, close = 0, kill = null, chair = null
   let calmly = false, spare = 0, last = null, from_ = null; const watched = [], goal = { x: 0, y: 0, z: 0, sw: 0, up: 0, side: 0, far: 0 }, trial = { ...goal }, aimed = { ...goal }, there = { ...seat }, keys = Object.keys(goal)
   // Turns a try into the camera's own numbers, on top of what the moment calls for.
@@ -152,7 +152,7 @@ export function createLookout(map) {
   // turns the view at `thumb`: under half of that against it, more along with it.
   const SLOW = 25, give = (thumb, mine) => mine * thumb > 0 ? 70 + Math.abs(thumb) * .2 : Math.abs(thumb) * .45
   // How stiff each spring is while somebody is winding up, and its top speed.
-  const ways = ['sw', 'up', 'side', 'far', 'y'], quick = { sw: 14, up: 13, side: 14, far: 9, y: 9 }, caps = { sw: 200, up: 130, side: 14, far: 14, y: 5 }
+  const ways = ['sw', 'up', 'side', 'far', 'y'], quick = { sw: 14, up: 16, side: 14, far: 9, y: 9 }, caps = { sw: 260, up: 170, side: 14, far: 14, y: 5 }
   // Low is good. ahead: where the fighter and the view will be, at each moment.
   function judge(c, base, ahead, limit = Infinity) {
     let sum = c.cost + (calmly ? c.up * c.up * .0012 : 0); wish(c, base, aimed)
@@ -189,7 +189,7 @@ export function createLookout(map) {
     lay(state); const az = view.azimuth, el = view.elevation; dt = Math.max(1e-4, dt)
     // Moved by the story and not on foot: that is a cut, not a flight.
     if (!q || was && Math.hypot(p.x - was[0], p.z - was[1]) > 4) snap = true; if (snap) { q = null; plan = tries[0] }
-    wide = Math.tan(27 * rad) * aspect; high = Math.tan(27 * rad); stature = height; girth = .50 * bulk * height / 2.5 + .22
+    wide = Math.tan(27 * rad) * aspect; high = Math.tan(27 * rad); stature = height; girth = .57 * bulk * height / 2.5 + .22
     const ease = rate => snap ? 1 : 1 - Math.exp(-dt * rate), near = f => Math.hypot(f.x - p.x, f.z - p.z)
     const killing = kills.includes(clip) && !p.over, prey = killing && p.foes.find(f => f.act === 'gripped' && !f.out) || null, alive = p.foes.reduce((n, f) => n + !f.out, 0), boss = p.boss && !p.boss.out ? p.boss : null
     gun += ((clip === 'fire' ? 1 : 0) - gun) * ease(clip === 'fire' ? 5 : 2.2); close += ((killing ? 1 : 0) - close) * ease(killing ? 12 : 3.2); wider += ((boss ? 1 : alive > 9 ? .4 : 0) - wider) * ease(1.6)
@@ -203,7 +203,7 @@ export function createLookout(map) {
     const first = p.foes.reduce((a, f) => !f.out && !(f.rise > .7) && near(f) < (a ? near(a) : 4.5) ? f : a, null)
     if (!killing && !still) for (const f of p.foes) {
       if (f.out || f.rise > .7) continue; const d = near(f); if (d > 9) continue; const cue = p.cues.some(c => p.foes[c.i] === f), kind = kinds[f.kind] ?? { tall: 1, body: .4 }
-      const soon = d < 3.2 && f.wait < .4 && f.act === 'roam', weight = cue ? 35 : f.move && !f.landed ? 3.5 : f === p.mark || f === p.prey || f === boss || f === first || soon ? 2.4 : d < 5.5 ? .9 : .1
+      const soon = d < 3.2 && f.wait < .4 && f.act === 'roam', weight = cue ? 35 : f.move && !f.landed ? 6 : f === p.mark || f === p.prey || f === boss || f === first || soon ? 2.4 : d < 5.5 ? .9 : .1
       watched.push({ x: f.x, z: f.z, h: kind.tall * 1.6, r: kind.body, great: heavy(f), weight })
     }
 
@@ -233,8 +233,8 @@ export function createLookout(map) {
     if (snap) { q = { ...goal }; v = Object.fromEntries(keys.map(k => [k, 0])) }
     else {
       const old = { ...q }, urgent = due.length > 0;
-      spring('x', goal.x, 20, 24, dt); spring('z', goal.z, 20, 24, dt); spring('y', goal.y, 9, 5, dt); spring('side', goal.side, urgent ? 14 : 7, 14, dt); spring('far', goal.far, urgent ? 9 : 6, urgent ? 14 : 8, dt); spring('up', goal.up, urgent ? 13 : 7, 130, dt)
-      spring('sw', goal.sw, killing ? 13 : urgent ? 14 : 7, killing ? 200 : urgent ? 200 : 110, dt)
+      spring('x', goal.x, 20, 24, dt); spring('z', goal.z, 20, 24, dt); spring('y', goal.y, 9, 5, dt); spring('side', goal.side, urgent ? 14 : 7, 14, dt); spring('far', goal.far, urgent ? 9 : 6, urgent ? 14 : 8, dt); spring('up', goal.up, urgent ? 16 : 7, 170, dt)
+      spring('sw', goal.sw, killing ? 13 : urgent ? 14 : 7, killing ? 200 : urgent ? 260 : 110, dt)
       // The thumb is never fought, and never overtaken by much.
       const mine = q.sw - old.sw; if (Math.abs(turned) > SLOW * dt && mine) { const most = give(turned / dt, mine) * dt; if (Math.abs(mine) > most) { q.sw = old.sw + Math.sign(mine) * most; v.sw = Math.sign(mine) * most / dt } }
       // Whatever was asked, this is as far as one frame may carry it. The player's
