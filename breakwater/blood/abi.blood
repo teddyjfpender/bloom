@@ -1,0 +1,544 @@
+/// The memory the rules share with the page. Written by tools/abi.mjs from
+/// abi.js: change it there.
+namespace breakwater
+
+@repr(C)
+@derive(Copy)
+pub struct Input {
+    seq: u32
+    held: u32
+    pressed: u32
+    view: u32
+    move_x: f32
+    move_y: f32
+    yaw: f32
+    pitch: f32
+    cam_x: f32
+    cam_y: f32
+    cam_z: f32
+    assist: f32
+    choice: u32
+    flags: u32
+    spare: [u32; 2]
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Arm {
+    id: u32
+    refit: u32
+    mag: u32
+    reserve: u32
+    charge: f32
+    heat: f32
+    state: u32
+    t: f32
+    a: f32
+    b: f32
+    c: f32
+    d: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Me {
+    x: f32
+    y: f32
+    z: f32
+    vx: f32
+    vy: f32
+    vz: f32
+    yaw: f32
+    pitch: f32
+    eye: f32
+    ground: f32
+    wade: f32
+    stance: u32
+    air: u32
+    hp: f32
+    hp_max: f32
+    hurt: f32
+    hurt_yaw: f32
+    slide: f32
+    sprint: f32
+    mantle: f32
+    down: f32
+    act: u32
+    act_t: f32
+    act_len: f32
+    slot: u32
+    aim: f32
+    kick_x: f32
+    kick_y: f32
+    spread: f32
+    held_by: u32
+    target: u32
+    target_far: f32
+    muzzle_blocked: u32
+    salvage: u32
+    earned: u32
+    kills: u32
+    heads: u32
+    gaffs: u32
+    ink: [u32; 5]
+    lifelines: u32
+    parts: u32
+    belt: u32
+    belts: u32
+    tins: u32
+    line_cool: f32
+    gaff_cool: f32
+    use_kind: u32
+    use_id: u32
+    use_cost: u32
+    use_k: f32
+    use_why: u32
+    streak: u32
+    streak_t: f32
+    carry: u32
+    stride: f32
+    dip: f32
+    target_foe: u32
+    spare: [u32; 2]
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Foe {
+    on: u32
+    kind: u32
+    state: u32
+    act: u32
+    u: f32
+    x: f32
+    y: f32
+    z: f32
+    yaw: f32
+    vx: f32
+    vy: f32
+    vz: f32
+    fwd: f32
+    side: f32
+    hp: f32
+    hp_max: f32
+    role: u32
+    lost: u32
+    plate: f32
+    wet: f32
+    shock: f32
+    burn: f32
+    slow: f32
+    tether: u32
+    seed: u32
+    size: f32
+    fresh: u32
+    fate: u32
+    blow_x: f32
+    blow_y: f32
+    blow_z: f32
+    nx: f32
+    ny: f32
+    nz: f32
+    nh: f32
+    hit_high: f32
+    hit_side: f32
+    reel: f32
+    look: f32
+    way: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Thing {
+    on: u32
+    kind: u32
+    state: u32
+    owner: u32
+    ttl: f32
+    x: f32
+    y: f32
+    z: f32
+    vx: f32
+    vy: f32
+    vz: f32
+    a: f32
+    b: f32
+    c: f32
+    d: f32
+    link: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Cable {
+    on: u32
+    kind: u32
+    count: u32
+    state: u32
+    tension: f32
+    length: f32
+    spin: f32
+    spare: f32
+    node: [f32; 96]
+}
+
+@repr(C)
+@derive(Copy)
+pub struct World {
+    round: u32
+    phase: u32
+    phase_t: f32
+    clock: f32
+    left: u32
+    alive: u32
+    tide: u32
+    next: [u32; 3]
+    special: u32
+    water: f32
+    water_to: f32
+    storm: f32
+    wind_x: f32
+    wind_z: f32
+    sweep: f32
+    power: u32
+    open: u32
+    shut: u32
+    shut_t: f32
+    trap: [u32; 6]
+    trap_t: [f32; 6]
+    haul_at: u32
+    haul_t: f32
+    haul_a: u32
+    haul_b: u32
+    tank: f32
+    crane: f32
+    crane_to: f32
+    quest: u32
+    quest_bits: u32
+    quest_t: f32
+    boss: u32
+    boss_phase: u32
+    bolt_t: f32
+    bolt_x: f32
+    bolt_z: f32
+    boat: u32
+    boat_t: f32
+    over: u32
+    night: u32
+    boards: u32
+    turn_x: f32
+    turn_z: f32
+    spare: [u32; 9]
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Event {
+    tag: u32
+    who: u32
+    kind: u32
+    value: f32
+    x: f32
+    y: f32
+    z: f32
+    nx: f32
+    ny: f32
+    nz: f32
+    a: f32
+    b: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Floor {
+    x0: f32
+    z0: f32
+    x1: f32
+    z1: f32
+    h0: f32
+    h1: f32
+    axis: u32
+    door: u32
+    zone: u32
+    roof: f32
+    hole: f32
+    reach: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Wall {
+    x0: f32
+    z0: f32
+    x1: f32
+    z1: f32
+    base: f32
+    top: f32
+    door: u32
+    floor: u32
+    nx: f32
+    nz: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Block {
+    x0: f32
+    z0: f32
+    x1: f32
+    z1: f32
+    base: f32
+    top: f32
+    round: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Spot {
+    kind: u32
+    id: u32
+    x: f32
+    z: f32
+    zone: u32
+    price: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Link {
+    kind: u32
+    needs: u32
+    ax: f32
+    az: f32
+    bx: f32
+    bz: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Gun {
+    damage: f32
+    head: f32
+    rate: f32
+    mag: u32
+    reserve: u32
+    reload: f32
+    pellets: u32
+    cone: f32
+    kick: f32
+    pierce: u32
+    range: f32
+    fall: f32
+    fuel: f32
+    refit_damage: f32
+    refit_mag: u32
+    price: u32
+    auto: u32
+    single: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Kin {
+    hp: f32
+    walk: f32
+    run: f32
+    girth: f32
+    tall: f32
+    mass: f32
+    reach: f32
+    harm: f32
+    windup: f32
+    recover: f32
+    turn: f32
+    pay: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Tally {
+    count: u32
+    alive: u32
+    gap: f32
+    hp: f32
+    lurch: f32
+    run: f32
+    tide: u32
+    special: u32
+    slip: u32
+    crier: u32
+    plater: u32
+    netter: u32
+    buoy: u32
+    lantern: u32
+    turns: u32
+    cutters: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Gore {
+    kind: u32
+    foe: u32
+    x: f32
+    y: f32
+    z: f32
+    nx: f32
+    ny: f32
+    nz: f32
+    amount: f32
+    speed: f32
+    wet: f32
+    spare: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Mark {
+    head_x: f32
+    head_y: f32
+    head_z: f32
+    core_x: f32
+    core_y: f32
+    core_z: f32
+    grip_x: f32
+    grip_y: f32
+    grip_z: f32
+    lamp: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Mote {
+    x: f32
+    y: f32
+    z: f32
+    size: f32
+    spin: f32
+    life: f32
+    kind: u32
+    tone: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Stain {
+    x: f32
+    y: f32
+    z: f32
+    nx: f32
+    ny: f32
+    nz: f32
+    size: f32
+    turn: f32
+    kind: u32
+    wet: f32
+    age: f32
+    stretch: f32
+}
+
+@repr(C)
+pub struct State {
+    input: Input
+    me: Me
+    arms: [Arm; 2]
+    foes: [Foe; 32]
+    things: [Thing; 96]
+    cables: [Cable; 2]
+    world: World
+    event_count: u32
+    events: [Event; 256]
+}
+
+@repr(C)
+pub struct Deck {
+    seed: u32
+    floors_n: u32
+    walls_n: u32
+    blocks_n: u32
+    spots_n: u32
+    links_n: u32
+    tide: [f32; 4]
+    start: [f32; 3]
+    floors: [Floor; 32]
+    walls: [Wall; 160]
+    blocks: [Block; 48]
+    spots: [Spot; 96]
+    links: [Link; 16]
+    guns: [Gun; 24]
+    kin: [Kin; 8]
+    tally: [Tally; 32]
+    doors: [u32; 12]
+    inks: [u32; 8]
+}
+
+@repr(C)
+pub struct DeadPack {
+    count: u32
+    dt: f32
+    water: f32
+    calm: u32
+    eye: [f32; 4]
+    foes: [Foe; 32]
+    hits_n: u32
+    hits: [Event; 64]
+    floors_n: u32
+    blocks_n: u32
+    floors: [Floor; 32]
+    blocks: [Block; 48]
+    first: [u32; 8]
+    many: [u32; 8]
+    gore_n: u32
+    gore: [Gore; 64]
+    marks: [Mark; 32]
+    rows: [f32; 26496]
+}
+
+@repr(C)
+pub struct HandsPack {
+    dt: f32
+    third: u32
+    water: f32
+    ground: f32
+    me: Me
+    arms: [Arm; 2]
+    cables: [Cable; 2]
+    eye: [f32; 6]
+    bones: [f32; 960]
+    parts: [f32; 256]
+    muzzle: [f32; 8]
+}
+
+@repr(C)
+pub struct SprayPack {
+    dt: f32
+    task: u32
+    water: f32
+    gore_n: u32
+    motes_n: u32
+    stains_n: u32
+    wind: [f32; 2]
+    floors_n: u32
+    walls_n: u32
+    floors: [Floor; 32]
+    walls: [Wall; 160]
+    gore: [Gore; 128]
+    motes: [Mote; 3072]
+    stains: [Stain; 512]
+}
+
+@repr(C)
+pub struct SeaPack {
+    dt: f32
+    clock: f32
+    water: f32
+    storm: f32
+    wind: [f32; 2]
+    pokes_n: u32
+    spare: u32
+    pokes: [f32; 256]
+    ground: [f32; 16704]
+    height: [f32; 16704]
+    foam: [f32; 16704]
+    blood: [f32; 16704]
+}

@@ -1,0 +1,559 @@
+/// Cables. The first is the player's: the Capstan's, or the rescue line. The
+/// second is lent to the Diver's hose, whose owner pins its ends and calls
+/// cable_solve. Points of a cable lie .88 m apart and are only ever pulled,
+/// never pushed, so a slack line stays where it was dropped.
+namespace breakwater
+
+@repr(C)
+@derive(Copy)
+pub struct CableMind {
+    /// The line as it lay when the Capstan pulled, and who was in it.
+    laid: [f32; 64]
+    caught: u32, start: u32, closed: u32, bodies: u32
+    cx: f32, cz: f32, low: u32, t: f32
+    /// Whom the rescue line has hold of, plus one, and for how long.
+    hauled: u32, haul_t: f32, jerk: f32, spare: f32
+}
+pub const LINKS: u32 = 32
+pub const LINK: f32 = 0.88
+
+@inline priv fn node_x(w: Watch, c: u32, i: u32) -> f32 { w.s.cables[c].node[i*3] }
+@inline priv fn node_z(w: Watch, c: u32, i: u32) -> f32 { w.s.cables[c].node[i*3+2] }
+priv fn node_put(mut w: Watch, c: u32, i: u32, x: f32, y: f32, z: f32) {
+    w.s.cables[c].node[i*3] = x
+    w.s.cables[c].node[i*3+1] = y
+    w.s.cables[c].node[i*3+2] = z
+}
+/// How far a point is from the stretch a to b on the floor plan.
+pub fn off_line(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
+    let dx = bx-ax
+    let dz = bz-az
+    let q = dx*dx+dz*dz
+    let t = if q > 0.0001 { clamp01(((px-ax)*dx+(pz-az)*dz)/q) } else { 0.0f32 }
+    hyp2(px-ax-dx*t,pz-az-dz*t)
+}
+/// Pull a cable tight between its two ends, round whatever stands in the way.
+/// Its first and last points are left where they are.
+pub fn cable_solve(mut w: Watch, c: u32, seg: f32) {
+    let n = w.s.cables[c].count
+    if n < 3 { return }
+    for pass in 0..24u32 {
+        for q in 1..n {
+            let i = if pass%2 == 0 { q } else { n-q }
+            let ax = node_x(w,c,i-1)
+            let az = node_z(w,c,i-1)
+            let bx = node_x(w,c,i)
+            let bz = node_z(w,c,i)
+            let d = hyp2(bx-ax,bz-az)
+            if d <= seg || d < 0.0001 { continue }
+            let ka = if i == 1 { 0.0f32 } else { if i == n-1 { 1.0 } else { 0.5 } }
+            let kb = if i == n-1 { 0.0f32 } else { if i == 1 { 1.0 } else { 0.5 } }
+            let k = (d-seg)/d
+            if ka > 0.0 { w.s.cables[c].node[(i-1)*3] = ax+(bx-ax)*k*ka
+                w.s.cables[c].node[(i-1)*3+2] = az+(bz-az)*k*ka }
+            if kb > 0.0 { w.s.cables[c].node[i*3] = bx-(bx-ax)*k*kb
+                w.s.cables[c].node[i*3+2] = bz-(bz-az)*k*kb }
+        }
+    }
+    for i in 1..(n-1) {
+        let x = node_x(w,c,i)
+        let z = node_z(w,c,i)
+        let h = floor_at(w,x,z)
+        if h < -40.0 { continue }
+        let (px,pz) = place_push(w,x,z,h,0.07,0.25)
+        // Up to the anchor at one end and the hand at the other, flat on the floor between.
+        let first = w.s.cables[c].node[1]-floor_at(w,node_x(w,c,0),node_z(w,c,0))
+        let last = w.s.cables[c].node[(n-1)*3+1]-h
+        let up = first*std.f32.max(0.0,1.0-i.to_f32()/2.6)
+        let on = last*std.f32.max(0.0,1.0-(n-1-i).to_f32()/1.8)
+        node_put(mut w,c,i,px,h+0.03+std.f32.max(0.0,std.f32.max(up,on)*0.8),pz)
+    }
+}
+priv fn cable_home(mut w: Watch) {
+    let c = w.s.cables[0]
+    emit(mut w,said(19,NOBODY,c.kind,c.length,w.s.me.x,w.s.me.y+1.0,w.s.me.z))
+    w.s.cables[0].on = 0
+    w.s.cables[0].count = 0
+    w.s.cables[0].state = 0
+    w.s.cables[0].tension = 0.0
+}
+
+/// The Capstan in the hand. mag is shear pins. a: how much cable is out, 0 to 1;
+/// b: how nearly the loop is closed; c: bodies in it now.
+pub fn capstan_hand(mut w: Watch, slot: u32, press: bool, drop: bool) {
+    let c = w.s.cables[0]
+    let out = c.on > 0 && c.kind == 1
+    if drop && out && c.state == 1 {
+        cable_home(mut w)
+        w.arms.cool = 0.2
+        return
+    }
+    if !press { return }
+    if out {
+        if c.state == 1 && c.count > 2 { capstan_pull(mut w,slot) }
+        return
+    }
+    if w.s.arms[slot].mag == 0 {
+        emit(mut w,said(2,NOBODY,CAPSTAN,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+        w.arms.cool = 0.3
+        return
+    }
+    // The anchor goes to the first solid thing within 18 m, and through whoever is in between.
+    let (from,dir,_,_) = arms_line(w)
+    let h = ray_place(w,from,dir,18.0)
+    let far = if h.what > 0 { h.t } else { 18.0f32 }
+    let at = v3(from.x+dir.x*far,from.y+dir.y*far,from.z+dir.z*far)
+    let y = floor_at(w,at.x,at.z)
+    if h.what == 0 {
+        if y < -40.0 { emit(mut w,said(2,NOBODY,CAPSTAN,1.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+            w.arms.cool = 0.3
+            return }
+        at.y = y+0.05
+    }
+    let skip = 0u32
+    for _ in 0..4u32 {
+        let b = dead_ray(w,from,dir,far,skip)
+        if b.foe == NONE { break }
+        skip = skip|(1<<b.foe)
+        let _ = dead_hurt(mut w,b.foe,Blow { how: 3, part: b.part, damage: 160.0, at: b.at, dir, push: 3.0, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+    }
+    w.s.cables[0].on = 1
+    w.s.cables[0].kind = 1
+    w.s.cables[0].state = 1
+    w.s.cables[0].count = 2
+    w.s.cables[0].tension = 1.0
+    w.s.cables[0].length = 0.0
+    w.s.cables[0].spin = 0.0
+    node_put(mut w,0,0,at.x,at.y,at.z)
+    node_put(mut w,0,1,w.s.me.x,w.s.me.y+1.0,w.s.me.z)
+    // Into a rail with nothing behind it: whatever is hauled to it goes over.
+    w.cable.low = 0
+    if h.what == 1 {
+        let a = w.deck.walls[h.id]
+        if a.top-w.deck.floors[a.floor].h0 < 1.8 && floor_at(w,at.x-a.nx*0.8,at.z-a.nz*0.8) < -40.0 { w.cable.low = 1 }
+    }
+    // Pay out at once to where the player stands.
+    let d = hyp2(at.x-w.s.me.x,at.z-w.s.me.z)
+    let n = std.num.min<u32>(20,(d/LINK).to_u32())
+    for i in 1..(n+1) {
+        let t = i.to_f32()*LINK/std.f32.max(0.1,d)
+        node_put(mut w,0,i,mix(at.x,w.s.me.x,t),0.0,mix(at.z,w.s.me.z,t))
+    }
+    w.s.cables[0].count = n+2
+    node_put(mut w,0,n+1,w.s.me.x,w.s.me.y+1.0,w.s.me.z)
+    w.arms.cool = 0.32
+    arms_do(mut w,1,0.34)
+    w.legs.kick_vy += 1.4
+    let m = arms_muzzle(w)
+    let e = said(6,NOBODY,h.what,far,at.x,at.y,at.z)
+    e.nx = m.x
+    e.ny = m.y
+    e.nz = m.z
+    emit(mut w,e)
+}
+/// Is a point inside the stretch of laid line from start on, closed by a straight edge?
+priv fn in_loop(w: Watch, px: f32, pz: f32) -> bool {
+    let n = w.s.cables[0].count
+    let s = w.cable.start
+    let inside = false
+    let j = n-1
+    for i in s..n {
+        let ax = w.cable.laid[i*2]
+        let az = w.cable.laid[i*2+1]
+        let bx = w.cable.laid[j*2]
+        let bz = w.cable.laid[j*2+1]
+        if (az > pz) != (bz > pz) && px < (bx-ax)*(pz-az)/(bz-az)+ax { inside = !inside }
+        j = i
+    }
+    inside
+}
+/// Where the loop would close, and whether it has: the earlier point of the line nearest the player.
+priv fn capstan_loop(mut w: Watch) -> f32 {
+    let n = w.s.cables[0].count
+    let best = 99.0f32
+    w.cable.start = 0
+    if n >= 7 { for i in 0..(n-5) {
+        let d = hyp2(node_x(w,0,i)-w.s.me.x,node_z(w,0,i)-w.s.me.z)
+        if d < best {
+            best = d
+            w.cable.start = i
+        }
+    } }
+    w.cable.closed = if best < 2.5 { 1 } else { 0 }
+    if w.cable.closed == 0 { w.cable.start = 0 }
+    for i in 0..n {
+        w.cable.laid[i*2] = node_x(w,0,i)
+        w.cable.laid[i*2+1] = node_z(w,0,i)
+    }
+    best
+}
+/// Who is in the loop or on the line, as bits.
+priv fn capstan_who(w: Watch) -> u32 {
+    let n = w.s.cables[0].count
+    let who = 0u32
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.state == 0 { continue }
+        let on_it = in_loop(w,f.x,f.z)
+        if !on_it { for k in 1..n { if off_line(f.x,f.z,w.cable.laid[k*2-2],w.cable.laid[k*2-1],w.cable.laid[k*2],w.cable.laid[k*2+1]) < 0.42 { on_it = true
+            break } } }
+        if on_it { who = who|(1<<i) }
+    }
+    who
+}
+priv fn capstan_pull(mut w: Watch, slot: u32) {
+    let _ = capstan_loop(mut w)
+    let who = capstan_who(w)
+    let n = w.s.cables[0].count
+    w.cable.caught = who
+    w.cable.bodies = 0
+    w.cable.t = 0.0
+    // It draws in on the middle of whoever it holds.
+    let sx = 0.0f32
+    let sz = 0.0f32
+    let m = 0.0f32
+    for i in 0..FOES { if who&(1<<i) != 0 && in_loop(w,w.s.foes[i].x,w.s.foes[i].z) {
+        sx += w.s.foes[i].x
+        sz += w.s.foes[i].z
+        m += 1.0
+    } }
+    if m == 0.0 { for i in w.cable.start..n {
+        sx += w.cable.laid[i*2]
+        sz += w.cable.laid[i*2+1]
+        m += 1.0
+    } }
+    w.cable.cx = sx/m
+    w.cable.cz = sz/m
+    // Keelhaul: everything goes to the anchor first.
+    if w.s.arms[slot].refit > 0 {
+        w.cable.cx = w.cable.laid[0]
+        w.cable.cz = w.cable.laid[1]
+    }
+    w.s.arms[slot].mag = std.num.max<u32>(1,w.s.arms[slot].mag)-1
+    w.s.arms[slot].charge = w.s.arms[slot].mag.to_f32()/6.0
+    w.s.cables[0].state = 2
+    w.arms.cool = 0.55
+    arms_do(mut w,1,0.5)
+    w.legs.kick_vx += 1.2
+}
+/// The straight way across, for a loop that was never closed.
+priv fn across(w: Watch, px: f32, pz: f32) -> (f32,f32) {
+    let ax = w.cable.laid[0]
+    let az = w.cable.laid[1]
+    let n = w.s.cables[0].count
+    let dx = w.cable.laid[n*2-2]-ax
+    let dz = w.cable.laid[n*2-1]-az
+    let t = clamp01(((px-ax)*dx+(pz-az)*dz)/std.f32.max(0.01,dx*dx+dz*dz))
+    (ax+dx*t,az+dz*t)
+}
+priv fn capstan_tight(mut w: Watch, refit: bool) {
+    let n = w.s.cables[0].count
+    w.cable.t += DT/(if refit { 0.8f32 } else { 0.35 })
+    let t = clamp01(w.cable.t)
+    let k = t*t
+    let shrink = 1.0-0.94*k
+    let closed = w.cable.closed > 0
+    for i in 1..(n-1) {
+        let lx = w.cable.laid[i*2]
+        let lz = w.cable.laid[i*2+1]
+        let tx = w.cable.cx
+        let tz = w.cable.cz
+        if !closed && !refit {
+            let (ax,az) = across(w,lx,lz)
+            tx = ax
+            tz = az
+        }
+        if i < w.cable.start { let (ax,az) = across(w,lx,lz)
+            tx = ax
+            tz = az }
+        let x = tx+(lx-tx)*shrink
+        let z = tz+(lz-tz)*shrink
+        let h = std.f32.max(floor_at(w,x,z),w.s.me.y-2.0)
+        node_put(mut w,0,i,x,h+0.05+0.95*clamp01(t*3.0),z)
+    }
+    let force = if closed { 1400.0f32 } else { 700.0 }
+    for i in 0..FOES {
+        if w.cable.caught&(1<<i) == 0 { continue }
+        let f = w.s.foes[i]
+        if !living(f) { w.cable.caught = w.cable.caught-(1<<i)
+            continue }
+        let tx = w.cable.cx
+        let tz = w.cable.cz
+        if !closed && !refit {
+            let (ax,az) = across(w,f.x,f.z)
+            tx = ax
+            tz = az
+        }
+        let dx = tx-f.x
+        let dz = tz-f.z
+        let d = std.f32.max(0.05,hyp2(dx,dz))
+        if refit && t < 1.0 {
+            // Dragged off its feet towards the anchor.
+            arms_hold(mut w,i,0.2)
+            let v = std.f32.min(15.0,d*7.0)
+            w.s.foes[i].vx = dx/d*v
+            w.s.foes[i].vz = dz/d*v
+            if w.cable.low == 0 || d > 1.5 { continue }
+        }
+        // Has the line come in as far as this body?
+        if !refit && t < 1.0 && in_loop(w,tx+(f.x-tx)/shrink,tz+(f.z-tz)/shrink) { continue }
+        w.cable.caught = w.cable.caught-(1<<i)
+        if refit && w.cable.low > 0 && d < 3.0 {
+            w.cable.bodies += 1
+            let _ = dead_hurt(mut w,i,Blow { how: 4, part: 0, damage: 99999.0, at: v3(f.x,f.y+1.0,f.z), dir: v3(dx/d,0.3,dz/d), push: 7.0, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 })
+            continue
+        }
+        // A Plater stands on the line; the Diver is only wrapped in it.
+        if f.kind == 3 {
+            let _ = arms_smite(mut w,i,90.0,v3(dx/d,0.0,dz/d),0.6)
+            continue
+        }
+        if f.kind == 7 { w.arms.pin[i] = 3.0 }
+        let a = roll(mut w)*std.f32.TAU
+        let tip = 0.10+0.22*roll(mut w)
+        if dead_hurt(mut w,i,Blow { how: 3, part: 0, damage: force*(if refit { 1.6f32 } else { 1.0 }), at: v3(f.x,f.y+1.05,f.z), dir: v3(dx/d,0.15,dz/d), push: 2.4, plane: v3(std.f32.cos(a)*tip,1.0-tip*0.3,std.f32.sin(a)*tip), height: 0.72+0.62*roll(mut w), cut: 1 }) { w.cable.bodies += 1 }
+    }
+    if t < 1.0 { return }
+    let e = said(7,NOBODY,1,w.cable.bodies.to_f32(),w.cable.cx,w.s.me.y+0.9,w.cable.cz)
+    e.a = if closed { 1.0 } else { 0.0 }
+    e.nx = w.cable.laid[0]
+    e.nz = w.cable.laid[1]
+    emit(mut w,e)
+    w.s.cables[0].state = 3
+    w.cable.t = 0.0
+}
+/// The line trailing behind the player: it lengthens as he runs, and trips whoever runs across it.
+priv fn capstan_trail(mut w: Watch) {
+    let me = w.s.me
+    let n = w.s.cables[0].count
+    // Pay out.
+    for _ in 0..3u32 {
+        if n >= LINKS { break }
+        let ax = node_x(w,0,n-2)
+        let az = node_z(w,0,n-2)
+        let d = hyp2(me.x-ax,me.z-az)
+        if d < LINK*1.08 { break }
+        node_put(mut w,0,n-1,ax+(me.x-ax)/d*LINK,me.y+0.05,az+(me.z-az)/d*LINK)
+        n += 1
+    }
+    w.s.cables[0].count = n
+    node_put(mut w,0,n-1,me.x,me.y+1.0,me.z)
+    cable_solve(mut w,0,LINK)
+    let dx = node_x(w,0,n-2)-me.x
+    let dz = node_z(w,0,n-2)-me.z
+    let d = hyp2(dx,dz)
+    let taut = if n >= LINKS { clamp01((d-LINK)/0.35) } else { 0.0f32 }
+    // Out of cable: it holds you.
+    if d > LINK*1.35 && n >= LINKS {
+        w.legs.push_x += dx/d*(d-LINK*1.35)*9.0
+        w.legs.push_z += dz/d*(d-LINK*1.35)*9.0
+    }
+    if d > 9.0 { cable_home(mut w)
+        return }
+    w.s.cables[0].length = (n-1).to_f32()*LINK
+    w.s.cables[0].tension = std.f32.max(taut,w.s.cables[0].tension-DT*2.5)
+    w.cable.jerk = std.f32.max(0.0,w.cable.jerk-DT)
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.state == 0 || f.state == 4 || f.lost&12 != 0 { continue }
+        let v = hyp2(f.vx,f.vz)
+        let heavy = f.kind == 3
+        if !heavy && (v < 3.0 || w.arms.trip[i] > 0.0) { continue }
+        for k in 2..(n-1) {
+            if off_line(f.x,f.z,node_x(w,0,k-1),node_z(w,0,k-1),node_x(w,0,k),node_z(w,0,k)) > (if heavy { 0.5f32 } else { 0.26 }) { continue }
+            if heavy {
+                // His boot is on it. You stop; let go.
+                w.s.cables[0].tension = 1.0
+                if w.cable.jerk <= 0.0 && hyp2(me.vx,me.vz) > 3.5 {
+                    w.cable.jerk = 1.2
+                    w.legs.push_x -= me.vx*1.9
+                    w.legs.push_z -= me.vz*1.9
+                    w.legs.kick_vx += 1.6
+                    emit(mut w,said(6,i,9,0.0,f.x,f.y,f.z))
+                }
+            } else {
+                w.arms.trip[i] = 2.6
+                w.s.cables[0].tension = 1.0
+                let _ = dead_hurt(mut w,i,Blow { how: 7, part: 2, damage: 12.0, at: v3(f.x,f.y+0.2,f.z), dir: v3(f.vx/v,0.0,f.vz/v), push: 4.0, plane: v3(0.0,1.0,0.0), height: 0.4, cut: 0 })
+                arms_hold(mut w,i,1.0)
+            }
+            break
+        }
+    }
+}
+
+/// The belt: L1 throws the line or a tin.
+pub fn belt_step(mut w: Watch) {
+    w.s.me.line_cool = std.f32.max(0.0,w.s.me.line_cool-DT)
+    let me = w.s.me
+    if (me.belt == 0 && me.belts > 0) || hit_now(w,BELT_NEXT) { w.s.me.belt = belt_next(w) }
+    if sticks_hand(mut w,me.stance != 3 && me.down <= 0.0 && me.act < 3) { return }
+    if !hit_now(w,BELT) || me.stance == 3 || me.down > 0.0 || me.act == 4 { return }
+    if me.belt == 1 && me.belts&1 != 0 { line_throw(mut w) }
+    if me.belt == 2 && me.tins > 0 {
+        let (from,dir) = arms_look(w)
+        let skip = if w.s.input.view == 1 { v3(me.x,me.y+me.eye,me.z) } else { from }
+        w.s.me.tins = me.tins-1
+        let _ = thing_new(mut w,5,v3(skip.x+dir.x*0.4,skip.y+dir.y*0.4-0.1,skip.z+dir.z*0.4),v3(dir.x*13.5+me.vx*0.5,dir.y*13.5+2.6,dir.z*13.5+me.vz*0.5),1.35)
+        if me.act < 2 { arms_do(mut w,5,0.42) }
+        emit(mut w,said(9,NOBODY,5,0.0,me.x,me.y+1.4,me.z))
+    }
+}
+priv fn line_throw(mut w: Watch) {
+    let me = w.s.me
+    if me.line_cool > 0.0 || (w.s.cables[0].on > 0 && w.s.cables[0].kind == 1) {
+        emit(mut w,said(2,NOBODY,23,0.0,me.x,me.y+1.3,me.z))
+        return
+    }
+    let (eye,dir) = arms_look(w)
+    let head = v3(me.x,me.y+me.eye,me.z)
+    let best = 0.22f32
+    let ring = NONE
+    let rx = 0.0f32
+    let ry = 0.0f32
+    let rz = 0.0f32
+    for i in 0..w.deck.spots_n {
+        let p = w.deck.spots[i]
+        if p.kind != 27 { continue }
+        let y = floor_at(w,p.x,p.z)+p.price.to_f32()*0.01
+        let dx = p.x-eye.x
+        let dy = y-eye.y
+        let dz = p.z-eye.z
+        let d = std.f32.sqrt(dx*dx+dy*dy+dz*dz)
+        if d > 18.0 || hyp2(p.x-me.x,p.z-me.z) < 2.0 { continue }
+        let a = std.f32.acos(std.f32.clamp((dx*dir.x+dy*dir.y+dz*dir.z)/d,-1.0,1.0))
+        if a >= best || !clear_line(w,head,v3(p.x,y,p.z)) || !open_at(w,p.x,p.z) { continue }
+        best = a
+        ring = i
+        rx = p.x
+        ry = y
+        rz = p.z
+    }
+    let wall = ray_past(w,eye,dir,16.0)
+    let h = dead_ray(w,eye,dir,wall.t,0)
+    if h.foe != NONE && best > 0.05 {
+        w.s.cables[0] = Cable { on: 1, kind: 2, count: 2, state: 2, tension: 1.0, length: h.t, spin: 0.0, spare: 0.0, node: w.s.cables[0].node }
+        w.cable.hauled = h.foe+1
+        w.cable.haul_t = 0.0
+        w.s.me.line_cool = 6.0
+        node_put(mut w,0,0,h.at.x,h.at.y,h.at.z)
+        node_put(mut w,0,1,me.x,me.y+1.3,me.z)
+        emit(mut w,said(18,h.foe,2,h.t,h.at.x,h.at.y,h.at.z))
+        return
+    }
+    if ring == NONE {
+        emit(mut w,said(2,NOBODY,23,1.0,me.x,me.y+1.3,me.z))
+        return
+    }
+    let d = hyp2(rx-me.x,rz-me.z)
+    w.legs.from_x = me.x
+    w.legs.from_y = me.y
+    w.legs.from_z = me.z
+    // A little short of the ring, and carried on past it by the swing.
+    w.legs.to_x = rx
+    w.legs.to_z = rz
+    w.legs.to_y = std.f32.max(floor_at(w,rx,rz),low_block(w,rx,rz))
+    w.legs.leap = std.f32.min(ry-1.5,std.f32.max(me.y,w.legs.to_y)+2.6)
+    w.s.me.mantle = 0.001
+    w.s.me.stance = 3
+    w.s.me.air = 0
+    w.s.me.act_len = std.f32.clamp(d/19.0,0.5,0.9)
+    w.s.me.act = 0
+    w.s.me.line_cool = 6.0
+    w.s.cables[0] = Cable { on: 1, kind: 2, count: 2, state: 1, tension: 1.0, length: d, spin: 0.0, spare: 0.0, node: w.s.cables[0].node }
+    node_put(mut w,0,0,rx,ry,rz)
+    node_put(mut w,0,1,me.x,me.y+1.3,me.z)
+    let e = said(18,NOBODY,1,d,rx,ry,rz)
+    emit(mut w,e)
+}
+
+pub fn cable_step(mut w: Watch) {
+    if w.cable.hauled > 0 && w.s.cables[0].kind != 2 { w.cable.hauled = 0 }
+    let c = w.s.cables[0]
+    if c.on == 0 { return }
+    let slot = w.s.me.slot
+    if c.kind == 2 {
+        node_put(mut w,0,1,w.s.me.x,w.s.me.y+1.3,w.s.me.z)
+        if c.state == 1 {
+            // It carries the player over the heads of the dead; they get the wind of it.
+            if w.s.me.stance != 3 { cable_home(mut w) }
+            return
+        }
+        let i = w.cable.hauled-1
+        w.cable.haul_t += DT
+        let f = w.s.foes[i]
+        if w.cable.hauled == 0 || !living(f) || w.cable.haul_t > 2.2 {
+            w.cable.hauled = 0
+            cable_home(mut w)
+            return
+        }
+        node_put(mut w,0,0,f.x,f.y+1.2,f.z)
+        let dx = w.s.me.x-f.x
+        let dz = w.s.me.z-f.z
+        let d = std.f32.max(0.05,hyp2(dx,dz))
+        if w.cable.haul_t > 0.9 && d < 2.6 && c.tension > 0.0 {
+            // At your feet, and wide open.
+            w.s.cables[0].tension = 0.0
+        }
+        if c.tension <= 0.0 { return }
+        if f.kind == 3 || f.kind == 7 {
+            // Too heavy: it is you who moves.
+            w.legs.push_x -= dx/d*1.6
+            w.legs.push_z -= dz/d*1.6
+            if d < 2.0 || w.cable.haul_t > 0.6 { cable_home(mut w)
+                w.cable.hauled = 0 }
+            return
+        }
+        w.arms.flung[i] = 0.0
+        if d > 1.55 {
+            arms_hold(mut w,i,0.9)
+            w.s.foes[i].vx = dx/d*std.f32.min(15.0,(d-1.2)*12.0)
+            w.s.foes[i].vz = dz/d*std.f32.min(15.0,(d-1.2)*12.0)
+            w.s.foes[i].yaw = std.f32.atan2(dx,dz)
+        } else {
+            w.s.foes[i].vx = 0.0
+            w.s.foes[i].vz = 0.0
+            arms_hold(mut w,i,1.3)
+            w.s.cables[0].tension = 0.0
+        }
+        return
+    }
+    let held = NONE
+    for k in 0..2u32 { if w.s.arms[k].id == CAPSTAN { held = k } }
+    if held == NONE { cable_home(mut w)
+        return }
+    let refit = w.s.arms[held].refit > 0
+    if c.state == 1 {
+        capstan_trail(mut w)
+        if w.s.cables[0].on == 0 { return }
+        w.s.arms[held].a = w.s.cables[0].length/(LINKS.to_f32()*LINK)
+        if w.ticks%6 == 0 {
+            let gap = capstan_loop(mut w)
+            w.s.arms[held].b = clamp01(1.0-(gap-2.5)/8.0)
+            let who = capstan_who(w)
+            let n = 0u32
+            for i in 0..FOES { if who&(1<<i) != 0 { n += 1 } }
+            w.s.arms[held].c = n.to_f32()
+        }
+    }
+    if c.state == 2 {
+        node_put(mut w,0,c.count-1,w.s.me.x,w.s.me.y+1.0,w.s.me.z)
+        capstan_tight(mut w,refit)
+        w.s.cables[0].tension = 1.0
+        w.s.cables[0].spin = w.s.cables[0].spin+DT*40.0
+    }
+    if c.state == 3 {
+        w.cable.t += DT/0.22
+        w.s.arms[held].a = 0.0
+        w.s.arms[held].b = 0.0
+        w.s.arms[held].c = 0.0
+        // The end comes whipping home.
+        let n = w.s.cables[0].count
+        for i in 0..n {
+            let k = 0.22
+            node_put(mut w,0,i,mix(node_x(w,0,i),w.s.me.x,k),mix(w.s.cables[0].node[i*3+1],w.s.me.y+1.0,k),mix(node_z(w,0,i),w.s.me.z,k))
+        }
+        if w.cable.t >= 1.0 { cable_home(mut w) }
+    }
+    let _ = slot
+}

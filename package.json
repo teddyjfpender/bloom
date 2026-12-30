@@ -16,7 +16,9 @@
     "build:forge": "sh design/forge/build.sh",
     "build:casts": "node tools/cast.mjs",
     "design": "node design/server.mjs",
-    "test:design": "node --test design/tests/*.test.js"
+    "test:design": "node --test design/tests/*.test.js",
+    "build:breakwater": "sh breakwater/build.sh",
+    "test:breakwater": "node --test breakwater/tests/*.test.js"
   },
   "dependencies": {
     "three": "0.188.0"
