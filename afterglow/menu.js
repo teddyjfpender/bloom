@@ -23,6 +23,8 @@ export function createMenu(onChange) {
   try { storage=window.localStorage } catch {}
   const book=profiles(storage,reduced)
   const settings=()=>book.active.settings
+  // A saved choice of a world that has its own page leaves the first one behind the menu.
+  if(location.protocol!=='file:' && themeFor(settings().theme).href) settings().theme=themes[0].id
   let tab='keyboard', listening=null, controller, locked=false, accept
   let lastStatus='', lastDevice='', lastIndex=-1, lastPress=-1, lastPad='', lastListCheck=0, testing=false
   let buttons=buttonNames(settings().prompts)
@@ -33,7 +35,10 @@ export function createMenu(onChange) {
     ?confirm('Leave run?','Progress in this run will be lost.','Leave',go):go()
   for (const t of themes) {
     const card=worldCard(t,()=>{
-      if(locked || settings().theme===t.id) return
+      if(locked) return
+      // Breakwater is a game of its own. The offline file keeps the old skin.
+      if(t.href && location.protocol!=='file:') return leaveRun(()=>location.assign(t.href))
+      if(settings().theme===t.id) return
       leaveRun(()=>{
         settings().theme=t.id
         update('theme')

@@ -1,0 +1,14 @@
+/// Weapons and hands. STUB: the gaff's hook, to prove the way through.
+namespace bloodshot
+priv fn arms_form(f: Form, l: u32, p: V3) -> f32 {
+    match f.id {
+        300 => if l == STEEL { join(tube(p,v3(0.0,0.0,0.0),v3(0.0,0.0,-0.20),0.012),join(tube(p,v3(0.0,0.0,-0.08),v3(0.0,-0.07,-0.11),0.010),tube(p,v3(0.0,-0.07,-0.11),v3(0.0,-0.08,-0.04),0.007))) } else { NONE }
+        _ => NONE
+    }
+}
+priv fn arms_extent(f: Form) -> (V3, V3) {
+    match f.id {
+        300 => (v3(-0.03,-0.11,-0.24),v3(0.03,0.03,0.03))
+        _ => (v3(0.0,0.0,0.0),v3(0.1,0.1,0.1))
+    }
+}

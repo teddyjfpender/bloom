@@ -1,0 +1,35 @@
+/// Where a body's head, neck and hips are, given its row. The rules aim at this
+/// and the bones are hung on it, so what is seen is what can be shot. Built into
+/// both modules: change it here and rebuild both.
+namespace breakwater
+
+@repr(C)
+@derive(Copy)
+pub struct Frame { hx: f32, hy: f32, hz: f32, nx: f32, ny: f32, nz: f32, px: f32, py: f32, pz: f32, head: f32, trunk: f32, leg: f32 }
+
+pub fn frame_of(f: Foe) -> Frame {
+    let s = f.size
+    let sy = std.f32.sin(f.yaw)
+    let cy = std.f32.cos(f.yaw)
+    // Legless, it drags itself along on its elbows.
+    if f.lost&12 != 0 {
+        return Frame { hx: f.x+sy*0.62*s, hy: f.y+0.42*s, hz: f.z+cy*0.62*s, nx: f.x+sy*0.40*s, ny: f.y+0.34*s, nz: f.z+cy*0.40*s, px: f.x-sy*0.14*s, py: f.y+0.18*s, pz: f.z-cy*0.14*s, head: 0.15*s, trunk: 0.21*s, leg: 0.0 }
+    }
+    let run = std.f32.clamp((f.fwd-1.2)/4.0,0.0,1.0)
+    let lean = 0.07+0.26*run
+    let low = 0.03+0.07*run
+    // Coiled back for a blow, then thrown forward with it.
+    if f.state == 2 { lean += 0.24*(f.u*f.u*f.u)-0.12*std.f32.sin(f.u*std.f32.PI) }
+    if f.state == 3 { lean += 0.24*std.f32.max(0.0,2.0-f.u) }
+    let back = std.f32.min(1.0,f.reel*2.0)*0.22
+    lean -= back*f.hit_high
+    low += back*0.3
+    let tip = f.hit_side*0.12
+    let px = f.x
+    let pz = f.z
+    let py = f.y+(0.93-low)*s
+    let nx = px+sy*lean*0.8*s+cy*tip*s
+    let nz = pz+cy*lean*0.8*s-sy*tip*s
+    let ny = py+0.50*s-lean*0.16*s
+    Frame { hx: nx+sy*(0.05+lean*0.3)*s+cy*tip*0.4*s, hy: ny+0.20*s-lean*0.12*s, hz: nz+cy*(0.05+lean*0.3)*s-sy*tip*0.4*s, nx, ny, nz, px, py, pz, head: 0.145*s, trunk: 0.225*s, leg: 0.17*s }
+}

@@ -1,0 +1,55 @@
+/// What Outpost 44 is made of. Metres; y = 0 is the floor a piece stands on.
+/// A length of wall runs along x with its face at z = 0 looking towards +z, so
+/// whoever is in the room sees it and its back hangs outside.
+/// Layers here: 0 concrete and plaster, 1 painted iron, 2 timber, 3 bare iron,
+/// 4 rope and canvas, 5 lamplight, 6 rock and weed, 7 glass and ice.
+/// The shapes are in walls.blood, works.blood and props.blood.
+namespace bloodshot
+
+priv fn place_form(f: Form, l: u32, p: V3) -> f32 {
+    match f.id {
+        100 => pl_bollard(l,p)
+        101 => pl_wall_concrete(l,p,f.a,f.b,f.c)
+        102 => pl_pier(l,p,f.b)
+        103 => pl_wall_timber(l,p,f.a,f.b,f.c)
+        104 => pl_wall_plaster(l,p,f.a,f.b,f.c)
+        105 => pl_wall_hall(l,p,f.a,f.b,f.c)
+        106 => pl_wall_cellar(l,p,f.a,f.b,f.c)
+        107 => pl_parapet(l,p,f.a,f.b,f.c)
+        108 => pl_window(l,p)
+        109 => pl_roof(l,p,f.a,f.b)
+        110 => pl_truss(l,p,f.a,f.b)
+        111 => pl_ceiling(l,p,f.a,f.b)
+        112 => pl_prop(l,p,f.a,f.b)
+        114 => pl_crag(l,p,f.a,f.b,f.c)
+        115 => pl_boulders(l,p,f.a)
+        116 => pl_tower(l,p,f.a)
+        117 => pl_gallery(l,p)
+        118 => pl_lens(l,p,f.a)
+        _ => place_more(f,l,p)
+    }
+}
+priv fn place_extent(f: Form) -> (V3, V3) {
+    let h = 0.5*f.a
+    match f.id {
+        100 => (v3(-0.34,-0.08,-0.34),v3(0.34,0.56,0.34))
+        101 => (v3(-h-0.02,-1.0,-0.72),v3(h+0.02,f.b+0.2,0.12))
+        102 => (v3(-0.40,-0.5,-0.10),v3(0.40,f.b+0.1,0.44))
+        103 => (v3(-h-0.12,-0.6,-0.44),v3(h+0.12,f.b+0.1,0.16))
+        104 => (v3(-h-0.02,-0.6,-0.46),v3(h+0.02,f.b+0.1,0.14))
+        105 => (v3(-h-0.16,-0.4,-0.52),v3(h+0.16,f.b+0.1,0.30))
+        106 => (v3(-h-0.02,-0.4,-0.56),v3(h+0.02,f.b+0.1,0.24))
+        107 => (v3(-h-0.02,-1.6,-0.72),v3(h+0.02,f.b+0.16,0.12))
+        108 => (v3(-0.82,0.52,-0.44),v3(0.82,2.42,0.18))
+        109 => (v3(-1.06,-0.34,-0.12),v3(1.06,0.16,f.a+0.12))
+        110 => (v3(-h-0.2,-0.5,-0.24),v3(h+0.2,f.b+0.3,0.24))
+        111 => (v3(-h-0.02,-0.26,-0.5*f.b-0.02),v3(h+0.02,0.14,0.5*f.b+0.02))
+        112 => (v3(-h-0.22,-0.2,-0.24),v3(h+0.22,f.b+0.24,0.24))
+        114 => (v3(-f.a-0.7,-1.2,-f.a-0.7),v3(f.a+0.7,f.b+1.2,f.a+0.7))
+        115 => (v3(-1.5,-0.5,-1.5),v3(1.5,1.1,1.5))
+        116 => if f.a < 0.5 { (v3(-4.5,-0.6,-4.5),v3(4.5,8.62,4.5)) } else { (v3(-4.0,8.58,-4.0),v3(4.0,16.4,4.0)) }
+        117 => (v3(-4.5,14.9,-4.5),v3(4.5,26.6,4.5))
+        118 => (v3(-1.0,-0.1,-1.0),v3(1.0,2.7,1.0))
+        _ => place_more_extent(f)
+    }
+}
