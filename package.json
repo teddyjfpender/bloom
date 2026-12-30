@@ -12,7 +12,10 @@
     "bench:rigs": "node tools/rigs.mjs",
     "test:browser": "node tools/browser.cjs",
     "build:sim": "sh afterglow/sim/build.sh",
-    "build:studio": "sh afterglow/studio/build.sh"
+    "build:studio": "sh afterglow/studio/build.sh",
+    "build:forge": "sh design/forge/build.sh",
+    "design": "node design/server.mjs",
+    "test:design": "node --test design/tests/*.test.js"
   },
   "dependencies": {
     "three": "0.188.0"

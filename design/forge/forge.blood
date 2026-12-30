@@ -1,0 +1,93 @@
+/// The forge sculpts armour as solids, one mesh per material, and bakes how
+/// enclosed and how exposed each vertex is so that grime and wear sit right.
+namespace bloodshot
+
+@repr(C)
+pub struct Cast {
+    form: u32
+    layer: u32
+    voxel: f32
+    a: f32
+    b: f32
+    c: f32
+    vertices: u32
+    indices: u32
+    data: [f32; 2400000]
+    triangles: [u32; 1800000]
+}
+
+@derive(Copy)
+priv struct Form { id: u32, layer: u32, a: f32, b: f32, c: f32 }
+impl SdfField for Form { fn dist(f: Form, p: V3) -> f32 { form(f, f.layer, p) } }
+
+priv fn whole(f: Form, p: V3) -> f32 {
+    let d = NONE
+    for i in 0..8u32 { d = sdf_min(d,form(f,i,p)) }
+    d
+}
+
+priv fn cells(x: f32, s: f32) -> u32 { std.f32.ceil(x/s).to_u32() }
+
+@export("sculpt")
+pub fn sculpt(mut out: Cast) {
+    out.vertices = 0
+    out.indices = 0
+    let f = Form { id: out.form, layer: out.layer, a: out.a, b: out.b, c: out.c }
+    let (lo, hi) = extent(f)
+    let s = out.voxel
+    let span = hi.sub(lo)
+    let grid = SdfGrid { min: lo, max: hi, nx: cells(span.x,s), ny: cells(span.y,s), nz: cells(span.z,s), lipschitz: 1.35, mesher: SdfMesher.SurfaceNets }
+    try {
+        let r = sdf_mesh_field(f,grid)?
+        let m = move r.mesh
+        if m.positions.len() > 300000 || m.indices.len() > 1800000 { return () }
+        // Pull every vertex onto the true surface: cubes alone leave a stair.
+        for pass in 0..3u32 {
+            sdf_recompute_normals(mut m,f,sdf_max(s*0.16,if pass < 2 { 0.0025 } else { 0.0016 }))
+            if pass < 2 { for i in 0..m.positions.len() {
+                let p = m.positions[i]
+                m.positions[i] = p.sub(m.normals[i].mul(std.f32.clamp(f.dist(p),-0.45*s,0.45*s)))
+            } }
+        }
+        for i in 0..m.positions.len() {
+            let p = m.positions[i]
+            let u = m.normals[i]
+            // Enclosure looks at every material; exposure only at this one.
+            let shade = 0.0
+            let weight = 1.0
+            for j in 1..5u32 {
+                let h = 0.014*j.to_f32()*j.to_f32()*(s/0.008)
+                shade += weight*clamp01((h-whole(f,p.add(u.mul(h))))/h)
+                weight *= 0.72
+            }
+            let t = if std.f32.abs(u.y) < 0.8 { u.cross(v3(0.0,1.0,0.0)).unit() } else { u.cross(v3(1.0,0.0,0.0)).unit() }
+            let w = u.cross(t)
+            let e = 0.011*(s/0.008)
+            let bend = f.dist(p.add(t.mul(e)))+f.dist(p.sub(t.mul(e)))+f.dist(p.add(w.mul(e)))+f.dist(p.sub(w.mul(e)))
+            let k = i*8
+            out.data[k] = p.x
+            out.data[k+1] = p.y
+            out.data[k+2] = p.z
+            out.data[k+3] = u.x
+            out.data[k+4] = u.y
+            out.data[k+5] = u.z
+            out.data[k+6] = clamp01(1.0-0.42*shade)
+            out.data[k+7] = std.f32.clamp(-bend/e,-1.0,1.0)
+        }
+        for i in 0..m.indices.len() { out.triangles[i] = m.indices[i] }
+        out.vertices = m.positions.len().to_u32()
+        out.indices = m.indices.len().to_u32()
+    } catch { Error { .. } => { out.vertices = 0xffffffff } }
+}
+
+/// How far each of `vertices` points lies outside a form (negative inside),
+/// counting every material. Points come in as x, y, z from the start of data;
+/// distances go out from the middle of it.
+@export("feel")
+pub fn feel(mut out: Cast) {
+    let f = Form { id: out.form, layer: 0, a: out.a, b: out.b, c: out.c }
+    for i in 0..out.vertices {
+        let k = i
+        out.data[1200000+k] = whole(f,v3(out.data[3*k],out.data[3*k+1],out.data[3*k+2]))
+    }
+}

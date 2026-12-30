@@ -1,0 +1,479 @@
+/// The necropolis and what grows over it. Metres; the ground is y = 0.
+/// Layers here: 0 stone, 1 dressed stone, 2 flesh, 3 iron, 4 bone, 5 fire, 6 ichor.
+namespace bloodshot
+
+priv fn speck(x: f32, y: f32, z: f32) -> f32 {
+    let s = std.f32.sin(x*127.1+y*311.7+z*74.7)*4375.85
+    s-std.f32.floor(s)
+}
+priv fn grain(p: V3) -> f32 {
+    let x = std.f32.floor(p.x)
+    let y = std.f32.floor(p.y)
+    let z = std.f32.floor(p.z)
+    let u = smooth01(p.x-x)
+    let v = smooth01(p.y-y)
+    let w = smooth01(p.z-z)
+    let a = std.f32.lerp(std.f32.lerp(speck(x,y,z),speck(x+1.0,y,z),u),std.f32.lerp(speck(x,y+1.0,z),speck(x+1.0,y+1.0,z),u),v)
+    let b = std.f32.lerp(std.f32.lerp(speck(x,y,z+1.0),speck(x+1.0,y,z+1.0),u),std.f32.lerp(speck(x,y+1.0,z+1.0),speck(x+1.0,y+1.0,z+1.0),u),v)
+    std.f32.lerp(a,b,w)-0.5
+}
+priv fn smooth01(t: f32) -> f32 { t*t*(3.0-2.0*t) }
+priv fn quarter(p: V3) -> V3 { if ab(p.x) > ab(p.z) { v3(p.z,p.y,ab(p.x)) } else { v3(p.x,p.y,ab(p.z)) } }
+priv fn weather(d: f32, p: V3, amount: f32) -> f32 {
+    if d > 0.4 { return d-amount }
+    d+amount*(grain(p.mul(1.7))+0.5*grain(p.mul(4.3)))
+}
+
+priv fn pier(l: u32, p: V3) -> f32 {
+    let q = quarter(p)
+    let d8 = sdf_max(q.z,0.7071*(ab(q.x)+q.z))
+    match l {
+        0 => {
+            let e = v3(ab(q.x)-0.46,p.y,q.z-0.46)
+            let shaft = join(turned(p,0.9,0.66,11.0,0.62,0.03),join(turned(e,0.9,0.235,11.0,0.225,0.02),turned(v3(q.x,p.y,q.z-0.68),0.9,0.165,11.0,0.155,0.02)))
+            let course = p.y-1.30*std.f32.floor(p.y/1.30+0.5)
+            weather(groove(shaft,course,0.022,0.030),p,0.050)
+        }
+        1 => {
+            let foot = both(q.z-1.18,ab(p.y-0.22)-0.24,0.05)
+            let step = both(d8-1.04+0.12*clamp01((p.y-0.45)*3.0),ab(p.y-0.72)-0.28,0.05)
+            let roll = hyp(d8-0.90,p.y-1.06)-0.115
+            // Capital: a bell of upright leaves under a square abacus.
+            let up = clamp01((p.y-10.55)/1.15)
+            let bell = both(0.82*(d8-0.72-0.44*up*up),ab(p.y-11.12)-0.60,0.04)
+            let s = spin(p,16.0)
+            let leaf = both(tube(s,v3(0.0,10.5,0.80),v3(0.0,11.50,1.13+0.10*up),0.095),10.45-p.y,0.03)
+            let curl = sdf_sphere(s.sub(v3(0.0,11.42,1.24)),0.125)
+            let abacus = join(both(q.z-1.24,ab(p.y-11.88)-0.13,0.03),both(q.z-1.12,ab(p.y-11.68)-0.10,0.03))
+            let neck = hyp(d8-0.80,p.y-10.46)-0.085
+            weather(join(join(join(foot,step),join(roll,neck)),join(join(bell,abacus),meld(leaf,curl,0.08))),p,0.035)
+        }
+        _ => NONE
+    }
+}
+
+/// Half an arch, springing from x = 0 toward -X; a = 1 has fallen in.
+priv fn rib(l: u32, p: V3, broken: f32) -> f32 {
+    let c = v3(p.x+7.4,p.y-0.0,p.z)
+    let r = hyp(c.x-0.0,c.y*0.86)
+    let a = std.f32.atan2(c.y*0.86,c.x)
+    let stop = if broken > 0.5 { 0.86+0.10*grain(p.mul(2.3))*2.0 } else { 1.68 }
+    let arc = ab(a-0.5*stop)*r-0.5*stop*r
+    let z = ab(p.z)
+    match l {
+        0 => {
+            let web = both(ab(r-7.55)-0.40,z-0.26,0.05)
+            let d = both(web,0.8*arc,0.05)
+            let joint = a*7.5-0.98*std.f32.floor(a*7.5/0.98+0.5)
+            weather(groove(d,joint,0.020,0.030),p,0.060)
+        }
+        1 => {
+            let roll = join(hyp(r-7.10,p.z)-0.17,join(hyp(r-7.20,z-0.25)-0.105,hyp(r-7.92,z-0.24)-0.085))
+            let k = a*7.9-0.90*std.f32.floor(a*7.9/0.90+0.5)
+            let crocket = hyp(hyp(r-8.06,k),p.z)-0.17
+            weather(both(join(roll,crocket),0.8*arc+0.02,0.03),p,0.030)
+        }
+        _ => NONE
+    }
+}
+
+/// Raking buttress outside the pier, with a crocketed pinnacle.
+priv fn buttress(l: u32, p: V3) -> f32 {
+    let a = p.x-5.6
+    let z = ab(p.z)
+    let q = quarter(v3(a,p.y,p.z))
+    let h = p.y
+    match l {
+        0 => {
+            let set = 1.05-0.20*(if h > 3.2 { 1.0 } else { 0.0 })-0.18*(if h > 6.6 { 1.0 } else { 0.0 })
+            let tower = both(q.z-set,ab(h-4.8)-4.9,0.06)
+            let g = hyp(p.x+1.0,(h-3.8)*0.86)
+            let flyer = both(both(ab(g-6.9)-0.42,z-0.30,0.05),sdf_max(p.x-5.2,3.9-h),0.05)
+            let spire = 0.93*sdf_max(q.z-0.62*(1.0-clamp01((h-9.6)/5.4)),9.5-h)
+            let course = h-0.92*std.f32.floor(h/0.92+0.5)
+            weather(groove(join(join(tower,0.85*flyer),spire),course,0.020,0.028),p,0.070)
+        }
+        1 => {
+            let d = NONE
+            for i in 0..3u32 {
+                let y = 3.2+3.4*i.to_f32()-(if i > 1 { 0.45 } else { 0.0 })
+                let w = 1.12-0.19*i.to_f32()
+                d = join(d,both(0.75*(q.z-w+0.55*(h-y)),ab(h-y)-0.26,0.04))
+            }
+            let n = both(slab(arch(q.x,h-7.0,0.33,1.10),q.z-0.70,0.13,0.03),-arch(q.x,h-7.05,0.22,1.00),0.03)
+            let k = h-0.78*std.f32.clamp(std.f32.floor(h/0.78+0.5),13.0,18.0)
+            let e = v3(ab(q.x),k,q.z)
+            let edge = 0.62*(1.0-clamp01((h-9.6)/5.4))
+            let bud = hyp(hyp(e.x-edge,e.z-edge),e.y)-0.115
+            weather(join(join(d,n),join(bud,sdf_sphere(v3(a,h-15.1,p.z),0.24))),p,0.030)
+        }
+        _ => NONE
+    }
+}
+
+/// A bishop's tomb: arcaded chest, moulded lid and a worn sleeper on top.
+priv fn tomb(l: u32, p: V3) -> f32 {
+    let q = v3(ab(p.x),p.y,p.z)
+    match l {
+        0 => {
+            let chest = block(p,v3(0.0,0.52,0.0),v3(0.62,0.42,1.32),0.02)
+            let i = std.f32.clamp(std.f32.floor(p.z/0.42+0.5),-2.0,2.0)
+            let bay = slab(arch(p.z-0.42*i,p.y-0.22,0.150,0.30),q.x-0.66,0.11,0.010)
+            let j = std.f32.clamp(std.f32.floor(p.x/0.42+0.5),-1.0,1.0)
+            let end = slab(arch(p.x-0.42*j,p.y-0.22,0.145,0.30),ab(p.z)-1.36,0.11,0.010)
+            let crack = ab(p.z-0.35-0.22*std.f32.sin(p.x*5.0)-0.10*std.f32.sin(p.x*17.0+p.y*9.0))-0.008
+            weather(carve(carve(carve(chest,bay,0.012),end,0.012),crack,0.010),p.mul(3.0),0.016)
+        }
+        1 => {
+            let foot = block(p,v3(0.0,0.09,0.0),v3(0.84,0.11,1.54),0.035)
+            let lid = block(p,v3(0.0,1.03,0.0),v3(0.78,0.075,1.48),0.022)
+            let roll = block(p,v3(0.0,0.930,0.0),v3(0.70,0.045,1.40),0.040)
+            let i = std.f32.clamp(std.f32.floor(p.z/0.42),-3.0,2.0)+0.5
+            let post = turned(v3(q.x-0.625,p.y,p.z-0.42*i),0.18,0.040,0.90,0.036,0.01)
+            let chip = sdf_sphere(p.sub(v3(0.80,1.10,1.30)),0.26+0.08*grain(p.mul(9.0)))
+            // The sleeper: folded hands, long robe, sword of office.
+            let rest = 1.115
+            let robe = egg(p,v3(0.0,rest,0.30),v3(0.245,0.170,0.98))+0.012*std.f32.sin(p.x*46.0)*clamp01(p.z*2.0)
+            let chest = egg(p,v3(0.0,rest+0.03,-0.38),v3(0.275,0.190,0.36))
+            let head = egg(p,v3(0.0,rest+0.08,-0.90),v3(0.112,0.140,0.150))
+            let pillow = block(p,v3(0.0,rest,-0.93),v3(0.26,0.075,0.17),0.06)
+            let arm = tube(q,v3(0.265,rest+0.05,-0.48),v3(0.080,rest+0.205,-0.20),0.066)
+            let hands = egg(p,v3(0.0,rest+0.235,-0.22),v3(0.050,0.055,0.115))
+            let sword = join(block(p,v3(0.0,rest+0.175,0.36),v3(0.030,0.018,0.62),0.008),block(p,v3(0.0,rest+0.185,-0.20),v3(0.150,0.020,0.024),0.008))
+            let body = join(meld(meld(robe,chest,0.10),meld(head,arm,0.03),0.04),join(join(pillow,hands),sword))
+            let figure = sdf_max(body,rest-0.03-p.y)
+            weather(join(join(foot,post),join(carve(join(lid,roll),chip,0.03),figure)),p.mul(3.0),0.014)
+        }
+        _ => NONE
+    }
+}
+
+/// A knight at vigil, kneeling behind an upright sword. Seven metres tall.
+priv fn statue(l: u32, p: V3) -> f32 {
+    let q = v3(ab(p.x),p.y,p.z)
+    let y = p.y-1.7
+    let b = v3(p.x,y,p.z)
+    let m = v3(q.x,y,p.z)
+    match l {
+        0 => {
+            let fold = 0.055*std.f32.sin(std.f32.atan2(p.x,p.z-0.3)*13.0+y*0.8)*clamp01((2.6-y)*0.6)
+            let skirt = turned(v3(p.x,y,p.z-0.25),-0.1,1.42,2.5,0.72,0.12)*0.9+fold
+            let back = turned(v3(p.x*0.86,y,p.z-0.55),0.0,1.05,4.05,0.72,0.20)*0.9+1.2*fold
+            let trunk = egg(b,v3(0.0,2.95,0.05),v3(0.92,1.18,0.66))
+            let thigh = tube(b,v3(-0.42,1.50,0.10),v3(-0.52,1.55,-1.20),0.42)
+            let shin = tube(b,v3(-0.52,1.50,-1.22),v3(-0.50,0.10,-1.12),0.32)
+            let head = egg(tilt(m.sub(v3(0.0,4.42,-0.34)),0.42),v3(0.0,0.0,0.0),v3(0.36,0.50,0.43))
+            let arm = join(tube(m,v3(0.98,3.55,0.05),v3(1.06,2.55,-0.42),0.29),tube(m,v3(1.06,2.55,-0.42),v3(0.16,2.95,-1.38),0.225))
+            let body = meld(meld(meld(skirt,back,0.25),trunk,0.30),join(thigh,shin),0.18)
+            weather(meld(join(body,arm),head,0.12),p,0.075)
+        }
+        1 => {
+            let plinth = join(block(p,v3(0.0,0.40,-0.25),v3(1.95,0.42,2.10),0.06),block(p,v3(0.0,1.22,-0.25),v3(1.66,0.48,1.82),0.05))
+            let rise = both(both(q.x-1.72,p.z-1.65,0.03),ab(p.y-0.86)-0.10,0.03)
+            // Four overlapping lames, each cut square along its lower edge.
+            let guard = NONE
+            for i in 0..4u32 {
+                let k = i.to_f32()
+                let s = lean(m.sub(v3(0.98+0.045*k,3.74-0.19*k,0.02)),0.55)
+                let size = 0.54-0.035*k
+                let shell = egg(s,v3(0.0,0.0,0.0),v3(size,0.42,size+0.03))-0.045
+                guard = join(guard,join(both(shell,-s.y-0.03,0.02),both(egg(s,v3(0.0,0.0,0.0),v3(size+0.03,0.45,size+0.06))-0.05,ab(s.y-0.01)-0.05,0.02)))
+            }
+            // A ridged knee cop with a fan at its outer side.
+            let kq = b.sub(v3(-0.52,1.58,-1.36))
+            let cop = both(egg(kq,v3(0.0,0.0,0.0),v3(0.40,0.44,0.36)),0.80*(ab(kq.x)+0.55*ab(kq.y)-0.42-0.7*(-kq.z)),0.04)
+            let knee = join(cop,both(hyp(kq.y,kq.z-0.08)-0.38-0.03*std.f32.cos(std.f32.atan2(kq.y,kq.z)*7.0),ab(kq.x+0.38)-0.05,0.03))
+            let brow = both(ab(egg(tilt(m.sub(v3(0.0,4.42,-0.34)),0.42),v3(0.0,0.0,0.0),v3(0.38,0.53,0.45)))-0.05,ab(tilt(m.sub(v3(0.0,4.42,-0.34)),0.42).y-0.10)-0.065,0.03)
+            let blade = block(b,v3(0.0,1.35,-1.42),v3(0.21,1.62,0.055),0.02)
+            let cross = join(block(b,v3(0.0,2.98,-1.42),v3(0.78,0.10,0.10),0.04),join(tube(b,v3(0.0,2.95,-1.42),v3(0.0,3.72,-1.42),0.085),sdf_sphere(b.sub(v3(0.0,3.84,-1.42)),0.185)))
+            let fists = egg(m,v3(0.10,3.10,-1.42),v3(0.24,0.26,0.24))
+            weather(join(join(join(plinth,rise),join(guard,knee)),join(join(brow,fists),join(blade,cross))),p,0.040)
+        }
+        6 => block(b,v3(0.0,1.40,-1.46),v3(0.035,1.15,0.040),0.01)
+        _ => NONE
+    }
+}
+
+priv fn carcass(l: u32, p: V3) -> f32 {
+    if l != 4 { return NONE }
+    let i = std.f32.clamp(std.f32.floor(p.z/2.1+0.5),-3.0,3.0)
+    let d = NONE
+    for j in 0..2u32 {
+        let k = i+(if p.z > 2.1*i { 1.0 } else { -1.0 })*j.to_f32()
+        if ab(k) > 3.5 { continue }
+        let size = 1.0-0.045*k*k
+        let w = v3((ab(p.x))/size,p.y/size,(p.z-2.1*k-0.06*p.y)/size)
+        let r = hyp(w.x,w.y*0.72)
+        let a = std.f32.atan2(w.y*0.72,w.x)
+        let snap = if (p.x > 0.0) == (k > 0.5 && k < 1.5) { 1.05 } else { 1.42 }
+        let thin = 0.30-0.125*clamp01(a/1.4)
+        let shape = hyp((r-3.5),w.z*1.35)-thin
+        d = join(d,size*0.82*both(both(shape,(a-snap)*3.4,0.06),-0.5-w.y,0.05))
+    }
+    let knob = p.z-0.70*std.f32.clamp(std.f32.floor(p.z/0.70+0.5),-9.0,9.0)
+    let spine = meld(egg(v3(p.x,p.y,knob),v3(0.0,0.05,0.0),v3(0.52,0.42,0.29)),egg(v3(p.x,p.y,knob),v3(0.0,0.55,0.05),v3(0.09,0.42,0.17)),0.10)
+    weather(join(d,spine),p.mul(1.6),0.045)
+}
+
+priv fn crag(l: u32, p: V3) -> f32 {
+    if l != 0 { return NONE }
+    let cx = std.f32.floor(p.x/0.92+0.5)
+    let d = NONE
+    for i in 0..9u32 {
+        let gx = cx+(i%3).to_f32()-1.0
+        let off = if (gx+40.0)*0.5-std.f32.floor((gx+40.0)*0.5) > 0.25 { 0.53 } else { 0.0 }
+        let gz = std.f32.floor((p.z-off)/1.06+0.5)+(i/3).to_f32()-1.0
+        let c = v3(gx*0.92,0.0,gz*1.06+off)
+        let far = hyp(c.x,c.z)
+        if far > 2.9 { continue }
+        let tall = 6.4-1.75*far+1.6*(speck(gx,gz,3.0)-0.5)
+        let u = ab(p.x-c.x)
+        let v = ab(p.z-c.z)
+        let hex = sdf_max(v,0.866*u+0.5*v)-0.505
+        let cap = (p.y-tall+0.16*(p.x-c.x)*(speck(gx,gz,7.0)-0.5)*4.0)*0.95
+        d = join(d,both(hex,cap,0.06))
+    }
+    weather(d,p,0.055)
+}
+
+/// Lure-tree. a picks one of three growths.
+priv fn stalk(p: V3, turn: f32, tall: f32) -> (f32, V3, f32) {
+    let g = swing(p,turn)
+    let best = NONE
+    let at = v3(0.0,0.0,0.0)
+    let where = 0.0
+    let last = v3(0.0,-0.5,0.3)
+    for i in 1..13u32 {
+        let t = i.to_f32()/12.0
+        let q = v3(0.55*std.f32.sin(t*5.0),tall*std.f32.sin(t*2.35),0.3+4.6*t*t)
+        let pa = g.sub(last)
+        let ba = q.sub(last)
+        let h = clamp01(pa.dot(ba)/ba.dot(ba))
+        let s = t-(1.0-h)/12.0
+        let d = pa.sub(ba.mul(h)).length()-0.40*(1.0-0.86*s)-0.30*(1.0-clamp01(s*7.0))
+        if d < best { best = d; where = s; at = q }
+        last = q
+    }
+    (best,at,where)
+}
+priv fn lure(l: u32, p: V3) -> f32 {
+    let d = NONE
+    let glow = NONE
+    let cord = NONE
+    for i in 0..3u32 {
+        let k = i.to_f32()
+        let turn = 2.09*k+0.4
+        let tall = 9.4-1.8*k
+        if l == 2 {
+            let (s,at,where) = stalk(p,turn,tall)
+            let ring = 0.045*std.f32.sin(where*150.0)*clamp01(1.2-where)
+            d = meld(d,0.85*(s+ring),0.35)
+        }
+        let g = swing(p,turn)
+        for j in 6..13u32 {
+            let t = j.to_f32()/12.0
+            let q = v3(0.55*std.f32.sin(t*5.0),tall*std.f32.sin(t*2.35),0.3+4.6*t*t)
+            let drop = 0.95+0.55*std.f32.sin(j.to_f32()*2.1+k)
+            let e = g.sub(v3(q.x,q.y-drop,q.z))
+            if l == 6 { glow = join(glow,egg(e,v3(0.0,0.0,0.0),v3(0.155,0.250,0.155))) }
+            if l == 2 {
+                cord = join(cord,tube(e,v3(0.0,0.20,0.0),v3(0.0,drop,0.0),0.038))
+                let cup = both(ab(egg(e,v3(0.0,0.05,0.0),v3(0.205,0.300,0.205)))-0.030,0.06-e.y,0.03)
+                cord = join(cord,cup)
+            }
+        }
+    }
+    if l == 6 { return glow }
+    if l != 2 { return NONE }
+    // Roots clutch at the paving.
+    let s = spin(p,7.0)
+    let root = both(hyp(s.x+0.22*std.f32.sin(s.z*3.0),(p.y+0.12-0.75*sdf_max(1.0-0.45*s.z,0.0)*sdf_max(1.0-0.45*s.z,0.0)))-0.27*(1.0-clamp01(s.z/3.4)),s.z-3.3,0.05)
+    join(meld(d,0.7*root,0.35),cord)
+}
+
+priv fn polyp(l: u32, p: V3) -> f32 {
+    let d = NONE
+    let y = 0.0f32
+    for i in 0..6u32 {
+        let k = i.to_f32()
+        // Brackets jut from alternate sides of a leaning trunk, big and small.
+        let r = 1.75*(1.0-0.09*k)*(1.0+0.34*std.f32.sin(k*2.6+0.8))
+        let out = 0.62*r
+        let u = p.sub(v3(out*std.f32.sin(k*2.4)+0.10*y,y+1.10,out*std.f32.cos(k*2.4)))
+        let q = v3(u.x,u.y+0.16*(u.x*std.f32.sin(k*2.4)+u.z*std.f32.cos(k*2.4)),u.z)
+        let a = std.f32.atan2(q.x,q.z)
+        let lip = r*(1.0+0.075*std.f32.sin(a*5.0+k*2.0)+0.035*std.f32.sin(a*13.0+k))
+        let far = hyp(q.x,q.z)
+        let droop = q.y+0.30*(far/r)*(far/r)-0.05*std.f32.sin(a*5.0+k)*far/r
+        if l == 2 {
+            let cap = both(0.80*(far-lip),sdf_max(0.85*(droop-0.30*(1.0-far*far/(r*r*1.1))),-droop-0.075),0.09)
+            let w = v3(p.x-0.10*p.y,p.y,p.z)
+            let stem = turned(w,-0.3,0.95,6.6,0.34,0.20)+0.045*std.f32.sin(std.f32.atan2(w.x,w.z)*7.0+w.y*1.6)
+            d = meld(d,join(cap,stem),0.10)
+        }
+        if l == 6 {
+            let blade = ab(std.f32.sin(a*22.0))*far/22.0-0.014
+            d = join(d,0.8*both(both(blade,ab(droop+0.145)-0.075,0.01),both(far-0.86*lip,0.34*r-far,0.02),0.01))
+        }
+        y += 1.16-0.06*k
+    }
+    d
+}
+
+priv fn shard(l: u32, p: V3) -> f32 {
+    let q = v3(ab(p.x),p.y,ab(p.z)*1.45)
+    let hull = sdf_max(sdf_max(q.x*0.90+q.z*0.42-1.05,q.z*0.95+q.x*0.20-1.00),sdf_max(0.36*(p.y-0.6)+0.62*q.x+0.52*q.z-1.05,-0.27*(p.y+0.4)+0.62*q.x+0.5*q.z-1.0))
+    let run = p.y-1.10*std.f32.floor(p.y/1.10+0.5)
+    let glyph = join(join(ab(hyp(p.x,run)-0.26)-0.030,sdf_max(ab(p.x)-0.026,ab(run)-0.42)),sdf_max(ab(run+0.12)-0.024,ab(p.x)-0.17))
+    let cut = sdf_max(glyph,ab(p.y+0.2)-2.4)
+    match l {
+        0 => weather(carve(0.9*hull,sdf_max(cut,-hull-0.075),0.02),p,0.045)
+        6 => sdf_max(cut,ab(hull+0.055)-0.020)
+        _ => NONE
+    }
+}
+
+/// Horizon keep, twelve metres across and fifty tall.
+priv fn keep(l: u32, p: V3) -> f32 {
+    let q = quarter(p)
+    let h = p.y
+    let set = 4.0-0.42*(if h > 9.0 { 1.0 } else { 0.0 })-0.45*(if h > 20.0 { 1.0 } else { 0.0 })
+    let high = h > 19.0
+    let win = if high { arch(ab(q.x)-1.15,h-21.5,0.55,3.0) } else { arch(ab(q.x)-0.0,h-5.5,1.05,6.8) }
+    match l {
+        0 => {
+            let body = both(q.z-set,h-29.0,0.10)
+            let c = v3(ab(p.x)-4.1,h,ab(p.z)-4.1)
+            let turret = 0.95*both(sdf_max(sdf_max(ab(c.x),ab(c.z)),0.7071*(ab(c.x)+ab(c.z)))-1.30+0.020*h,h-31.0,0.08)
+            let cone = 0.94*sdf_max(0.6*hyp(c.x,c.z)+0.4*sdf_max(ab(c.x),ab(c.z))-0.92*(1.0-clamp01((h-31.0)/8.0)),30.9-h)
+            let crown = 0.95*sdf_max(q.z-3.3*(1.0-clamp01((h-29.0)/19.0)),28.8-h)
+            let d = join(join(body,turret),join(cone,crown))
+            carve(d,slab(win,q.z-set,0.65,0.05),0.05)+0.10*grain(p.mul(0.8))
+        }
+        1 => {
+            let d = NONE
+            for i in 0..4u32 {
+                let y = 3.0+8.7*i.to_f32()
+                d = join(d,both(q.z-set-0.32,ab(h-y)-0.30,0.06))
+            }
+            let hood = both(slab(win-0.30,q.z-set-0.10,0.30,0.05),-win,0.05)
+            let k = h-1.9*std.f32.clamp(std.f32.floor(h/1.9+0.5),16.0,24.0)
+            let e = 3.3*(1.0-clamp01((h-29.0)/19.0))
+            join(join(d,hood),hyp(hyp(ab(q.x)-e,q.z-e),k)-0.36)
+        }
+        5 => slab(win+0.02,q.z-set+0.50,0.10,0.02)
+        _ => NONE
+    }
+}
+
+priv fn censer(l: u32, p: V3) -> f32 {
+    let s = spin(p,6.0)
+    let bowl = egg(p,v3(0.0,0.30,0.0),v3(0.56,0.40,0.56))
+    match l {
+        3 => {
+            let shell = both(ab(bowl)-0.032,p.y-0.36,0.02)
+            let rim = hyp(hyp(p.x,p.z)-0.56,p.y-0.36)-0.048
+            let foot = join(turned(p,-0.42,0.03,-0.08,0.15,0.03),sdf_sphere(p.sub(v3(0.0,-0.46,0.0)),0.085))
+            let c = spin(p,3.0)
+            let u = p.y-0.36
+            let line = hyp(c.x,c.z-0.56+0.155*u)
+            let link = p.y-0.17*std.f32.floor(p.y/0.17+0.5)
+            let chain = both(hyp(sdf_max(ab(link)-0.045,0.0),line-0.030)-0.018,sdf_max(0.36-p.y,p.y-3.9),0.01)
+            let slot = slab(arch(s.x,p.y-0.02,0.075,0.12),s.z-0.5,0.20,0.01)
+            join(join(carve(shell,slot,0.01),rim),join(foot,0.9*chain))
+        }
+        5 => {
+            let coal = both(bowl+0.055,p.y-0.24-0.10*grain(p.mul(9.0))*2.0,0.05)
+            coal
+        }
+        _ => NONE
+    }
+}
+
+priv fn rubble(l: u32, p: V3) -> f32 {
+    if l != 0 { return NONE }
+    let d = NONE
+    for i in 0..11u32 {
+        let k = i.to_f32()
+        let r = 1.25*std.f32.sqrt(k/11.0)
+        let s = 0.34-0.020*k
+        let q = lean(tilt(swing(p.sub(v3(r*std.f32.cos(k*2.4),0.50*s+0.18*sdf_max(0.6-r,0.0),r*std.f32.sin(k*2.4))),k*1.7),0.5*std.f32.sin(k*3.1)),0.4*std.f32.sin(k*5.3))
+        d = join(d,block(q,v3(0.0,0.0,0.0),v3(s*(1.0+0.5*std.f32.sin(k*7.0)),s*0.62,s*0.8),0.03))
+    }
+    weather(d,p.mul(3.0),0.045)
+}
+
+/// Cinderkin face +Z: a scorched robe on a bowed back, coal in open ribs.
+priv fn husk(l: u32, p: V3, big: f32) -> f32 {
+    let q = v3(ab(p.x),p.y,p.z)
+    let bow = p.z-0.16*clamp01((p.y-0.8)*1.6)
+    let a = std.f32.atan2(p.x,bow+0.10)
+    let low = clamp01((1.10-p.y)/1.05)
+    let width = 1.0+0.30*big
+    let head = v3(q.x,p.y-1.40,p.z-0.235)
+    match l {
+        2 => {
+            let fold = 0.034*low*(std.f32.sin(a*9.0+p.y*2.0)+0.5*std.f32.sin(a*17.0-p.y*3.0))
+            let skirt = 0.82*(hyp(p.x/width,bow+0.10*low)-0.195-0.20*low*low-0.05*low+fold)
+            let hem = 0.055+0.075*std.f32.sin(a*5.0+1.0)*std.f32.sin(a*3.0)-p.y
+            let robe = both(both(skirt,hem,0.03),p.y-1.20,0.05)
+            let hump = egg(q,v3(0.0,1.17,0.010),v3(0.330*width,0.215,0.225))
+            // A slumped, rounded cowl, open at the front.
+            let cowl = egg(head,v3(0.0,0.0,-0.045),v3(0.168,0.178,0.190))
+            let shell = both(ab(cowl)-0.016,-egg(head,v3(0.0,-0.02,0.140),v3(0.118,0.140,0.160)),0.02)
+            let ribs = egg(q,v3(0.0,1.04,0.265),v3(0.150,0.190,0.170))
+            0.9*(carve(meld(meld(robe,hump,0.12),shell,0.07),ribs,0.04)+0.018*grain(p.mul(13.0)))
+        }
+        4 => {
+            let skull = meld(egg(head,v3(0.0,0.020,0.005),v3(0.092,0.112,0.112)),egg(head,v3(0.0,-0.080,0.050),v3(0.056,0.062,0.070)),0.04)
+            let eye = egg(head,v3(0.040,0.018,0.105),v3(0.027,0.023,0.045))
+            let nose = egg(head,v3(0.0,-0.024,0.125),v3(0.014,0.022,0.030))
+            let teeth = sdf_max(ab(p.x-0.016*std.f32.floor(p.x/0.016+0.5))-0.0015,ab(head.y+0.088)-0.020)
+            let face = carve(carve(skull,join(eye,nose),0.010),sdf_max(teeth,0.07-head.z),0.003)
+            let k = std.f32.clamp(std.f32.floor((p.y-1.02)/0.072+0.5),-2.0,2.0)
+            let e = v3(p.x,p.y-1.02-0.072*k+0.25*(p.z-0.13)-0.05,p.z-0.125)
+            let bar = both(hyp(hyp(e.x,e.z)-0.150+0.012*ab(k),e.y)-0.0145,-e.z-0.03,0.01)
+            let spine = tube(p,v3(0.0,0.82,0.03),v3(0.0,1.30,0.13),0.030)
+            join(face,join(bar,spine))
+        }
+        5 => {
+            let coal = egg(p,v3(0.0,1.03,0.140),v3(0.078,0.105,0.070))+0.030*grain(p.mul(34.0))
+            join(coal,egg(head,v3(0.040,0.018,0.085),v3(0.0165,0.0145,0.018)))
+        }
+        3 => {
+            if big < 0.5 { return NONE }
+            // The bearer hauls an iron yoke and hooks.
+            let yoke = tube(q,v3(0.0,1.36,-0.10),v3(0.62,1.31,-0.06),0.052)
+            let band = both(yoke-0.016,ab(q.x-0.20-0.22*std.f32.clamp(std.f32.floor((q.x-0.20)/0.22+0.5),0.0,1.0))-0.022,0.006)
+            let plate = both(ab(egg(q,v3(0.35,1.21,0.0),v3(0.225,0.200,0.225)))-0.017,1.17-p.y,0.01)
+            join(join(yoke,band),plate)
+        }
+        _ => NONE
+    }
+}
+/// Arm hangs from its shoulder and reaches +Z; +X is outboard.
+priv fn claw(l: u32, p: V3, big: f32) -> f32 {
+    let t = 1.0+0.55*big
+    let elbow = v3(0.12,-0.32,0.10)
+    let wrist = v3(0.04,-0.50,0.46)
+    match l {
+        2 => {
+            let up = tube(p,v3(0.0,0.0,0.0),elbow,0.062*t)
+            let fore = tube(p,elbow,wrist,0.038*t)
+            let sleeve = both(ab(tube(p,v3(0.02,-0.04,0.02),elbow,0.092*t))-0.012,-p.y-0.30-0.05*std.f32.sin(p.x*60.0+p.z*40.0),0.012)
+            0.9*(join(meld(up,fore,0.04),sleeve)+0.014*grain(p.mul(22.0)))
+        }
+        4 => {
+            let d = egg(p,v3(0.04,-0.505,0.50),v3(0.040*t,0.024*t,0.060*t))
+            for i in 0..4u32 {
+                let k = i.to_f32()-1.5
+                let a = v3(0.04+0.024*k*t,-0.505,0.535)
+                let b = v3(0.04+0.044*k*t,-0.495+0.004*k*k,0.640+0.02*t)
+                let c = v3(0.04+0.052*k*t,-0.590,0.735+0.05*big)
+                d = meld(d,join(tube(p,a,b,0.0125*t),tube(p,b,c,0.0125*t*(1.0-clamp01((p.z-b.z)/0.16)*0.75))),0.008)
+            }
+            d
+        }
+        _ => NONE
+    }
+}

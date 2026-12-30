@@ -1,0 +1,469 @@
+/// Ashen Vigil: the Warden's motion and the necropolis it guards.
+/// A pose depends only on the clip, the time and the live settings, so the
+/// design studio can scrub, measure and compare any frame exactly.
+namespace bloodshot
+
+/// Inputs: clip, time, stance, windup, strike, recover, arc, lunge, rate,
+/// recoil, climb, spin, stride, cadence, bob, sway, stomp, swing style (0 cut,
+/// 1 overhead smash, 2 thrust, 3 punch), girth, blade length, gun length. Angles in radians,
+/// lengths in metres on a 2.34 m body. Forward is -Z.
+/// Outputs are named in design/motion.js, in the same order.
+@repr(C)
+pub struct VigilPacket { input: [f32; 24], out: [f32; 44] }
+
+@derive(Copy)
+priv struct WardenPose {
+    root_z: f32, px: f32, py: f32, pz: f32, pyaw: f32, ppitch: f32, proll: f32
+    spitch: f32, syaw: f32, sroll: f32, hpitch: f32, hyaw: f32
+    lx: f32, ly: f32, lz: f32, lp: f32, rx: f32, ry: f32, rz: f32, rp: f32
+    bx: f32, by: f32, bz: f32, bpitch: f32, byaw: f32, broll: f32
+    gx: f32, gy: f32, gz: f32, gpitch: f32, gyaw: f32
+    spin: f32, flash: f32, trail: f32, heat: f32, dust: f32, fall: f32, phase: f32, duration: f32
+    // How far each hand is carried by the chest: 1 rides it, 0 keeps its own path.
+    blade_ride: f32, gun_ride: f32
+}
+
+priv const WARDEN_HIP: f32 = 1.06
+priv const WARDEN_SOLE: f32 = 0.15
+
+/// Rotations are yaw, then pitch, then roll, as the rig applies them.
+priv fn turn(v: V3, yaw: f32, pitch: f32, roll: f32) -> V3 {
+    let cr = std.f32.cos(roll)
+    let sr = std.f32.sin(roll)
+    let a = v3(cr*v.x-sr*v.y,sr*v.x+cr*v.y,v.z)
+    let cp = std.f32.cos(pitch)
+    let sp = std.f32.sin(pitch)
+    let b = v3(a.x,cp*a.y-sp*a.z,sp*a.y+cp*a.z)
+    let cy = std.f32.cos(yaw)
+    let sy = std.f32.sin(yaw)
+    v3(cy*b.x+sy*b.z,b.y,cy*b.z-sy*b.x)
+}
+priv fn unturn(v: V3, yaw: f32, pitch: f32, roll: f32) -> V3 {
+    let cy = std.f32.cos(yaw)
+    let sy = std.f32.sin(yaw)
+    let a = v3(cy*v.x-sy*v.z,v.y,cy*v.z+sy*v.x)
+    let cp = std.f32.cos(pitch)
+    let sp = std.f32.sin(pitch)
+    let b = v3(a.x,cp*a.y+sp*a.z,cp*a.z-sp*a.y)
+    let cr = std.f32.cos(roll)
+    let sr = std.f32.sin(roll)
+    v3(cr*b.x+sr*b.y,cr*b.y-sr*b.x,b.z)
+}
+/// The guard's chest is the frame every carried hand is posed in.
+priv const GUARD_YAW: f32 = -0.12
+priv const GUARD_PITCH: f32 = -0.03
+priv const GUARD_TWIST: f32 = 0.08
+priv const GUARD_BOW: f32 = -0.10
+priv fn chest_dir(p: WardenPose, v: V3) -> V3 {
+    let a = unturn(unturn(v,GUARD_YAW,GUARD_PITCH,0.0),GUARD_TWIST,GUARD_BOW,0.0)
+    turn(turn(a,p.syaw,p.spitch,p.sroll),p.pyaw,p.ppitch,p.proll)
+}
+priv fn chest_point(p: WardenPose, v: V3) -> V3 {
+    let waist = v3(0.0,0.12,0.0)
+    let a = unturn(v.sub(v3(0.0,WARDEN_HIP,0.0)),GUARD_YAW,GUARD_PITCH,0.0).sub(waist)
+    let b = unturn(a,GUARD_TWIST,GUARD_BOW,0.0)
+    let c = turn(b,p.syaw,p.spitch,p.sroll).add(waist)
+    turn(c,p.pyaw,p.ppitch,p.proll).add(v3(p.px,p.py,p.pz))
+}
+/// Carry a hand and its weapon: position, then yaw, pitch and roll.
+priv fn ride(p: WardenPose, at: V3, yaw: f32, pitch: f32, roll: f32, share: f32) -> (V3, V3) {
+    if share < 0.001 { return (at,v3(pitch,yaw,roll)) }
+    let to = chest_point(p,at)
+    let x = chest_dir(p,turn(v3(1.0,0.0,0.0),yaw,pitch,roll))
+    let y = chest_dir(p,turn(v3(0.0,1.0,0.0),yaw,pitch,roll))
+    let z = chest_dir(p,turn(v3(0.0,0.0,1.0),yaw,pitch,roll))
+    let turned = v3(std.f32.asin(std.f32.clamp(0.0-z.y,-1.0,1.0)),std.f32.atan2(z.x,z.z),std.f32.atan2(x.y,y.y))
+    (at.add(to.sub(at).mul(share)),v3(std.f32.lerp(pitch,turned.x,share),std.f32.lerp(yaw,turned.y,share),std.f32.lerp(roll,turned.z,share)))
+}
+/// The least pitch that keeps the far end of a weapon off the floor.
+priv fn above(pitch: f32, hand: f32, long: f32) -> f32 {
+    let least = std.f32.asin(std.f32.clamp((0.06-hand)/long,-1.0,1.0))
+    let d = pitch-least
+    // Ease onto the limit, so a planted point settles and does not snap.
+    if d > 0.12 { pitch } else if d < -0.12 { least } else { least+(d+0.12)*(d+0.12)/0.48 }
+}
+/// The helm keeps to its target while the body turns under it, as far as the
+/// gorget allows.
+priv fn watch(p: WardenPose, much: f32) -> f32 {
+    let x = 0.0-(p.pyaw+0.4*p.syaw)
+    0.05+much*x/std.f32.sqrt(1.0+x*x*4.0)
+}
+
+priv fn warden_guard(k: VigilPacket, t: f32) -> WardenPose {
+    let breath = std.f32.sin(t*std.f32.TAU/4.0)
+    let w = 0.27*k.input[2]
+    // Thicker plate and a bigger fist hold the arms further out.
+    let girth = k.input[18]-1.0
+    let fist = if k.input[17] > 2.5 { 1.0 } else { 0.0 }
+    WardenPose {
+        root_z: 0.0, px: 0.0, py: WARDEN_HIP+0.008*breath, pz: 0.0, pyaw: -0.12, ppitch: -0.03, proll: 0.0
+        spitch: -0.10+0.014*breath, syaw: 0.08, sroll: 0.0, hpitch: 0.05-0.01*breath, hyaw: 0.05
+        lx: 0.0-w, ly: WARDEN_SOLE, lz: -0.17, lp: 0.0, rx: w+0.03, ry: WARDEN_SOLE, rz: 0.17, rp: 0.0
+        bx: 0.66+0.24*girth+0.09*fist, by: 1.10+0.012*breath+0.10*fist, bz: -0.30-0.10*fist, bpitch: 0.98, byaw: -0.34, broll: 0.16
+        gx: -0.53-0.24*girth, gy: 1.20+0.010*breath, gz: -0.48, gpitch: -0.10, gyaw: -0.06
+        spin: 0.0, flash: 0.0, trail: 0.0, heat: 0.30+0.05*breath, dust: 0.0, fall: 0.0, phase: 0.0, duration: 4.0, blade_ride: 1.0, gun_ride: 1.0
+    }
+}
+
+/// Stance feet move back exactly as fast as the root moves forward.
+priv fn warden_step(u0: f32, stride: f32, stomp: f32) -> V3 {
+    let u = u0-std.f32.floor(u0)
+    let hold = 0.64f32
+    let reach = 0.5*hold*stride
+    if u < hold { return v3(WARDEN_SOLE,u*stride-reach,0.0) }
+    let s = (u-hold)/(1.0-hold)
+    // A slow lift and a hard drop give the plate its weight.
+    let peak = 0.46+0.22*stomp
+    let lift = if s < peak { smoother(s/peak) } else { 1.0-smoother((s-peak)/(1.0-peak)) }
+    // Keep the stance speed and return one stride, so toe-off and heel
+    // strike both happen at zero speed over the ground.
+    v3(WARDEN_SOLE+0.17*lift,u*stride-reach-stride*smoother(s),0.0-0.34*std.f32.sin(std.f32.PI*s)*(1.0-s))
+}
+
+priv fn warden_walk(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,t)
+    let u = t*k.input[13]
+    let stride = k.input[12]
+    let a = warden_step(u,stride,k.input[16])
+    let b = warden_step(u+0.5,stride,k.input[16])
+    p.root_z = 0.0-u*stride
+    p.ly = a.x
+    p.lz = a.y
+    p.lp = a.z
+    p.ry = b.x
+    p.rz = b.y
+    p.rp = b.z
+    let wave = std.f32.sin(u*std.f32.TAU)
+    let twice = std.f32.cos((u-0.07)*2.0*std.f32.TAU)
+    // The left boot bears weight for the first half of the cycle.
+    p.px = 0.0-k.input[15]*wave
+    p.py = WARDEN_HIP-0.075-0.5*k.input[14]*twice
+    p.proll = 0.045*wave
+    p.pyaw = 0.10*std.f32.cos(u*std.f32.TAU)
+    p.syaw = 0.04-0.27*std.f32.cos(u*std.f32.TAU)
+    p.spitch = -0.14+0.018*twice
+    p.sroll = 0.0-0.05*wave
+    p.hyaw = watch(p,0.8)
+    // Each arm swings against its own leg, and the weapon drags behind.
+    let arm = std.f32.cos((u-0.03)*std.f32.TAU)
+    let drag = std.f32.cos((u-0.10)*std.f32.TAU)
+    p.bx += 0.03
+    p.by += 0.022*twice+0.03*arm+0.02
+    p.bz += 0.09*arm-0.03
+    p.bpitch += 0.09*drag
+    p.gx -= 0.03
+    p.gy += 0.03*arm-0.018*twice+0.06
+    p.gz -= 0.10*arm+0.02
+    p.gpitch -= 0.07*drag
+    let half = 2.0*u-std.f32.floor(2.0*u)
+    p.dust = std.f32.exp(-9.0*half)
+    p.phase = u-std.f32.floor(u)
+    p.duration = 1.0/k.input[13]
+    p
+}
+
+priv fn warden_fire(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,t)
+    let raise = motion_beat(t,0.0,0.22)*(1.0-motion_beat(t,1.45,1.8))
+    let burst = t-0.28
+    let shots = std.f32.floor(burst*k.input[8])
+    let last = std.f32.ceil(1.08*k.input[8])
+    let live = burst >= 0.0 && shots < last
+    let age = if burst < 0.0 { 9.0 } else if live { burst-shots/k.input[8] } else { burst-(last-1.0)/k.input[8] }
+    let kick = std.f32.exp(-15.0*age)
+    let bank = clamp01(burst*2.5)*clamp01((1.62-t)*3.0)
+    p.gx += (0.05-0.30*(k.input[18]-1.0))*raise
+    p.gy = 1.20+(0.13-0.48*(k.input[18]-1.0))*raise+0.03*kick
+    p.gz = -0.48-(0.24+0.16*(k.input[18]-1.0))*raise+k.input[9]*kick
+    p.gpitch = -0.10*(1.0-raise)+k.input[10]*kick
+    p.gyaw = -0.06*(1.0-raise)
+    p.pyaw = -0.12-0.16*raise
+    p.syaw = 0.08-0.12*raise
+    p.pz = 0.05*raise+0.035*kick
+    p.spitch = -0.10-0.06*raise+0.05*kick
+    p.py -= 0.07*raise
+    p.hyaw = 0.22*raise
+    // The blade arm draws back and low to brace, and takes the shock.
+    p.bx += 0.10*raise
+    p.by -= 0.04*raise-0.03*kick
+    p.bz += 0.16*raise+0.03*kick
+    p.bpitch -= 0.55*raise-0.10*kick
+    p.byaw -= 0.30*raise
+    p.sroll = 0.05*raise+0.03*kick
+    p.syaw += 0.05*kick
+    p.gun_ride = 0.0
+    p.spin = k.input[11]*std.f32.max(0.0,std.f32.min(t,1.5)-0.10)
+    p.flash = if live { std.f32.exp(-38.0*age) } else { 0.0 }
+    p.heat = 0.30+0.55*bank
+    p.phase = t/1.8
+    p.duration = 1.8
+    p
+}
+
+/// Where a stroke has got to: -1 wound up, +1 followed through, 0 at rest.
+priv fn stroke(t: f32, w: f32, s: f32, r: f32) -> f32 {
+    let wind = motion_beat(t,0.0,w)
+    let cut = 0.5-0.5*std.f32.cos(std.f32.PI*clamp01((t-w)/s))
+    let settle = std.f32.sin(clamp01((t-w-s)/0.24)*std.f32.PI)*0.10
+    (2.0*cut-wind+settle)*(1.0-motion_beat(t,w+s+0.06,w+s+r))
+}
+/// The body strikes and the arm delivers it. Hips lead, the chest follows, the
+/// hand comes last, and the gun arm swings the other way to pay for it. Hands
+/// are posed on the chest, so an arm never has to cut through it to cross over.
+/// side 1 cuts from right to left and -1 returns; other weapons load right.
+priv fn warden_slash(k: VigilPacket, t: f32, side: f32) -> WardenPose {
+    let p = warden_guard(k,t)
+    let w = k.input[3]
+    let s = k.input[4]
+    let r = k.input[5]
+    let style = k.input[17]
+    let smash = style > 0.5 && style < 1.5
+    let thrust = style > 1.5 && style < 2.5
+    let punch = style > 2.5
+    let way = if style > 0.5 { 1.0 } else { side }
+    let hips = stroke(t+0.20*s,w,s,r)*way
+    let body = stroke(t+0.08*s,w,s,r)*way
+    let hand = stroke(t-0.04*s,w,s,r)*way
+    let mix = motion_beat(t,0.0,0.8*w)*(1.0-motion_beat(t,w+s+0.06,w+s+r))
+    let cut = 0.5-0.5*std.f32.cos(std.f32.PI*clamp01((t-w)/s))
+    let back = motion_beat(t,w+s+0.06,w+s+r)
+    let drive = cut*(1.0-back)
+    let load = motion_beat(t,0.0,w)*(1.0-cut)
+    // Loaded (-1) and followed through (+1), blended about the middle.
+    let early = clamp01(0.5-0.5*hand)
+    let late = clamp01(0.5+0.5*hand)
+    let wide = if smash { 0.45 } else if thrust || punch { 0.92 } else { 1.0 }
+    p.root_z = 0.0-k.input[7]*motion_beat(t,0.72*w,w+0.8*s)
+    p.pyaw = -0.12*(1.0-mix)+0.35*wide*hips
+    p.syaw = 0.08*(1.0-mix)+(if body < 0.0 { 0.66 } else { 0.58 })*wide*body
+    p.sroll = (if style > 0.5 { 0.10 } else { 0.13 })*body
+    p.proll = -0.05*hips
+    p.spitch = -0.10+(if smash { 0.24 } else { 0.06 })*load-(if smash { 0.36 } else { 0.20 })*drive
+    p.px = 0.050*load*way-0.040*drive*way
+    p.py -= 0.09*load+0.12*drive
+    p.pz = 0.10*load-0.07*drive
+    p.hyaw = watch(p,1.0)
+    p.hpitch = 0.05+0.10*drive-0.06*load
+    // The leading boot carries the lunge, then the rear boot closes up.
+    let lead = motion_beat(t,0.55*w,w+0.55*s)
+    // It leaves as the cut lands: held any longer, the leg would overreach.
+    let rear = motion_beat(t,w+0.54*s,w+s+0.56*r)
+    let go = k.input[7]
+    p.lz = -0.17-go*motion_beat(lead,0.06,0.94)-p.root_z
+    p.ly += 0.13*std.f32.sin(std.f32.PI*lead)
+    p.rz = 0.17-go*motion_beat(rear,0.06,0.94)-p.root_z
+    p.ry += 0.09*std.f32.sin(std.f32.PI*rear)
+    // Push off the toe. The ankle rises and rolls forward over the ball.
+    let push = motion_beat(t,0.72*w,w+0.8*s)*(1.0-rear)
+    p.rp = -0.62*push
+    p.ry += 0.15*push
+    p.rz -= 0.13*push
+    p.py -= (0.05+0.105*k.input[7])*push
+    let to = v3(0.0,0.0,0.0)
+    let aim = v3(0.0,0.0,0.0)
+    if smash {
+        // Up beside the helm at arm's length, then down in front of the boot.
+        let arc = std.f32.sin(std.f32.PI*late)
+        to = v3(0.74*early+0.50*late,1.62*early+1.02*late+0.16*arc,-0.42*early-0.74*late-0.12*arc)
+        aim = v3(1.25*early-0.42*late,-0.18*early+0.12*late,0.0)
+    } else if thrust {
+        // Drawn past the hip, then the whole right side goes in behind the point.
+        to = v3(0.84*early+0.60*late,1.08*early+1.30*late,0.02*early-0.84*late)
+        aim = v3(0.04*early-0.02*late,0.0-(p.pyaw+p.syaw+0.04),0.0)
+    } else if punch {
+        to = v3(0.88*early+0.58*late,1.10*early+1.32*late,0.04*early-0.84*late)
+        aim = v3(0.10*early+0.06*late,0.10*early+0.10*late,1.1*early)
+    } else {
+        to = v3(0.62-0.10*hand,1.27+0.12*early-0.07*late,-0.74-0.17*hand+0.19*hand*hand)
+        aim = v3(0.60*early*early-0.24*late+0.06,(0.5*k.input[6]-0.42)*hand,side*1.25)
+    }
+    p.bx = std.f32.lerp(p.bx,to.x+0.24*(k.input[18]-1.0),mix)
+    p.by = std.f32.lerp(p.by,to.y,mix)
+    p.bz = std.f32.lerp(p.bz,to.z,mix)
+    p.bpitch = std.f32.lerp(p.bpitch,aim.x,mix)
+    p.byaw = std.f32.lerp(p.byaw,aim.y,mix)
+    p.broll = std.f32.lerp(p.broll,aim.z,mix)
+    // The gun arm reaches out as the body winds, then is hauled back past the
+    // hip as the blow goes in, elbow wide.
+    let pay = stroke(t+0.02*s,w,s,r)*way
+    let fore = clamp01(0.0-pay)
+    let aft = clamp01(pay)
+    p.gx += -0.10*fore-0.30*aft
+    p.gy += 0.10*fore-0.10*aft
+    p.gz += -0.20*fore+0.36*aft
+    p.gyaw += 0.62*fore+0.42*aft
+    p.gpitch += 0.05*fore-0.34*aft
+    p.trail = if t > w && t < w+s+0.16 { clamp01((t-w)/(0.4*s))*(1.0-clamp01((t-w-s)/0.16)) } else { 0.0 }
+    p.dust = if t > w+0.55*s { std.f32.exp(-8.0*(t-w-0.55*s)) } else { 0.0 }
+    p.heat = 0.30+0.7*mix
+    p.duration = w+s+r
+    p.phase = clamp01(t/p.duration)
+    p
+}
+
+priv fn warden_hit(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,t)
+    let jolt = motion_accent(t,0.0,0.07,0.55)
+    p.spitch += 0.26*jolt
+    p.sroll = 0.13*jolt
+    p.syaw += 0.20*jolt
+    p.hpitch -= 0.20*jolt
+    p.pz = 0.10*jolt
+    p.py -= 0.05*jolt
+    p.pyaw += 0.10*jolt
+    p.bx += 0.12*jolt
+    p.by += 0.05*jolt
+    p.bz += 0.10*jolt
+    p.gx -= 0.16*jolt
+    p.gy += 0.12*jolt
+    p.gyaw += 0.30*jolt
+    p.gpitch += 0.22*jolt
+    p.heat = 0.30+0.6*jolt
+    p.phase = t/0.7
+    p.duration = 0.7
+    p
+}
+
+/// The knees go first, the blade is planted, then the bell drags it over.
+priv fn warden_death(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,0.0)
+    let kneel = ease_at(.QuadInOut,clamp01(t/0.75))
+    let topple = ease_at(.CubicInOut,clamp01((t-1.05)/0.75))
+    let land = if t > 1.8 { std.f32.exp(-9.0*(t-1.8))*std.f32.sin((t-1.8)*26.0)*0.03 } else { 0.0 }
+    p.py = WARDEN_HIP-0.50*kneel-0.20*topple+land.abs()
+    p.pz = 0.06*kneel-0.16*topple
+    p.ppitch = -0.03-0.16*kneel-1.12*topple
+    p.spitch = -0.10-0.26*kneel-0.06*topple
+    p.hpitch = 0.05-0.42*kneel+0.30*topple
+    let step = motion_beat(t,0.02,0.62)
+    let raise = motion_beat(t,0.0,0.34)
+    p.rz = 0.17+0.47*motion_beat(step,0.08,1.0)
+    p.ry += 0.185*raise+0.05*std.f32.sin(std.f32.PI*step)
+    p.rp = -1.05*raise
+    p.lz = -0.17+0.36*motion_beat(topple,0.1,1.0)
+    p.ly += 0.17*motion_beat(topple,0.0,0.4)
+    p.lp = -0.9*topple
+    // It leans on the planted blade, then both arms spill out beside the chest.
+    let girth = k.input[18]-1.0
+    let spill = motion_beat(topple,0.0,0.75)
+    p.bx = std.f32.lerp(std.f32.lerp(p.bx,0.76+0.24*girth,kneel),1.04+0.2*girth,spill)
+    p.by = std.f32.lerp(std.f32.lerp(p.by,1.10,kneel),1.24,spill)
+    p.bz = std.f32.lerp(std.f32.lerp(p.bz,-0.62,kneel),-0.30,spill)
+    p.bpitch = std.f32.lerp(std.f32.lerp(p.bpitch,-0.26,kneel),1.35,spill)
+    p.byaw = std.f32.lerp(std.f32.lerp(p.byaw,0.22,kneel),0.30,spill)
+    p.broll = std.f32.lerp(p.broll,0.0,kneel)
+    p.gx = std.f32.lerp(std.f32.lerp(p.gx,-0.72-0.24*girth,kneel),-1.12-0.2*girth,spill)
+    p.gy = std.f32.lerp(std.f32.lerp(p.gy,1.04,kneel),1.42,spill)
+    p.gz = std.f32.lerp(std.f32.lerp(p.gz,-0.50,kneel),-0.44,spill)
+    p.gyaw = std.f32.lerp(p.gyaw,0.45,spill)
+    p.gpitch = std.f32.lerp(std.f32.lerp(-0.10,-0.40,kneel),1.35,spill)
+    p.heat = 0.35*(1.0-clamp01((t-0.8)/1.4))
+    p.fall = topple
+    p.dust = if t > 1.72 { std.f32.exp(-4.0*(t-1.72)) } else if t > 0.6 { 0.6*std.f32.exp(-7.0*(t-0.6)) } else { 0.0 }
+    p.duration = 2.6
+    p.phase = clamp01(t/2.6)
+    p
+}
+
+/// Shoulder first behind the left pauldron, boots driving, then a hard brake.
+priv fn warden_charge(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_walk(k,t/(0.58*k.input[13]))
+    let go = motion_beat(t,0.0,0.10)*(1.0-motion_beat(t,0.36,0.58))
+    p.root_z = 0.0
+    p.py -= 0.12*go
+    p.pz = -0.10*go
+    p.ppitch = -0.03-0.24*go
+    p.spitch = -0.12-0.20*go
+    p.syaw = 0.08-0.62*go
+    p.pyaw = -0.12-0.20*go
+    p.hyaw = 0.05+0.50*go
+    p.hpitch = 0.05+0.30*go
+    // Gun held in ahead of the hip, blade trailing clear of the leg.
+    p.gx -= 0.16*go
+    p.gy += (0.17-0.22*(k.input[18]-1.0))*go
+    p.gz += 0.02*go
+    p.gyaw = -0.06+0.45*go
+    p.bx += 0.20*go
+    p.by -= 0.02*go
+    p.bz += 0.18*go
+    p.byaw = -0.34-0.55*go
+    p.bpitch = 0.98-1.10*go
+    p.heat = 0.30+0.6*go
+    p.dust = std.f32.max(p.dust,0.8*go)
+    p.phase = clamp01(t/0.58)
+    p.duration = 0.58
+    p
+}
+
+/// The furnace opens: gather over bent knees, then throw the chest wide.
+priv fn warden_burst(k: VigilPacket, t: f32) -> WardenPose {
+    let p = warden_guard(k,t)
+    let load = motion_beat(t,0.0,0.36)*(1.0-motion_beat(t,0.40,0.50))
+    let open = motion_beat(t,0.40,0.50)*(1.0-motion_beat(t,0.78,1.15))
+    let shake = std.f32.sin(t*74.0)*0.010*(load+open)
+    p.py -= 0.17*load+0.05*open
+    p.px = shake
+    p.spitch = -0.10-0.34*load+0.30*open
+    p.hpitch = 0.05-0.18*load+0.34*open
+    p.gx -= 0.08*load+0.30*open
+    p.gy += 0.12*load+0.10*open
+    p.gz += 0.30*open-0.04*load
+    p.gyaw = -0.06+0.12*load+0.95*open
+    p.gpitch = -0.10-0.10*load-0.25*open
+    p.bx += 0.06*load+0.26*open
+    p.by += 0.14*load+0.12*open
+    p.bz += 0.20*open-0.10*load
+    p.byaw = -0.34+0.10*load-0.80*open
+    p.bpitch = 0.98-0.15*load-0.75*open
+    p.heat = 0.30+0.7*std.f32.max(load,open)
+    p.dust = if t > 0.42 { std.f32.exp(-4.0*(t-0.42)) } else { 0.0 }
+    p.phase = clamp01(t/1.15)
+    p.duration = 1.15
+    p
+}
+
+@export("vigil")
+pub fn vigil(mut m: VigilPacket) {
+    let clip = m.input[0].to_u32()
+    let t = std.f32.max(0.0,m.input[1])
+    let swing = m.input[3]+m.input[4]+m.input[5]
+    let p = match clip {
+        1 => warden_walk(m,t)
+        2 => warden_fire(m,t)
+        3 => warden_slash(m,t,1.0)
+        4 => warden_hit(m,t)
+        5 => warden_death(m,t)
+        6 => {
+            // Cut, return cut and a closing burst. Each starts in the guard.
+            let q = if t < swing { warden_slash(m,t,1.0) }
+                else if t < 2.0*swing { warden_slash(m,t-swing,-1.0) }
+                else { warden_fire(m,t-2.0*swing) }
+            if t >= swing { q.root_z -= m.input[7] }
+            if t >= 2.0*swing { q.root_z -= m.input[7] }
+            q.duration = 2.0*swing+1.8
+            q.phase = clamp01(t/q.duration)
+            q
+        }
+        7 => warden_slash(m,t,-1.0)
+        8 => warden_charge(m,t)
+        9 => warden_burst(m,t)
+        _ => { let q = warden_guard(m,t); q.phase = t/4.0; q }
+    }
+    let blade = ride(p,v3(p.bx,p.by,p.bz),p.byaw,p.bpitch,p.broll,p.blade_ride)
+    let gun = ride(p,v3(p.gx,p.gy,p.gz),p.gyaw,p.gpitch,0.0,p.gun_ride)
+    p.bx = blade.0.x
+    p.by = std.f32.max(blade.0.y,0.17)
+    p.bz = blade.0.z
+    p.bpitch = above(blade.1.x,p.by,m.input[19])
+    p.byaw = blade.1.y
+    p.broll = blade.1.z
+    p.gx = gun.0.x
+    p.gy = std.f32.max(gun.0.y,0.17)
+    p.gz = gun.0.z
+    p.gpitch = above(gun.1.x,p.gy,m.input[20])
+    p.gyaw = gun.1.y
+    let all = [p.root_z,p.px,p.py,p.pz,p.pyaw,p.ppitch,p.proll,p.spitch,p.syaw,p.sroll,p.hpitch,p.hyaw,
+        p.lx,p.ly,p.lz,p.lp,p.rx,p.ry,p.rz,p.rp,p.bx,p.by,p.bz,p.bpitch,p.byaw,p.broll,
+        p.gx,p.gy,p.gz,p.gpitch,p.gyaw,p.spin,p.flash,p.trail,p.heat,p.dust,p.fall,p.phase,p.duration]
+    for i in 0..39 { m.out[i] = all[i] }
+}

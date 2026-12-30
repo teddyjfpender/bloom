@@ -100,6 +100,8 @@ npm run build
 
 The build stages the public files in `dist/site`. Use the included Caddyfile for the root, classic and embed routes. The local development server serves the same game modules directly from source. The existing deployment script targets the upstream author's domain and requires the classic WAD. It is unnecessary for local play.
 
+To review and tune characters, animation, effects and maps live with an agent, use the [design studio](design/README.md): `npm run design`.
+
 Read the [renderer and performance notes](afterglow/README.md) for the Bloodshot source pin, rebuild instructions, design references, browser tests and benchmark limits.
 
 ---

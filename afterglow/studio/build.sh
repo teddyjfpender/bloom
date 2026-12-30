@@ -20,6 +20,7 @@ cp afterglow/studio/particles.blood "$out"
 cp afterglow/studio/motion.blood "$out"
 cp afterglow/studio/environment.blood "$out"
 cp afterglow/studio/eras.blood "$out"
+cp afterglow/studio/vigil.blood "$out"
 cp afterglow/studio/package.blood "$out"
 
 # Slice only at declaration boundaries in the immutable revision above.

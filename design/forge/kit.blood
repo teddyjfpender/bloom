@@ -1,0 +1,384 @@
+/// Class parts: four helms, four backs, four weapons and three guns.
+namespace bloodshot
+
+/// 0 lantern, 1 casket, 2 halo, 3 grille. All share a neck seal.
+/// 0 furnace bell, 1 ossuary, 2 buttress, 3 boiler. +Z points away from the back.
+priv fn backpack(l: u32, p: V3, kind: f32) -> f32 {
+    let q = mir(p)
+    let c = p.sub(v3(0.0,0.0,0.10))
+    let frame = block(q,v3(0.0,0.06,-0.020),v3(0.225,0.300,0.070),0.040)
+    if kind < 0.5 {
+        let y = clamp01((c.y+0.22)/0.70)
+        let r = 0.120+0.050*(1.0-y)+0.165*(1.0-y)*(1.0-y)*(1.0-y)*(1.0-y)
+        let round = both(0.80*(hyp(c.x,c.z)-r*std.f32.sqrt(sdf_max(1.0-0.92*sdf_max(y-0.62,0.0)*sdf_max(y-0.62,0.0)*6.6,0.02))),-0.215-c.y,0.014)
+        let bell = both(round,c.y-0.475,0.02)
+        let s = spin(c,9.0)
+        let slot = slab(arch(s.x,s.y+0.010,0.021,0.080),s.z-0.18,0.09,0.004)
+        return match l {
+            0 => join(carve(carve(bell,slot,0.006),turned(c,-0.40,0.24,-0.175,0.215,0.01),0.008),groove(frame,p.y-0.08,0.004,0.007))
+            1 => {
+                let d = join(hoop(c,-0.188,0.318,0.024,0.024),join(hoop(c,-0.055,0.222,0.015,0.018),hoop(c,0.155,0.178,0.015,0.018)))
+                let yoke = tube(q,v3(0.255,-0.16,-0.01),v3(0.150,0.50,0.055),0.027)
+                join(join(d,yoke),turned(c,0.455,0.058,0.505,0.044,0.010))
+            }
+            2 => join(bell+0.024,turned(p.sub(v3(0.155,0.0,0.03)),0.30,0.040,0.62,0.044,0.008))
+            3 => {
+                let vent = p.sub(v3(0.155,0.0,0.03))
+                let cap = turned(vent,0.60,0.060,0.665,0.052,0.010)
+                join(carve(cap,turned(vent,0.62,0.036,0.72,0.040,0.004),0.004),studs(bell-0.006,c.y+0.115,std.f32.atan2(c.x,c.z)*0.24,0.0754,0.0125))
+            }
+            5 => join(turned(c,-0.185,0.215,-0.165,0.215,0.004),both(bell+0.014,sdf_max(-0.02-c.y,c.y-0.14),0.004))
+            _ => NONE
+        }
+    }
+    if kind < 1.5 {
+        let g = tilt(p.sub(v3(0.0,-0.36,0.06)),0.05)
+        let stone = arch(g.x,g.y,0.355,0.42)
+        let i = std.f32.clamp(std.f32.floor(g.x/0.170+0.5),-1.0,1.0)
+        let lift = 0.17*(1.0-ab(i))
+        let niche = arch(g.x-0.170*i,g.y-0.170-lift,0.062,0.150)
+        let wax = g.sub(v3(0.170*i,0.188+lift,0.085))
+        return match l {
+            0 => {
+                let d = slab(stone,g.z,0.088,0.022)
+                carve(groove(d,g.y-0.120,0.005,0.009),slab(niche,g.z-0.11,0.065,0.008),0.008)
+            }
+            1 => {
+                let rim = both(slab(stone,g.z-0.018,0.088,0.012),-(stone+0.038),0.010)
+                let trace = both(slab(niche-0.018,g.z-0.075,0.022,0.006),-niche,0.004)
+                join(rim,trace)
+            }
+            2 => slab(niche-0.004,g.z-0.030,0.012,0.004)
+            3 => {
+                let f = lean(q.sub(v3(0.300,0.0,-0.01)),0.12)
+                let pipe = turned(f,0.02,0.050,0.560,0.055,0.010)
+                let cup = turned(f,0.54,0.082,0.620,0.074,0.012)
+                join(carve(join(pipe,cup),turned(f,0.50,0.036,0.70,0.052,0.004),0.004),hoop(f,0.28,0.057,0.018,0.014))
+            }
+            4 => join(turned(wax,0.0,0.030,0.095+0.022*i,0.027,0.008),turned(wax.sub(v3(0.036,0.0,0.012)),0.0,0.015,0.050,0.014,0.005))
+            5 => egg(wax,v3(0.0,0.136+0.022*i,0.0),v3(0.0125,0.032,0.0125))
+            _ => NONE
+        }
+    }
+    if kind < 2.5 {
+        let core = turned(p.sub(v3(0.0,0.0,0.03)),-0.28,0.120,0.24,0.112,0.05)
+        // Two flying buttresses leap from each side of the spine.
+        let w = lean(q.sub(v3(0.09,0.02,0.05)),0.0)
+        let sweep = v3(w.x,w.y,w.z-0.55*w.x)
+        let big = hyp(sweep.x-0.14,sweep.y+0.10)-0.335
+        let small = hyp(sweep.x-0.11,sweep.y+0.12)-0.225
+        let quad = both(-0.04-sweep.y,-sweep.x-0.02,0.01)
+        let spire = lean(q.sub(v3(0.150,0.30,0.075)),0.20)
+        return match l {
+            0 => {
+                let rib = both(both(ab(big)-0.027,ab(sweep.z)-0.024,0.008),quad,0.012)
+                let tall = 0.040*(1.0-clamp01((spire.y-0.05)/0.42))
+                let pin = both(sdf_max(ab(spire.x),ab(spire.z))-tall,-0.12-spire.y,0.008)
+                join(meld(core,frame+0.05,0.03),join(0.86*rib,pin))
+            }
+            1 => {
+                let rib = both(both(ab(small)-0.016,ab(sweep.z)-0.016,0.006),quad,0.010)
+                let web = std.f32.atan2(sweep.y+0.11,sweep.x-0.12)
+                let k = web-0.34*std.f32.floor(web/0.34+0.5)
+                let strut = sdf_max(sdf_max(hyp(k*0.27,sweep.z)-0.0085,sdf_max(big,-small)),quad)
+                join(join(0.86*rib,0.86*strut),join(hoop(p.sub(v3(0.0,0.0,0.03)),0.215,0.118,0.015,0.014),hoop(p.sub(v3(0.0,0.0,0.03)),-0.235,0.122,0.015,0.014)))
+            }
+            2 => core+0.018
+            3 => {
+                let a = spin(p.sub(v3(0.0,0.02,0.175)),6.0)
+                both(ab(egg(a,v3(0.0,0.0,0.0),v3(0.104,0.225,0.104)))-0.008,ab(a.x)-0.0075,0.003)
+            }
+            5 => {
+                let s = p.sub(v3(0.0,0.02,0.175))
+                (ab(s.x)+ab(s.z)+0.52*ab(s.y)-0.090)*0.66
+            }
+            _ => NONE
+        }
+    }
+    let up = v3(p.y-0.195,p.x,p.z-0.085)
+    let dn = v3(p.y+0.165,p.x,p.z-0.075)
+    let top = turned(up,-0.375,0.192,0.375,0.192,0.045)
+    let low = turned(dn,-0.340,0.165,0.340,0.165,0.040)
+    let grate = block(p,v3(0.0,0.0,0.225),v3(0.165,0.128,0.050),0.018)
+    let i = std.f32.clamp(std.f32.floor(p.x/0.058),-2.0,1.0)+0.5
+    match l {
+        0 => join(groove(top,q.x-0.105,0.004,0.007),join(low,carve(grate,block(p,v3(0.0,0.0,0.268),v3(0.132,0.096,0.030),0.010),0.006)))
+        1 => {
+            let d = NONE
+            for j in 0..2u32 {
+                let x = 0.055+0.205*j.to_f32()
+                d = join(d,both(ab(top)-0.015,ab(q.x-x)-0.017,0.007))
+                d = join(d,both(ab(low)-0.013,ab(q.x-x)-0.015,0.007))
+            }
+            join(d,both(grate-0.007,-block(v3(p.x,p.y,0.0),v3(0.0,0.0,0.0),v3(0.140,0.104,1.0),0.012),0.006))
+        }
+        2 => frame
+        3 => {
+            let s = tilt(v3(ab(q.x-0.165)-0.075,p.y-0.36,p.z-0.075),-0.14)
+            let tall = 0.250+(if q.x > 0.165 { 0.0 } else { 0.060 })
+            let stack = join(turned(s,-0.03,0.044,tall,0.044,0.008),turned(s,tall-0.050,0.060,tall+0.010,0.066,0.008))
+            let hub = join(turned(v3(up.x,q.x,up.z),0.36,0.070,0.405,0.052,0.012),turned(v3(dn.x,q.x,dn.z),0.325,0.060,0.368,0.046,0.012))
+            let bars = both(ab(p.x-0.058*i)-0.0085,block(p,v3(0.0,0.0,0.258),v3(0.136,0.100,0.012),0.004),0.003)
+            join(join(carve(stack,turned(s,tall-0.10,0.031,tall+0.05,0.045,0.004),0.004),hub),join(bars,studs(top-0.004,q.x-0.325,std.f32.atan2(up.x,up.z)*0.196,0.0770,0.0125)))
+        }
+        5 => block(p,v3(0.0,0.0,0.238),v3(0.128,0.092,0.008),0.004)
+        _ => NONE
+    }
+}
+
+/// Edged weapons lie in the YZ plane, edge down, grip on the origin.
+/// 0 cleaver, 1 maul, 2 glaive, 3 fist. a is length and b is width.
+priv fn weapon(l: u32, p: V3, kind: f32, len: f32, w: f32) -> f32 {
+    let u = -p.z
+    let x = ab(p.x)
+    if kind < 0.5 {
+        let v = p.y+0.05*w
+        let nose = (u-len)*0.92+0.38*sdf_max(-v-0.05*w,0.0)+0.55*sdf_max(v-0.10*w,0.0)
+        let outline = sdf_max(sdf_max(ab(v)-0.5*w,nose),0.145-u)
+        let bite = v+0.5*w
+        let thick = sdf_min(0.0235,0.0025+0.30*sdf_max(sdf_min(bite,0.6-0.0*u),0.0))
+        let blade = 0.94*both(outline,x-thick,0.004)
+        let slot = 0.21
+        let run = u-slot*std.f32.clamp(std.f32.floor(u/slot+0.5),2.0,std.f32.floor((len-0.16)/slot))
+        let node = block(v3(p.x,v-0.47*w,run),v3(0.0,0.0,0.0),v3(0.031,0.034,0.046),0.009)
+        return match l {
+            3 => {
+                let fuller = sdf_round_box(v3(0.0,v-0.10*w,u-0.5*(0.30+len*0.80)),v3(1.0,0.052*w,0.5*(len*0.80-0.30)),0.012)
+                let d = carve(blade,sdf_max(fuller,0.0135-x),0.004)
+                groove(d,v+0.26*w,0.004,0.005)
+            }
+            1 => {
+                let guard = block(v3(p.x,p.y,p.z+0.110),v3(0.0,0.0,0.0),v3(0.050,0.175,0.034),0.020)
+                let claw = tube(v3(p.x,ab(p.y),p.z),v3(0.0,0.155,-0.110),v3(0.0,0.195,-0.200),0.024)
+                let pommel = turned(along_z(p),-0.330,0.050,-0.260,0.036,0.014)
+                join(join(meld(guard,claw,0.02),pommel),node)
+            }
+            2 => turned(along_z(p),-0.275,0.030,0.10,0.030,0.006)+0.0045*std.f32.sin(p.z*150.0+std.f32.atan2(p.x,p.y))
+            5 => {
+                let fuller = sdf_round_box(v3(0.0,v-0.10*w,u-0.5*(0.30+len*0.80)),v3(1.0,0.034*w,0.5*(len*0.80-0.33)),0.006)
+                join(sdf_max(fuller,x-0.0145),sdf_max(ab(run)-0.012,sdf_max(ab(v-0.47*w)-0.020,x-0.0335)))
+            }
+            6 => both(sdf_max(outline,v+0.385*w),x-thick-0.0012,0.001)
+            _ => NONE
+        }
+    }
+    if kind < 1.5 {
+        let h = w*0.92
+        let c = p.sub(v3(0.0,0.0,-len+0.62*w))
+        let y = c.y/h
+        let k = clamp01((0.72-y)/1.34)
+        let r = h*(0.30+0.13*k+0.27*k*k*k*k)
+        let bell = both(0.80*(hyp(c.x,c.z)-r),both(-0.60*h-c.y,c.y-0.76*h,0.02),0.022)
+        let s = spin(c,8.0)
+        let slot = slab(arch(s.x,s.y-0.02*h,0.055*h,0.17*h),s.z-0.45*h,0.12*h,0.003)
+        let inside = turned(c,-0.95*h,0.60*h,-0.20*h,0.30*h,0.02)
+        let shaft = along_z(p)
+        let ring = shaft.y-0.235*len*std.f32.clamp(std.f32.floor(shaft.y/(0.235*len)+0.5),1.0,3.0)
+        return match l {
+            3 => carve(carve(bell,slot,0.005),inside,0.010)
+            1 => {
+                let d = join(hoop(c,-0.545*h,0.70*h,0.030,0.022),join(hoop(c,-0.10*h,0.475*h,0.018,0.018),hoop(c,0.42*h,0.395*h,0.018,0.018)))
+                let cap = turned(c,0.72*h,0.24*h,0.86*h,0.13*h,0.02)
+                join(join(d,cap),join(hoop(v3(shaft.x,ring,shaft.z),0.0,0.040,0.026,0.014),turned(shaft,-0.44,0.056,-0.35,0.042,0.018)))
+            }
+            2 => join(turned(shaft,-0.40,0.033,len-0.35*w,0.033,0.006),both(egg(c,v3(0.0,-0.46*h,0.0),v3(0.16*h,0.34*h,0.16*h)),-0.9*h-c.y,0.01))
+            5 => both(bell+0.016,ab(c.y-0.13*h)-0.17*h,0.004)
+            6 => turned(c,-0.40*h,0.42*h,-0.36*h,0.42*h,0.006)
+            _ => NONE
+        }
+    }
+    if kind < 2.5 {
+        let a = 0.50*len
+        let t = (u-a)/(len-a)
+        let mid = p.y-0.10*w*std.f32.sin(clamp01(t)*3.0)+0.30*w*clamp01(t)*clamp01(t)
+        let belly = 0.42*w*std.f32.sqrt(sdf_max(1.0-t,0.0))*(0.70+0.30*clamp01(t*3.0))
+        let outline = sdf_max(0.80*(ab(mid)-belly),a-u)
+        let edge = belly-ab(mid)
+        let blade = both(outline,x-sdf_min(0.017,0.0015+0.22*sdf_max(edge,0.0)),0.003)
+        let shaft = along_z(p)
+        return match l {
+            3 => carve(blade,sdf_max(sdf_max(ab(mid)-0.030*w,sdf_max(a+0.16-u,u-a-0.74*(len-a))),0.010-x),0.003)
+            1 => {
+                let g = shaft.sub(v3(0.0,a,0.0))
+                let s = spin(g,4.0)
+                let ray = sdf_max(hyp(s.x*1.0,s.y)-0.026*clamp01((0.20-s.z)/0.19)-0.001,s.z-0.20)
+                join(join(0.9*ray,turned(g,-0.055,0.034,0.055,0.050,0.014)),join(turned(shaft,-0.60,0.020,-0.46,0.046,0.012),hoop(shaft,-0.18,0.030,0.020,0.011)))
+            }
+            2 => turned(shaft,-0.50,0.0245,a,0.0245,0.005)+(if ab(shaft.y+0.02) < 0.15 { -0.004+0.003*std.f32.sin(shaft.y*170.0+std.f32.atan2(p.x,p.y)) } else { 0.0 })
+            5 => sdf_max(sdf_max(ab(mid)-0.019*w,sdf_max(a+0.18-u,u-a-0.72*(len-a))),x-0.0115)
+            6 => both(sdf_max(outline,sdf_max(edge-0.085*w,mid)),x-0.0045,0.001)
+            _ => NONE
+        }
+    }
+    // The fist is authored at width 0.3 and scaled.
+    let s = w/0.3
+    let g = p.mul(1.0/s)
+    let i = std.f32.clamp(std.f32.floor(g.x/0.098),-2.0,1.0)+0.5
+    let f = v3(g.x-0.098*i,g.y,g.z)
+    let palm = block(g,v3(0.0,0.010,-0.110),v3(0.195,0.165,0.155),0.055)
+    let thumb = block(swing(g.sub(v3(-0.150,-0.115,-0.290)),-0.75),v3(0.0,0.0,0.0),v3(0.048,0.052,0.130),0.026)
+    let cuff = turned(along_z(g),-0.330,0.232,-0.040,0.196,0.030)
+    s*match l {
+        0 => {
+            let a = block(tilt(f.sub(v3(0.0,0.120,-0.300)),0.18),v3(0.0,0.0,0.0),v3(0.0445,0.052,0.092),0.020)
+            let b = block(f,v3(0.0,0.045,-0.400),v3(0.0435,0.082,0.040),0.020)
+            let d = join(groove(palm,g.z+0.060,0.004,0.008),join(join(a,b),thumb))
+            join(d,carve(groove(cuff,along_z(g).y+0.115,0.005,0.009),turned(along_z(g),-0.50,0.190,-0.20,0.180,0.01),0.010))
+        }
+        1 => {
+            let k = block(tilt(f.sub(v3(0.0,0.132,-0.385)),0.62),v3(0.0,0.0,0.0),v3(0.034,0.030,0.036),0.012)
+            let back = both(palm-0.012,sdf_round_box(v3(g.x,0.0,g.z+0.105),v3(0.135,1.0,0.110),0.030),0.008)
+            join(join(k,both(back,0.10-g.y,0.01)),join(hoop(along_z(g),-0.312,0.232,0.024,0.022),hoop(along_z(g),-0.060,0.198,0.018,0.018)))
+        }
+        2 => {
+            let tip = block(f,v3(0.0,-0.060,-0.330),v3(0.041,0.036,0.075),0.018)
+            join(join(tip,block(g,v3(0.0,0.03,-0.300),v3(0.180,0.090,0.080),0.030)),turned(along_z(g),-0.24,0.175,0.05,0.150,0.02))
+        }
+        3 => {
+            let r = v3(ab(g.x)-0.125,g.y-0.222,g.z)
+            let rod = join(tube(r,v3(0.0,0.0,-0.250),v3(0.0,0.012,0.215),0.0155),tube(r,v3(0.0,0.005,0.010),v3(0.0,0.012,0.215),0.0270))
+            let lug = block(r,v3(0.0,-0.012,-0.245),v3(0.028,0.030,0.024),0.008)
+            join(join(rod,lug),studs(cuff-0.020,along_z(g).y+0.312,std.f32.atan2(g.x,g.y)*0.23,0.0803,0.0125))
+        }
+        5 => {
+            let j = g.z+0.105-0.052*std.f32.clamp(std.f32.floor((g.z+0.105)/0.052+0.5),-1.0,1.0)
+            block(v3(g.x,g.y,j),v3(0.0,0.190,0.0),v3(0.088,0.008,0.011),0.004)
+        }
+        6 => {
+            let k = std.f32.clamp(std.f32.floor(g.x/0.098+0.5),-1.0,1.0)
+            block(g,v3(0.098*k,0.055,-0.335),v3(0.0070,0.095,0.092),0.003)
+        }
+        _ => NONE
+    }
+}
+
+/// 0 rotary, 1 mortar, 2 long gun. The barrels ride a separate joint.
+priv fn gun(l: u32, p: V3, kind: f32, len: f32, bore: f32) -> f32 {
+    let x = ab(p.x)
+    if kind < 0.5 {
+        let body = both(block(p,v3(0.0,0.045,-0.095),v3(0.104,0.120,0.215),0.030),0.55*(p.y-0.045)-0.5*p.z-0.135,0.02)
+        let drum = v3(p.y+0.125,p.x,p.z+0.050)
+        return match l {
+            0 => {
+                let top = block(p,v3(0.0,0.155,-0.120),v3(0.060,0.026,0.150),0.014)
+                let slot = p.z+0.12-0.036*std.f32.clamp(std.f32.floor((p.z+0.12)/0.036+0.5),-3.0,3.0)
+                let vents = block(v3(x,p.y,slot),v3(0.104,0.105,0.0),v3(0.012,0.024,0.0085),0.004)
+                join(carve(groove(body,p.y-0.030,0.004,0.007),vents,0.004),top)
+            }
+            1 => {
+                let shroud = turned(along_z(p.sub(v3(0.0,0.05,0.0))),0.240,0.128,0.325,0.140,0.014)
+                let mouth = turned(along_z(p.sub(v3(0.0,0.05,0.0))),0.28,0.098,0.40,0.098,0.004)
+                let ring = join(hoop(v3(drum.x,x,drum.z),0.080,0.128,0.013,0.018),turned(v3(drum.x,x,drum.z),0.076,0.050,0.108,0.040,0.010))
+                join(carve(shroud,mouth,0.006),ring)
+            }
+            2 => {
+                let flute = turned(drum,-0.090,0.138,0.090,0.138,0.018)+0.006*std.f32.cos(std.f32.atan2(drum.x,drum.z)*12.0)
+                join(flute,turned(along_z(p.sub(v3(0.0,0.05,0.0))),0.20,0.095,0.30,0.092,0.004))
+            }
+            3 => {
+                let rail = join(block(p,v3(0.0,0.222,-0.115),v3(0.015,0.014,0.165),0.006),block(v3(p.x,p.y,ab(p.z+0.115)-0.130),v3(0.0,0.195,0.0),v3(0.013,0.032,0.014),0.005))
+                let feed = hose(p,v3(0.085,-0.070,-0.05),v3(0.185,0.02,-0.10),v3(0.095,0.085,-0.215),0.026)
+                join(join(rail,feed),sdf_sphere(v3(x-0.106,ab(p.y-0.045)-0.080,ab(p.z+0.095)-0.170),0.0110))
+            }
+            5 => block(p,v3(-0.106,0.005,-0.110),v3(0.004,0.010,0.085),0.003)
+            _ => NONE
+        }
+    }
+    if kind < 1.5 {
+        let body = block(p,v3(0.0,0.050,-0.060),v3(0.128,0.142,0.205),0.038)
+        let r = bore*1.55
+        let c = along_z(p.sub(v3(0.0,0.05,0.0)))
+        let k = 0.105*std.f32.clamp(std.f32.floor((p.y-0.045)/0.105+0.5),-1.0,1.0)
+        let shell = along_z(p.sub(v3(-0.178,0.045+k,0.0)))
+        return match l {
+            0 => groove(groove(body,p.y-0.105,0.004,0.008),p.z+0.150,0.004,0.007)
+            1 => {
+                let breech = join(turned(c,0.225,r*1.32,0.310,r*1.40,0.016),hoop(c,0.205,r*1.22,0.014,0.020))
+                let clip = both(ab(shell.y)-0.012,block(p,v3(-0.170,0.045,0.0),v3(0.060,0.170,0.30),0.020),0.004)
+                join(breech,clip)
+            }
+            2 => join(turned(c,0.18,r*1.12,0.34,r*1.12,0.006),block(p,v3(-0.128,0.045,0.0),v3(0.022,0.155,0.115),0.010))
+            3 => join(join(block(p,v3(0.0,0.242,-0.060),v3(0.018,0.015,0.180),0.006),block(v3(p.x,p.y,ab(p.z+0.060)-0.140),v3(0.0,0.212,0.0),v3(0.015,0.032,0.016),0.005)),
+                join(sdf_sphere(v3(x-0.129,ab(p.y-0.050)-0.100,ab(p.z+0.060)-0.155),0.0125),turned(v3(p.y+0.02,p.x,p.z+0.02),0.12,0.058,0.165,0.046,0.010)))
+            4 => join(turned(shell,-0.125,0.0445,0.070,0.0445,0.006),both(egg(shell,v3(0.0,0.070,0.0),v3(0.0445,0.085,0.0445)),0.06-shell.y,0.004))
+            5 => block(p,v3(0.130,0.115,-0.060),v3(0.004,0.010,0.080),0.003)
+            _ => NONE
+        }
+    }
+    let body = block(p,v3(0.0,0.030,-0.105),v3(0.066,0.082,0.330),0.026)
+    let r3 = v3(p.x,p.y+0.095,p.z+0.095)
+    match l {
+        0 => {
+            let cheek = both(body,0.32*p.z-p.y-0.085,0.02)
+            let i = std.f32.clamp(std.f32.floor((p.z+0.20)/0.095+0.5),-1.0,1.0)
+            carve(groove(cheek,p.y-0.062,0.0035,0.006),slab(arch(p.z+0.20-0.095*i,p.y+0.015,0.026,0.030),x-0.070,0.014,0.003),0.004)
+        }
+        1 => join(block(tilt(r3,0.16),v3(0.0,-0.040,0.0),v3(0.034,0.105,0.062),0.014),both(body-0.008,ab(p.z+0.395)-0.020,0.008))
+        2 => join(body+0.012,block(p,v3(0.0,0.02,0.20),v3(0.040,0.060,0.075),0.022))
+        3 => {
+            let s = along_z(p.sub(v3(0.0,0.170,0.0)))
+            let scope = join(turned(s,0.02,0.034,0.31,0.034,0.006),join(turned(s,-0.02,0.043,0.05,0.040,0.008),turned(s,0.27,0.040,0.36,0.050,0.008)))
+            join(carve(scope,turned(s,0.335,0.040,0.40,0.044,0.003),0.003),block(v3(p.x,p.y,ab(p.z+0.165)-0.085),v3(0.0,0.125,0.0),v3(0.012,0.032,0.016),0.004))
+        }
+        5 => join(turned(along_z(p.sub(v3(0.0,0.170,0.0))),0.33,0.039,0.343,0.039,0.002),block(v3(x,p.y,p.z),v3(0.036,-0.140,-0.115),v3(0.0035,0.045,0.012),0.002))
+        _ => NONE
+    }
+}
+
+priv fn barrels(l: u32, p: V3, kind: f32, len: f32, r: f32) -> f32 {
+    let s = along_z(p)
+    if kind < 0.5 {
+        let a = std.f32.atan2(p.x,p.y)
+        let step = std.f32.TAU/6.0
+        let k = a-step*std.f32.floor(a/step+0.5)
+        let rr = hyp(p.x,p.y)
+        let ring = r*1.62
+        let b = v3(rr*std.f32.sin(k),s.y,rr*std.f32.cos(k)-ring)
+        return match l {
+            3 => {
+                let d = join(turned(b,0.18,r*0.66,len-0.03,r*0.60,0.004),turned(b,len-0.075,r*0.78,len,r*0.80,0.006))
+                carve(d,turned(b,len-0.10,r*0.40,len+0.05,r*0.44,0.002),0.003)
+            }
+            1 => {
+                let d = NONE
+                for i in 0..3u32 {
+                    let y = len*(0.40+0.225*i.to_f32())
+                    d = join(d,both(ab(s.y-y)-0.0165,hyp(p.x,p.y)-ring-r*0.92,0.007))
+                }
+                carve(d,b.x*b.x*0.0+hyp(b.x,b.z-0.9*r)-r*0.42,0.004)
+            }
+            2 => turned(s,0.18,r*0.80,len*0.86,r*0.80,0.006)
+            _ => NONE
+        }
+    }
+    if kind < 1.5 {
+        let R = r*1.55
+        let k = clamp01((s.y-0.60*len)/(0.40*len))
+        let tube = both(0.92*(hyp(p.x,p.y)-R*(1.0+0.42*k*k)),both(0.22-s.y,s.y-len,0.01),0.010)
+        return match l {
+            3 => carve(tube,both(0.95*(hyp(p.x,p.y)-R*(0.78+0.36*k*k)),0.30*len-s.y,0.01),0.007)
+            1 => {
+                let a = spin(s,10.0)
+                let fin = both(both(ab(a.x)-0.0085,hyp(p.x,p.y)-R*1.19,0.004),ab(s.y-0.52*len)-0.115*len,0.006)
+                join(join(hoop(s,0.36*len,R*1.03,0.024,0.020),hoop(s,0.67*len,R*1.10,0.020,0.020)),join(fin,hoop(s,len-0.012,R*1.38,0.016,0.018)))
+            }
+            2 => hyp(hyp(p.x,p.y)-R*0.80,ab(s.y-0.42*len)-0.02)-0.012
+            _ => NONE
+        }
+    }
+    let y = ab(p.y)
+    let b = v3(p.x,s.y,y-r*1.05)
+    let i = std.f32.clamp(std.f32.floor((s.y-0.44)/0.135+0.5),0.0,std.f32.floor((len-0.62)/0.135))
+    let rib = v3(p.x,p.y+r*2.25,s.y-0.44-0.135*i)
+    let frame = arch(rib.x,rib.y,r*1.55,r*2.4)
+    match l {
+        3 => {
+            let d = join(turned(b,0.26,r*0.72,len-0.02,r*0.56,0.004),turned(b,len-0.12,r*0.82,len,r*0.74,0.006))
+            carve(d,turned(b,len-0.10,r*0.34,len+0.05,r*0.38,0.002),0.003)
+        }
+        0 => carve(slab(frame,rib.z,0.021,0.006),frame+0.018,0.004)
+        1 => join(both(ab(p.x)-0.0095,both(ab(p.y-r*3.15)-0.012,ab(s.y-0.5*(0.36+len-0.10))-0.5*(len-0.46),0.003),0.003),both(ab(s.y-len+0.19)-0.018,hyp(p.x,p.y*0.62)-r*1.32,0.006))
+        2 => both(hyp(p.x,p.y)-r*0.45,ab(s.y-0.5*len)-0.36*len,0.004)
+        _ => NONE
+    }
+}
