@@ -1,3 +1,7 @@
+.games{align-items:center;border:1px solid var(--line);border-radius:6px;padding:2px;gap:0}
+.games a{padding:4px 9px;text-decoration:none;white-space:nowrap;color:var(--dim);border-radius:4px;font-weight:550}
+.games a:hover{color:var(--text)}
+.games [aria-current]{background:var(--line);color:var(--text)}
 :root{color-scheme:dark;--ink:#121014;--panel:#1b181d;--line:#363038;--text:#e9e2da;--dim:#a2978f;--hot:#ff9a52}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;height:100vh;display:grid;grid:44px 1fr 56px/1fr 304px;background:var(--ink);color:var(--text);font:13px/1.4 system-ui,sans-serif}
@@ -11,4 +15,5 @@ aside{overflow:auto;padding:4px 14px 20px;background:var(--panel);border-left:1p
 .row output{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}input[type=range]{width:100%;accent-color:var(--hot)}input[type=color]{width:100%;height:22px;padding:0;border:0;background:none}
 #time{flex:1;min-width:80px}#clock{font-variant-numeric:tabular-nums;min-width:96px;text-align:right}
 #picked,#toast{position:absolute;left:14px;padding:9px 12px;background:#121014e0;border:1px solid var(--line);border-radius:5px;max-width:340px}#picked{top:14px}#toast{bottom:14px}#picked b{display:block}#picked span{color:var(--dim)}
+@media(max-width:1650px){body{grid-template-rows:auto minmax(0,1fr) auto}header,footer,#subjects,#classes,#clips{flex-wrap:wrap}header,footer{padding-block:7px;gap:7px 12px}}
 @media(max-width:1000px){body{grid-template-rows:auto minmax(0,1fr) auto}header,footer{flex-wrap:wrap;padding-block:7px;gap:7px 12px}header>span{display:none}#time{order:1;flex-basis:100%}#clock{text-align:left}}

@@ -12,7 +12,7 @@ let tab = 0, stage, schema, doc, toastTimer
 const toast = text => { el('toast').textContent = text; el('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el('toast').hidden = true }, 4500) }
 const report = error => { console.error(error); toast(String(error.message ?? error)); if (tab) post('tab', { id: tab, error: error.stack ?? String(error) }).catch(() => {}) }
 addEventListener('error', e => report(e.error ?? Error(e.message))); addEventListener('unhandledrejection', e => report(e.reason))
-const share = () => { if (tab && stage) { sessionStorage.view = JSON.stringify(stage.view); post('tab', { id: tab, state: stage.state() }).catch(() => {}) } }
+const share = () => { if (tab && stage) { sessionStorage.view = JSON.stringify(stage.view); post('tab', { id: tab, state: { game: 'vigil', ...stage.state() } }).catch(() => {}) } }
 const buttons = (box, list, choose) => list.map(name => { const b = document.createElement('button'); b.textContent = name; b.dataset.name = name; b.onclick = () => { b.blur(); choose(name); sync(); share() }; box.append(b); return b })
 const tabs = buttons(el('subjects'), subjects, subject => go({ subject })), clipButtons = buttons(el('clips'), [...clips, 'reload'], clip => stage.set({ clip, playing: true }))
 // Which enemy the foes view shows, and what it is doing.
@@ -71,7 +71,7 @@ events.addEventListener('hello', async e => {
 })
 events.onerror = () => { el('link').textContent = 'Reconnecting…' }
 events.addEventListener('design', e => { const d = JSON.parse(e.data); doc = d.doc; if (!stage) return loaded.then(() => stage.rebuild(doc)).then(() => { fill(); sync(); share() }, report); stage.rebuild(doc).then(() => { sync(); share() }, report); fill(d.changes); if (d.by === 'agent') toast(d.chosen ? `Agent selected the ${d.class}` : 'Agent changed ' + (d.changes.map(c => c.path).join(', ') || 'a setting back')) })
-events.addEventListener('source', e => { const { files } = JSON.parse(e.data); if (files.every(f => f.endsWith('.blood'))) return toast('Blood source changed. Rebuild to see it.'); if (files.some(f => /^(design\/.*\.(js|css|html)|.*\.wasm)$/.test(f) && !/server|mcp/.test(f))) { share(); setTimeout(() => location.reload(), 60) } })
+events.addEventListener('source', e => { const files = JSON.parse(e.data).files.filter(f => !f.startsWith('breakwater/') && !f.startsWith('design/breakwater/')); if (!files.length) return; if (files.every(f => f.endsWith('.blood'))) return toast('Blood source changed. Rebuild to see it.'); if (files.some(f => /^(design\/.*\.(js|css|html)|.*\.wasm)$/.test(f) && !/server|mcp/.test(f))) { share(); setTimeout(() => location.reload(), 60) } })
 events.addEventListener('command', async e => { const { id, command, args } = JSON.parse(e.data); try { await loaded; await stage.settled(); if (!commands[command]) throw Error('Unknown command ' + command); await post('reply', { id, result: await commands[command](args) }) } catch (error) { post('reply', { id, error: error.message }) } share() })
 const canvas = el('view'); let drag
 const controls = takeControls(canvas, { stage: () => stage, live: () => stage?.view.subject === 'play' && !stage.play.state.offer && !stage.play.state.over })

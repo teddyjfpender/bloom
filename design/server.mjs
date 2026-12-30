@@ -11,6 +11,12 @@ import { apply, resolve, schema } from './schema.js'
 // Needed by the studio only, so kept out of the game's public list.
 const studioFiles = new Map([['/three/utils/BufferGeometryUtils.js', 'node_modules/three/examples/jsm/utils/BufferGeometryUtils.js']])
 
+const gameRoutes = new Map([
+  ['/', '/afterglow/index.html'], ['/afterglow', '/afterglow/index.html'], ['/afterglow/', '/afterglow/index.html'],
+  ['/classic', '/index.html'], ['/play', '/index.html'],
+  ['/vigil', '/design/game.html'], ['/vigil/', '/design/game.html'],
+  ['/breakwater', '/breakwater/index.html'], ['/breakwater/', '/breakwater/index.html'],
+])
 const root = fileURLToPath(new URL('..', import.meta.url))
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
   '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.blood': 'text/plain; charset=utf-8' }
@@ -75,8 +81,8 @@ export async function startStudio({ port = 47936, docPath = join(root, 'design/v
     const own = `127.0.0.1:${server.address().port}`, hosts = [own, own.replace('127.0.0.1', 'localhost')]
     if (!hosts.includes(req.headers.host)) return json(403, { error: 'Unexpected host' })
     if (req.headers.origin && !hosts.includes(req.headers.origin.replace(/^http:\/\//, ''))) return json(403, { error: 'Unexpected origin' })
-    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
     try {
+      const url = new URL(req.url, 'http://x'), path = decodeURIComponent(url.pathname)
       if (path === '/api/events') {
         const id = nextId++
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' })
@@ -114,10 +120,19 @@ export async function startStudio({ port = 47936, docPath = join(root, 'design/v
         }
         return json(404, { error: 'Unknown endpoint' })
       }
+      // Load the same game in an isolated preview without opening a player's
+      // saves, starting audio or polling the pad behind the editor.
+      if (path === '/design/breakwater/game.html') {
+        const html = await readFile(join(root, 'breakwater/index.html'), 'utf8')
+        const prelude = '<script>Object.defineProperty(window,"localStorage",{value:null});Object.defineProperty(navigator,"getGamepads",{value:()=>[],configurable:true});window.AudioContext=undefined</script>'
+        return res.writeHead(200, { 'Content-Type': types['.html'], 'Cache-Control': 'no-store' }).end(html.replace('<head>', '<head>' + prelude))
+      }
       const lens = /^\/three\/(postprocessing|shaders)\/(\w+)\.js$/.exec(path)
-      let file = lens ? `node_modules/three/examples/jsm/${lens[1]}/${lens[2]}.js` : studioFiles.get(path) ?? files.get(path === '/' || path === '/afterglow/' ? '/afterglow/index.html' : path === '/vigil' || path === '/vigil/' ? '/design/game.html' : path)
+      let file = lens ? `node_modules/three/examples/jsm/${lens[1]}/${lens[2]}.js` : studioFiles.get(path) ?? files.get(gameRoutes.get(path) ?? path)
       if (!file && (path === '/design' || path.startsWith('/design/'))) {
-        const local = normalize(path === '/design' || path === '/design/' ? 'design/index.html' : path.slice(1))
+        const home = path === '/design' || path === '/design/'
+        const breakwater = path === '/design/breakwater' || path === '/design/breakwater/' || (home && url.searchParams.get('game') === 'breakwater')
+        const local = normalize(breakwater ? 'design/breakwater/index.html' : home ? 'design/index.html' : path.slice(1))
         if (local.startsWith('design' + sep) && /\.(html|css|js|json|wasm)$/.test(local)) file = local
       }
       if (!file) return res.writeHead(404).end('Not found')
@@ -132,8 +147,8 @@ export async function startStudio({ port = 47936, docPath = join(root, 'design/v
   if (watching) {
     let timer, reading; const changed = new Set(), file = basename(docPath)
     watchers.push(watch(dirname(docPath), (_, name) => { if (name === file) { clearTimeout(reading); reading = setTimeout(adopt, 80) } }))
-    for (const dir of ['design', 'design/forge', 'afterglow', 'afterglow/studio']) watchers.push(watch(join(root, dir), (_, name) => {
-      if (!name || !/\.(js|css|html|wasm|blood)$/.test(name)) return
+    for (const dir of ['design', 'design/forge', 'design/breakwater', 'afterglow', 'afterglow/studio', 'breakwater']) watchers.push(watch(join(root, dir), { recursive: dir === 'breakwater' }, (_, name) => {
+      if (!name || !/\.(js|css|html|wasm|blood|bin)$/.test(name)) return
       changed.add(dir + '/' + name); clearTimeout(timer)
       timer = setTimeout(() => { const list = [...changed]; changed.clear(); note({ kind: 'source', files: list }); broadcast('source', { files: list }) }, 150)
     }))

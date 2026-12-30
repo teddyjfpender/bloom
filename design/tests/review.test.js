@@ -1,0 +1,44 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { defaults, readURL, update, viewURL } from '../breakwater/review.js'
+import { locations } from '../breakwater/island.js'
+
+const base = 'http://localhost:3000/design/breakwater?old=1'
+const pin = { x:.525, y:.24, aspect:1.55 }
+const setting = patch => update(defaults, patch, locations)
+const reopen = view => readURL(viewURL(view, pin, base), locations)
+
+test('a review link preserves the exact tick, pin, camera and fittings across a reload', () => {
+  for (const patch of [
+    { subject:'weapon', clip:'reload', mods:3, grip:'held', focus:'grip', light:'dusk' },
+    { subject:'zombie', clip:'fall', enemy:4, seed:444, overlay:'skeleton' },
+    { subject:'map', location:'reef', power:false, night:true, open:true }
+  ]) {
+    const view = setting({ ...patch, time:2/60, playing:false, azimuth:71, elevation:50, zoom:1.75 })
+    assert.deepEqual(reopen(view), { view, pin })
+    const url = new URL(viewURL(view, pin, base))
+    assert.equal(url.pathname, '/design/')
+    assert.equal(url.searchParams.get('game'), 'breakwater')
+    assert.equal(url.searchParams.has('old'), false)
+  }
+})
+
+test('playtest links open the chosen setup from the start without a stale frame marker', () => {
+  const start = setting({ subject:'play', gun:20, round:5, open:true, mods:3 })
+  assert.equal(start.playing, false)
+  assert.deepEqual(reopen({ ...start, time:45, azimuth:70, zoom:2 }), { view:start, pin:null })
+})
+
+test('invalid views are rejected atomically, and unsupported fittings and clips are cleared', () => {
+  const before = { ...defaults }
+  for (const patch of [{ gun:12 }, { subject:'clay' }, { clip:'revive' }, { seed:1.75 }, { location:'constructor' },
+    { time:NaN }, { time:-1 }, { round:51 }, { mods:1024 }, { speed:Infinity }, { gun:20, typo:1 }, { constructor:false }]) {
+    assert.throws(() => setting(patch), /Invalid studio setting|Unknown clip/)
+  }
+  assert.throws(() => readURL(base + '&playing=off', locations), /playing/)
+  assert.deepEqual(defaults, before)
+  assert.equal(readURL(base + '&x=4&y=0', locations).pin, null)
+  assert.equal(setting({ gun:7, mods:1023 }).mods, 0)
+  assert.equal(setting({ gun:11, clip:'reload' }).clip, 'idle')
+  assert.equal(setting({ subject:'zombie' }).clip, 'run')
+})

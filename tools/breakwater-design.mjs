@@ -1,0 +1,161 @@
+// End-to-end check using a disposable Vigil document and isolated Chromium
+// profile. This goes through the same stdio tools used to review a user's tab.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+import { startStudio } from '../design/server.mjs'
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright')
+const dir = mkdtempSync(join(tmpdir(), 'breakwater-review-')), docPath = join(dir, 'vigil.json')
+const source = new URL('../design/vigil.json', import.meta.url)
+copyFileSync(source, docPath)
+const studio = await startStudio({ port:0, docPath, watching:false })
+const bridge = spawn(process.execPath, [fileURLToPath(new URL('../design/mcp.mjs', import.meta.url))],
+  { env:{ ...process.env, STUDIO_PORT:new URL(studio.url).port } })
+const replies = new Map()
+let id = 0, browser
+createInterface({ input:bridge.stdout }).on('line', line => {
+  const m = JSON.parse(line)
+  replies.get(m.id)?.(m.result)
+  replies.delete(m.id)
+})
+async function tool(name, args = {}) {
+  const result = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('No answer to ' + name)), 60000)
+    replies.set(++id, value => { clearTimeout(timer); resolve(value) })
+    bridge.stdin.write(JSON.stringify({ jsonrpc:'2.0', id, method:'tools/call', params:{ name, arguments:args } }) + '\n')
+  })
+  if (result.isError) throw Error(name + ' ' + result.content[0].text)
+  if (result.content[0].type === 'image') {
+    assert.ok(result.content[0].data.length > 3000, name)
+    return result.content[0].mimeType
+  }
+  return JSON.parse(result.content[0].text)
+}
+const view = args => tool('breakwater_view', { playing:false, ...args })
+try {
+  const exe = process.env.CHROMIUM || join(homedir(), 'Library/Caches/ms-playwright/chromium_headless_shell-1228/chrome-headless-shell-mac-arm64/chrome-headless-shell')
+  browser = await chromium.launch({ ...existsSync(exe) && { executablePath:exe }, args:process.platform === 'darwin' ? ['--use-angle=metal'] : [] })
+  const page = await browser.newPage({ viewport:{ width:1280, height:800 } })
+  const errors = []
+  page.on('pageerror', e => { errors.push(e.message); console.error(e) })
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0,240)) })
+  const ready = async subject => page.waitForFunction(s => document.documentElement.dataset.ready === s, subject)
+  const click = selector => page.locator(selector).first().click()
+  const button = name => page.getByRole('button', { name, exact:true }).first().click()
+  const game = fn => page.frameLocator('#game').locator('body').evaluate(fn)
+  await page.addInitScript(() => {
+    if (window.parent === window) {
+      const pad = { id:'DualSense Wireless Controller', index:0, connected:true, mapping:'standard',
+        axes:[0,0,0,0], buttons:Array.from({ length:18 }, () => ({ value:0, pressed:false })) }
+      navigator.getGamepads = () => [pad]
+      window.pad = pad
+    }
+  })
+  await page.goto(studio.url + '/design')
+  await page.waitForFunction(() => document.querySelector('#classes button'))
+  await page.click('a:text-is("Breakwater")')
+  await ready('weapon')
+  await click('[data-name="aim"]')
+  await page.keyboard.press('Space')
+  assert.equal(await page.locator('#play').getAttribute('aria-label'), 'Play')
+  const settings = await tool('list_settings')
+  assert.equal(settings.guns.length, 19)
+  assert.equal(settings.enemies.length, 8)
+  assert.equal((await view({ clip:'fire', time:.45 })).metrics.Shots, 3)
+  const fitted = await tool('change_settings', { patch:{ mods:3, grip:'held', clip:'reload', time:.66 } })
+  assert.equal(fitted.mods, 3)
+  assert.equal((await tool('undo')).mods, 0)
+  assert.equal(await tool('screenshot', { width:640 }), 'image/png')
+  assert.equal(await tool('contact_sheet', { clip:'reload', frames:4 }), 'image/png')
+  assert.equal((await tool('measure_clip', { clip:'reload' })).samples.length, 13)
+  console.log('Reviewed weapons and captured reload frames')
+  await view({ subject:'zombie', clip:'idle', enemy:0, time:.5 })
+  const picked = await tool('inspect', { x:.5, y:.5 })
+  assert.match(picked.source, /^breakwater\//)
+  await click('#annotate')
+  await page.fill('#comment', 'Check the selected part at half a second')
+  await click('#save')
+  await page.waitForFunction(() => document.querySelector('#count').textContent === '1')
+  const [note] = await tool('breakwater_feedback')
+  assert.equal(note.part.part, picked.part)
+  assert.equal(note.view.time, .5)
+  assert.equal(await tool('breakwater_feedback', { id:note.id }), 'image/jpeg')
+  await page.setViewportSize({ width:940, height:840 })
+  await page.goto(note.url)
+  await ready('zombie')
+  const frameAspect = await page.locator('#bounds').evaluate(e => e.clientWidth / e.clientHeight)
+  assert.ok(Math.abs(frameAspect - note.pin.aspect) < .005)
+  assert.equal((await tool('inspect')).part, picked.part)
+  await page.setViewportSize({ width:1280, height:800 })
+  await click('#comments')
+  await view({ clip:'attack', time:.19 })
+  await button('Compare')
+  await page.waitForFunction(() => ['original', 'current'].every(id => {
+    const image = document.getElementById(id)
+    return image.naturalWidth === 1100 && image.getBoundingClientRect().width > 300
+  }))
+  await click('#dismiss')
+  assert.equal((await tool('inspect')).part, picked.part)
+  await button('Resolve')
+  await page.waitForFunction(() => document.querySelector('#count').textContent === '0')
+  assert.equal((await tool('breakwater_feedback'))[0].resolved, true)
+  await click('#close')
+  console.log('Reopened, compared and resolved a marked note after a reload at a different aspect ratio')
+  await view({ subject:'map', location:'yard' })
+  assert.match((await tool('inspect', { x:.5, y:.5 })).source, /^breakwater\//)
+  await view({ location:'island', power:true, night:true })
+  assert.equal(await tool('screenshot', { width:640 }), 'image/png')
+  await view({ subject:'play', gun:20, round:7, mods:3 })
+  const tick = await game(() => bw.state.input.seq)
+  await click('#next')
+  await page.waitForTimeout(160)
+  assert.equal(await game(() => bw.state.input.seq), tick + 1)
+  await click('#play')
+  await page.evaluate(() => { pad.axes[1] = -1 })
+  await page.waitForFunction(() => {
+    const game = document.querySelector('#game').contentWindow.bw
+    return game.controls.onPad && Math.hypot(game.state.me.vx, game.state.me.vz) > .5
+  })
+  await page.evaluate(() => { pad.axes[1] = 0 })
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.querySelector('#play').ariaLabel === 'Play')
+  assert.equal(await game(() => localStorage), null)
+  await click('#play')
+  await page.keyboard.down('a')
+  await page.waitForFunction(() => {
+    const game = document.querySelector('#game').contentWindow.bw
+    return !game.controls.onPad && game.state.input.move_x < -.5
+  })
+  await page.keyboard.up('a')
+  await click('#play')
+  assert.equal(await page.locator('#play').getAttribute('aria-label'), 'Play')
+  assert.equal(await game(() => navigator.getGamepads().length), 0)
+  await click('#comments')
+  await page.fill('#comment', 'Check the live enemy draw list')
+  await click('#save')
+  await page.waitForFunction(() => document.querySelector('#count').textContent === '1')
+  const [live] = await tool('breakwater_feedback')
+  assert.equal(live.playtest.tick, await game(() => bw.state.input.seq))
+  assert.equal(live.playtest.foes.length, await game(() => bw.state.foes.filter(f => f.on).length))
+  assert.equal(new URL(live.url).searchParams.has('time'), false)
+  await click('[data-name="weapon"]')
+  await ready('weapon')
+  assert.equal(await game(() => navigator.getGamepads().length), 0)
+  console.log('Checked the island, single-step play, keyboard and pad controls, and a playtest note')
+  await page.click('a:text-is("Ashen Vigil")')
+  await page.waitForFunction(() => document.querySelector('#classes button'))
+  assert.deepEqual(readFileSync(docPath), readFileSync(source))
+  assert.deepEqual(errors, [])
+  console.log('Returned to Ashen Vigil with its document unchanged')
+} finally {
+  bridge.kill()
+  await browser?.close()
+  await studio.close()
+  rmSync(dir, { recursive:true })
+}

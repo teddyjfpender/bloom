@@ -102,7 +102,7 @@ The build stages the public files in `dist/site`. Use the included Caddyfile for
 
 The **Dark future** card in the menu opens [Ashen Vigil](design/README.md) at `/vigil`: four armoured classes, its own melee and gun rules, and seven stages that end with a boss. It needs a mouse and keyboard or a controller, and is not part of the offline file.
 
-To review and tune characters, animation, effects and maps live with an agent, use the [design studio](design/README.md): `npm run design`.
+Run `npm run design` to review Ashen Vigil and [Breakwater](design/README.md#breakwater) in the [design studio](design/README.md). Click a detail in Breakwater to save a frame and feedback for an agent.
 
 Read the [renderer and performance notes](afterglow/README.md) for the Bloodshot source pin, rebuild instructions, design references, browser tests and benchmark limits.
 

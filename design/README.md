@@ -1,6 +1,37 @@
 # Bloom design studio
 
-Review characters, animation, lighting, effects and maps in the browser while an agent edits them live over MCP. It opens the shipped game's 16 characters and four maps, and hosts a new theme, **Ashen Vigil**: heavy armoured guardians of a gothic necropolis under an eclipsed sun. The theme's characters, heraldry and world are original to Bloom.
+Use the local studio to review **Ashen Vigil** or **Breakwater** in a browser with an agent connected over MCP. The game switcher is in the header. Vigil opens by default.
+
+```sh
+npm ci
+npm run design     # http://127.0.0.1:47936/design/
+npm run test:design
+```
+
+## Breakwater
+
+Open [Breakwater in the studio](http://127.0.0.1:47936/design/?game=breakwater) or select **Breakwater** in the header. The studio uses the game's Blood modules, baked models and materials. The URL keeps the current setup. Changes here stay in the preview.
+
+- **Weapons** has 19 weapons, including six machines. Switch between Model, Held and First person to check the grip and sight picture. Try [the Picket reloading](http://127.0.0.1:47936/design/?game=breakwater&subject=weapon&gun=20&grip=held&clip=reload&time=0.6&playing=false), then change its fittings or refit. Reload is disabled for weapons without reserve ammunition.
+- **Zombies** has eight enemies with variant seeds, skeletons and wireframes. Try [the Hand falling](http://127.0.0.1:47936/design/?game=breakwater&subject=zombie&enemy=0&clip=fall&time=0.57&playing=false). The studio can preview revival on every body. Only Hands revive in a game.
+- **Island** visits ten locations and an overhead view of Outpost 44. Check the signs and architecture at dusk or night with the power and doors set independently.
+- **Playtest** starts a silent, isolated game with the selected round, seed and equipment. Setup changes restart the round. Press Play for keyboard or controller input, click the scene for mouse look and press Esc to return to the editor. Saved player profiles and progress are kept separate.
+
+Drag to orbit, scroll to zoom, press **F** to reset the camera and use **Space** to pause. Scrub a model's timeline or step by 1/60 s with **,** and **.**. Island and Playtest step forward only. Use the camera button for a PNG or the grid for a sheet of animation frames.
+
+### Give feedback
+
+1. Click a detail to freeze the view and identify its part and source where available. Choose **Add feedback**, or press **N** for a whole-frame note.
+2. Choose **Save note** to keep the image, pin, time, camera, setup and measurements in this browser's IndexedDB. Notes are local to the studio address and browser profile. **Copy note** copies text and a view link. **Export** downloads JSON including the images.
+3. Use **Reopen** to inspect the same setup on the latest build. Choose **Compare** to put the original capture and a new render side by side. Click the thumbnail to see the saved image. Playtest links restore the starting setup only. The playtest image captures the 3D scene without the HUD. Its note includes the tick, player and enemy positions and which enemy rows were submitted for drawing. Walls may still hide a submitted body.
+
+Leave the studio tab open and focused for the agent. Ask it to read the feedback and inspect the marked frame. The agent can edit the indicated sources and rebuild Blood. For geometry or lighting changes, follow the [Breakwater rebuild instructions](../breakwater/README.md) to refresh the baked assets.
+
+Run `node tools/breakwater-design.mjs` for a full browser check with a disposable Vigil document. It needs Playwright and Chromium. Set `PLAYWRIGHT` to the module path and `CHROMIUM` to the executable if necessary.
+
+## Ashen Vigil
+
+Vigil is a gothic necropolis under an eclipsed sun. The studio also opens the main game's 16 characters and four maps.
 
 | Class | Role | Strike | Gun |
 |---|---|---|---|
@@ -9,15 +40,9 @@ Review characters, animation, lighting, effects and maps in the browser while an
 | **Vesper** | Fast and fragile; broken halo and buttresses | Long glaive thrust | Twin-barrel long gun |
 | **Stoker** | Heavy brawler; boiler back and anvil shoulders | Powered fist | Rotary slug cannon |
 
-```sh
-npm ci
-npm run design     # http://127.0.0.1:47936/design/
-npm run test:design
-```
-
 Pick a class, a subject and a clip. **Roster** stands the classes side by side; **cast** and **map** show the shipped game. **Foes** lines up the enemies, or shows one of them in any attack or death. Drag to orbit, scroll to zoom and click a part to see its source and settings.
 
-## Play
+### Play
 
 | | Mouse and keyboard | PlayStation pad |
 |---|---|---|
@@ -65,11 +90,13 @@ The repository's `.mcp.json` registers the server for Claude Code. Elsewhere, ru
 | `status` | What the user is viewing, browser errors and recent changes |
 | `inspect` | Part, joint, position, settings and source at a point, or at the user's last click |
 | `select_class` | Put a class on screen; settings can also be read or changed for a class that is not |
-| `list_settings`, `change_settings`, `undo` | Validated live edits, saved to `vigil.json` |
+| `breakwater_view` | Set subject, equipment, lighting, pose, playback or camera on the active Breakwater tab |
+| `breakwater_feedback` | List notes with their view links or supply an ID for a marked image and note details |
+| `list_settings`, `change_settings`, `undo` | Edit the Breakwater preview or change Vigil settings in `vigil.json` |
 | `view`, `screenshot`, `contact_sheet` | Set the view, capture it, or capture a whole clip as labelled frames |
-| `measure_clip`, `measure_model` | Events, foot slide, blade speed and reach, joint steps, armour overlapping armour, sizes and triangles |
+| `measure_clip`, `measure_model` | Sample Breakwater clip metrics and view details, or check Vigil movement, armour overlap and geometry |
 | `drive` | Play the current class for a set time and report the outcome |
-| `rebuild_blood` | Compile edited `.blood` files, poses and forge; returns compiler errors |
+| `rebuild_blood` | Compile the focused game's Blood sources and report compiler errors |
 
 `rebuild_blood` needs the Blood compiler on `PATH`. If yours lives elsewhere, export `BLOOD`, `BLOOD_CC`, `BLOOD_WASM_LD` or `BLOODSHOT_ROOT` in `.toolchain/env.sh`, which git ignores and the tool loads.
 

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Breakwater · Bloom design studio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/design/breakwater/studio.css">
+  <script type="importmap">{"imports":{"three":"/three/three.module.js","three/addons/":"/three/"}}</script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" width="29" height="29" aria-hidden="true">
+      <g fill="currentColor"><path id="petal" d="M16 16Q3 4 14 1Q21 0 16 16"/>
+        <use href="#petal" transform="rotate(60 16 16)"/><use href="#petal" transform="rotate(120 16 16)"/>
+        <use href="#petal" transform="rotate(180 16 16)"/><use href="#petal" transform="rotate(240 16 16)"/><use href="#petal" transform="rotate(300 16 16)"/>
+      </g>
+    </svg>Bloom <span>Design</span>
+  </div>
+  <nav class="games" aria-label="Game"><a href="/design/">Ashen Vigil</a><a href="/design/?game=breakwater" aria-current="page">Breakwater</a></nav>
+  <nav id="subjects" aria-label="Subject"></nav>
+  <div class="actions">
+    <span id="link" role="status">Connecting</span>
+    <button id="copy" data-icon="link" title="Copy a link to this view" aria-label="Copy view link"></button>
+    <button id="comments" aria-pressed="false" data-icon="message">Feedback <span id="count">0</span></button>
+  </div>
+</header>
+<main>
+  <section id="stage" aria-label="Review viewport">
+    <div id="bounds">
+      <canvas id="view" aria-label="Interactive model" tabindex="0"></canvas>
+      <iframe id="game" title="Breakwater preview" hidden allow="fullscreen"></iframe>
+      <div id="surface" tabindex="0" role="application" aria-label="Drag to orbit, scroll to zoom or click to inspect"></div>
+    </div>
+    <div class="viewport-top">
+      <div class="legend">
+        <div id="kind"></div>
+        <h1 id="item"></h1>
+      </div>
+      <div class="tools">
+        <button id="home" data-icon="frame" title="Reset camera (F)" aria-label="Reset camera"></button>
+        <button id="camera" data-icon="camera" title="Save image" aria-label="Save image"></button>
+        <button id="sheet" data-icon="sheet" title="Save animation sheet" aria-label="Save animation sheet"></button>
+        <button id="screen" data-icon="screen" title="Full screen" aria-label="Full screen"></button>
+      </div>
+    </div>
+    <div id="pin" hidden></div>
+    <div id="picked" hidden>
+      <div><strong id="part"></strong><button id="clear" data-icon="close" aria-label="Clear selection"></button></div>
+      <span id="source"></span>
+      <button id="annotate" data-icon="message">Add feedback</button>
+    </div>
+    <div class="viewport-bottom">
+      <span id="hint"></span>
+      <div id="zoom">
+        <button id="out" data-icon="minus" aria-label="Zoom out"></button>
+        <button id="zoomvalue" title="Reset zoom" aria-label="Reset zoom">100%</button>
+        <button id="in" data-icon="plus" aria-label="Zoom in"></button>
+      </div>
+    </div>
+    <div id="loading" role="status"><span id="status">Opening Breakwater…</span><button id="retry" hidden>Reload</button></div>
+    <div id="toast" role="status" hidden></div>
+  </section>
+  <section id="transport" aria-label="Playback">
+    <div id="tracks">
+      <div id="clips" role="group" aria-label="Animation"></div>
+      <span id="stepcount"></span>
+    </div>
+    <div class="timeline">
+      <button id="reset" data-icon="restart" title="Restart" aria-label="Restart"></button>
+      <button id="previous" data-icon="back" title="Previous frame (,)" aria-label="Previous frame"></button>
+      <button id="play" title="Pause (Space)" aria-label="Pause"></button>
+      <button id="next" data-icon="next" title="Next frame (.)" aria-label="Next frame"></button>
+      <input id="time" type="range" min="0" max="1" step="0.001" value="0" aria-label="Animation time">
+      <output id="clock" for="time"></output>
+      <select id="speed" aria-label="Playback speed" title="Playback speed"></select>
+    </div>
+  </section>
+</main>
+<aside>
+  <section id="inspector">
+    <div class="panel-title"><h2 data-icon="adjust">Inspector</h2><button id="undo" data-icon="undo" aria-label="Undo" title="Undo last edit" disabled>Undo</button></div>
+    <div id="controls"></div>
+    <section id="readout" class="group"><h3>Measurements</h3><dl id="metrics"></dl></section>
+  </section>
+  <section id="feedback" hidden>
+    <div class="panel-title"><h2 data-icon="message">Feedback</h2><button id="close" data-icon="close" aria-label="Close feedback"></button></div>
+    <form id="write" class="group">
+      <div id="target"></div>
+      <p id="anchor"></p>
+      <textarea id="comment" rows="4" maxlength="3000" required aria-label="Feedback" placeholder="What should change in this frame?"></textarea>
+      <div class="between"><button id="unpin" type="button" hidden>Clear pin</button><button id="save" type="submit" class="primary" data-icon="plus">Save note</button></div>
+    </form>
+    <div class="group notebook">
+      <div class="between"><h3>Saved on this device</h3><button id="export" data-icon="save">Export</button></div>
+      <div id="notes"></div>
+    </div>
+  </section>
+</aside>
+<dialog id="capture" aria-labelledby="capture-title">
+  <div class="between"><h2 id="capture-title">Saved frame</h2><button data-icon="close" aria-label="Close frame" id="dismiss"></button></div>
+  <div id="frames">
+    <figure><figcaption>Saved frame</figcaption><img id="original" alt="Saved frame with feedback marker"></figure>
+    <figure hidden><figcaption>Current build</figcaption><img id="current" alt="Same view on the current build"></figure>
+  </div>
+  <p id="caption"></p>
+</dialog>
+<script type="module" src="/design/breakwater/app.js"></script>
+</body>
+</html>

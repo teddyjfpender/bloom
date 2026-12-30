@@ -15,6 +15,11 @@ and compressed models ship with the game. [BRIEF.md](BRIEF.md) defines the
 quality bar. Its status table records an earlier build. [DESIGN.md](DESIGN.md)
 has the weapon list, map, rules and shared memory layout.
 
+To review a weapon, zombie or location, run `npm run design` and open
+[Breakwater in the design studio](http://127.0.0.1:47936/design/?game=breakwater).
+[Studio instructions](../design/README.md#breakwater) cover animation controls,
+playtesting and feedback pinned to individual frames.
+
 ## Controls
 
 Pair a controller in the operating system’s Bluetooth settings or plug it in,

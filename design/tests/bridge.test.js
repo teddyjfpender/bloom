@@ -95,14 +95,14 @@ test('other sites, rebinding hosts and paths outside the studio are refused', as
   assert.equal(await status('/api/status', {}), 200)
 })
 test('every module the page imports is served', async t => {
-  const { studio } = await setup(t), seen = new Set(), queue = ['/design/app.js'], root = new URL(studio.url).origin
+  const { studio } = await setup(t), seen = new Set(), queue = ['/design/app.js', '/design/breakwater/app.js', '/design/breakwater/weapons.js', '/design/breakwater/zombies.js'], root = new URL(studio.url).origin
   while (queue.length) {
     const path = queue.pop(); if (seen.has(path)) continue; seen.add(path)
     const res = await fetch(root + path); assert.equal(res.status, 200, path)
     if (path.startsWith('/three/')) continue
     for (const [, name] of (await res.text()).matchAll(/^(?:import|export) .*?from '([^']+)'/gm)) queue.push(name === 'three' ? '/three/three.module.js' : name.startsWith('three/addons/') ? '/three/' + name.slice(13) : new URL(name, root + path).pathname)
   }
-  assert.ok(['/three/postprocessing/Pass.js', '/design/glow.js', '/design/horde.js', '/design/impact.js', '/design/foes.js', '/design/run.js', '/design/lens.js', '/design/forge.js', '/design/cast.js', '/design/sound.js', '/design/cinders.js'].every(p => seen.has(p)))
+  assert.ok(['/three/postprocessing/Pass.js', '/design/glow.js', '/design/horde.js', '/design/impact.js', '/design/foes.js', '/design/run.js', '/design/lens.js', '/design/forge.js', '/design/cast.js', '/design/sound.js', '/design/cinders.js', '/design/breakwater/stage.js', '/breakwater/view/foundry.js'].every(p => seen.has(p)))
 })
 test('the page can load everything the game library names', async t => {
   const { studio } = await setup(t), root = new URL(studio.url).origin
@@ -113,4 +113,41 @@ test('the tools offer every enemy, move and clip the page knows, and driving can
   const { rpc } = await setup(t), tools = Object.fromEntries((await rpc('tools/list')).result.tools.map(x => [x.name, x.inputSchema.properties]))
   assert.deepEqual(tools.view.foe.enum, ['all', ...builds]); assert.deepEqual(tools.view.act.enum, [...acts, ...fates.slice(1)]); assert.deepEqual(tools.view.clip.enum, [...clips, 'reload']); assert.ok(tools.view.subject.enum.includes('foes'))
   assert.equal(tools.drive.parry.type, 'boolean'); assert.equal(tools.drive.choose.type, 'number')
+})
+test('the studio switches games and only the embedded preview suppresses player storage', async t => {
+  const { studio } = await setup(t)
+  async function page(path) {
+    const res = await fetch(studio.url + path)
+    assert.equal(res.status, 200, path)
+    return res.text()
+  }
+  for (const path of ['/design', '/design/']) assert.match(await page(path), /src="\/design\/app.js"/)
+  for (const path of ['/design?game=breakwater', '/design/?game=breakwater', '/design/breakwater', '/design/breakwater/']) {
+    const html = await page(path)
+    assert.match(html, /src="\/design\/breakwater\/app.js"/)
+    assert.match(html, /href="\/design\/">Ashen Vigil/)
+  }
+  const preview = await page('/design/breakwater/game.html')
+  assert.match(preview, /localStorage.*getGamepads.*AudioContext.*[\s\S]+src="\/breakwater\/main.js"/)
+  const game = await page('/breakwater')
+  assert.match(game, /src="\/breakwater\/main.js"/)
+  assert.doesNotMatch(game, /localStorage|getGamepads|AudioContext/)
+})
+
+test('the active Breakwater tab handles preview edits and feedback without writing Vigil', async t => {
+  const { studio, docPath, call } = await setup(t), before = readFileSync(docPath)
+  const tab = await openTab(studio.url, ({ command, args }) =>
+    command === 'feedback' && args.id ? { id:args.id, image:'AAAA', mimeType:'image/jpeg' } : { command, args })
+  t.after(tab.close)
+  const res = await fetch(studio.url + '/api/tab', { method:'POST', headers:{ 'Content-Type':'application/json' },
+    body:JSON.stringify({ id:tab.events[0].data.id, focus:true, state:{ game:'breakwater' } }) })
+  assert.equal(res.status, 200)
+  const answer = async (name, args) => JSON.parse((await call(name, args)).content[0].text)
+  assert.equal((await answer('list_settings')).command, 'settings')
+  const patch = { gun:20, mods:3, time:.7, playing:false }
+  assert.deepEqual(await answer('change_settings', { patch }), { command:'breakwater_view', args:patch })
+  assert.equal((await answer('undo')).command, 'undo')
+  assert.equal((await answer('breakwater_feedback')).command, 'feedback')
+  assert.deepEqual((await call('breakwater_feedback', { id:'a' })).content[0], { type:'image', data:'AAAA', mimeType:'image/jpeg' })
+  assert.deepEqual(readFileSync(docPath), before)
 })
