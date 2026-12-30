@@ -100,7 +100,7 @@ export function createLookout(map) {
   // him, far metres back, and x, y, z what it turns about.
   const seat = { ex: 0, ey: 0, ez: 0, px: 0, py: 0, pz: 0, s: 0, c: 0, se: 0, ce: 0 }
   function place(q, az, el, o = seat) {
-    const a = (az + q.sw) * rad, e = clamp(el + q.up, -14, 52) * rad; o.s = Math.sin(a); o.c = Math.cos(a); o.se = Math.sin(e); o.ce = Math.cos(e)
+    const a = (az + q.sw) * rad, e = clamp(el + q.up, -14, 60) * rad; o.s = Math.sin(a); o.c = Math.cos(a); o.se = Math.sin(e); o.ce = Math.cos(e)
     o.px = q.x - o.c * q.side; o.py = q.y; o.pz = q.z - o.s * q.side; o.ex = o.px + o.s * o.ce * q.far; o.ey = Math.max(.2, o.py + o.se * q.far); o.ez = o.pz - o.c * o.ce * q.far; return o
   }
   // The share of the picture's width one block fills in front of the fighter,
@@ -142,7 +142,7 @@ export function createLookout(map) {
   // shoulder], each at several heights and distances. cost is what straying that
   // far from the player's own view counts for.
   const arc = [[0, 1], [0, 1.4], [0, 1.8], [-12, 1.8], [-25, 1.8], [-38, 1.8], [-54, 1.8], [0, .45], [0, -1], [0, -1.5], [12, -1.6], [26, -1.7], [40, -1.7], [54, -1.7]], tries = []
-  for (const up of [0, 12, 26, 40]) for (const far of [1, 1.25, 1.55, 1.9, .76, .56]) for (const [sw, side] of arc) tries.push({ sw, side, up, far, cost: sw * sw * .0004 + (side < 0 ? .4 - side * .3 : Math.abs(side - 1) * .3) + up * up * .0005 + (far > 1 ? (far - 1) * 1.3 : (1 - far) * 1.7) })
+  for (const up of [0, 12, 26, 48]) for (const far of [1, 1.25, 1.55, 1.9, .76, .56]) for (const [sw, side] of arc) tries.push({ sw, side, up, far, cost: sw * sw * .0004 + Math.abs(sw) * .008 + (side < 0 ? .4 - side * .3 : Math.abs(side - 1) * .3) + up * up * .0005 + (far > 1 ? (far - 1) * 1.3 : (1 - far) * 1.7) })
   const SHARE = 100, AHEAD = [.12, .3, .6], LIMIT = 22, SHAKEN = 24.5
   let q = null, v = null, plan = tries[0], turnAt = 0, was = null, faced = 0, tilt = 0, spin = 0, pace = [0, 0], gun = 0, wider = 0, close = 0, kill = null, chair = null
   let calmly = false, spare = 0, last = null, from_ = null; const watched = [], goal = { x: 0, y: 0, z: 0, sw: 0, up: 0, side: 0, far: 0 }, trial = { ...goal }, aimed = { ...goal }, there = { ...seat }, keys = Object.keys(goal)
@@ -178,6 +178,8 @@ export function createLookout(map) {
     const axis = Math.atan2(f.x - p.x, p.z - f.z) / rad, x = (p.x + f.x) / 2, z = (p.z + f.z) / 2; let best = null, most = -1e9
     for (const side of [1, -1]) for (const off of [98, 82, 114, 66, 130, 52]) for (const rise of [0, 30]) {
       const at = axis + side * off, o = place({ x, y: 1.6, z, sw: 0, up: 0, side: 0, far: 5.1 }, at, rise || 7, there); let bad = stuck(o) * 3 + low(o, 5.1, x, z) * 2.5; for (const b of blocks) bad += filled(b, o, 4.3) * 8 + (gap(b, o.ex, o.ez) < .3 ? 2 : 0)
+      // Whoever stands ready to strike next should be in the picture too.
+      for (const g of p.foes) if (g !== f && !g.out && g.move && !g.landed && Math.hypot(g.x - p.x, g.z - p.z) < 6) { const kind = kinds[g.kind] ?? kinds.pilgrim; bad += .8 * lost(o, p.x, p.z, { x: g.x, z: g.z, h: kind.tall * 1.6, r: kind.body }) }
       const worth = -bad - (rise ? 1.1 : 0) - Math.abs(off - 92) * .012 - Math.abs(degrees(at - az)) * .022; if (worth > most) { most = worth; best = { az: at, rise } }
     }
     return best
@@ -189,7 +191,7 @@ export function createLookout(map) {
     lay(state); const az = view.azimuth, el = view.elevation; dt = Math.max(1e-4, dt)
     // Moved by the story and not on foot: that is a cut, not a flight.
     if (!q || was && Math.hypot(p.x - was[0], p.z - was[1]) > 4) snap = true; if (snap) { q = null; plan = tries[0] }
-    wide = Math.tan(27 * rad) * aspect; high = Math.tan(27 * rad); stature = height; girth = .57 * bulk * height / 2.5 + .22
+    wide = Math.tan(27 * rad) * aspect; high = Math.tan(27 * rad); stature = height * 1.06; girth = .57 * bulk * height / 2.5 + .22
     const ease = rate => snap ? 1 : 1 - Math.exp(-dt * rate), near = f => Math.hypot(f.x - p.x, f.z - p.z)
     const killing = kills.includes(clip) && !p.over, prey = killing && p.foes.find(f => f.act === 'gripped' && !f.out) || null, alive = p.foes.reduce((n, f) => n + !f.out, 0), boss = p.boss && !p.boss.out ? p.boss : null
     gun += ((clip === 'fire' ? 1 : 0) - gun) * ease(clip === 'fire' ? 5 : 2.2); close += ((killing ? 1 : 0) - close) * ease(killing ? 12 : 3.2); wider += ((boss ? 1 : alive > 9 ? .4 : 0) - wider) * ease(1.6)
@@ -226,7 +228,7 @@ export function createLookout(map) {
       // A player who turns quickly is turning to face somebody, and will stop there.
       const to = watched.reduce((a, f) => { if (f.weight < 2) return a; const d = degrees(180 - Math.atan2(p.x - f.x, p.z - f.z) / rad - az - (q?.sw ?? 0)); return d * spin > 0 && Math.abs(d) < 150 && f.weight - Math.abs(d) * .02 > a.w ? { d, w: f.weight - Math.abs(d) * .02 } : a }, { d: 0, w: -9 }).d, turn = t => to ? Math.sign(spin) * Math.min(Math.abs(to), Math.abs(spin) * t) : spin * t * .3
       const ahead = AHEAD.map(t => { const d = go ? meet([p.x, 1, p.z], go, Math.min(fast, 9) * t, lens) : 0; return { x: base.x + (go ? go[0] * d : 0), z: base.z + (go ? go[2] * d : 0), az: az + turn(t), el, t } })
-      const may = c => still ? !c.sw && !c.up && c.side > 0 && c.side <= 1 && c.far <= 1 : aiming > .2 ? !c.sw && c.side > 0 && c.far <= 1 : !view.calm || Math.abs(c.sw) <= 12 && c.side > 0
+      const may = c => still ? !c.sw && !c.up && c.side > 0 && c.side <= 1 && c.far <= 1 : aiming > .2 ? !c.sw && c.side > 0 && c.far <= 1 : !view.calm || Math.abs(c.sw) <= 12 && c.side > 0 && c.up <= 26
       let best = may(plan) ? judge(plan, base, ahead) - .35 : Infinity; for (let i = 0; i < (snap ? tries.length : SHARE); i++) { const c = tries[turnAt = (turnAt + 1) % tries.length]; if (c.cost >= best || !may(c)) continue; const n = judge(c, base, ahead, best); if (n < best) { best = n; plan = c } }
       wish(plan, base, goal)
     }

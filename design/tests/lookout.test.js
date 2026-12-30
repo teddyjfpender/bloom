@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { maps } from '../../afterglow/maps.js'
 import { createArena, createWays, layout, outside, toBox } from '../arena.js'
-import { createLookout } from '../lookout.js'
+import { createHeading, createLookout } from '../lookout.js'
 const map = maps.necropolis, [half, near, far] = map.hall, rad = Math.PI / 180, pillars = map.props.filter(p => p.kind === 'pillar')
 const night = (fallen, late) => { const s = createArena().state; for (const p of s.props) { if (fallen && p.kind === 'pillar') p.state = 'fallen'; if (late && p.kind === 'keystone') p.state = 'fallen'; if (late && p.kind === 'screens') p.state = 'broken' } Object.assign(s, layout(map, new Map(s.props.map(p => [p.id, p.state])))); s.turn += 1 + 2 * fallen + late; return s }
 // The fighter alone, and a view like the player's.
@@ -50,4 +50,8 @@ test('the picture always turns the way the thumb does', () => {
 })
 test('a line stops at stone and passes over low things', () => {
   const s = night(0, 0), look = createLookout(map); assert.ok(Math.abs(look.cast(s, [-4, 2.4, -13], [-1, 0, 0], 9, 0) - 3) < 1e-6); assert.equal(look.cast(s, [0, 2.4, 2.6], [1, 0, 0], 9), 9, 'a tomb is lower than that'); assert.ok(look.cast(s, [0, 1, 2.6], [1, 0, 0], 9) < 2.5); const f = night(1, 0); assert.equal(look.cast(f, [-7.05, 2.4, -6], [0, 0, 1], 5), 5, 'the pillar is down')
+})
+test('up on the stick stays up in the picture', () => {
+  const heading = createHeading(); assert.equal(heading(30, 0, 0, false, 1 / 60), 30, 'at rest'); heading(30, 0, 1, false, 1 / 60)
+  assert.equal(heading(60, 0, 1, false, 1 / 60), 31, 'a held stick bends slowly'); assert.equal(heading(60, 1, 0, false, 1 / 60), 60, 'a new push is read afresh'); assert.equal(heading(-20, 1, 0, true, 1 / 60), -20, 'taking aim is exact')
 })
