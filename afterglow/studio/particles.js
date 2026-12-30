@@ -21,18 +21,21 @@ export function createSparks(code,cover=[],walls=[]) {
     storage[j+3]=z+depth*.5
     storage[j+4]=height
   }
-  const fixed=cover.length
-  for(let i=0;i<fixed;i++){
-    const b=cover[i]
-    if(b.length!==5 || !b.every(Number.isFinite) || b[2]<=0 || b[3]<=0 || b[4]<=0)
-      throw RangeError('Expected finite [x, z, width, depth, height] spark cover')
-    box(i,...b)
+  let fixed=0
+  function place(cover) {
+    if(cover.length>maxCover) throw RangeError('Spark collider capacity exceeded')
+    for(const [i,b] of cover.entries()){
+      if(b.length!==5 || !b.every(Number.isFinite) || b[2]<=0 || b[3]<=0 || b[4]<=0)
+        throw RangeError('Expected finite [x, z, width, depth, height] spark cover')
+      box(i,...b)
+    }
+    u[solids]=fixed=cover.length
+    u.fill(0,0,4)
   }
-  u[solids]=fixed
-  u.fill(0,0,4)
+  place(cover)
   return {
     gpu:storage.subarray(gpuStart,solids),
-    reset(){ u.fill(0,0,4) },
+    reset(){ u.fill(0,0,4) },place,
     spray(hit,count,color,power) {
       storage[4]=hit.x
       storage[5]=hit.y
@@ -102,7 +105,7 @@ export function sparkBatch(scene,code,cover,walls) {
   mesh.visible=false
   scene.add(mesh)
   return {
-    spray:pool.spray,reset:pool.reset,
+    spray:pool.spray,reset:pool.reset,place:pool.place,
     update(dt) {
       const n=g.instanceCount=pool.step(dt)
       mesh.visible=n>0

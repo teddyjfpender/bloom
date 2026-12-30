@@ -9,6 +9,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startStudio } from '../server.mjs'
 import { casting, mapNames } from '../casting.js'
+import { acts, builds, fates } from '../horde.js'
+import { clips } from '../motion.js'
 import { schema, check, get, resolve } from '../schema.js'
 
 const source = fileURLToPath(new URL('../vigil.json', import.meta.url))
@@ -100,10 +102,15 @@ test('every module the page imports is served', async t => {
     if (path.startsWith('/three/')) continue
     for (const [, name] of (await res.text()).matchAll(/^(?:import|export) .*?from '([^']+)'/gm)) queue.push(name === 'three' ? '/three/three.module.js' : name.startsWith('three/addons/') ? '/three/' + name.slice(13) : new URL(name, root + path).pathname)
   }
-  assert.ok(['/three/postprocessing/UnrealBloomPass.js', '/design/cinderkin.js', '/design/lens.js', '/design/forge.js', '/design/cast.js', '/design/sound.js', '/design/cinders.js'].every(p => seen.has(p)))
+  assert.ok(['/three/postprocessing/Pass.js', '/design/glow.js', '/design/horde.js', '/design/impact.js', '/design/foes.js', '/design/run.js', '/design/lens.js', '/design/forge.js', '/design/cast.js', '/design/sound.js', '/design/cinders.js'].every(p => seen.has(p)))
 })
 test('the page can load everything the game library names', async t => {
   const { studio } = await setup(t), root = new URL(studio.url).origin
   assert.equal(casting.length, 16); assert.equal(new Set(casting.map(c => c.id)).size, 16); assert.equal(mapNames.length, 4)
   for (const path of ['/design/library.js', '/design/forge-worker.js', '/design/forge/forge.wasm', '/design/casting.js', '/afterglow/actors.js', '/afterglow/arena.js', '/afterglow/daylight.js', '/afterglow/studio/assets.js', '/afterglow/studio/motion.js', '/afterglow/studio/worker.js']) assert.equal((await fetch(root + path)).status, 200, path)
+})
+test('the tools offer every enemy, move and clip the page knows, and driving can parry and choose', async t => {
+  const { rpc } = await setup(t), tools = Object.fromEntries((await rpc('tools/list')).result.tools.map(x => [x.name, x.inputSchema.properties]))
+  assert.deepEqual(tools.view.foe.enum, ['all', ...builds]); assert.deepEqual(tools.view.act.enum, [...acts, ...fates.slice(1)]); assert.deepEqual(tools.view.clip.enum, [...clips, 'reload']); assert.ok(tools.view.subject.enum.includes('foes'))
+  assert.equal(tools.drive.parry.type, 'boolean'); assert.equal(tools.drive.choose.type, 'number')
 })

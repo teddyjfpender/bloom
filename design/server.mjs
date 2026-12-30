@@ -13,7 +13,7 @@ const studioFiles = new Map([['/three/utils/BufferGeometryUtils.js', 'node_modul
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
-  '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.blood': 'text/plain; charset=utf-8' }
+  '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.blood': 'text/plain; charset=utf-8' }
 
 export async function startStudio({ port = 47936, docPath = join(root, 'design/vigil.json'), watching = true } = {}) {
   let onDisk = await readFile(docPath, 'utf8'), doc = JSON.parse(onDisk), revision = 1, saving = Promise.resolve()
@@ -115,7 +115,7 @@ export async function startStudio({ port = 47936, docPath = join(root, 'design/v
         return json(404, { error: 'Unknown endpoint' })
       }
       const lens = /^\/three\/(postprocessing|shaders)\/(\w+)\.js$/.exec(path)
-      let file = lens ? `node_modules/three/examples/jsm/${lens[1]}/${lens[2]}.js` : studioFiles.get(path) ?? files.get(path === '/' || path === '/afterglow/' ? '/afterglow/index.html' : path)
+      let file = lens ? `node_modules/three/examples/jsm/${lens[1]}/${lens[2]}.js` : studioFiles.get(path) ?? files.get(path === '/' || path === '/afterglow/' ? '/afterglow/index.html' : path === '/vigil' || path === '/vigil/' ? '/design/game.html' : path)
       if (!file && (path === '/design' || path.startsWith('/design/'))) {
         const local = normalize(path === '/design' || path === '/design/' ? 'design/index.html' : path.slice(1))
         if (local.startsWith('design' + sep) && /\.(html|css|js|json|wasm)$/.test(local)) file = local

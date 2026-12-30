@@ -1,0 +1,268 @@
+/// Impact frames and broken paving. On a great blow the picture turns to ink
+/// for a few frames. Blood decides the beat, the punch and every stroke, with
+/// Bloodshot's easing and seeded random numbers; the lens only draws them.
+/// It also breaks the ground: a jagged web of cracks and the slabs it heaves up.
+///
+/// The limits here are for people who are sensitive to flashing light. One flash
+/// is two changes of the whole picture, in and out. Flashes start at least
+/// REST apart, so no second can hold more than three changes.
+namespace bloodshot
+
+priv const RAYS: u32 = 128
+priv const REST: f32 = 1.05
+priv const TAIL: f32 = 0.42
+priv const QUADS: u32 = 360
+priv const SLABS: u32 = 14
+
+@repr(C)
+pub struct ImpactPacket {
+    calm: f32, since: f32, age: f32, live: f32
+    x: f32, y: f32, z: f32, power: f32
+    // kind: 0 cut, 1 slam, 2 parry, 3 execute, 4 boss.
+    kind: f32, seed: f32, dt: f32, full: f32
+    hold: f32, beat: f32, fresh: f32, spare: f32
+    // What the lens needs this frame.
+    mode: f32, amount: f32, zoom: f32, lines: f32
+    radius: f32, strength: f32, flat: f32, slash: f32
+    // Per stroke: where it starts, how far it runs, its width in sectors, its raggedness.
+    ray: [f32; 512]
+    // Broken paving. In: radius and seed. Out: four corners a quad, each x, z,
+    // across the crack and out along it; then x, z, yaw, lean, size, delay a slab.
+    span: f32, quads: f32, crackseed: f32, gap: f32
+    web: [f32; 5760]
+    slab: [f32; 84]
+}
+
+@inline priv fn ink_rand(s: ImpactPacket, i: u32, lane: u64) -> f32 {
+    spark_rand01(s.seed.to_u64()*7919+i.to_u64()*131,lane)
+}
+@inline priv fn ink_ray(mut s: ImpactPacket, i: u32, near: f32, far: f32, wide: f32, jag: f32) {
+    s.ray[i*4] = near
+    s.ray[i*4+1] = far
+    s.ray[i*4+2] = wide
+    s.ray[i*4+3] = jag
+}
+
+/// Lay the strokes for one drawing. Every second frame is drawn again: thrown
+/// strokes reach further and every edge is ragged anew, but no stroke moves, for
+/// a picture that jumped about would be a second flash. Angle nought runs along the blow, so a cut can
+/// throw its strokes down the blade's path. A stroke that runs three screens is a
+/// speed line coming in from the edge; a short one is thrown out from the hit.
+priv fn ink_strokes(mut s: ImpactPacket) {
+    let p = s.power
+    let i = 0u32
+    while i < RAYS {
+        let a = std.f32.TAU*(i.to_f32()+0.5)/RAYS.to_f32()
+        // Strokes come in clumps, the way a loaded brush lands.
+        let clump = ink_rand(s,i/5+900,0)
+        let r = ink_rand(s,i,1)
+        let q = ink_rand(s,i,2)
+        let w = ink_rand(s,i,3)
+        let jag = 0.35+0.65*ink_rand(s,i,4)
+        let along = std.f32.abs(std.f32.cos(a))
+        let cross = std.f32.abs(std.f32.sin(a))
+        let near = 9.0f32
+        let far = 0.0f32
+        let wide = 0.0f32
+        if s.kind < 0.5 {
+            if along > 0.93 && r < 0.55 { near = 0.05+0.10*q; far = 0.35+(0.35+0.45*p)*clump; wide = 0.35+0.8*w } else if cross > 0.30 && clump < 0.62 && r < 0.75 {
+                near = 0.62-0.20*p*cross+0.30*q
+                far = 3.0
+                wide = 0.5+1.7*w*w
+            }
+        } else if s.kind < 1.5 {
+            if clump < 0.66 && r < 0.72 { near = 0.12+0.12*q; far = 0.40+(0.30+0.75*p)*clump*(0.5+w); wide = 0.7+1.5*w } else if r > 0.80 {
+                near = 1.15+0.5*q
+                far = 3.0
+                wide = 0.5+1.1*w
+            }
+        } else if s.kind < 2.5 {
+            let point = std.f32.pow(std.f32.abs(std.f32.cos(2.0*a+0.35)),6.0)
+            if r < 0.30+0.5*point { near = 0.04+0.10*q; far = 0.14+0.34*clump*w+0.55*point*q; wide = 0.25+0.55*w } else if clump < 0.30 {
+                near = 0.66+0.3*q
+                far = 3.0
+                wide = 0.3+0.7*w
+            }
+        } else if s.kind < 3.5 {
+            if clump < 0.42 && r < 0.85 { near = 0.07+0.10*q; far = 0.35+(0.35+0.75*p)*w*(0.4+clump); wide = 0.6+1.5*w } else if clump > 0.64 && r < 0.80 {
+                near = 0.44-0.06*p+0.36*q
+                far = 3.0
+                wide = 0.7+2.0*w*w
+            }
+        } else {
+            if r < 0.70 { near = 0.44-0.06*p+(0.10+0.24*clump)*q; far = 3.0; wide = 0.5+1.7*w*w } else if clump < 0.4 {
+                near = 0.08
+                far = 0.20+0.45*w
+                wide = 0.5+0.8*w
+            }
+        }
+        if far < 2.9 { far *= 1.0+0.10*s.beat }
+        ink_ray(mut s,i,near,far,wide,jag)
+        i += 1
+    }
+}
+
+priv fn ink_step(mut s: ImpactPacket) {
+    let dt = std.f32.max(0.0,s.dt)
+    s.since = std.f32.min(99.0,s.since+dt)
+    s.mode = 0.0
+    s.amount = 0.0
+    s.zoom = 1.0
+    s.lines = 0.0
+    s.strength = 0.0
+    if s.live < 0.5 { return }
+    // The frame of the blow is always drawn, however late it comes.
+    if s.fresh > 0.5 { s.fresh = 0.0; if s.full > 0.5 { s.since = 0.0 } } else { s.age += dt }
+    if s.age >= TAIL { s.live = 0.0; return }
+    let inked = s.age < s.hold
+    let beat = std.f32.floor(std.f32.min(s.age,s.hold)*30.0+0.01)
+    if s.beat != beat { s.beat = beat; ink_strokes(mut s) }
+    let soft = if s.calm > 0.5 { 0.40f32 } else if s.full < 0.5 { 0.70 } else { 1.0 }
+    let u = clamp01((s.age-s.hold)/(TAIL-s.hold))
+    s.mode = s.kind+1.0
+    s.amount = if inked && s.full > 0.5 { 1.0 } else { 0.0 }
+    // The strokes outlive the ink by a moment and fly out of the picture.
+    s.lines = if inked { soft } else { soft*0.75*(1.0-ease_at(.CircOut,clamp01(u*2.4))) }
+    let punch = if s.calm > 0.5 { 0.0f32 } else { (0.030+0.050*s.power)*soft }
+    s.zoom = 1.0+punch*(1.0-ease_at(.QuintOut,clamp01(s.age/(s.hold+0.16))))
+    s.radius = (1.6+3.6*s.power)*(0.10+0.90*ease_at(.CubicOut,clamp01(s.age/TAIL)))
+    s.strength = soft*(0.45+0.55*s.power)*(1.0-smoother(s.age/TAIL))
+}
+
+priv fn ink_hit(mut s: ImpactPacket) {
+    // A picture already in ink is never inked again.
+    if s.live > 0.5 && s.full > 0.5 && (s.age < s.hold || s.fresh > 0.5) { return }
+    s.full = if s.calm < 0.5 && s.since >= REST { 1.0 } else { 0.0 }
+    if s.full > 0.5 { s.since = 0.0 }
+    s.live = 1.0
+    s.fresh = 1.0
+    s.age = 0.0
+    s.beat = -1.0
+    s.power = clamp01(s.power)
+    // Two to four frames at sixty a second, longer for a greater blow.
+    let least = if s.kind > 2.5 { 0.060f32 } else { 0.040 }
+    s.hold = std.f32.min(0.065,least+0.025*s.power)
+    s.flat = if s.kind > 0.5 && s.kind < 1.5 { 0.36 } else { 1.0 }
+    s.slash = if s.kind < 0.5 { 0.55+0.45*s.power } else if s.kind > 2.5 && s.kind < 3.5 { 1.0 } else { 0.0 }
+}
+
+// ---- Broken paving.
+
+/// One crack: it sets off, kinks, thins and stops. Its quads share their corners.
+priv fn crack_run(mut s: ImpactPacket, from: V3, heading: f32, stride: f32, steps: u32, wide: f32, tip: f32, key: u64) -> V3 {
+    let at = from
+    let way = heading
+    let lx = -std.f32.sin(way)
+    let lz = std.f32.cos(way)
+    let w = wide
+    let half = from
+    let n = 0u32
+    while n < steps {
+        let u = (n+1).to_f32()/steps.to_f32()
+        // Kinks alternate, so the line is broken rather than curved.
+        let side = if (n&1) == 0 { 1.0f32 } else { -1.0 }
+        let kink = side*(0.20+0.60*spark_rand01(key,(n*3).to_u64()))
+        let next = heading+kink+0.35*(spark_rand01(key,(n*3+1).to_u64())-0.5)
+        let long = stride*(0.65+0.7*spark_rand01(key,(n*3+2).to_u64()))
+        let to = v3(at.x+std.f32.cos(next)*long,0.0,at.z+std.f32.sin(next)*long)
+        let nx = -std.f32.sin(next)
+        let nz = std.f32.cos(next)
+        let mx = nx
+        let mz = nz
+        let nw = std.f32.lerp(wide,tip,u)
+        if s.quads.to_u32() < QUADS {
+            let o = s.quads.to_u32()*16
+            s.quads += 1.0
+            let d0 = std.f32.min(1.0,hyp2(at.x,at.z)/s.span)
+            let d1 = std.f32.min(1.0,hyp2(to.x,to.z)/s.span)
+            s.web[o] = at.x+lx*w
+            s.web[o+1] = at.z+lz*w
+            s.web[o+2] = 1.0
+            s.web[o+3] = d0
+            s.web[o+4] = at.x-lx*w
+            s.web[o+5] = at.z-lz*w
+            s.web[o+6] = -1.0
+            s.web[o+7] = d0
+            s.web[o+8] = to.x+mx*nw
+            s.web[o+9] = to.z+mz*nw
+            s.web[o+10] = 1.0
+            s.web[o+11] = d1
+            s.web[o+12] = to.x-mx*nw
+            s.web[o+13] = to.z-mz*nw
+            s.web[o+14] = -1.0
+            s.web[o+15] = d1
+        }
+        // Remember the elbow: branches and links grow from there.
+        if n+1 == (steps+1)/2 { half = to }
+        lx = mx
+        lz = mz
+        w = nw
+        at = to
+        way = next
+        n += 1
+    }
+    half
+}
+
+priv fn crack_web(mut s: ImpactPacket) {
+    let i = 0u32
+    while i < 5760 { s.web[i] = 0.0; i += 1 }
+    s.quads = 0.0
+    let key = s.crackseed.to_u64()*6151+17
+    let arms = 7+(spark_rand01(key,0)*3.0).to_u32()+std.num.min<u32>(3,(s.span*0.6).to_u32())
+    let turn0 = std.f32.TAU*spark_rand01(key,1)
+    let last = v3(0.0,0.0,0.0)
+    let first = last
+    let wide = 0.10+0.022*s.span
+    i = 0
+    while i <= arms {
+        let k = i%arms
+        let own = key+(k+1).to_u64()*977
+        let a = turn0+std.f32.TAU*(k.to_f32()+0.55*(spark_rand01(own,40)-0.5))/arms.to_f32()
+        let reach = s.span*(0.62+0.42*spark_rand01(own,41))
+        let root = v3(std.f32.cos(a)*0.03*s.span,0.0,std.f32.sin(a)*0.03*s.span)
+        let elbow = last
+        if i < arms {
+            elbow = crack_run(mut s,root,a,reach/8.2,9,wide,0.012,own)
+            let _ = crack_run(mut s,elbow,a+0.75+0.4*spark_rand01(own,42),reach/11.0,4,wide*0.60,0.010,own+31)
+            let _ = crack_run(mut s,elbow,a-0.70-0.4*spark_rand01(own,43),reach/12.0,4,wide*0.60,0.010,own+67)
+        } else { elbow = first }
+        // Some neighbours break through to each other, which closes the plates.
+        if i > 0 && spark_rand01(own,44) < 0.72 {
+            let gap = elbow.sub(last)
+            let far = hyp2(gap.x,gap.z)
+            let _ = crack_run(mut s,last,std.f32.atan2(gap.z,gap.x),far/4.6,5,wide*0.55,wide*0.30,own+101)
+        }
+        if i == 0 { first = elbow }
+        last = elbow
+        i += 1
+    }
+    // Slabs lever up along the breaks, tipped away from the middle.
+    i = 0
+    while i < SLABS {
+        let own = key+(i+1).to_u64()*3571
+        let a = turn0+std.f32.TAU*(i.to_f32()+0.8*spark_rand01(own,0))/SLABS.to_f32()
+        let r = s.span*(0.20+0.52*std.f32.sqrt(spark_rand01(own,1)))
+        s.slab[i*6] = std.f32.cos(a)*r
+        s.slab[i*6+1] = std.f32.sin(a)*r
+        s.slab[i*6+2] = std.f32.atan2(std.f32.cos(a),std.f32.sin(a))+0.9*(spark_rand01(own,2)-0.5)
+        s.slab[i*6+3] = 0.25+0.55*spark_rand01(own,3)
+        s.slab[i*6+4] = (0.16+0.050*s.span)*(0.55+0.8*spark_rand01(own,4))
+        s.slab[i*6+5] = 0.05*r/s.span
+        i += 1
+    }
+}
+
+/// task: 0 one frame on, 1 a blow has landed, 2 break the paving, 3 forget everything.
+@export("impact")
+pub fn impact(mut s: ImpactPacket, task: u32) {
+    match task {
+        1 => ink_hit(mut s)
+        2 => crack_web(mut s)
+        3 => {
+            s.since = 99.0
+            s.live = 0.0
+        }
+        _ => ink_step(mut s)
+    }
+}

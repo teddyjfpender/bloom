@@ -100,7 +100,18 @@ priv fn pauldron(l: u32, p: V3, style: f32, crest: f32) -> f32 {
     let face = slab(stone,o.x,0.034,0.016)
     match l {
         0 => {
-            let d = groove(groove(skin(dome,mask,0.026),p.x-0.055,0.0045,0.008),hem+0.085,0.0040,0.006)
+            // Not one bowl but plates lapped like a lobster's back, each lip standing
+            // off the one below, so its edges catch whatever light there is.
+            let tier = std.f32.clamp(-hem/0.088,0.0,2.98)
+            let lap = tier-std.f32.floor(tier)
+            let proud = 0.013*(1.0-lap)*(1.0-lap)-0.004
+            let d = groove(skin(dome-proud,mask,0.026),p.x-0.055,0.0060,0.011)
+            for i in 1..3u32 { d = groove(d,hem+0.088*i.to_f32()+0.002,0.0050,0.011) }
+            // And it has been hit: three old cuts, deep in the middle and gone at the ends.
+            let hurt = v3(p.x-0.06,p.y-0.16,p.z+0.13)
+            d = groove(d,hurt.z*0.80+hurt.x*0.62-0.030,0.0045,0.016*clamp01(1.0-hyp(hurt.x,hurt.y)*7.0))
+            d = groove(d,hurt.z*0.70+hurt.x*0.72+0.012,0.0035,0.012*clamp01(1.0-hyp(hurt.x+0.03,hurt.y)*8.0))
+            d = groove(d,p.z*0.66-p.x*0.75-0.075,0.0045,0.014*clamp01(1.0-hyp(p.x-0.10,p.z-0.22)*8.0))
             d = join(d,skin(low,both(low_hem,-p.x-0.10,0.02),0.018))
             if style < 0.5 {
                 // Tower: a battlement stands along the crown.
@@ -144,7 +155,7 @@ priv fn pauldron(l: u32, p: V3, style: f32, crest: f32) -> f32 {
         4 => {
             if crest < 0.0 { return NONE }
             if style > 0.5 && style < 1.5 { return slab(mark(crest,o.z*0.86,o.y*0.86-0.01)*1.15-0.002,o.x-0.030,0.013,0.004) }
-            let relief = both(ab(dome)-0.038,mark(crest,p.z*0.88,(p.y-0.015)*0.88)*1.1-0.002,0.004)
+            let relief = both(ab(dome)-0.048,mark(crest,p.z*0.88,(p.y-0.015)*0.88)*1.1-0.002,0.004)
             both(relief,0.10-p.x,0.004)
         }
         5 => NONE

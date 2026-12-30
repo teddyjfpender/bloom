@@ -10,7 +10,7 @@ Choose a world and hold out for five waves. Scavenge scrap to upgrade your weapo
 | **Breakwater · WWII** | **Vesper · Far future** |
 | ![Patrol floatplane over Outpost 44](art/breakwater.webp) | ![The star forge and crystal islands below a ringed planet](art/vesper.webp) |
 
-Each world changes the buildings, skyline, lighting, character gear, enemies, weapons, defenses and map. Switch worlds in the lobby or while paused. The first visit builds the lighting and equipment. Later visits reuse them. The layout, hit volumes and combat rules stay the same, and your wave, score and builds survive the switch.
+Each world changes the buildings, skyline, lighting, character gear, enemies, weapons, defenses and map. Each has its own map, set in [afterglow/maps.js](afterglow/maps.js). Switch worlds in the lobby; switching while paused ends the run after a warning. The first visit builds the lighting and equipment. Later visits reuse them. Hit volumes and combat rules stay the same.
 
 ## Play
 
@@ -84,7 +84,7 @@ Climb a supply stack to get a clear line of fire. Infected can lob spores at you
 
 Bloodshot traces each world during loading to capture bounced light and reflections. Its camera springs, two-bone solves, particle dynamics and mesh processing run inside the browser through Blood’s WebAssembly output. High adds directional sky lighting, contact shading, reflected scenery on wet tiles, light shafts and two-frame antialiasing. Both presets have a depth-tested shutter driven by camera and joint motion. Fast keeps the physically generated sky, bounced light and moving shadows at a lower render resolution. Auto adapts to frame times.
 
-Afterglow is an original solo survival game with four settings on one combat layout. It uses no classic game data. The [classic player](http://127.0.0.1:47935/classic) and the original embed route `/play` still require your own shareware WAD.
+Afterglow is an original solo survival game with four settings, each on its own map. It uses no classic game data. The [classic player](http://127.0.0.1:47935/classic) and the original embed route `/play` still require your own shareware WAD.
 
 [View the sentry in Squall](art/sentry.webp) · [Compare the previous lighting](https://github.com/teddyjfpender/bloom/blob/38b68c76f50364f31f134465c7126ad56fabc629/art/afterglow.webp)
 
@@ -99,6 +99,8 @@ npm run build
 ```
 
 The build stages the public files in `dist/site`. Use the included Caddyfile for the root, classic and embed routes. The local development server serves the same game modules directly from source. The existing deployment script targets the upstream author's domain and requires the classic WAD. It is unnecessary for local play.
+
+The **Dark future** card in the menu opens [Ashen Vigil](design/README.md) at `/vigil`: four armoured classes, its own melee and gun rules, and seven stages that end with a boss. It needs a mouse and keyboard or a controller, and is not part of the offline file.
 
 To review and tune characters, animation, effects and maps live with an agent, use the [design studio](design/README.md): `npm run design`.
 

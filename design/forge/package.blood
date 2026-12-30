@@ -1,4 +1,4 @@
 Package {
     name: "bloodshot"
-    ffi: .Some { value: Ffi { symbols: ["sculpt", "feel"] } }
+    ffi: .Some { value: Ffi { symbols: ["sculpt", "feel", "grain"] } }
 }

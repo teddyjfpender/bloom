@@ -24,6 +24,22 @@ test('the loopback server exposes both games and the exact Afterglow module list
     if(path.endsWith('.js')) assert.match(response.headers.get('content-type'),/javascript/)
     await response.arrayBuffer()
   }
+  // Follow every import from the Vigil's page, so a new module cannot be left off the list.
+  assert.match(await (await get('/vigil')).text(),/src="\/design\/game\.js"/)
+  const seen=new Set(),queue=['/design/game.js','/design/forge-worker.js','/design/vigil.json','/design/hud.css','/design/game.css']
+  while(queue.length) {
+    const path=queue.pop()
+    if(seen.has(path)) continue
+    seen.add(path)
+    const response=await get(path)
+    assert.equal(response.status,200,path)
+    if(!path.endsWith('.js')) continue
+    for(const [,to] of (await response.text()).matchAll(/^(?:import|export)\b[^;]*?from\s*['"]([^'"]+)['"]|new URL\('([^']+)'/gm).map(m=>[0,m[1]??m[2]])) {
+      if(to==='three') continue
+      queue.push(to.startsWith('three/addons/')?to.replace('three/addons','/three'):new URL(to,'http://x'+path).pathname)
+    }
+  }
+  assert.ok(seen.size>30)
   for (const path of ['/node_modules/three/package.json','/package.json','/afterglow/sim/sim.test.js']) {
     assert.equal((await get(path)).status,404)
   }

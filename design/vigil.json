@@ -48,7 +48,8 @@
         "bob": 0.055,
         "sway": 0.05,
         "stomp": 0.6,
-        "turn": 7
+        "turn": 7,
+        "run": 5.4
       },
       "kit": {
         "helm": "halo",
@@ -58,10 +59,11 @@
         "gun": "rotary"
       },
       "combat": {
-        "health": 100,
+        "health": 115,
         "cut": 3,
         "slug": 1,
-        "splash": 0
+        "splash": 0,
+        "tempo": 1.7
       }
     },
     "sexton": {
@@ -111,7 +113,8 @@
         "bob": 0.075,
         "sway": 0.07,
         "stomp": 0.95,
-        "turn": 4.5
+        "turn": 4.5,
+        "run": 4.7
       },
       "kit": {
         "helm": "casket",
@@ -124,7 +127,8 @@
         "health": 160,
         "cut": 6,
         "slug": 4,
-        "splash": 2.2
+        "splash": 2.2,
+        "tempo": 1.7
       }
     },
     "vesper": {
@@ -174,7 +178,8 @@
         "bob": 0.04,
         "sway": 0.035,
         "stomp": 0.25,
-        "turn": 12
+        "turn": 12,
+        "run": 6.6
       },
       "kit": {
         "helm": "halo",
@@ -187,7 +192,8 @@
         "health": 75,
         "cut": 3,
         "slug": 2,
-        "splash": 0
+        "splash": 0,
+        "tempo": 1.5
       }
     },
     "stoker": {
@@ -237,7 +243,8 @@
         "bob": 0.055,
         "sway": 0.05,
         "stomp": 0.8,
-        "turn": 6
+        "turn": 6,
+        "run": 5.6
       },
       "kit": {
         "helm": "grille",
@@ -247,10 +254,11 @@
         "gun": "rotary"
       },
       "combat": {
-        "health": 130,
+        "health": 122,
         "cut": 5,
         "slug": 1,
-        "splash": 0
+        "splash": 0,
+        "tempo": 1.65
       }
     }
   },

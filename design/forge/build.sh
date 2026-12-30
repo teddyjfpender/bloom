@@ -24,6 +24,17 @@ take() { git -C "$repo" show "$pin:src/$1.blood" > "$out/source"; sed -n "$2" "$
     /^priv struct SdfBrickRange/ { skip=1 } /^\/\/\/ Recomputes smooth/ { skip=0 } /^\/\/ Tests/ { exit }
     { if (held != "" && !skip) print held; held=""; if (!skip && NR > 12) print }'
 } > "$out/solid.blood"
+# Bloodshot's mineral kernels: cracks, pores and seamless noise for the sheets
+# of fine grain (grain.blood). Only what they need, never the film tiles.
+{
+  echo 'namespace bloodshot'
+  take core/time_envelopes '19,23p'
+  take core/noise/cellular '30,32p'
+  take core/math/scalar '42p'
+  take shading/texture/tex2d '231,237p'
+  take shading/texture/tex2d_gen '14,18p'
+  take shading/texture/tex2d_mineral '17,31p;179,223p;240,514p'
+} | sed 's/ui\.clamp01/clamp01/g' > "$out/mineral.blood"
 rm "$out/source"
 (cd "$out" && "${BLOOD:-blood}" build bloodshot.sculpt --db "$out/cache" --target wasm32-unknown-unknown --emit cdylib --opt 3 -o forge.wasm)
 mv "$out/forge.wasm" design/forge/forge.wasm

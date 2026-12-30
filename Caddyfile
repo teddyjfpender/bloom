@@ -14,6 +14,8 @@
 	rewrite /afterglow /afterglow/index.html
 	rewrite /classic /index.html
 	rewrite /play /index.html
+	rewrite /vigil /design/game.html
+	rewrite /vigil/ /design/game.html
 	file_server {
 		precompressed br gzip
 	}

@@ -3,7 +3,7 @@
 // settings that inspect reports.
 import * as T from 'three'
 import { forms, layers } from './forge.js'
-import { surface } from './surface.js'
+import { jog, surface } from './surface.js'
 const V = T.Vector3, PI = Math.PI
 export const joints = ['pelvis', 'spine', 'head', 'upperL', 'lowerL', 'handL', 'upperR', 'lowerR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR', 'gun', 'blade', 'barrels']
 const HIP = { x: .19, y: -.02 }, SHOULDER = { x: .47, y: .60 }, THIGH = .475, SHIN = .475, UPPER = .43, LOWER = .44
@@ -51,6 +51,17 @@ function banner(w, h, seed) {
   g.setAttribute('wear', new T.BufferAttribute(wear, 2)); g.computeVertexNormals(); return g
 }
 
+// A white-hot blade drawn back past the lens would fill the picture with light
+// for a few frames, which is a flash. So whatever comes that near stops glowing,
+// and then thins away.
+function coolNear(m) {
+  const first = m.onBeforeCompile, key = m.customProgramCacheKey()
+  m.onBeforeCompile = (s, r) => { first.call(m, s, r); s.uniforms.jog = jog; s.fragmentShader = 'uniform vec2 jog;\n' + s.fragmentShader
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance*=.04+.96*smoothstep(1.1,2.8,vViewPosition.z);')
+    .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n{ float gone=smoothstep(1.7,1.,vViewPosition.z); if(gone>0.){ vec2 c=floor(mod(gl_FragCoord.xy+jog,4.)),d=floor(c*.5),e=mod(c,2.); if((4.*mod(2.*e.x+3.*e.y,4.)+mod(2.*d.x+3.*d.y,4.)+.5)/16.<gone) discard; } }') }
+  m.customProgramCacheKey = () => 'near ' + m.type + key
+}
+
 export function createWarden(doc, foundry, level = 1) {
   const { body, blade, gun: cannon, palette, finish } = doc, root = new T.Group(), j = {}, k = body.bulk, { list, wide } = outfit(doc), w = finish.wear
   root.name = doc.class; root.userData.class = doc.class
@@ -62,6 +73,7 @@ export function createWarden(doc, foundry, level = 1) {
     glass: new T.MeshPhysicalMaterial({ color: 0x07080a, roughness: .10, metalness: .25, clearcoat: 1, clearcoatRoughness: .04, emissive: palette.ember, emissiveIntensity: .035 }),
     steel: surface('steel', { color: '#8f9094', roughness: .36, metalness: 1, wear: w, dust: .3 }), ember: new T.MeshStandardMaterial({ color: 0x120906, roughness: .5, ...glow(finish.emberGlow) }), edge: new T.MeshStandardMaterial({ color: 0x1a0e08, roughness: .35, metalness: .4, ...glow(finish.emberGlow * .6) })
   }
+  for (const it of Object.values(m)) coolNear(it)
   const joint = (name, parent, x = 0, y = 0, z = 0) => { const g = new T.Group(); g.name = name; g.position.set(x, y, z); parent.add(g); return j[name] = g }
   joint('pelvis', root); joint('spine', j.pelvis, 0, .12, 0); joint('head', j.spine, 0, .725 - .045 * body.hunch, -.07 - .17 * body.hunch).scale.setScalar(body.helm)
   const bell = joint('bell', j.spine, 0, .40, .34 * k); bell.scale.setScalar(body.bell)
@@ -106,8 +118,9 @@ export function createWarden(doc, foundry, level = 1) {
     lift.copy(rest).applyQuaternion(upper.quaternion).applyQuaternion(chest); const s = name === 'tower' ? -1 : 1
     lift.x = s * Math.max(s * lift.x, .12); lift.normalize(); j[name].quaternion.identity().slerp(whole.setFromUnitVectors(lift.clone().set(s * .35, -.94, 0).normalize(), lift), share)
   }
-  const start = new V(), goal = new V(), hint = new V(), toRoot = new T.Matrix4()
+  const up = new V(0, 1, 0), start = new V(), goal = new V(), hint = new V(), toRoot = new T.Matrix4()
   function pose(p) {
+    root.rotation.y = p.rootYaw ?? 0
     j.pelvis.position.set(p.px, p.py, p.pz); j.pelvis.rotation.set(p.ppitch, p.pyaw, p.proll, 'YXZ')
     j.spine.rotation.set(p.spitch, p.syaw, p.sroll, 'YXZ'); j.head.rotation.set(p.hpitch, p.hyaw - p.syaw * .6, 0, 'YXZ')
     j.pelvis.updateMatrix(); j.spine.updateMatrix(); toRoot.multiplyMatrices(j.pelvis.matrix, j.spine.matrix)
@@ -120,10 +133,10 @@ export function createWarden(doc, foundry, level = 1) {
       j['hand' + side].position.copy(wrist); tool.position.copy(wrist); j['hand' + side].quaternion.copy(tool.quaternion)
     }
     chest.setFromRotationMatrix(toRoot).invert(); shoulder('lames', j.upperR, .42); shoulder('tower', j.upperL, .42)
-    for (const [side, s, x, y, z, pitch] of [['L', -1, p.lx, p.ly, p.lz, p.lp], ['R', 1, p.rx, p.ry, p.rz, p.rp]]) {
+    for (const [side, s, x, y, z, pitch, toe] of [['L', -1, p.lx, p.ly, p.lz, p.lp, p.lyaw ?? 0], ['R', 1, p.rx, p.ry, p.rz, p.rp, p.ryaw ?? 0]]) {
       start.set(s * HIP.x, HIP.y, 0).applyMatrix4(j.pelvis.matrix)
-      const ankle = reach(j['thigh' + side], j['shin' + side], start, goal.set(x, y, z), THIGH, SHIN, hint.set(s * .22, .1, -1))
-      j['foot' + side].position.copy(ankle); j['foot' + side].rotation.set(pitch, -s * .16, 0, 'YXZ')
+      const ankle = reach(j['thigh' + side], j['shin' + side], start, goal.set(x, y, z), THIGH, SHIN, hint.set(s * .22, .1, -1).applyAxisAngle(up, toe * .5))
+      j['foot' + side].position.copy(ankle); j['foot' + side].rotation.set(pitch, toe - s * .16, 0, 'YXZ')
     }
     const heat = finish.emberGlow * (.55 + .9 * p.heat)
     m.ember.emissiveIntensity = heat; m.edge.emissiveIntensity = heat * (.35 + p.heat); heart.intensity = .45 * heat * p.heat

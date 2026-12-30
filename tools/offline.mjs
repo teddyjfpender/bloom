@@ -5,8 +5,9 @@ import { readFileSync,writeFileSync,mkdirSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { files } from '../site.js'
+import { files as all, vigil } from '../site.js'
 
+const files=new Map([...all].filter(([path])=>!vigil.has(path)))
 const root=new URL('../',import.meta.url)
 const source=key=>readFileSync(new URL(files.get(key),root),'utf8')
 const modules={}

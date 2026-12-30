@@ -6,6 +6,24 @@ const [A,B,X,Y,LB,RB,LT,RT,VIEW,MENU,L3,R3,UP,DOWN,LEFT,RIGHT] =
   Array.from({length:16},(_,i)=>1<<i)
 const buildButtons = LEFT|RIGHT
 
+// Some browsers hand over a PlayStation pad unsorted. Read it in the standard
+// order: buttons as 0 to 1, axes as left x, left y, right x, right y. Any
+// other device without the standard mapping has no reliable layout.
+export function readPad(p) {
+  if(!p?.axes || !p.buttons) return null
+  const value=b=>typeof b==='number'?b:b?.pressed?Math.max(1,b.value||0):b?.value??0
+  const b=Array.from(p.buttons,value)
+  if(p.mapping==='standard') return p.axes.length>=4 && b.length>=16 ? {axes:p.axes.slice(0,4),buttons:b} : null
+  if(!/054c|dualsense|dualshock|wireless controller/i.test(p.id) || p.axes.length<6 || b.length<12) return null
+  // The d-pad is one axis that steps clockwise from up. At rest it is above 1.
+  const hat=p.axes[9], way=hat===undefined || hat>1.1 ? -1 : Math.round((hat+1)*3.5)
+  const on=(...list)=>list.includes(way)?1:0
+  return {
+    axes:[p.axes[0],p.axes[1],p.axes[2],p.axes[5]],
+    buttons:[b[1],b[2],b[0],b[3],...b.slice(4,12),on(7,0,1),on(3,4,5),on(5,6,7),on(1,2,3)]
+  }
+}
+
 // Remove the inner circle, then remap the remaining travel to the full
 // range. The right stick has a shallow response around the sight line.
 function stickGain(x,y,camera,deadzone) {
@@ -32,8 +50,7 @@ function standardPad() {
   const pad = { id:'',index:-1,status:'waiting',raw:0,edge:0,held:0, pressed:0, changed:false, x:0, y:0, dx:0, dy:0 }
 
   function supported(p) {
-    return p && p.connected!==false && p.mapping==='standard' &&
-      p.axes?.length>=4 && p.buttons?.length>=16
+    return p && p.connected!==false && readPad(p)
   }
 
   function devices() {
@@ -90,11 +107,12 @@ function standardPad() {
     pad.raw=pad.edge=pad.held=pad.pressed=pad.x=pad.y=pad.dx=pad.dy=0
     if (!next) return
     let mask=0
+    const now=readPad(next)
     for(let i=0;i<16;i++) {
-      const b=next.buttons[i], bit=1<<i
+      const value=now.buttons[i], bit=1<<i
       // Separate press and release levels stop noisy triggers chattering.
       const threshold=bit===LT || bit===RT ? (previous & bit ? .14 : .27) : .5
-      if (b?.pressed || b?.value>=threshold) mask |= bit
+      if (value>=threshold) mask |= bit
     }
     // On a hot plug or resume, held buttons must go neutral first. A
     // Start press can itself be what first exposes a pad to the browser.
@@ -110,7 +128,7 @@ function standardPad() {
     previous=mask
     if (sync) return
 
-    const [x,y,u,v]=next.axes
+    const [x,y,u,v]=now.axes
     const move=stickGain(x,y,false,deadzone), turn=stickGain(u,v,true,deadzone)
     if (move) { pad.x=x*move; pad.y=-y*move }
     if (turn) { pad.dx=u*turn; pad.dy=v*turn }

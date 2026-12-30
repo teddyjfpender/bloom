@@ -84,5 +84,5 @@ export function createCarriage(module) {
     e.carriage(base)
     return pose
   }
-  return {step,event,reset,pose}
+  return {step,event,impact,reset,pose}
 }

@@ -3,12 +3,12 @@ import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { html } from '../../tools/offline.mjs'
-import { files } from '../../site.js'
+import { files, vigil } from '../../site.js'
 
 test('offline export contains only public modules, both exact Wasm binaries and the worker',()=>{
   const encoded=html.match(/\}\)\('([a-zA-Z0-9+/]+=*)'\)/)[1]
   const modules=JSON.parse(gunzipSync(Buffer.from(encoded,'base64')))
-  const scripts=[...files.keys()].filter(p=>p.endsWith('.js')).map(p=>'bloom'+p)
+  const scripts=[...files.keys()].filter(p=>p.endsWith('.js') && !vigil.has(p)).map(p=>'bloom'+p)
   assert.deepEqual(Object.keys(modules),scripts)
   for(const src of Object.values(modules)){
     assert.doesNotMatch(src,/import\.meta\.url/)

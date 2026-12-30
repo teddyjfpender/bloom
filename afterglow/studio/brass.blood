@@ -1,0 +1,175 @@
+/// Spent cases, steam and sparks from the Vigil's guns. A case is a short rod
+/// that feels the floor at both ends, so it lands on one, rattles over onto the
+/// other and lies still by itself. Steam and sparks ride Bloodshot's exact drag.
+namespace bloodshot
+
+priv const PUFFS: u32 = 480
+priv const CASES: u32 = 64
+@repr(C)
+@derive(Copy)
+priv struct Puff { pos: V3, vel: V3, life: f32, full: f32, size: f32, fall: f32, smoke: f32, seed: f32 }
+// way is the rod's own direction and turn its angular velocity.
+@repr(C)
+@derive(Copy)
+priv struct Case { pos: V3, vel: V3, way: V3, turn: V3, age: f32, still: f32 }
+@repr(C)
+pub struct VigilBrass {
+    live: u32, next: u32, sequence: u32, stones: u32, fresh: u32, moving: u32
+    // Out: how hard the loudest case struck the floor. In: a case's half length and radius.
+    clink: f32, long: f32, round: f32
+    // What to throw: from where, how widely, which way, how raggedly.
+    at: V3, spread: f32, way: V3, loose: f32, life: f32, size: f32, fall: f32, smoke: f32
+    stone: [f32; 64]
+    gpu: [f32; 3840]
+    matrix: [f32; 1024]
+    puff: [Puff; 480]
+    case: [Case; 64]
+}
+
+priv fn brass_dice(mut s: VigilBrass, i: u32) -> f32 { spark_rand01(s.sequence.to_u64(),i.to_u64()) }
+priv fn brass_jitter(mut s: VigilBrass, i: u32) -> V3 { v3(brass_dice(mut s,i)-0.5,brass_dice(mut s,i+1)-0.5,brass_dice(mut s,i+2)-0.5) }
+
+// Push one end of the rod back above the floor, turning the rod as it goes.
+priv fn brass_end(mut c: Case, side: f32, long: f32, round: f32) -> f32 {
+    let r = c.way.mul(side*long)
+    let y = c.pos.y+r.y-round
+    if y >= 0.0 { return 0.0 }
+    c.pos.y -= y*0.6
+    let v = c.vel.add(c.turn.cross(r))
+    if v.y >= 0.0 { return 0.0 }
+    // Unit mass; a thin rod resists turning by a third of its half length squared.
+    let inertia = long*long/3.0+round*round*0.5
+    let n = v3(0.0,1.0,0.0)
+    let arm = r.cross(n)
+    let bounce = if v.y < -0.5 { 0.42 } else { 0.0 }
+    let j = -(1.0+bounce)*v.y/(1.0+arm.dot(arm)/inertia)
+    let slide = v3(v.x,0.0,v.z)
+    let speed = slide.length()
+    let drag = if speed > 0.0001 { slide.mul(-std.f32.min(0.38*j,speed*0.4)/speed) } else { v3(0.0,0.0,0.0) }
+    let push = n.mul(j).add(drag)
+    c.vel = c.vel.add(push)
+    c.turn = c.turn.add(r.cross(push).mul(1.0/inertia))
+    -v.y
+}
+
+priv fn brass_case(mut s: VigilBrass, i: u32, dt: f32) {
+    let c = s.case[i]
+    if c.age < 0.0 { return }
+    c.age += dt
+    let old = c.age > 9.0
+    if c.still < 0.2 {
+        s.moving += 1
+        // Short steps: a case is small and turns fast.
+        let steps = 4u32
+        let h = dt/steps.to_f32()
+        for _ in 0..steps {
+            c.vel.y -= 9.8*h
+            c.pos = c.pos.add(c.vel.mul(h))
+            c.way = c.way.add(c.turn.cross(c.way).mul(h)).unit()
+            let a = brass_end(mut c,1.0,s.long,s.round)
+            let b = brass_end(mut c,-1.0,s.long,s.round)
+            s.clink = std.f32.max(s.clink,std.f32.max(a,b))
+        }
+        for j in 0..std.num.min<u32>(s.stones,32) {
+            let dx = c.pos.x-s.stone[j*2]
+            let dz = c.pos.z-s.stone[j*2+1]
+            let d = std.f32.sqrt(dx*dx+dz*dz)
+            if d < 0.95 && d > 0.01 && c.pos.y < 1.4 {
+                let hit = spark_resolve_contact(c.pos,c.vel,v3(dx/d,0.0,dz/d),d-0.95,0.3,0.3)
+                c.pos = hit.0
+                c.vel = hit.1
+            }
+        }
+        let slow = c.vel.length()+c.turn.length()*s.long
+        c.still = if (slow < 0.35 || c.age > 2.2) && c.pos.y < s.round*2.5+std.f32.abs(c.way.y)*s.long { c.still+dt } else { 0.0 }
+        // Lying down now: nothing left to balance on.
+        if c.still >= 0.2 { c.way = v3(c.way.x,0.0,c.way.z+0.0001).unit(); c.pos.y = s.round }
+    } else if old { s.moving += 1 }
+    let k = if old { std.f32.max(0.0,1.0-2.0*(c.age-9.0)) } else { 1.0 }
+    if k <= 0.0 { c.age = -1.0 }
+    s.case[i] = c
+    // A frame with the rod along its Y, as the sculpted case stands.
+    let y = c.way
+    let x = (if std.f32.abs(y.y) < 0.9 { y.cross(v3(0.0,1.0,0.0)) } else { y.cross(v3(1.0,0.0,0.0)) }).unit()
+    let z = x.cross(y)
+    let m = [x.x*k,x.y*k,x.z*k,0.0,y.x*k,y.y*k,y.z*k,0.0,z.x*k,z.y*k,z.z*k,0.0,c.pos.x,c.pos.y,c.pos.z,1.0]
+    for j in 0..16u32 { s.matrix[i*16+j] = m[j] }
+}
+
+/// what: 0 move everything by `seconds`, 1 throw `count` puffs, 2 eject a case,
+/// 3 forget everything.
+@export("brass")
+pub fn brass(mut s: VigilBrass, what: u32, count: u32, seconds: f32) {
+    if what == 3 {
+        s.live = 0
+        s.next = 0
+        s.fresh = 0
+        for i in 0..CASES {
+            s.case[i].age = -1.0
+            for j in 0..16u32 { s.matrix[i*16+j] = 0.0 }
+        }
+        return
+    }
+    if what == 1 {
+        for _ in 0..std.num.min<u32>(count,PUFFS) {
+            let slot = if s.live < PUFFS { s.live } else { s.next }
+            if s.live < PUFFS { s.live += 1 } else { s.next = (s.next+1)%PUFFS }
+            s.sequence = (s.sequence+1)%1000000000
+            let life = s.life*(0.55+0.7*brass_dice(mut s,0))
+            s.puff[slot] = Puff {
+                pos: s.at.add(brass_jitter(mut s,1).mul(s.spread))
+                vel: s.way.mul(0.45+0.8*brass_dice(mut s,4)).add(brass_jitter(mut s,5).mul(2.0*s.loose))
+                life, full: life, size: s.size*(0.6+0.8*brass_dice(mut s,8)), fall: s.fall, smoke: s.smoke, seed: brass_dice(mut s,9)
+            }
+        }
+        return
+    }
+    if what == 2 {
+        s.sequence = (s.sequence+1)%1000000000
+        let i = s.fresh
+        s.fresh = (s.fresh+1)%CASES
+        s.case[i] = Case {
+            pos: s.at, vel: s.way.mul(0.75+0.5*brass_dice(mut s,0)).add(brass_jitter(mut s,1).mul(s.loose))
+            way: v3(s.way.z,0.3*brass_dice(mut s,4),-s.way.x).unit(), turn: brass_jitter(mut s,5).mul(44.0), age: 0.0, still: 0.0
+        }
+        return
+    }
+    let dt = std.f32.clamp(seconds,0.0,0.1)
+    s.clink = 0.0
+    s.moving = 0
+    for i in 0..CASES { brass_case(mut s,i,dt) }
+    let light = particle_motion(dt.to_f64(),1.1)
+    let heavy = particle_motion(dt.to_f64(),3.4)
+    let i = 0u32
+    while i < s.live {
+        let q = s.puff[i]
+        q.life -= dt
+        if q.life <= 0.0 {
+            s.live -= 1
+            s.puff[i] = s.puff[s.live]
+            continue
+        }
+        let (a,b,decay) = if q.smoke > 0.0 { heavy } else { light }
+        let g = v3(0.0,-q.fall,0.0)
+        q.pos = q.pos.add(q.vel.mul(a)).add(g.mul(b))
+        q.vel = q.vel.mul(decay).add(g.mul(a))
+        let u = q.life/q.full
+        // Steam opens fast as it leaves the pipe, then hangs.
+        if q.smoke > 0.0 { q.size += (0.25+0.9*u*u)*dt } else if q.pos.y < 0.02 {
+            let hit = spark_resolve_contact(q.pos,q.vel,v3(0.0,1.0,0.0),q.pos.y-0.02,0.4,0.35)
+            q.pos = hit.0
+            q.vel = hit.1
+        }
+        s.puff[i] = q
+        let o = i*8
+        s.gpu[o] = q.pos.x
+        s.gpu[o+1] = q.pos.y
+        s.gpu[o+2] = q.pos.z
+        s.gpu[o+3] = q.size
+        s.gpu[o+4] = if q.smoke > 0.0 { -q.smoke*std.f32.min(1.0,1.5*u)*std.f32.min(1.0,9.0*(1.0-u)+0.15) } else { u }
+        s.gpu[o+5] = q.seed
+        s.gpu[o+6] = u
+        s.gpu[o+7] = 0.0
+        i += 1
+    }
+}

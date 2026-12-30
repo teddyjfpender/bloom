@@ -6,17 +6,21 @@ const c = (about, source) => ({ type: 'color', about, source })
 const body = 'design/warden.js', world = 'design/world.js', fx = 'design/vfx.js', stage = 'design/stage.js'
 const motion = 'afterglow/studio/vigil.blood'
 // How each weapon strikes: Blood's swing style, when in the strike it lands
-// (0 to 1) and how directly a foe must stand ahead (cosine of the half angle).
-export const weapons = { cleaver: { style: 0, contact: .5, cone: .1 }, maul: { style: 1, contact: .86, cone: .85 }, glaive: { style: 2, contact: .8, cone: .95 }, fist: { style: 3, contact: .8, cone: .8 } }
-export const contactTime = doc => doc.blade.windup + doc.blade.strike * weapons[doc.kit.weapon].contact
+// (0 to 1), how directly a foe must stand ahead (cosine of the half angle) and
+// how much more than its set damage it does: a cleaver halves a pilgrim in two.
+export const weapons = { cleaver: { style: 0, contact: .5, cone: .1, bite: 1.34 }, maul: { style: 1, contact: .86, cone: .85 }, glaive: { style: 2, contact: .8, cone: .82 }, fist: { style: 3, contact: .8, cone: .8, bite: .9 } }
+// The second light blow is a wide backhand whatever the weapon, so it lands in mid sweep.
+export const backhand = { contact: .5, cone: .1 }
+export const contactTime = (doc, clip) => doc.blade.windup + doc.blade.strike * (clip === 'return' ? backhand : weapons[doc.kit.weapon]).contact
 export const shotsPerBurst = doc => Math.ceil(Math.fround(1.08 * doc.gun.rate))
 const kit = 'design/forge/kit.blood', rules = 'design/play.js'
 export const schema = {
   'kit.helm': o(['lantern', 'casket', 'halo', 'grille'], 'Helm shape', kit), 'kit.back': o(['bell', 'ossuary', 'buttress', 'boiler'], 'Back piece', kit),
   'kit.shoulders': o(['tower', 'headstones', 'vanes', 'anvils'], 'Shoulder armour', kit), 'kit.weapon': o(Object.keys(weapons), 'Melee weapon and its strike: cut, smash, thrust or punch', kit),
   'kit.gun': o(['rotary', 'mortar', 'longgun'], 'Gun', kit),
-  'combat.health': n(20, 300, '', 'Starting health', rules), 'combat.cut': n(1, 10, '', 'Damage per melee strike; a Cinderkin has 3', rules),
+  'combat.health': n(20, 300, '', 'Starting health', rules), 'combat.cut': n(1, 10, '', 'Damage per light strike; a pilgrim has 8', rules),
   'combat.slug': n(1, 10, '', 'Damage per shot', rules), 'combat.splash': n(0, 5, 'm', 'Blast radius of a shot', rules),
+  'combat.tempo': n(.8, 2.4, 'x', 'How fast strikes and flinches play out in a fight', rules),
   'body.height': n(1.8, 3.2, 'm', 'Sole to helm crown', body),
   'body.hunch': n(0, 1, '', 'How far the helm sinks into the carapace', body),
   'body.bulk': n(.7, 1.6, 'x', 'Torso and limb girth', body),
@@ -39,6 +43,7 @@ export const schema = {
   'gait.stride': n(.9, 2.6, 'm', 'Distance per full cycle', motion), 'gait.cadence': n(.4, 1.8, 'cycles/s', 'Walk cadence', motion),
   'gait.bob': n(0, .15, 'm', 'Vertical pelvis travel', motion), 'gait.sway': n(0, .15, 'm', 'Weight shift over the planted boot', motion),
   'gait.stomp': n(0, 1, '', 'Sharpness of the heel drop', motion),
+  'gait.run': n(2, 9, 'm/s', 'Running speed in a fight; sprinting adds a third', rules),
   'gait.turn': n(2, 16, '1/s', 'How quickly the body turns to its aim', rules),
   'light.key': c('Key light', stage), 'light.keyPower': n(0, 10, '', 'Key intensity', stage),
   'light.azimuth': n(-180, 180, 'deg', 'Key direction around the subject', stage), 'light.elevation': n(-10, 89, 'deg', 'Key height', stage),

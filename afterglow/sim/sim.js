@@ -13,12 +13,16 @@ const tags = ['', 'shot', 'hit', 'crit', 'kill', 'hurt', 'pickup', 'build',
 const slots = n => Array.from({ length: n }, () => ({}))
 const idle = {}
 
-/** With no explicit bytes, instantiate the vendored Blood module beside this file. */
-export async function createSim(cover = [], bytes) {
+function check(cover) {
   if (cover.length > 64 || cover.some(b => b.length !== 5 ||
       !b.every(Number.isFinite) || b[2] <= 0 || b[3] <= 0 || b[4] <= 0)) {
     throw new RangeError('Expected at most 64 finite [x, z, width, depth, height] boxes')
   }
+}
+
+/** With no explicit bytes, instantiate the vendored Blood module beside this file. */
+export async function createSim(cover = [], bytes) {
+  check(cover)
   if (!bytes) {
     const response = await fetch(new URL('./sim.wasm', import.meta.url))
     if (!response.ok) throw new Error('Could not load sim.wasm')
@@ -208,6 +212,14 @@ export async function createSim(cover = [], bytes) {
     read(true)
   }
 
+  // Move to another map. The run starts again, since nobody could stand
+  // where they were with different walls around them.
+  function place(next) {
+    check(next)
+    cover = next
+    reset()
+  }
+
   function step(k = idle) {
     const yaw = k.yaw ?? 0
     f[0] = k.forward ?? 0
@@ -230,5 +242,5 @@ export async function createSim(cover = [], bytes) {
     read()
   }
   reset()
-  return { player, enemies, walls, drops, events, previews, repair, spores, reset, step }
+  return { player, enemies, walls, drops, events, previews, repair, spores, reset, place, step }
 }

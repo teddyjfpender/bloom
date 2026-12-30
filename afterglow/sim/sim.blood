@@ -1932,6 +1932,72 @@ fn horde(mut s: State) {
     }
 }
 
+// Bodies are solid. After everyone has moved, press apart whoever overlaps.
+// The lighter body gives way, so a runner shoulders through a skitter and is
+// stopped by a colossus. A crowd leaning on the ranger never shoves them,
+// except the little that a wall behind the creature sends back.
+const MASS: [f32; 3] = [1.0, 0.7, 9.0]
+fn budge(s: State, mut e: Enemy, dx: f32, dz: f32) {
+    let r = RADIUS[e.kind]
+    let x = clamp(e.x+dx,-24.0,24.0)
+    let z = clamp(e.z+dz,-24.0,24.0)
+    if open(s,x,e.z,0.0,r) { e.x = x }
+    if open(s,e.x,z,0.0,r) { e.z = z }
+}
+fn yield_ground(mut s: State, dx: f32, dz: f32) {
+    let x = clamp(s.player.pos.x+dx,-24.0,24.0)-s.player.pos.x
+    let z = clamp(s.player.pos.z+dz,-24.0,24.0)-s.player.pos.z
+    let f = sweep(s,s.player.pos,x,z,FOOT_RADIUS)
+    if f.index == NONE {
+        s.player.pos.x += x
+        s.player.pos.z += z
+    } else { s.player.pos = touch(s.player.pos,x,z,f) }
+}
+fn press(mut s: State) {
+    let moving = sq(s.player.vel.x,s.player.vel.z) > 0.25
+    let charging = s.dash > 0 || s.slide > 0
+    for turn in 0..3u32 {
+        for i in 0..s.slots {
+            let e = s.enemies[i]
+            if e.hp == 0 { continue }
+            for j in (i+1)..s.slots {
+                let o = s.enemies[j]
+                if o.hp == 0 { continue }
+                let room = RADIUS[e.kind]+RADIUS[o.kind]
+                let dx = o.x-e.x
+                let dz = o.z-e.z
+                if sq(dx,dz) >= room*room { continue }
+                let d = max(0.001,mag(dx,dz))
+                let gap = (room-d)/d
+                let share = MASS[o.kind]/(MASS[e.kind]+MASS[o.kind])
+                budge(s,mut e,-dx*gap*share,-dz*gap*share)
+                budge(s,mut o,dx*gap*(1.0-share),dz*gap*(1.0-share))
+                s.enemies[j] = o
+            }
+            let room = FOOT_RADIUS+RADIUS[e.kind]
+            if s.player.pos.y < HEAD[e.kind]*0.9 {
+                let dx = e.x-s.player.pos.x
+                let dz = e.z-s.player.pos.z
+                if sq(dx,dz) < room*room {
+                    let d = max(0.001,mag(dx,dz))
+                    let gap = (room-d)/d
+                    let share = if moving && !charging { MASS[e.kind]/(MASS[e.kind]+3.0) } else { 0.0 }
+                    budge(s,mut e,dx*gap*(1.0-share),dz*gap*(1.0-share))
+                    if share > 0.0 { yield_ground(mut s,-dx*gap*share,-dz*gap*share) }
+                    // Pinned against a wall, it passes the rest back.
+                    if turn == 2 {
+                        let x = e.x-s.player.pos.x
+                        let z = e.z-s.player.pos.z
+                        let left = max(0.001,mag(x,z))
+                        if left < room { yield_ground(mut s,-x*(room-left)/left,-z*(room-left)/left) }
+                    }
+                }
+            }
+            s.enemies[i] = e
+        }
+    }
+}
+
 fn advance(mut s: State) {
     if s.player.status != 0 { return }
     if s.pending > 0 {
@@ -1997,6 +2063,7 @@ pub fn tick(mut s: State) {
     s.perched = if s.floor > 0.5 { std.num.min(s.perched+1,30) } else { 0 }
     fly_spores(mut s)
     horde(mut s)
+    press(mut s)
     advance(mut s)
     previews(mut s)
 }

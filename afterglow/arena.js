@@ -1,14 +1,11 @@
-// Each entry is an axis-aligned [centreX, centreZ, width, depth, height] in metres.
-// The same rectangles drive the art, camera obstruction and combat simulation.
 import * as T from 'three'
+import { maps } from './maps.js'
 import { visibility } from './daylight.js'
 import { rigidMotion } from './shutter.js'
 
-export const cover = [
-  [-16,-3,9,12,5.5], [17,4,8,10,5.5],
-  [-7,5,3,3,1.35], [7,-5,3,3,1.35], [-8,-14,4,3,1.35], [7,13,4,3,1.35],
-  [-15,13,4,3,2.7], [16,-14,4,3,2.7], [-4,19,3,2,1.35], [4,-18,3,2,1.35],
-]
+// The station's art is modelled around its own map. The other decks take
+// theirs from the theme.
+export const cover = maps.station.cover
 
 const PI = Math.PI, TAU = PI * 2
 const vec = (x=0,y=0,z=0) => new T.Vector3(x,y,z)
@@ -1310,13 +1307,13 @@ export function createGarden(module) {
 }
 
 // Keep the vegetation and tide alive across a world change. Each alternate
-// deck uses the original collision footprints and the same traversal shader.
+// deck is built on its theme's map and uses the same traversal shader.
 function periodDeck(theme, kit, growth, weather, contact) {
   const group=new T.Group()
   const identity=new T.Quaternion()
   const material=traversal(exposed(weather),contact)
   const fixtures=new Batch()
-  for(const [x,z,w,d,h] of cover) {
+  for(const [x,z,w,d,h] of theme.map.cover) {
     const building=h>3
     const source=building?kit.fort:kit.chest
     const side=building?10:3
@@ -1428,7 +1425,7 @@ function periodDeck(theme, kit, growth, weather, contact) {
       if(!field) ctx.fillRect(s*4.2-.135,j,.27,.09)
     }
   }
-  for(const [x,z,w,d] of cover) {
+  for(const [x,z,w,d] of theme.map.cover) {
     ctx.fillStyle='#21132f47'
     ctx.fillRect(x-w/2-.22,z-d/2-.22,w+.44,d+.44)
   }

@@ -1,4 +1,6 @@
-import { themes, themeFor } from './themes.js'
+import { themes, themeFor, vigil } from './themes.js'
+import { worldCard } from './cards.js'
+import { arrowKeys, directions, neighbour } from './navigate.js'
 import { bindings, buttonNames, defaultKeys, defaultPad, keyName, physicalKey, preferences,
   profiles, ranges, remap, validKey } from './preferences.js'
 
@@ -26,21 +28,24 @@ export function createMenu(onChange) {
   let buttons=buttonNames(settings().prompts)
   const rows=new Map()
   const cards=[]
+  // Every world has its own map, so a run cannot move between them.
+  const leaveRun=go=>document.body.dataset.view==='pause'
+    ?confirm('Leave run?','Progress in this run will be lost.','Leave',go):go()
   for (const t of themes) {
-    const card=document.createElement('button')
-    card.type='button'
-    card.dataset.theme=t.id
-    card.title=t.name+' · '+t.label
-    card.setAttribute('aria-label',t.label+' · '+t.name)
-    card.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+t.emblem+'"/></svg>'+t.label
-    card.onclick=()=>{
+    const card=worldCard(t,()=>{
       if(locked || settings().theme===t.id) return
-      settings().theme=t.id
-      update('theme')
-    }
+      leaveRun(()=>{
+        settings().theme=t.id
+        update('theme')
+      })
+    })
     el('themes').append(card)
     cards.push(card)
   }
+  // The offline file carries only the four built-in worlds. This one is
+  // left out of cards, since it stays available while another world loads.
+  if(location.protocol!=='file:')
+    el('themes').append(worldCard(vigil,()=>leaveRun(()=>location.assign(vigil.href))))
   for(const id of ['cap','target']) {
     for(const rate of [30,60,90,120,144,165,240]) {
       if(id==='target' && rate===30) continue
@@ -514,11 +519,10 @@ export function createMenu(onChange) {
       else active.stepUp(5)
       active.dispatchEvent(new Event('change'))
     } else if(command) {
-      const row=active.closest('#themes,#tabs,.actions,.tools,.secondary,.padActions')
-      if(horizontal && row) {
-        const local=items.filter(item=>row.contains(item))
-        chosen=local[(local.indexOf(active)+delta+local.length)%local.length]
-      } else chosen=items[(items.indexOf(active)+delta+items.length)%items.length]
+      // Finish a scrolling pane before leaving it for the buttons around it.
+      const way=directions[31-Math.clz32(command)], pane=active.closest('.scroll')
+      if(pane) chosen=neighbour(items.filter(item=>pane.contains(item)),active,way)
+      if(chosen===active) chosen=neighbour(items,active,way)
     }
     unfocus()
     focused=chosen
@@ -527,6 +531,9 @@ export function createMenu(onChange) {
     chosen.scrollIntoView({block:'nearest'})
     return true
   }
+
+  arrowKeys(()=>currentDialog() || el('menu').hidden || locked ? [] :
+    [...el('menu').querySelectorAll('button,a')].filter(node=>!node.disabled && node.getClientRects().length))
 
   function busy(value) {
     locked=value

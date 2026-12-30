@@ -7,18 +7,22 @@ import { sparkBatch } from './studio/particles.js'
 // Short, non-musical cues. Reuse the noise buffer for every weapon and
 // compress overlapping transients during a close-range fight.
 export function audioBus() {
+  // Opening the audio device can take a fifth of a second. Do it while the
+  // world loads, so that pressing Play only has to resume it.
   let ac, gain, buffer, enabled = true, volume=.34, lastFire = -1, lastHit = -1
+  function prepare() {
+    if (!window.AudioContext || ac) return
+    ac = new AudioContext()
+    buffer = ac.createBuffer(1,ac.sampleRate,ac.sampleRate)
+    const samples = buffer.getChannelData(0)
+    for (let i=0; i<samples.length; i++) samples[i] = 2*Math.random()-1
+    gain = ac.createGain()
+    gain.gain.value = volume
+    gain.connect(ac.createDynamicsCompressor()).connect(ac.destination)
+  }
   function start() {
     if (!window.AudioContext || !enabled) return
-    if (!ac) {
-      ac = new AudioContext()
-      buffer = ac.createBuffer(1,ac.sampleRate,ac.sampleRate)
-      const samples = buffer.getChannelData(0)
-      for (let i=0; i<samples.length; i++) samples[i] = 2*Math.random()-1
-      gain = ac.createGain()
-      gain.gain.value = volume
-      gain.connect(ac.createDynamicsCompressor()).connect(ac.destination)
-    }
+    prepare()
     ac.resume().catch(()=>{})
   }
   function burst(hz,end,seconds,level,noise=false,delay=0) {
@@ -81,7 +85,7 @@ export function audioBus() {
     volume=.34*settings.volume/70
     if(gain) gain.gain.setTargetAtTime(enabled?volume:0,ac.currentTime,.012)
   }
-  return { start, cue, configure }
+  return { prepare, start, cue, configure }
 }
 
 const V = T.Vector3
@@ -409,5 +413,5 @@ export function effects(scene, kit, hero, sim, cover, code, uniforms) {
     ghosts[0].geometry=items[4].geometry=art.barrier.geometry
     ghosts[1].geometry=items[5].geometry=art.turret.geometry
   }
-  return { event, update, reset, dress }
+  return { event, update, reset, dress, place:sparks.place }
 }

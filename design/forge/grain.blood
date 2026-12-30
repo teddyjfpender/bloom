@@ -1,0 +1,219 @@
+/// What a surface looks like closer than the sculptor can cast it. Each sheet
+/// is one seamless tile: two slopes, how proud each point stands and its tone.
+/// Cracks, pores and noise are Bloodshot's mineral kernels.
+namespace bloodshot
+
+priv const SIDE: u64 = 512
+priv const HEWN: u32 = 0
+priv const COURSE: u32 = 1
+priv const ROCK: u32 = 2
+priv const PLATEN: u32 = 3
+priv const CAST: u32 = 4
+priv const WEAVE: u32 = 5
+priv const PAVED: u32 = 6
+priv const CRAZED: u32 = 7
+
+/// Height in metres and tone from 0 to 1.
+@derive(Copy)
+priv struct Grain { h: f32, t: f32 }
+
+priv fn sheet_size(k: u32) -> f32 {
+    if k == COURSE { 3.2 } else if k == PLATEN || k == CAST { 0.5 } else if k == WEAVE { 0.12 } else if k == CRAZED { 0.6 } else { 1.6 }
+}
+priv fn step_(a: f32, b: f32, x: f32) -> f32 { mineral_smooth(a,b,x) }
+priv fn pits(c: MineralCtx, u: f32, v: f32, cell: f32, small: f32, big: f32, share: f32, seed: u32) -> MineralPit {
+    mineral_bughole_tier(c,u,v,BugholeTier { cell_m: cell, ln_mu: std.f32.ln(0.5*(small+big)), ln_sigma: 0.4, d_min: small, d_max: big, p_lo: 0.25*share, p_hi: share, seed, cluster_seed: seed^77 },0.0)
+}
+/// Furrows a chisel leaves: each patch of the face was worked from its own side.
+priv fn chisel(c: MineralCtx, u: f32, v: f32, cell: f32, gap: f32, seed: u32) -> f32 {
+    let warp = 0.012*mineral_fbm(c,u,v,5,3,2,0.5,seed^5)
+    let (edge, id) = mineral_voronoi_edge(u+warp,v-warp,mineral_period(c,cell,3),seed)
+    let a = 0.62+0.55*mineral_s11(id)
+    let along = (std.f32.cos(a)*u+std.f32.sin(a)*v)*c.size_m
+    let across = (std.f32.cos(a)*v-std.f32.sin(a)*u)*c.size_m
+    let run = across/gap+0.35*mineral_fbm(c,u,v,11,7,2,0.5,seed^9)
+    let f = run-std.f32.floor(run)
+    // One bite of the blade: steep on one side, long on the other, and broken off along its length.
+    let bite = if f < 0.22 { f/0.22 } else { 1.0-(f-0.22)/0.78 }
+    let blow = along/0.085+mineral_u01(mineral_mix(id^std.f32.floor(run).to_i32().to_u32()))*7.0
+    let g = blow-std.f32.floor(blow)
+    bite*(0.35+0.65*step_(0.0,0.16,g)*step_(1.0,0.72,g))*step_(0.02,0.10,edge)
+}
+
+priv fn hewn(c: MineralCtx, u: f32, v: f32) -> Grain {
+    let broad = mineral_fbm(c,u,v,2,1,3,0.55,11)
+    let grit = mineral_grit(c,u,v,0.018,12)
+    let worked = step_(-0.30,0.25,mineral_fbm(c,u,v,3,-2,3,0.5,13))
+    let cut = chisel(c,u,v,0.34,0.026,14)
+    let pit = pits(c,u,v,0.045,0.004,0.016,0.55,15)
+    // Spalls: thin flakes lifted off, with one sharp lip.
+    let s = mineral_fbm(c,u,v,4,3,4,0.52,16)
+    let flake = step_(0.17,0.20,s)
+    let (d, _) = mineral_jagged_edge(c,u,v,0.55,0.09,17)
+    let open = step_(0.05,0.30,mineral_fbm(c,u,v,2,-3,2,0.5,18))
+    let crack = mineral_crack_cov(c,d,0.0042)*open
+    // Weather eats the face unevenly: soft beds hollow out, hard ones stand proud.
+    let rot = mineral_fbm(c,u,v,13,9,6,0.62,19)
+    let eaten = step_(0.02,0.16,mineral_fbm(c,u,v,5,8,5,0.58,20))
+    let h = 0.0040*broad+0.0014*cut*worked*(1.0-flake)*(1.0-eaten)+0.0050*rot*(0.4+0.9*eaten)-0.0030*eaten+0.0013*grit-1.5*pit.depth-0.0075*flake*(0.8+0.3*grit)-0.0080*crack
+    Grain { h, t: 0.52+0.26*broad+0.34*rot+0.12*grit+0.13*flake-0.10*eaten-0.34*crack-0.26*pit.cavity }
+}
+/// Squared blocks in level courses, no two alike, their edges broken by weather.
+priv fn course(c: MineralCtx, u: f32, v: f32) -> Grain {
+    let rows = [0.0f32,0.42,0.80,1.26,1.60,2.02,2.36,2.80,3.20]
+    let ragged = 0.010*mineral_fbm(c,u,v,17,9,3,0.55,31)
+    let y = v*3.2
+    let k = 0u64
+    for i in 0..8u64 { if y >= rows[i] { k = i } }
+    let low = y-rows[k]
+    let high = rows[k+1]-y
+    let n = 4+(mineral_mix(k.to_u32()+40)%3).to_i32()
+    let x = mineral_wrap01(u+mineral_u01(mineral_mix(k.to_u32()+90)))*n.to_f32()
+    let i = std.f32.floor(x)
+    let id = mineral_hash2(33,i.to_i32(),k.to_i32())
+    let f = x-i
+    let width = 3.2/n.to_f32()
+    // Some stones were split again with a second joint.
+    let split = if (id&7) < 2 { ab(f-0.5)*width } else { 9.0 }
+    let edge = join(join(join(low,high),join(f,1.0-f)*width),split)+ragged
+    let chip = step_(0.10,0.42,mineral_fbm(c,u,v,7,5,4,0.55,34))
+    let arris = step_(0.004,0.022+0.055*chip,edge)
+    let joint = 1.0-step_(0.003,0.010,edge)
+    let lean_x = mineral_s11(id)*(f-0.5)*width
+    let lean_y = mineral_s11(mineral_mix(id))*(low-0.5*(low+high))
+    let cut = chisel(c,u,v,0.40,0.030,35)
+    let grit = mineral_grit(c,u,v,0.026,36)
+    let pit = pits(c,u,v,0.085,0.010,0.028,0.45,37)
+    let rot = mineral_fbm(c,u,v,23,17,6,0.62,38)
+    let eaten = step_(0.0,0.16,mineral_fbm(c,u,v,9,13,5,0.58,39)+0.14*mineral_s11(mineral_mix(id^11)))
+    let set_ = 0.007*mineral_s11(mineral_mix(id^5))
+    let h = arris*(0.012+set_)+0.014*lean_x+0.014*lean_y+0.0012*cut*arris*(1.0-eaten)+0.0060*rot*arris*(0.4+0.9*eaten)-0.0035*eaten*arris+0.0016*grit-1.6*pit.depth*arris-0.006*joint
+    Grain { h, t: 0.50+0.17*mineral_s11(mineral_mix(id^9))+0.07*grit+0.26*rot-0.08*eaten-0.34*joint-0.16*(1.0-arris)-0.12*pit.cavity }
+}
+/// Broken faces: planes that meet at sharp ridges.
+priv fn rock(c: MineralCtx, u: f32, v: f32) -> Grain {
+    let wu = u+0.030*mineral_fbm(c,u,v,3,2,3,0.55,51)
+    let wv = v+0.030*mineral_fbm(c,u,v,-2,3,3,0.55,52)
+    // Beds that break in steps, each step ragged and split again.
+    let lie = mineral_fbm(c,wu,wv,3,4,4,0.56,53)*5.0
+    let step1 = std.f32.floor(lie)+step_(0.72,0.90,lie-std.f32.floor(lie))
+    let fine = mineral_fbm(c,wu,wv,11,8,5,0.6,54)*6.0
+    let step2 = std.f32.floor(fine)+step_(0.60,0.92,fine-std.f32.floor(fine))
+    let ridge = mineral_ridged(c,wu,wv,6,5,4,0.6,55)
+    let grit = mineral_grit(c,u,v,0.022,56)
+    Grain { h: 0.012*step1+0.0030*step2+0.010*ridge+0.0018*grit, t: 0.42+0.24*ridge+0.10*grit+0.05*(lie-step1)+0.03*step2 }
+}
+/// One scratch each way a cell is crossed: long, straight and thin.
+priv fn scratches(c: MineralCtx, u: f32, v: f32, n: i32, wide: f32, seed: u32) -> f32 {
+    let gr = mineral_grid(c,u,v,c.size_m/n.to_f32(),3)
+    let sum = 0.0f32
+    for j in -1i32..=1i32 { for i in -1i32..=1i32 {
+        let h = mineral_hash2(seed,tex2d_mod_i32(gr.ix+i,gr.p),tex2d_mod_i32(gr.iy+j,gr.p))
+        let a = 0.9+1.3*mineral_s11(mineral_mix(h))
+        let dx = (gr.fx-(i.to_f32()+noise_jitter(h)))*gr.cell
+        let dy = (gr.fy-(j.to_f32()+noise_jitter(h>>16)))*gr.cell
+        let along = dx*std.f32.cos(a)+dy*std.f32.sin(a)
+        let across = dy*std.f32.cos(a)-dx*std.f32.sin(a)+0.35*along*along/gr.cell*mineral_s11(h)
+        let long = gr.cell*(0.35+0.6*mineral_u01(mineral_mix(h^3)))
+        sum = std.f32.max(sum,(1.0-step_(0.25*wide,wide,ab(across)))*(1.0-step_(0.4*long,long,ab(along)))*(0.35+0.65*mineral_u01(mineral_mix(h^6))))
+    } }
+    sum
+}
+/// Beaten and painted plate. Tone is the field paint chips from.
+priv fn platen(c: MineralCtx, u: f32, v: f32) -> Grain {
+    let beat = mineral_fbm(c,u,v,3,2,2,0.45,71)
+    let (e, id) = mineral_voronoi_edge(u,v,9,72)
+    let dish = step_(0.0,0.45,e)*(0.5+0.5*mineral_u01(id))
+    let peel = mineral_fbm(c,u,v,60,31,2,0.6,73)
+    let s = std.f32.max(scratches(c,u,v,7,0.0016,74),scratches(c,u,v,17,0.0010,75))
+    let pit = pits(c,u,v,0.030,0.0022,0.0060,0.30,76)
+    let flake = 0.55*mineral_fbm(c,u,v,5,3,5,0.62,77)+0.45*mineral_fbm(c,u,v,17,-9,4,0.6,78)
+    Grain { h: 0.0011*beat+0.0011*dish+0.00007*peel-0.00042*s-0.25*pit.depth, t: 0.5+0.62*flake+0.30*s }
+}
+/// Poured metal: sand-cast skin, blow holes and rust that lifts at its rim.
+priv fn castings_(c: MineralCtx, u: f32, v: f32) -> Grain {
+    let skin_ = mineral_grit(c,u,v,0.0075,91)
+    let lump = mineral_fbm(c,u,v,5,4,3,0.5,92)
+    let pit = pits(c,u,v,0.022,0.0022,0.0070,0.45,93)
+    let s = scratches(c,u,v,11,0.0012,94)
+    let bloom = mineral_fbm(c,u,v,6,-5,5,0.6,95)
+    let crust = step_(0.10,0.15,bloom)
+    Grain { h: 0.0007*lump+0.00028*skin_-0.35*pit.depth-0.00035*s+0.00050*crust*(1.0+0.5*skin_), t: 0.5+0.55*bloom+0.12*skin_ }
+}
+priv fn weave(c: MineralCtx, u: f32, v: f32) -> Grain {
+    let n = 48.0
+    let x = u*n
+    let y = v*n
+    let i = std.f32.floor(x).to_i32()
+    let j = std.f32.floor(y).to_i32()
+    let fx = x-std.f32.floor(x)-0.5
+    let fy = y-std.f32.floor(y)-0.5
+    let slub = 0.10*mineral_fbm(c,u,v,9,4,2,0.5,111)
+    let warp = std.f32.sqrt(std.f32.max(0.0,1.0-4.4*fx*fx))
+    let weft = std.f32.sqrt(std.f32.max(0.0,1.0-4.4*fy*fy))
+    let over = tex2d_mod_i32(i+j,2) == 0
+    let up = if over { warp*(0.70+0.30*std.f32.cos(fy*std.f32.PI)) } else { weft*(0.70+0.30*std.f32.cos(fx*std.f32.PI)) }
+    let yarn = if over { mineral_u01(mineral_hash2(112,i,0)) } else { mineral_u01(mineral_hash2(113,0,j)) }
+    Grain { h: 0.00080*up*(1.0+slub)+0.0008*mineral_fbm(c,u,v,4,3,3,0.5,114), t: 0.28+0.42*up+0.22*(yarn-0.5)+slub }
+}
+/// Stone under centuries of feet: polished high, pitted, with hairline cracks.
+priv fn paved(c: MineralCtx, u: f32, v: f32) -> Grain {
+    let broad = mineral_fbm(c,u,v,3,1,3,0.5,131)
+    let grit = mineral_grit(c,u,v,0.020,132)
+    let worn_ = step_(-0.25,0.30,mineral_fbm(c,u,v,2,3,3,0.55,133))
+    let small = pits(c,u,v,0.030,0.004,0.010,0.60,134)
+    let large = pits(c,u,v,0.13,0.018,0.050,0.45,135)
+    let (d, _) = mineral_jagged_edge(c,u,v,0.42,0.07,136)
+    let crack = mineral_crack_cov(c,d,0.0030)*step_(0.05,0.28,mineral_fbm(c,u,v,-3,2,2,0.5,137))
+    let cut = chisel(c,u,v,0.5,0.034,138)
+    let s = scratches(c,u,v,6,0.0028,139)
+    let h = 0.0034*broad+(0.0010+0.0012*(1.0-worn_))*grit+0.0018*cut*(1.0-worn_)-1.2*small.depth-1.9*large.depth-0.0050*crack-0.0007*s
+    Grain { h, t: 0.52+0.17*broad+0.13*grit*(1.4-worn_)-0.24*small.cavity-0.20*large.cavity-0.34*crack+0.10*s }
+}
+/// Bone and hide: long fibres with a fine net of cracks.
+priv fn crazed(c: MineralCtx, u: f32, v: f32) -> Grain {
+    let (d, _) = mineral_jagged_edge(c,u,v,0.060,0.018,151)
+    let (e, _) = mineral_jagged_edge(c,u,v,0.021,0.006,152)
+    let open = step_(-0.05,0.25,mineral_fbm(c,u,v,3,2,3,0.5,153))
+    let crack = std.f32.max(mineral_crack_cov(c,d,0.0024),0.6*mineral_crack_cov(c,e,0.0013)*open)
+    let fibre = mineral_grad_xy(u,v,70,6,154)
+    let grit = mineral_grit(c,u,v,0.010,155)
+    let pit = pits(c,u,v,0.020,0.0022,0.0060,0.35,156)
+    Grain { h: 0.0006*fibre+0.0005*grit-0.0022*crack-0.5*pit.depth, t: 0.56+0.15*fibre+0.12*grit-0.40*crack-0.22*pit.cavity }
+}
+
+/// Fills data with heights then writes one word for each point: two slopes, how
+/// proud it stands above its neighbours, and tone.
+@export("grain")
+pub fn sheet(mut out: Cast) {
+    let k = out.layer
+    let size_m = sheet_size(k)
+    let side = SIDE.to_f32()
+    let c = MineralCtx { kind: MineralKind.Limestone, px: SIDE.to_u32(), inv_px: 1.0/side, size_m, texel_m: size_m/side, nyq: 0.48*side, age: 0.35, seed: 1, tint_r: 1.0, tint_g: 1.0, tint_b: 1.0 }
+    for y in 0..SIDE { for x in 0..SIDE {
+        let u = (x.to_f32()+0.5)/side
+        let v = (y.to_f32()+0.5)/side
+        let g = if k == HEWN { hewn(c,u,v) } else if k == COURSE { course(c,u,v) } else if k == ROCK { rock(c,u,v) } else if k == PLATEN { platen(c,u,v) }
+            else if k == CAST { castings_(c,u,v) } else if k == WEAVE { weave(c,u,v) } else if k == PAVED { paved(c,u,v) } else { crazed(c,u,v) }
+        let i = y*SIDE+x
+        out.data[i] = g.h
+        out.data[SIDE*SIDE+i] = clamp01(g.t)
+    } }
+    let rise = 0.5*side/size_m
+    let reach = 5u64
+    for y in 0..SIDE { for x in 0..SIDE {
+        let i = y*SIDE+x
+        let l = out.data[y*SIDE+(x+SIDE-1)%SIDE]
+        let r = out.data[y*SIDE+(x+1)%SIDE]
+        let d = out.data[((y+SIDE-1)%SIDE)*SIDE+x]
+        let t = out.data[((y+1)%SIDE)*SIDE+x]
+        let xa = (x+SIDE-reach)%SIDE
+        let xb = (x+reach)%SIDE
+        let ya = ((y+SIDE-reach)%SIDE)*SIDE
+        let yb = ((y+reach)%SIDE)*SIDE
+        let round = 0.125*(out.data[ya+xa]+out.data[ya+xb]+out.data[yb+xa]+out.data[yb+xb]+out.data[ya+x]+out.data[yb+x]+out.data[y*SIDE+xa]+out.data[y*SIDE+xb])
+        let proud = 0.5+(out.data[i]-round)*side/(size_m*reach.to_f32())*0.55
+        out.triangles[i] = tone_byte(0.5+0.5*(r-l)*rise)|(tone_byte(0.5+0.5*(t-d)*rise)<<8)|(tone_byte(proud)<<16)|(tone_byte(out.data[SIDE*SIDE+i])<<24)
+    } }
+}
+priv fn tone_byte(x: f32) -> u32 { (clamp01(x)*255.0+0.5).to_u32() }

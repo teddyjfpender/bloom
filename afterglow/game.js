@@ -2,7 +2,7 @@ import { Group } from 'three'
 import { createMenu } from './menu.js'
 import { themeFor } from './themes.js'
 import { createView, frameClock, frameMeter, shoulderCamera, colorPipeline } from './render.js'
-import { createArena, cover } from './arena.js'
+import { createArena } from './arena.js'
 import { createCrowd } from './crowd.js'
 import { createHero, createEnemy } from './actors.js'
 import { buildAssets,buildEra,bakeStation } from './studio/assets.js'
@@ -26,10 +26,19 @@ const playing = () => mode()==='play'
 
 async function run() {
   let cfg=menu.settings(), theme=themeFor(cfg.theme)
+  // Physics, sparks, camera and shock waves share this list. A world change
+  // refills it with the next theme's map.
+  const cover=[...theme.map.cover]
   const studio=compileStudio()
+  let steps=0
+  // Every wait before the first frame moves the same loading figure.
+  const loaded=job=>Promise.resolve(job).then(result=>{
+    start.textContent='Loading '+Math.round(100*++steps/7)+'%'
+    return result
+  })
   const [kit,sim,code,motion,initial] = await Promise.all([
-    studio.then(buildAssets),createSim(cover),studio,studio.then(createMotion),
-    theme.era ? studio.then(code=>buildEra(code,theme.era)) : null
+    loaded(studio.then(buildAssets)),loaded(createSim(cover)),loaded(studio),loaded(studio.then(createMotion)),
+    loaded(theme.era ? studio.then(code=>buildEra(code,theme.era)) : null)
   ])
   const canvas=el('world')
   const view=createView(canvas,kit)
@@ -75,7 +84,7 @@ async function run() {
     view.uniforms.mirrors.value=data.mirror
   }
   materials(theme)
-  const [first]=await Promise.all([chart,view.warm(scene)])
+  const [first]=await Promise.all([loaded(chart),loaded(view.warm(scene))])
   charts[theme.era]=first
   illuminate(first)
   const hud=createHud(el('hud'),sim)
@@ -120,8 +129,8 @@ async function run() {
   const clock=frameClock(), meter=frameMeter()
   const stats={timing:'Measuring…',work:''}
   let redraw=true, loading=false, refresh=60, stepped=false
-  // Theme swaps are serialized at the menu. The existing world, score,
-  // rig, camera and combat clock survive the worker's light bake.
+  // Theme swaps are serialized at the menu. Each world has its own map, so
+  // arriving in one always starts a new run.
   function dress(t) {
     arena.dress(t,art[t.era])
     hero.equip(t.era)
@@ -138,9 +147,12 @@ async function run() {
     hero.pack.add(art[t.era].pack)
     materials(t)
     view.freeze(world,t)
+    cover.splice(0,cover.length,...t.map.cover)
+    fx.place(cover)
+    sim.place(cover)
+    resetRun()
   }
   async function changeWorld(next) {
-    const saved=description.textContent
     loading=true
     menu.busy(true)
     description.textContent='Lighting '+next.place+'…'
@@ -154,13 +166,14 @@ async function run() {
       illuminate(data)
       hud.dress(arena.floor.material.map.image,data.map,data.cards,next)
       theme=next
-      description.textContent=mode()==='intro'?theme.description:mode()==='pause' && !disconnected?progress():saved
+      setMode('intro')
     } catch(error) {
       console.error(error)
       if(art[next.era]) hero.pack.remove(art[next.era].pack)
       dress(theme)
       menu.revert(theme)
-      description.textContent='Could not load that world. Your run is still available.'
+      setMode('intro')
+      description.textContent='Could not load that world. You are back in '+theme.name+'.'
     } finally {
       loading=false
       menu.busy(false)
@@ -181,6 +194,7 @@ async function run() {
     view.cut()
     redraw=true
   }
+  sound.prepare()
   apply(menu.settings())
   addEventListener('resize',()=>{redraw=true})
   function setMode(name) {
