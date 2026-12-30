@@ -1,0 +1,862 @@
+/// What is in the hands: sight, fire, load, swap, the gaff, and which machine
+/// answers the trigger. The five guns go through one path, by their numbers in
+/// data/guns.js; what sets each apart once refitted is in arms_after. The
+/// Lamplighter and the Foghorn, which need nothing but the hands, are here too.
+/// The Capstan and the rescue line are in cable.blood, whatever leaves the hand
+/// in things.blood.
+namespace breakwater
+
+@repr(C)
+@derive(Copy)
+pub struct ArmsMind {
+    cool: f32, raise: f32, step: u32, struck: u32
+    /// Seconds since the last shot, whether this shot's bolt was already snapped, and how many this gun has fired.
+    since: f32, want: u32, snapped: u32, count: u32
+    /// How long the trigger has been held, and when the next beat of a beam or a volley is due.
+    held: f32, beat: f32, spent: u32, breath: f32
+    /// Seconds left of what is being done to each body: a pinned foot, fire, thrown through the air.
+    pin: [f32; 32]
+    burn: [f32; 32]
+    flung: [f32; 32]
+    trip: [f32; 32]
+}
+pub const CAPSTAN: u32 = 5
+pub const LODESTONE: u32 = 6
+pub const LAMPLIGHTER: u32 = 7
+pub const STORMJAR: u32 = 8
+pub const FOGHORN: u32 = 9
+pub const FATHOM: u32 = 10
+pub const WRECK: u32 = 11
+/// Tattoos: 1 pig, 2 holdfast, 3 swallow, 4 shark, 5 anchor, 6 star, 7 rope.
+pub fn arms_ink(w: Watch, n: u32) -> bool {
+    for k in 0..5u32 { if w.s.me.ink[k] == n { return true } }
+    false
+}
+
+pub fn arms_boot(mut w: Watch) {
+    w.arms.since = 9.0
+    w.arms.snapped = 1
+    let _ = arms_give(mut w,1)
+}
+/// A new gun goes in the empty hand, or in place of the one held. False if it is already carried.
+pub fn arms_give(mut w: Watch, id: u32) -> bool {
+    for k in 0..2u32 { if w.s.arms[k].id == id { return false } }
+    let g = w.deck.guns[id]
+    let slot = if w.s.arms[0].id == 0 { 0u32 } else { if w.s.arms[1].id == 0 { 1 } else { w.s.me.slot } }
+    w.s.arms[slot] = Arm { id, refit: 0, mag: g.mag, reserve: g.reserve, charge: 1.0, heat: 0.0, state: 0, t: 0.0, a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
+    if slot != w.s.me.slot { arms_swap(mut w) } else { arms_do(mut w,3,0.4) }
+    true
+}
+pub fn arms_fill(mut w: Watch) {
+    for k in 0..2u32 { arms_load(mut w,k) }
+}
+pub fn arms_load(mut w: Watch, k: u32) {
+    let a = w.s.arms[k]
+    if a.id == 0 { return }
+    let g = w.deck.guns[a.id]
+    w.s.arms[k].reserve = std.num.max<u32>(a.reserve,g.reserve)
+    if a.id < CAPSTAN || a.id > FATHOM { return }
+    // A machine has no box of rounds: it is simply made whole again.
+    w.s.arms[k].mag = if a.id == STORMJAR { a.mag } else { std.num.max<u32>(a.mag,full(g,a)) }
+    w.s.arms[k].charge = 1.0
+}
+pub fn arms_do(mut w: Watch, act: u32, len: f32) {
+    w.s.me.act = act
+    w.s.me.act_t = 0.0
+    w.s.me.act_len = len
+    w.arms.step = 0
+}
+priv fn arms_swap(mut w: Watch) {
+    arms_do(mut w,3,0.42)
+    w.arms.want = 1
+    emit(mut w,said(4,NOBODY,w.s.arms[1-w.s.me.slot].id,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+}
+/// Where the player looks from, and which way: what is in the middle of the picture.
+pub fn arms_look(w: Watch) -> (V3,V3) {
+    let i = w.s.input
+    let a = i.yaw+w.s.me.kick_x
+    let p = std.f32.clamp(i.pitch+w.s.me.kick_y,-1.54,1.54)
+    let c = std.f32.cos(p)
+    let dir = v3(-std.f32.sin(a)*c,std.f32.sin(p),-std.f32.cos(a)*c)
+    if i.view == 1 { return (v3(i.cam_x,i.cam_y,i.cam_z),dir) }
+    (v3(w.s.me.x,w.s.me.y+w.s.me.eye-w.s.me.dip,w.s.me.z),dir)
+}
+/// Where the barrel ends, for the flash and the smoke. Rounds do not care.
+pub fn arms_muzzle(w: Watch) -> V3 {
+    let a = w.s.input.yaw+w.s.me.kick_x
+    let p = w.s.input.pitch+w.s.me.kick_y
+    let c = std.f32.cos(p)
+    let far = 0.62f32
+    let side = mix(0.17,0.0,w.s.me.aim)
+    let low = mix(0.15,0.055,w.s.me.aim)
+    let h = w.s.me.y+w.s.me.eye
+    v3(w.s.me.x-std.f32.sin(a)*c*far+std.f32.cos(a)*side,h+std.f32.sin(p)*far-low,w.s.me.z-std.f32.cos(a)*c*far-std.f32.sin(a)*side)
+}
+/// The line a round flies. In first person it is the line of sight itself. In
+/// third person it runs from the shoulder to whatever the middle of the picture
+/// is on, and says so when something nearer stops it.
+pub fn arms_line(w: Watch) -> (V3,V3,f32,bool) {
+    let (eye,dir) = arms_look(w)
+    if w.s.input.view != 1 { return (eye,dir,120.0,false) }
+    // Nothing between the camera and the player's back counts.
+    let head = v3(w.s.me.x,w.s.me.y+w.s.me.eye,w.s.me.z)
+    let skip = std.f32.max(0.0,(head.x-eye.x)*dir.x+(head.y-eye.y)*dir.y+(head.z-eye.z)*dir.z)+0.35
+    let from = v3(eye.x+dir.x*skip,eye.y+dir.y*skip,eye.z+dir.z*skip)
+    let wall = ray_past(w,from,dir,120.0)
+    let body = dead_ray(w,from,dir,wall.t,0)
+    let t = std.f32.min(wall.t,body.t)+0.02
+    let to = v3(from.x+dir.x*t,from.y+dir.y*t,from.z+dir.z*t)
+    let dx = to.x-head.x
+    let dy = to.y-head.y
+    let dz = to.z-head.z
+    let l = std.f32.max(0.05,std.f32.sqrt(dx*dx+dy*dy+dz*dz))
+    let d = v3(dx/l,dy/l,dz/l)
+    let stop = ray_past(w,head,d,l)
+    (head,d,120.0,stop.t < l-0.12)
+}
+/// The place's first answer to a shot: windows let it by.
+pub fn ray_past(w: Watch, from: V3, dir: V3, far: f32) -> Hit {
+    let h = ray_place(w,from,dir,far)
+    if h.what != 1 { return h }
+    let x = from.x+dir.x*h.t
+    let y = from.y+dir.y*h.t
+    let z = from.z+dir.z*h.t
+    if !window_at(w,x,y,z) { return h }
+    // A little way past the frame is as far as anyone stands out there.
+    h.t = std.f32.min(far,h.t+4.0)
+    h.what = 0
+    h
+}
+
+priv fn arms_fire(mut w: Watch) {
+    let slot = w.s.me.slot
+    let arm = w.s.arms[slot]
+    let g = w.deck.guns[arm.id]
+    w.s.arms[slot].mag = arm.mag-1
+    w.arms.cool = 1.0/g.rate
+    w.arms.since = 0.0
+    w.arms.snapped = 0
+    w.arms.count += 1
+    let refit = arm.refit > 0
+    // How far a round carries on: through three for the rifle, through everybody once refitted.
+    let pierce = if refit && arm.id == 2 { FOES } else { g.pierce }
+    let star = arms_ink(w,6)
+    arms_do(mut w,1,1.0/g.rate)
+    let (from,dir,far,_) = arms_line(w)
+    let muzzle = arms_muzzle(w)
+    // Two directions square to the line, to spread the pellets over.
+    let l = std.f32.max(0.001,hyp2(dir.x,dir.z))
+    let rx = -dir.z/l
+    let rz = dir.x/l
+    let ux = -rz*dir.y
+    let uy = l
+    let uz = rx*dir.y
+    let force = g.damage*(if arm.refit > 0 { g.refit_damage } else { 1.0f32 })
+    for p in 0..g.pellets {
+        let cone = w.s.me.spread
+        let r = std.f32.sqrt(roll(mut w))*cone
+        let a = roll(mut w)*std.f32.TAU
+        let sx = std.f32.cos(a)*r
+        let sy = std.f32.sin(a)*r
+        let d = v3(dir.x+rx*sx+ux*sy,dir.y+uy*sy,dir.z+rz*sx+uz*sy)
+        let m = std.f32.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+        d = v3(d.x/m,d.y/m,d.z/m)
+        let stop = ray_past(w,from,d,std.f32.min(far,g.range*1.6))
+        let met = 0u32
+        let end = stop.t
+        let what = if stop.what > 0 { 1u32 } else { 0 }
+        let skip = 0u32
+        let last = pierce
+        for _ in 0..FOES {
+            if met >= last { break }
+            let h = dead_ray(w,from,d,stop.t,skip)
+            if h.foe == NONE { break }
+            skip = skip|(1<<h.foe)
+            met += 1
+            what = 2
+            // The Star: a round through the head has somewhere else to be.
+            if star && h.part == 1 && last == met { last += 1 }
+            let weak = mix(1.0,0.45,clamp01((h.t-g.fall)/std.f32.max(1.0,g.range-g.fall)))
+            let near = if g.pellets > 1 && h.t < 5.0 { 1.0f32 } else { 0.0 }
+            let _ = dead_hurt(mut w,h.foe,Blow { how: 1, part: h.part, damage: force*weak*(if h.part == 1 { g.head } else { 1.0f32 }), at: h.at, dir: d, push: if near > 0.0 { if refit { 2.6 } else { 1.1 } } else { 0.9*weak }, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+            if met >= last { end = h.t }
+            arms_after(mut w,arm,h.foe)
+        }
+        let e = said(1,NOBODY,arm.id,met.to_f32(),muzzle.x,muzzle.y,muzzle.z)
+        e.nx = from.x+d.x*end
+        e.ny = from.y+d.y*end
+        e.nz = from.z+d.z*end
+        e.a = p.to_f32()
+        e.b = what.to_f32()
+        emit(mut w,e)
+        if what == 1 {
+            let q = said(58,NOBODY,stop.what,stop.id.to_f32(),e.nx,e.ny,e.nz)
+            q.nx = stop.nx
+            q.ny = stop.ny
+            q.nz = stop.nz
+            emit(mut w,q)
+        }
+        // A shot through gas is a flame through gas.
+        gas_line(mut w,from,v3(e.nx,e.ny,e.nz))
+        if p == 0 && refit {
+            // Fair Warning: the last round in the cylinder is a flare.
+            if arm.id == 1 && arm.mag == 1 { let _ = thing_new(mut w,7,v3(e.nx+stop.nx*0.1,e.ny+0.05,e.nz+stop.nz*0.1),v3(0.0,0.0,0.0),6.0) }
+            // Long Sounding: the line stays where the round went.
+            if arm.id == 2 {
+                let k = thing_new(mut w,16,muzzle,v3(0.0,0.0,0.0),4.5)
+                if k != NONE {
+                    w.s.things[k].a = e.nx
+                    w.s.things[k].b = e.ny
+                    w.s.things[k].c = e.nz
+                }
+            }
+        }
+    }
+    gas_line(mut w,muzzle,muzzle)
+    scrap_drop(mut w,w.s.me.x+std.f32.cos(w.s.input.yaw)*0.9,w.s.me.z-std.f32.sin(w.s.input.yaw)*0.9,1)
+    // Double Tide: what throws them throws you. Shoot at your feet to fly.
+    if arm.id == 3 && refit {
+        w.legs.push_x -= dir.x*7.5
+        w.legs.push_z -= dir.z*7.5
+        if dir.y < -0.45 && w.s.me.stance != 3 {
+            w.s.me.vy = 6.6*-dir.y
+            w.s.me.air = 1
+        }
+    }
+    // Up and a touch to the side, less with both hands and an eye behind it.
+    let k = g.kick*(if w.s.me.aim > 0.5 { 30.0f32 } else { 38.0 })*(if w.s.me.stance == 1 { 0.75f32 } else { 1.0 })
+    // Hold Fast: nothing moves a hand that means to stay.
+    if arms_ink(w,2) && hyp2(w.s.me.vx,w.s.me.vz) < 0.4 { k = 0.0 }
+    w.legs.kick_vy += k
+    w.legs.kick_vx += (roll(mut w)-(if arm.id == 4 { 0.25f32 } else { 0.5 }))*k*0.45
+    // The wreck gun was never meant to be carried. When the belt is out it goes back in the sea.
+    if arm.id == WRECK && arm.mag <= 1 {
+        w.s.arms[slot].id = 0
+        w.s.arms[slot].reserve = 0
+        if w.s.arms[1-slot].id > 0 { arms_swap(mut w) }
+    }
+}
+/// What a refitted gun does to a body beyond the hole.
+priv fn arms_after(mut w: Watch, arm: Arm, i: u32) {
+    if arm.refit == 0 { return }
+    // Bootlace: every fifth round goes through a boot and into the floor.
+    if arm.id == 4 && w.arms.count%5 == 0 && living(w.s.foes[i]) { w.arms.pin[i] = 2.0 }
+    if arm.id == 3 { w.arms.flung[i] = 0.7 }
+}
+
+/// The boathook, round from the right: the nearest three within its arc.
+priv fn arms_swing(mut w: Watch) {
+    let me = w.s.me
+    let fx = -std.f32.sin(me.yaw)
+    let fz = -std.f32.cos(me.yaw)
+    let done = 0u32
+    let low = me.stance == 1
+    for _ in 0..3u32 {
+        let best = 2.25f32
+        let who = NONE
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            if !living(f) || done&(1<<i) != 0 || std.f32.abs(f.y-me.y) > 1.4 { continue }
+            let dx = f.x-me.x
+            let dz = f.z-me.z
+            let d = std.f32.max(0.01,hyp2(dx,dz))
+            if d >= best || (dx*fx+dz*fz)/d < 0.5 { continue }
+            if !clear_line(w,v3(me.x,me.y+1.2,me.z),v3(f.x,f.y+1.2,f.z)) && f.state != 0 { continue }
+            best = d
+            who = i
+        }
+        if who == NONE { break }
+        done = done|(1<<who)
+        let f = w.s.foes[who]
+        let dx = f.x-me.x
+        let dz = f.z-me.z
+        let d = std.f32.max(0.01,hyp2(dx,dz))
+        let sx = dx/d*0.8-fz*0.6
+        let sz = dz/d*0.8+fx*0.6
+        // The cut runs across the body and a little downward, the way the hook travels.
+        // Hooked and hauled in by the rescue line, a body has no guard at all.
+        let open = if w.cable.hauled == who+1 { 2.0f32 } else { 1.0 }
+        let killed = dead_hurt(mut w,who,Blow { how: 2, part: if low { 2 } else { 0 }, damage: open*(if arms_ink(w,4) { 260.0f32 } else { 130.0 }), at: v3(f.x-dx/d*0.2,f.y+(if low { 0.4f32 } else { 1.25 }),f.z-dz/d*0.2), dir: v3(sx,0.1,sz), push: if low { 2.0 } else { 4.4 }, plane: v3(0.22*fz,0.96,-0.22*fx), height: if low { 0.45 } else { 1.2 }, cut: 1 })
+        if killed && arms_ink(w,4) { w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+25.0) }
+    }
+    w.arms.struck = 1
+    if done != 0 { w.legs.kick_vx -= 0.35
+        w.legs.kick_vy -= 0.25 }
+}
+/// Reach for whoever is just too far, so a swing that looks right lands.
+priv fn arms_lunge(mut w: Watch) {
+    let me = w.s.me
+    let best = 3.1f32
+    let gx = 0.0f32
+    let gz = 0.0f32
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.state == 0 { continue }
+        let dx = f.x-me.x
+        let dz = f.z-me.z
+        let d = std.f32.max(0.01,hyp2(dx,dz))
+        if d >= best || (-dx*std.f32.sin(me.yaw)-dz*std.f32.cos(me.yaw))/d < 0.8 { continue }
+        best = d
+        let k = std.f32.max(0.0,d-1.35)*7.5
+        gx = dx/d*k
+        gz = dz/d*k
+    }
+    w.legs.push_x += gx
+    w.legs.push_z += gz
+}
+
+pub fn arms_step(mut w: Watch) {
+    w.arms.cool = std.f32.max(0.0,w.arms.cool-DT)
+    w.arms.since += DT
+    arms_bodies(mut w)
+    w.s.me.gaff_cool = std.f32.max(0.0,w.s.me.gaff_cool-DT)
+    let slot = w.s.me.slot
+    let arm = w.s.arms[slot]
+    let g = w.deck.guns[arm.id]
+    let v = hyp2(w.s.me.vx,w.s.me.vz)
+    let act = w.s.me.act
+    let up = w.s.me.stance != 3 && act != 3 && act != 4 && act != 7
+    // Out of a sprint the gun has to come up first: a tenth of a second.
+    let running = v > 5.4 && w.s.me.stance != 2 && on(w,SPRINT) && w.s.me.air == 0
+    w.arms.raise = if running { 0.1 } else { std.f32.max(0.0,w.arms.raise-DT) }
+    // Four of the machines use the second trigger for something else.
+    let sights = arm.id < CAPSTAN || arm.id == LAMPLIGHTER || arm.id == FOGHORN || arm.id == WRECK
+    let sight = on(w,AIM) && up && w.s.me.stance != 2 && !running && sights
+    w.s.me.aim = toward(w.s.me.aim,if sight { 1.0 } else { 0.0 },DT/0.15)
+
+    // How wide a round may stray. The crosshair is drawn exactly this wide.
+    let loose = g.cone
+    if g.pellets == 1 {
+        loose = g.cone*(1.0-0.7*w.s.me.aim)
+        if w.s.me.aim < 0.5 && v > 4.9 { loose += 0.012 }
+        if w.s.me.air > 0 { loose += 0.018 }
+        if arm.id == 4 { loose += clamp01(w.s.arms[slot].heat)*0.012 }
+    }
+    w.s.me.spread += (loose-w.s.me.spread)*0.35
+    if loose == 0.0 && w.s.me.spread < 0.0006 { w.s.me.spread = 0.0 }
+    w.s.arms[slot].heat = std.f32.max(0.0,w.s.arms[slot].heat-DT*1.8)
+
+    if act != 0 {
+        w.s.me.act_t = w.s.me.act_t+DT
+        let t = w.s.me.act_t
+        if act == 1 && t >= w.s.me.act_len { w.s.me.act = 0 }
+        if act == 3 {
+            if w.arms.want == 1 && t > 0.18 {
+                w.s.me.slot = 1-slot
+                w.arms.want = 0
+            }
+            if t >= w.s.me.act_len { w.s.me.act = 0 }
+        }
+        if act == 4 {
+            if w.arms.struck == 0 && t > 0.19 { arms_swing(mut w) }
+            if t >= w.s.me.act_len { w.s.me.act = 0 }
+        }
+        if act == 2 { arms_reload(mut w) }
+        slot = w.s.me.slot
+        arm = w.s.arms[slot]
+        g = w.deck.guns[arm.id]
+    }
+
+    // The gaff comes before everything: it is what you reach for in trouble.
+    if w.legs.late_gaff > 0.0 && w.s.me.gaff_cool <= 0.0 && w.s.me.stance != 3 && w.s.me.down <= 0.0 && w.s.me.act != 3 {
+        w.legs.late_gaff = 0.0
+        w.s.me.gaff_cool = 0.62
+        w.arms.struck = 0
+        arms_do(mut w,4,0.56)
+        arms_lunge(mut w)
+        emit(mut w,said(5,NOBODY,0,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+    }
+    if w.legs.late_swap > 0.0 && w.s.me.act != 3 && w.s.me.act != 4 && w.s.arms[1-slot].id > 0 {
+        w.legs.late_swap = 0.0
+        arms_swap(mut w)
+    }
+    if w.legs.late_reload > 0.0 && w.s.me.act < 2 && arm.mag < full(g,arm) && arm.reserve > 0 && w.arms.cool <= 0.0 {
+        w.legs.late_reload = 0.0
+        arms_do(mut w,2,(if g.single > 0 { 0.28f32 } else { g.reload })*arms_quick(w))
+        emit(mut w,said(3,NOBODY,0,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+    }
+    // The rifle's bolt goes home by itself in nine tenths of a second, or at once
+    // for whoever presses again on the click, a third of a second after the shot.
+    if arm.id == 2 && w.arms.snapped == 0 && hit_now(w,FIRE) && w.arms.since > 0.05 && w.s.me.act < 2 {
+        if w.arms.since > 0.26 && w.arms.since < 0.46 {
+            w.arms.cool = std.f32.min(w.arms.cool,0.09)
+            w.legs.late_fire = 0.0
+            emit(mut w,said(3,NOBODY,5,1.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+        }
+        w.arms.snapped = 1
+    }
+    w.s.arms[slot].t = w.arms.since
+    let machine = arm.id >= CAPSTAN && arm.id <= FATHOM
+    if machine {
+        arms_machine(mut w,slot,w.arms.raise <= 0.0 && w.s.me.stance != 3 && w.s.me.act != 3 && w.s.me.act != 4)
+        arm = w.s.arms[slot]
+    }
+    let pull = !machine && (w.legs.late_fire > 0.0 || (g.auto > 0 && on(w,FIRE)))
+    let ready = w.arms.cool <= 0.0 && w.arms.raise <= 0.0 && w.s.me.stance != 3 && w.s.me.act != 3 && w.s.me.act != 4 && arm.id > 0
+    if pull && ready {
+        // A trigger pull cuts a load short and keeps what is already in.
+        if arm.mag > 0 && !(w.s.me.act == 2 && g.single == 0) {
+            w.legs.late_fire = 0.0
+            w.s.arms[slot].heat += 0.16
+            arms_fire(mut w)
+        } else { if arm.mag == 0 && w.s.me.act != 2 {
+            w.legs.late_fire = 0.0
+            if arm.reserve > 0 { w.legs.late_reload = 0.12 } else { if hit_now(w,FIRE) { emit(mut w,said(2,NOBODY,arm.id,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z)) } }
+        } }
+    }
+    // An empty gun loads itself once the last shot has rung out.
+    if arm.mag == 0 && arm.reserve > 0 && w.s.me.act == 0 && w.arms.cool <= 0.0 { w.legs.late_reload = 0.12 }
+
+    belt_step(mut w)
+    // What the middle of the picture is on.
+    let (from,dir,far,blocked) = arms_line(w)
+    let wall = ray_past(w,from,dir,far)
+    let h = dead_ray(w,from,dir,wall.t,0)
+    w.s.me.muzzle_blocked = if blocked { 1 } else { 0 }
+    w.s.me.target = if h.foe == NONE { if wall.what > 0 { 1 } else { 0 } } else { if h.part == 1 { 3 } else { 2 } }
+    w.s.me.target_far = std.f32.min(h.t,wall.t)
+    w.s.me.target_foe = if h.foe == NONE { NOBODY } else { h.foe }
+}
+pub fn full(g: Gun, a: Arm) -> u32 { if a.refit > 0 { g.refit_mag } else { g.mag } }
+
+/// Loading: rounds one by one for the guns that take them so, else all at once.
+priv fn arms_reload(mut w: Watch) {
+    let slot = w.s.me.slot
+    let arm = w.s.arms[slot]
+    let g = w.deck.guns[arm.id]
+    if w.s.me.act_t < w.s.me.act_len { return }
+    let room = full(g,arm)-arm.mag
+    if g.single == 0 {
+        let n = std.num.min<u32>(room,arm.reserve)
+        w.s.arms[slot].mag = arm.mag+n
+        w.s.arms[slot].reserve = arm.reserve-n
+        w.s.me.act = 0
+        emit(mut w,said(3,NOBODY,2,n.to_f32(),w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+        return
+    }
+    if w.arms.step > 0 {
+        w.s.arms[slot].mag = arm.mag+1
+        w.s.arms[slot].reserve = arm.reserve-1
+        emit(mut w,said(3,NOBODY,1,(arm.mag+1).to_f32(),w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+        room -= 1
+    }
+    if room == 0 || w.s.arms[slot].reserve == 0 {
+        w.s.me.act = 0
+        w.arms.cool = 0.16
+        emit(mut w,said(3,NOBODY,2,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+        return
+    }
+    w.arms.step += 1
+    w.s.me.act_t = 0.0
+    w.s.me.act_len = g.reload*arms_quick(w)
+}
+/// Hold Fast loads a third faster.
+@inline priv fn arms_quick(w: Watch) -> f32 { if arms_ink(w,2) { 0.67 } else { 1.0 } }
+
+/// Bodies that something of ours still has hold of. Written every tick, so the
+/// dead's own rules need know nothing about it.
+priv fn arms_bodies(mut w: Watch) {
+    for i in 0..FOES {
+        if !living(w.s.foes[i]) || w.s.foes[i].fresh > 0 {
+            w.arms.pin[i] = 0.0
+            w.arms.burn[i] = 0.0
+            w.arms.flung[i] = 0.0
+            w.arms.trip[i] = 0.0
+            continue
+        }
+        w.arms.trip[i] = std.f32.max(0.0,w.arms.trip[i]-DT)
+        if w.arms.pin[i] > 0.0 {
+            w.arms.pin[i] = w.arms.pin[i]-DT
+            w.s.foes[i].vx = 0.0
+            w.s.foes[i].vz = 0.0
+        }
+        if w.arms.burn[i] > 0.0 {
+            w.arms.burn[i] = w.arms.burn[i]-DT
+            let f = w.s.foes[i]
+            w.s.foes[i].burn = clamp01(w.arms.burn[i])
+            if f.wet > 0.6 { w.arms.burn[i] = 0.0 }
+            // Fire bites five times a second, and passes to whoever it leans on.
+            if w.ticks%12 == i%12 {
+                gas_line(mut w,v3(f.x,f.y+1.0,f.z),v3(f.x,f.y+1.0,f.z))
+                let _ = dead_hurt(mut w,i,Blow { how: 3, part: 0, damage: 16.0+0.03*f.hp_max, at: v3(f.x,f.y+1.0,f.z), dir: v3(0.0,1.0,0.0), push: 0.0, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+            }
+        } else { if w.s.foes[i].burn > 0.0 { w.s.foes[i].burn = std.f32.max(0.0,w.s.foes[i].burn-DT) } }
+        if w.arms.flung[i] > 0.0 {
+            w.arms.flung[i] = w.arms.flung[i]-DT
+            arms_edge(mut w,i)
+        }
+    }
+}
+pub fn arms_alight(mut w: Watch, i: u32, time: f32) {
+    if living(w.s.foes[i]) && w.s.foes[i].wet < 0.6 { w.arms.burn[i] = std.f32.max(w.arms.burn[i],time) }
+}
+/// Off its feet for a moment: it neither walks nor strikes.
+pub fn arms_hold(mut w: Watch, i: u32, time: f32) {
+    let f = w.s.foes[i]
+    if !living(f) || f.state == 0 || f.lost&12 != 0 { return }
+    w.s.foes[i].state = 4
+    w.s.foes[i].act = 0
+    w.s.foes[i].u = 0.0
+    w.s.foes[i].reel = std.f32.max(f.reel,time)
+}
+/// Thrown along a line at so many metres a second, and marked, so that a rail
+/// or a wall in the way means something.
+pub fn arms_fling(mut w: Watch, i: u32, dx: f32, dz: f32, speed: f32) {
+    let f = w.s.foes[i]
+    if !living(f) || f.state == 0 { return }
+    let v = speed/std.f32.sqrt(std.f32.max(0.4,w.deck.kin[f.kind].mass/80.0))
+    arms_hold(mut w,i,0.75)
+    w.s.foes[i].vx = dx*v
+    w.s.foes[i].vz = dz*v
+    w.arms.flung[i] = 0.7
+}
+/// Somebody flying meets the edge: over a rail the sea has them; into a wall, the wall does.
+priv fn arms_edge(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    let v = hyp2(f.vx,f.vz)
+    if v < 2.6 { return }
+    let r = w.deck.kin[f.kind].girth*f.size+0.14
+    for k in 0..w.deck.walls_n {
+        let a = w.deck.walls[k]
+        if a.door > 0 && !door_shut(w,a.door) { continue }
+        let dx = f.x-std.f32.clamp(f.x,a.x0,a.x1)
+        let dz = f.z-std.f32.clamp(f.z,a.z0,a.z1)
+        let side = dx*a.nx+dz*a.nz
+        let into = -(f.vx*a.nx+f.vz*a.nz)
+        if side < -0.2 || side > r || into < 2.4 || std.f32.abs(dx*a.nz)+std.f32.abs(dz*a.nx) > 0.05 || std.f32.abs(a.base-f.y) > 1.5 { continue }
+        w.arms.flung[i] = 0.0
+        let away = v3(-a.nx,0.35,-a.nz)
+        let over = a.door == 0 && a.top-f.y < 1.8 && floor_at(w,f.x-a.nx*(side+0.6),f.z-a.nz*(side+0.6)) < f.y-1.0
+        if over {
+            let _ = dead_hurt(mut w,i,Blow { how: 4, part: 0, damage: 99999.0, at: v3(f.x,f.y+1.0,f.z), dir: away, push: 6.0, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+        } else {
+            let q = said(58,NOBODY,1,k.to_f32(),f.x-a.nx*side,f.y+1.1,f.z-a.nz*side)
+            q.nx = a.nx
+            q.nz = a.nz
+            emit(mut w,q)
+            let _ = dead_hurt(mut w,i,Blow { how: 7, part: 0, damage: 14.0*into, at: v3(f.x,f.y+1.1,f.z), dir: v3(-a.nx,0.1,-a.nz), push: 0.4, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+        }
+        return
+    }
+}
+/// A blow is coming at the player. True if what hangs in front of him took it.
+pub fn arms_guard(mut w: Watch, from: V3, kind: u32) -> bool {
+    let slot = w.s.me.slot
+    let arm = w.s.arms[slot]
+    if kind != 0 || arm.id != LODESTONE || arm.mag < 6 || w.s.me.act == 3 { return false }
+    w.s.arms[slot].mag = arm.mag-6
+    w.s.arms[slot].charge = (arm.mag-6).to_f32()/40.0
+    let dx = from.x-w.s.me.x
+    let dz = from.z-w.s.me.z
+    let d = std.f32.max(0.01,hyp2(dx,dz))
+    let e = said(8,NOBODY,2,6.0,w.s.me.x+dx/d*0.7,w.s.me.y+1.25,w.s.me.z+dz/d*0.7)
+    e.nx = dx/d
+    e.nz = dz/d
+    emit(mut w,e)
+    scrap_drop(mut w,w.s.me.x+dx/d*0.8,w.s.me.z+dz/d*0.8,4)
+    w.s.me.kick_y += 0.02
+    true
+}
+
+/// Everything a machine does with the two triggers. ready says the hands are free.
+priv fn arms_machine(mut w: Watch, slot: u32, ready: bool) {
+    let id = w.s.arms[slot].id
+    let press = ready && w.legs.late_fire > 0.0 && w.arms.cool <= 0.0
+    let hold = ready && on(w,FIRE)
+    let aim = ready && on(w,AIM)
+    let quick = if arms_ink(w,7) { 2.0f32 } else { 1.0 }
+    w.arms.held = if hold { w.arms.held+DT } else { 0.0 }
+    if !hold { w.arms.spent = 0 }
+    if id == CAPSTAN { capstan_hand(mut w,slot,press,ready && hit_now(w,AIM)) }
+    if id == LODESTONE { lodestone_hand(mut w,slot,hold,aim) }
+    if id == LAMPLIGHTER { lamp_hand(mut w,slot,press,hold,quick) }
+    if id == STORMJAR { jar_hand(mut w,slot,press,ready && hit_now(w,AIM),aim,quick) }
+    if id == FOGHORN { horn_hand(mut w,slot,hold,aim,quick) }
+    if id == FATHOM { fathom_hand(mut w,slot,press) }
+    if press { w.legs.late_fire = 0.0 }
+}
+/// One body in the way of a machine.
+pub fn arms_smite(mut w: Watch, i: u32, damage: f32, dir: V3, push: f32) -> bool {
+    let f = w.s.foes[i]
+    dead_hurt(mut w,i,Blow { how: 3, part: 0, damage, at: v3(f.x-dir.x*0.2,f.y+1.15,f.z-dir.z*0.2), dir, push, plane: v3(0.0,1.0,0.0), height: 1.1, cut: 0 })
+}
+
+/// Is a lamp near enough to drink from? 1 for one at work, .15 for daylight left in the sky.
+priv fn lamp_near(w: Watch) -> f32 {
+    let me = w.s.me
+    let i = floor_of(w,me.x,me.z)
+    if i == NONE { return 0.0 }
+    let f = w.deck.floors[i]
+    let dark = w.s.world.power == 0 || (w.s.world.special == 1 && w.s.world.phase != 0)
+    if dark { return if f.roof > 0.0 { 0.10 } else { 0.18 } }
+    if f.roof > 3.0 && f.axis == 0 && hyp2(me.x-0.5*(f.x0+f.x1),me.z-0.5*(f.z0+f.z1)) < 7.0 { return 1.0 }
+    if hyp2(me.x,me.z-8.5) < 6.5 && f.roof == 0.0 { return 1.0 }
+    0.25
+}
+/// The harbour lamp comes round: is the player in it this instant?
+priv fn lamp_swept(w: Watch) -> bool {
+    if w.s.world.power == 0 || (w.s.world.special == 1 && w.s.world.phase != 0) { return false }
+    let me = w.s.me
+    let i = floor_of(w,me.x,me.z)
+    if i == NONE || w.deck.floors[i].roof > 0.0 { return false }
+    let dx = me.x
+    let dz = me.z-8.5
+    let d = hyp2(dx,dz)
+    if d < 1.0 || d > 48.0 { return false }
+    if std.f32.abs(wrap(std.f32.atan2(dx,dz)-w.s.world.sweep)) > 0.10 { return false }
+    clear_line(w,v3(dx/d*0.6,10.8,8.5+dz/d*0.6),v3(me.x,me.y+1.7,me.z))
+}
+/// The Lamplighter. a: width of the beam in radians, d: the foe it is on plus one, b: how hard it is pouring, c: its reach.
+priv fn lamp_hand(mut w: Watch, slot: u32, press: bool, hold: bool, quick: f32) {
+    let arm = w.s.arms[slot]
+    let was = arm.charge
+    if lamp_swept(w) { arm.charge = 1.0 } else { if arm.state != 1 { arm.charge = std.f32.min(1.0,arm.charge+lamp_near(w)*0.22*quick*DT) } }
+    if arm.charge >= 1.0 && was < 1.0 {
+        arm.state = 3
+        emit(mut w,said(20,NOBODY,LAMPLIGHTER,1.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+    }
+    let aim = w.s.me.aim
+    let wide = mix(0.24,0.055,aim)
+    let far = mix(11.0,23.0,aim)
+    arm.a = wide
+    arm.c = far
+    arm.d = 0.0
+    let (from,dir,_,_) = arms_line(w)
+    let force = if arm.refit > 0 { 1.7f32 } else { 1.0 }
+    if press && arm.charge >= 1.0 {
+        // Brimming: one white line through everything there is.
+        let wall = ray_past(w,from,dir,90.0)
+        let skip = 0u32
+        let met = 0u32
+        for _ in 0..FOES {
+            let h = dead_ray(w,from,dir,wall.t,skip)
+            if h.foe == NONE { break }
+            skip = skip|(1<<h.foe)
+            met += 1
+            let _ = dead_hurt(mut w,h.foe,Blow { how: 3, part: h.part, damage: 800.0*force, at: h.at, dir, push: 2.0, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+            arms_alight(mut w,h.foe,2.0)
+        }
+        let end = v3(from.x+dir.x*wall.t,from.y+dir.y*wall.t,from.z+dir.z*wall.t)
+        gas_line(mut w,from,end)
+        let m = arms_muzzle(w)
+        let e = said(10,NOBODY,1,met.to_f32(),m.x,m.y,m.z)
+        e.nx = end.x
+        e.ny = end.y
+        e.nz = end.z
+        emit(mut w,e)
+        arm.charge = 0.25
+        arm.state = 0
+        arm.b = 0.0
+        w.arms.cool = 0.7
+        w.legs.kick_vy += 1.6
+        w.s.arms[slot] = arm
+        return
+    }
+    let pour = hold && arm.charge > 0.0 && w.arms.cool <= 0.0 && arm.charge < 1.0
+    arm.b = toward(arm.b,if pour { 1.0 } else { 0.0 },DT*7.0)
+    if !pour {
+        if arm.state == 1 { arm.state = 0 }
+        if hold && arm.charge <= 0.0 && w.arms.spent == 0 {
+            w.arms.spent = 1
+            emit(mut w,said(2,NOBODY,arm.id,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+        }
+        arm.mag = std.f32.ceil(arm.charge*100.0).to_u32()
+        w.s.arms[slot] = arm
+        return
+    }
+    arm.state = 1
+    arm.charge = std.f32.max(0.0,arm.charge-DT/6.5)
+    // The three nearest the middle of the beam are held by it; the first of them burns.
+    let done = 0u32
+    let first = NONE
+    for n in 0..3u32 {
+        let best = 9.0f32
+        let who = NONE
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            if !living(f) || done&(1<<i) != 0 { continue }
+            let b = frame_of(f)
+            let ox = 0.5*(b.nx+b.px)-from.x
+            let oy = 0.5*(b.ny+b.py)-from.y
+            let oz = 0.5*(b.nz+b.pz)-from.z
+            let along = ox*dir.x+oy*dir.y+oz*dir.z
+            if along < 0.2 || along > far { continue }
+            let off = std.f32.sqrt(std.f32.max(0.0,ox*ox+oy*oy+oz*oz-along*along))
+            if off > 0.36+along*std.f32.tan(wide) { continue }
+            let score = off/(0.4+along*0.1)+along*0.02
+            if score >= best || !clear_line(w,from,v3(0.5*(b.nx+b.px),0.5*(b.ny+b.py),0.5*(b.nz+b.pz))) { continue }
+            best = score
+            who = i
+        }
+        if who == NONE { break }
+        done = done|(1<<who)
+        if first == NONE { first = who }
+        if w.s.foes[who].kind != 3 && w.s.foes[who].kind != 7 { arms_hold(mut w,who,0.10) }
+        w.s.foes[who].shock = std.f32.max(w.s.foes[who].shock,0.12)
+        let _ = n
+    }
+    if first != NONE { arm.d = first.to_f32()+1.0 }
+    w.arms.beat -= DT
+    if w.arms.beat <= 0.0 {
+        w.arms.beat = 0.1
+        gas_line(mut w,from,v3(from.x+dir.x*far*0.8,from.y+dir.y*far*0.8,from.z+dir.z*far*0.8))
+        if first != NONE {
+            let f = w.s.foes[first]
+            let hurt = 12.0*force*mix(1.0,1.8,aim)*(if f.kind == 6 { 4.0f32 } else { 1.0 })
+            // High Noon: it breaks on the first of them and goes on to five more.
+            if arm.refit > 0 {
+                let near = [0u32; 32]
+                let m = dead_near(w,f.x,f.z,7.0,mut near)
+                let hits = 0u32
+                for q in 0..m {
+                    let o = near[q]
+                    if o == first || hits >= 5 { continue }
+                    hits += 1
+                    let e = said(10,o,2,0.0,f.x,f.y+1.2,f.z)
+                    e.nx = w.s.foes[o].x
+                    e.ny = w.s.foes[o].y+1.2
+                    e.nz = w.s.foes[o].z
+                    emit(mut w,e)
+                    arms_hold(mut w,o,0.12)
+                    let _ = arms_smite(mut w,o,hurt,v3(0.0,0.0,0.0),0.0)
+                    if w.arms.held > 1.2 { arms_alight(mut w,o,1.0) }
+                }
+            }
+            let _ = arms_smite(mut w,first,hurt,v3(dir.x,0.0,dir.z),0.0)
+            // Held on one body long enough, wet cloth and all, it catches.
+            w.s.foes[first].wet = std.f32.max(0.0,w.s.foes[first].wet-0.12)
+            if aim > 0.6 && w.s.foes[first].wet < 0.1 && w.arms.held > 0.9 { arms_alight(mut w,first,1.5) }
+        }
+    }
+    arm.mag = std.f32.ceil(arm.charge*100.0).to_u32()
+    w.s.arms[slot] = arm
+}
+
+/// The Foghorn. a: how far a held note has built, 0 to 1. mag is breaths.
+priv fn horn_hand(mut w: Watch, slot: u32, hold: bool, aim: bool, quick: f32) {
+    let arm = w.s.arms[slot]
+    let g = w.deck.guns[arm.id]
+    // It breathes in by itself, and quickly where the wind blows across it.
+    let i = floor_of(w,w.s.me.x,w.s.me.z)
+    let windy = i != NONE && w.deck.floors[i].zone == 7
+    if arm.mag < g.mag {
+        w.arms.breath += DT*quick/(if windy { 1.5f32 } else { 4.0 })
+        if w.arms.breath >= 1.0 {
+            w.arms.breath = 0.0
+            arm.mag += 1
+        }
+    }
+    arm.charge = (arm.mag.to_f32()+w.arms.breath)/g.mag.to_f32()
+    let (from,dir,_,_) = arms_line(w)
+    if w.arms.cool > 0.0 || w.arms.spent > 0 {
+        arm.a = toward(arm.a,0.0,DT*5.0)
+        w.s.arms[slot] = arm
+        return
+    }
+    if hold && arm.mag == 0 {
+        w.arms.spent = 1
+        w.s.arms[slot] = arm
+        emit(mut w,said(2,NOBODY,arm.id,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
+        return
+    }
+    if hold && aim {
+        // Thrown at a surface: they go to where it came back from.
+        let h = ray_past(w,from,dir,40.0)
+        let to = v3(from.x+dir.x*(h.t-0.3),from.y+dir.y*(h.t-0.3),from.z+dir.z*(h.t-0.3))
+        let k = thing_new(mut w,10,to,v3(0.0,0.0,0.0),5.0)
+        let _ = k
+        horn_said(mut w,2,to,0.0)
+        arm.mag -= 1
+        w.arms.spent = 1
+        w.arms.cool = 0.5
+        w.s.arms[slot] = arm
+        arms_do(mut w,1,0.4)
+        return
+    }
+    if hold {
+        arm.a = clamp01(w.arms.held/1.2)
+        if arm.a >= 1.0 {
+            let cost = if arm.mag > 1 { 2u32 } else { 1 }
+            arm.mag -= cost
+            arm.a = 0.0
+            w.arms.spent = 1
+            w.arms.cool = 0.9
+            w.s.arms[slot] = arm
+            arms_do(mut w,1,0.8)
+            horn_blow(mut w,from,dir,9.5,0.42,true,arm.refit > 0)
+            return
+        }
+    } else { if arm.a > 0.0 {
+        // Let go early: a shove.
+        arm.a = 0.0
+        arm.mag -= 1
+        w.arms.cool = 0.38
+        w.s.arms[slot] = arm
+        arms_do(mut w,1,0.34)
+        horn_blow(mut w,from,dir,7.0,0.72,false,false)
+        return
+    } }
+    w.s.arms[slot] = arm
+}
+priv fn horn_said(mut w: Watch, kind: u32, to: V3, n: f32) {
+    let m = arms_muzzle(w)
+    let e = said(13,NOBODY,kind,n,m.x,m.y,m.z)
+    e.nx = to.x
+    e.ny = to.y
+    e.nz = to.z
+    emit(mut w,e)
+}
+priv fn horn_blow(mut w: Watch, from: V3, dir: V3, far: f32, half: f32, note: bool, stays: bool) {
+    let n = 0u32
+    let l = std.f32.max(0.05,hyp2(dir.x,dir.z))
+    let fx = dir.x/l
+    let fz = dir.z/l
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || std.f32.abs(f.y-w.s.me.y) > 2.2 { continue }
+        let dx = f.x-w.s.me.x
+        let dz = f.z-w.s.me.z
+        let d = std.f32.max(0.05,hyp2(dx,dz))
+        if d > far || (d > 1.0 && std.f32.acos(std.f32.clamp((dx*fx+dz*fz)/d,-1.0,1.0)) > half) { continue }
+        if !clear_line(w,from,v3(f.x,f.y+1.2,f.z)) { continue }
+        n += 1
+        let k = 1.0-0.55*d/far
+        // Out from the player and along the blast, so a rail beside them serves as well as one behind.
+        let px = dx/d*0.55+fx*0.45
+        let pz = dz/d*0.55+fz*0.45
+        let p = std.f32.max(0.05,hyp2(px,pz))
+        // It stops a call in the throat.
+        if f.act == 5 { w.s.foes[i].act = 0 }
+        if note {
+            let killed = dead_hurt(mut w,i,Blow { how: 3, part: if roll(mut w) < 0.4 { 2 } else { 0 }, damage: 260.0, at: v3(f.x-dx/d*0.2,f.y+1.2,f.z-dz/d*0.2), dir: v3(px/p,0.1,pz/p), push: 3.0, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+            if !killed && f.kind < 3 && f.lost&3 != 3 {
+                let limb = if f.lost&1 != 0 || (f.lost&2 == 0 && roll(mut w) < 0.5) { 2u32 } else { 1 }
+                w.s.foes[i].lost = w.s.foes[i].lost|limb
+                emit(mut w,said(32,i,0,limb.to_f32(),f.x,f.y+1.25,f.z))
+            }
+            arms_fling(mut w,i,px/p,pz/p,4.5*k)
+        } else {
+            let _ = arms_smite(mut w,i,18.0,v3(px/p,0.1,pz/p),0.5)
+            arms_fling(mut w,i,px/p,pz/p,11.5*k)
+        }
+    }
+    // Hanging gas and drifting things go with it.
+    for k in 0..96u32 {
+        let t = w.s.things[k]
+        if t.on == 0 || (t.kind != 6 && t.kind != 9) { continue }
+        let dx = t.x-w.s.me.x
+        let dz = t.z-w.s.me.z
+        let d = std.f32.max(0.05,hyp2(dx,dz))
+        if d < far+2.0 && (dx*fx+dz*fz)/d > 0.6 {
+            w.s.things[k].vx = t.vx+fx*4.0
+            w.s.things[k].vz = t.vz+fz*4.0
+        }
+    }
+    horn_said(mut w,if note { 1 } else { 0 },v3(from.x+dir.x*far,from.y+dir.y*far,from.z+dir.z*far),n.to_f32())
+    w.legs.kick_vy += if note { 2.4 } else { 1.2 }
+    if note && stays {
+        // Undertone: the note is still standing in the doorway when you have gone.
+        let k = thing_new(mut w,15,v3(w.s.me.x+fx*2.6,w.s.me.y+1.2,w.s.me.z+fz*2.6),v3(0.0,0.0,0.0),6.0)
+        if k != NONE { w.s.things[k].a = std.f32.atan2(fx,fz) }
+    }
+}

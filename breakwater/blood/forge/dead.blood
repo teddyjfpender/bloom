@@ -1,0 +1,14 @@
+/// The dead. STUB: one bare head, to prove the way through.
+namespace bloodshot
+priv fn dead_form(f: Form, l: u32, p: V3) -> f32 {
+    match f.id {
+        200 => if l == BONE { carve(meld(egg(p,v3(0.0,0.02,0.0),v3(0.088,0.115,0.105)),egg(p,v3(0.0,-0.07,0.035),v3(0.055,0.05,0.06)),0.03),egg(mir(p),v3(0.034,0.005,0.098),v3(0.02,0.016,0.03)),0.012) } else { NONE }
+        _ => NONE
+    }
+}
+priv fn dead_extent(f: Form) -> (V3, V3) {
+    match f.id {
+        200 => (v3(-0.12,-0.16,-0.14),v3(0.12,0.16,0.14))
+        _ => (v3(0.0,0.0,0.0),v3(0.1,0.1,0.1))
+    }
+}

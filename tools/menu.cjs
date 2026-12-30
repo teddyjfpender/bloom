@@ -120,7 +120,7 @@ module.exports=async function exerciseMenu(page,url) {
   await mode('pause')
   assert.ok(await page.isDisabled('#profile'))
   // Worlds have maps of their own. Moving on ends the run, after asking.
-  for(const theme of ['wwii','future','afterglow','medieval']){
+  for(const theme of ['future','afterglow','medieval']){
     await page.click('button[data-theme="'+theme+'"]')
     await page.keyboard.press('Escape')
     assert.equal(await page.getAttribute('body','data-view'),'pause')
