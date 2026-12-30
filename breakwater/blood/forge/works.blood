@@ -256,8 +256,8 @@ priv fn pl_hut(l: u32, p: V3) -> f32 {
         2 => {
             let shell = sdf_max(sdf_max(q.x-2.70,q.z-2.45),0.93*(p.y-eave))
             let hollow = sdf_max(sdf_max(q.x-2.60,q.z-2.35),p.y-2.5)
-            let row = pl_row(p.y,0.19)
-            let clad = both(carve(shell,hollow,0.01)+0.018*(row/0.19+0.5),-0.1-p.y,0.01)
+            let row = pl_row(p.y,0.145)
+            let clad = both(carve(shell,hollow,0.01)+0.026*(row/0.145+0.5),-0.1-p.y,0.01)
             let post = join(pb(q,2.62,-0.1,2.37,2.78,2.62,2.53,0.012),pb(v3(p.x-1.70,p.y,p.z),-0.53,1.16,2.38,0.53,2.10,2.56,0.012))
             let jamb = pb(p,-0.66,-0.1,2.38,0.62,2.24,2.55,0.012)
             let leaf = groove(pb(p,-0.52,0.02,2.36,0.48,2.10,2.42,0.006),pl_row(p.x,0.165),0.005,0.010)
@@ -278,7 +278,7 @@ priv fn pl_hut(l: u32, p: V3) -> f32 {
             let bars = sdf_max(ab(pl_few(p.x-1.70,0.21,-1.0,1.0))-0.011,sdf_max(ab(p.y-1.62)-0.36,ab(p.z-2.51)-0.011))
             join(join(roof,chain),join(lock,join(pipe,bars)))
         }
-        7 => join(sdf_max(ab(p.x-1.70)-0.42,sdf_max(ab(p.y-1.62)-0.36,ab(p.z-2.42)-0.008)),both(hyp(p.x-2.2,p.z+2.0)-0.05-0.02*std.f32.cos(p.y*70.0),ab(p.y-3.45)-0.22,0.01))
+        7 => sdf_max(ab(p.x-1.70)-0.42,sdf_max(ab(p.y-1.62)-0.36,ab(p.z-2.42)-0.008))
         _ => NONE
     }
 }
