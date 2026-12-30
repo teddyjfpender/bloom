@@ -125,7 +125,7 @@
       },
       "combat": {
         "health": 172,
-        "cut": 6.7,
+        "cut": 6.4,
         "slug": 4,
         "splash": 2.2,
         "tempo": 1.7
@@ -255,7 +255,7 @@
       },
       "combat": {
         "health": 142,
-        "cut": 5.6,
+        "cut": 5.9,
         "slug": 1,
         "splash": 0,
         "tempo": 1.65

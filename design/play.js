@@ -206,7 +206,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     // A parry that was a little off still takes the edge from the blow.
     if (is('parry')) n *= .6
     // Behind his own fire a Stoker is hard to reach.
-    if (s.mouth) n *= .5; n = Math.round(n * harm[s.stage - 1] * (full / 100) ** .5 * s.laws.harmIn); s.health = Math.max(0, s.health - n); s.hurt = 1; s.streak = 0; s.grace = .5; s.wounds++; s.battered += n / full; jar(.04); tell('wounded', { n, x, z })
+    if (s.mouth) n *= .5; if (s.ring && s.foes.some(f => f.bound > 0 && f.x === x && f.z === z)) n *= heavies.shackled.harm; n = Math.round(n * harm[s.stage - 1] * (full / 100) ** .5 * s.laws.harmIn); s.health = Math.max(0, s.health - n); s.hurt = 1; s.streak = 0; s.grace = .5; s.wounds++; s.battered += n / full; jar(.04); tell('wounded', { n, x, z })
     const d = Math.hypot(s.x - x, s.z - z) || 1; s.vx += (s.x - x) / d * push; s.vz += (s.z - z) / d * push
     if (!s.health) { start('death'); s.prey = null } else if (is('idle', 'parry') || n > 13 && is('walk', 'run', 'fire')) start('hit')
   }
@@ -389,7 +389,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   }
   function bite(seen, was, land, beats, edge, all) {
     const clip = s.clip, me = { x: s.x, z: s.z, yaw: s.yaw, room: girth }; let hits = 0, fell = 0, big = false; Object.assign(arms.state, { heat: s.heat, locked: s.locked })
-    const cut = (f, n, more) => { const side = clip === 'return' ? -1 : 1, up = f.out; shove(f, f.x - s.x, f.z - s.z, more.push); const bound = clip === 'cleave' && f.bound > 0, first = s.driven && !s.cut?.size; if (bound) tell('shackled', { x: f.x, z: f.z }); if (hurt(f, n * (bound ? heavies.shackled.damage : 1) * (first ? driven.power : 1), 'cut', { clip, side, dx: f.x - s.x, dz: f.z - s.z, poise: more.poise * (bound ? heavies.shackled.poise : 1) * (first ? driven.power : 1), paid: clip === 'cleave' && s.fed })) { hits++; if (heavy(f)) big = true; if (f.out && !up) fell++ } s.cut?.add(f) }
+    const cut = (f, n, more) => { const side = clip === 'return' ? -1 : 1, up = f.out; shove(f, f.x - s.x, f.z - s.z, more.push); const held = f.bound > 0, bound = clip === 'cleave' && held, first = s.driven && !s.cut?.size; if (bound) tell('shackled', { x: f.x, z: f.z }); if (hurt(f, n * (bound ? heavies.shackled.damage : held ? heavies.shackled.light : 1) * (first ? driven.power : 1), 'cut', { clip, side, dx: f.x - s.x, dz: f.z - s.z, poise: more.poise * (bound ? heavies.shackled.poise : 1) * (first ? driven.power : 1), paid: clip === 'cleave' && s.fed })) { hits++; if (heavy(f)) big = true; if (f.out && !up) fell++ } s.cut?.add(f) }
     if (clip === 'whirl') {
       // The blade goes once round, right to left, and reaches each foe in turn.
       const [from, to] = beats.whirl, at = t => -1.1 + (Math.PI * 2 + .3) * Math.min(1, Math.max(0, (t - from) / (to - from))), a = at(was), b = at(s.time), base = s.yaw

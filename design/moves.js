@@ -13,14 +13,15 @@ export const grows = .22
 // at: when the ring is on the floor. hang: where the body waits while it charges.
 export const ring = { name: 'Grave ring', at: .22, hang: .34, long: .75, r: 3.5, life: 4.5, wait: 7, holds: { light: 3.4, warder: 2.6, bearer: 1.6, prior: .8 }, burst: { from: .36, opens: .45, damage: 12, poise: 70 } }
 // Seconds from the tap growing into its hold to the ready moment, and how long it may be kept after that.
-export const fills = { attack: .62, ring: .55, special: .50 }, keeps = 1.1, costs = { attack: 1, ring: 2, special: 1 }
+export const fills = { attack: .62, ring: .42, special: .42 }, keeps = 1.1, costs = { attack: 1, ring: 2, special: 1 }
 // What fighting well puts in the furnace, on top of what each enemy is worth dead (foes.js).
 // special: for each body the tap of a special touches, so clearing space also pays.
 // spoils: the share of that a kill made with a hold pays, so holds cannot feed themselves.
 export const earns = { parry: .10, execute: .06, evade: .06, cut: .008, special: .02, stokehold: coal }, spoils = .5
 // A heavy blow, by whether a coal went into it and whether the class did what it is good at
-// (a red fist, a loaded thrust, a shell set off). shackled: more again on whoever the ring holds.
-export const heavies = { plain: { damage: .7, poise: .45 }, skilled: { damage: 1, poise: .95 }, fed: { damage: 1.2, poise: 1.2 }, master: { damage: 1.35, poise: 1.35 }, shackled: { damage: 1.3, poise: 1.4 } }
+// (a red fist, a loaded thrust, a shell set off). shackled: more again on whoever the ring holds, light: what a plain cut gains there,
+// harm: how much of its own blow a held body can still put behind it.
+export const heavies = { plain: { damage: .7, poise: .45 }, skilled: { damage: 1, poise: .95 }, fed: { damage: 1.2, poise: 1.2 }, master: { damage: 1.35, poise: 1.35 }, shackled: { damage: 1.3, poise: 1.4, light: 1.2, harm: .5 } }
 // The strike out of a dash or a sprint skips part of its wind-up and hits its first body harder.
 export const driven = { skips: .38, power: 1.5, within: .28 }
 // Clip seconds. at: the blow. hang: where a charge waits; later marks count from there.
@@ -36,7 +37,7 @@ export const specials = {
   },
   vesper: {
     tap: { id: 'backcut', name: 'Backcut', line: 'Cut, leap back, and load the gun.', at: .28, long: .80, reach: 2.3, cone: .1, cut: 1.1, poise: 12, rest: 2.4 },
-    hold: { id: 'starfall', name: 'Starfall', line: 'Leap and come down on one.', hang: .30, at: .50, long: 1.12, reach: 9, wide: 2.3, cut: 4.2, near: 2.4, poise: 52 }
+    hold: { id: 'starfall', name: 'Starfall', line: 'Leap and come down on one.', hang: .30, at: .50, long: 1.12, reach: 9, wide: 2.3, cut: 4.8, near: 2.4, poise: 52 }
   },
   stoker: {
     tap: { id: 'hurl', name: 'Hurl', line: 'Seize one and throw it.', at: .26, throws: .50, long: .92, reach: 1.5, cut: 1.1, poise: 46, speed: 27, rest: 2.4 },
