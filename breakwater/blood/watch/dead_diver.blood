@@ -219,7 +219,7 @@ pub fn diver_think(mut w: Watch, i: u32) -> bool {
     }
     if f.act == 14 && f.state == 2 {
         f.u += DT/4.4
-        dead_drive(mut f,0.0,0.0,f.yaw,0.0,20.0)
+        dead_drive(mut f,mut s,w.deck.kin[7].mass,0.0,0.0,f.yaw,0.0,20.0)
         // Seven seconds on her knees, then into the sea and up somewhere else.
         if f.u >= 1.6 {
             w.s.foes[i] = f
@@ -251,7 +251,7 @@ pub fn diver_think(mut w: Watch, i: u32) -> bool {
     if f.state == 2 {
         let (up,_) = dead_times(w,f)
         f.u += DT/up
-        dead_drive(mut f,if f.act == 10 && d > 1.6 { std.f32.sin(f.yaw)*1.2 } else { 0.0 },if f.act == 10 && d > 1.6 { std.f32.cos(f.yaw)*1.2 } else { 0.0 },if f.u < 0.75 { face } else { f.yaw },turn*1.3,10.0)
+        dead_drive(mut f,mut s,w.deck.kin[7].mass,if f.act == 10 && d > 1.6 { std.f32.sin(f.yaw)*1.2 } else { 0.0 },if f.act == 10 && d > 1.6 { std.f32.cos(f.yaw)*1.2 } else { 0.0 },if f.u < 0.75 { face } else { f.yaw },turn*1.3,10.0)
         if f.u >= 1.0 { f.state = 3 }
         w.s.foes[i] = f
         w.dead.soul[i] = s
@@ -261,7 +261,7 @@ pub fn diver_think(mut w: Watch, i: u32) -> bool {
     if f.state == 3 {
         let (_,down) = dead_times(w,f)
         f.u += DT/down
-        dead_drive(mut f,0.0,0.0,f.yaw,0.0,14.0)
+        dead_drive(mut f,mut s,w.deck.kin[7].mass,0.0,0.0,f.yaw,0.0,14.0)
         if f.u >= 2.0 {
             f.state = 1
             f.act = 0

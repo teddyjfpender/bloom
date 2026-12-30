@@ -66,7 +66,23 @@ const recipes = `
     vec3 rust=mix(vec3(.060,.024,.012),vec3(.255,.105,.034),b.tone*.7+n31(q*47.)*.45)*(.65+.6*tone),steel=vec3(.20,.205,.21)*(.6+.75*c.tone);
     vec3 iron=mix(steel,rust,rusty); iron=mix(iron,vec3(.42,.41,.39),rub*.8); float mrust=rusty*(1.-rub);
     colour=mix(paint,iron,chip); colour=mix(colour,rust*.8,lip*.85); metal=mix(.0,mix(.92,.08,mrust),chip); rough=mix(.42+.30*c.tone,mix(.34+.25*c.tone,.93,mrust),chip); slope=mix(a.slope*.55+c.slope*.25,b.slope*1.5+c.slope*.4,max(chip,lip)); height=layer==1?-.0007*chip:0.;
-    float run=smoothstep(.55,.85,n31(vec3(p.x*21.,p.y*1.1,p.z*21.)))*(1.-smoothstep(.6,.9,abs(up))); colour=mix(colour,vec3(.115,.048,.020),run*.5*smoothstep(.45,.65,broad+.1)); }
+    float run=smoothstep(.55,.85,n31(vec3(p.x*21.,p.y*1.1,p.z*21.)))*(1.-smoothstep(.6,.9,abs(up))); colour=mix(colour,vec3(.115,.048,.020),run*.5*smoothstep(.45,.65,broad+.1));
+    if (layer==3 && vWear.w>.5) {
+      // Many hands polish the exposed bronze. Keep salt and green patina
+      // in the pits and darken the socket where the wheel meets its axle.
+      float polish=smoothstep(.34,.82,.70*cavity+.22*edge+.36*(a.tone-.5)+.32*(c.tone-.5));
+      float salt=smoothstep(.47,.70,b.tone+(1.-cavity)*.22)*(1.-.86*polish);
+      vec3 bronze=mix(vec3(.22,.105,.031),vec3(.68,.46,.21),polish)*(.64+.82*c.tone);
+      colour=mix(bronze,vec3(.038,.092,.081),salt);
+      rough=mix(.73,.22,polish);
+      metal=mix(.37,.88,polish);
+      slope=mix(b.slope*.66,c.slope*.24,polish);
+      // Broad sky reflection on the curved rim, attenuated by its pits.
+      vec3 ray=reflect(-normalize(vViewPosition),normalize(vNormal));
+      float skyBand=smoothstep(-.16,.48,dot(ray,viewMatrix[1].xyz));
+      glowing+=colour*(.09+.47*skyBand+.21*(1.-fresh))*cavity*(.38+.62*polish);
+    }
+  }
   else if(layer==2){ // Timber, by which way it runs.
     float axis=vWear.w; vec3 g=axis<.25?q.yzx:axis<.75?q.zxy:q.xyz; vec3 long_=vec3(g.x*58.,g.y*58.,g.z*2.6); float ring=n31(long_+4.*n31(g*vec3(9.,9.,.8))),fibre=n31(long_*vec3(2.6,2.6,1.6)),knot=smoothstep(.80,.95,n31(vec3(g.xy*6.,g.z*3.)));
     Leaf a=leaf(q,bare,3.,.5); float each=h31(floor(vec3(g.xy*4.4,1.)+.5)); poros=.8;

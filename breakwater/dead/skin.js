@@ -12,8 +12,53 @@ const vary = 'varying float vCut; flat varying float vFade,vPart,vBlend; varying
 const vertex = `attribute vec4 made; attribute vec2 wear; attribute vec2 pick; uniform highp sampler2D bones; ${vary}
   int row; vec4 texel(int x){ return texelFetch(bones,ivec2(x,row),0); }
   bool worn(int b){ vec4 l=texel(92); int half_=int(b<24?l.x:l.y); return ((half_>>(b<24?b:b-24))&1)==1; }
+  // The Slip uses 11, 17 and 18 for one continuous tail. Sample the
+  // adjoining frame in its own bind space. Both pieces have identical
+  // weights and tangents wherever their surfaces overlap.
+  int adjacent;
+  float influence;
+  vec3 restOffset;
+  void joint(int b,vec3 p){
+    float actor=texel(88).x;
+    influence=0.; adjacent=0; restOffset=vec3(0.);
+    if(actor==1.){
+      if(b==11||b==17||b==18){
+        bool tip=p.y<-.15;
+        if((b==11&&!tip)||(b==18&&tip)) return;
+        adjacent=4*(tip?(b==11?17:18):(b==17?11:17));
+        restOffset.y=tip?.30:-.30;
+        influence=smoothstep(-.15,.15,tip?(-p.y-.30):p.y);
+      }else if(b>=3&&b<=10&&made.y==2.){
+        bool upper=(b&1)==1;
+        float length_=b<7?.30:.37;
+        adjacent=4*(b+(upper?1:-1));
+        restOffset.y=upper?length_:-length_;
+        influence=.67*smoothstep(-.082,.082,upper?(-p.y-length_):p.y);
+      }
+    }else if(actor!=5.&&actor!=7.&&(made.y==0.||made.y==2.)){
+      // Let the low side of each trouser seat follow its thigh. Keep the
+      // belt on the pelvis and fade back to the femur below the hip fold.
+      float width=(actor==3.||actor==4.)?.135:.092;
+      if(b==0 && p.y<.04){
+        adjacent=p.x>0.?28:36;
+        restOffset=vec3(p.x>0.?-width:width,.03,0.);
+        influence=.35*(1.-smoothstep(-.124,.036,p.y))*smoothstep(.018,.09,abs(p.x));
+      }else if((b==7||b==9)&&p.y>-.155){
+        restOffset=vec3(b==7?width:-width,-.03,0.);
+        influence=.60*smoothstep(-.155,.035,p.y);
+      }
+    }
+    // A severed limb must never drag its neighbour across the picture.
+    if(influence>0.&&(texel(b*4+3).w!=1.||texel(adjacent+3).w!=1.)) influence=0.;
+  }
+  vec3 neighbour(vec4 p,int r){
+    p.xyz+=restOffset*p.w;
+    return vec3(dot(texelFetch(bones,ivec2(adjacent,r),0),p),
+                dot(texelFetch(bones,ivec2(adjacent+1,r),0),p),
+                dot(texelFetch(bones,ivec2(adjacent+2,r),0),p));
+  }
   // No two are cut alike: thickness of limb, hang of cloth, breadth of back.
-  vec3 shaped(vec3 p,int bone,float layer){ vec4 l=texel(92); float actor=texel(88).x,a=l.w-.5,b=l.z-.5,c=texel(93).w-.5; if(actor>.5&&actor<6.5) a*=.4;
+  vec3 shaped(vec3 p,int bone,float layer){ vec4 l=texel(92); float actor=texel(88).x,a=l.w-.5,b=l.z-.5,c=texel(93).w-.5; if(actor==1.) return p; if(actor>.5&&actor<6.5) a*=.4;
     if(bone>2&&bone<11) p.xz*=1.+.26*a;
     else if(bone==1) {
       // Give the garment and the shoulders inside it the same girth.
@@ -45,7 +90,9 @@ const place = `row=int(pick.x+.5); int bone=int(made.x+.5),k=bone*4; vec4 rx=tex
         own.xz*=1.+.045*fold*clamp(1.-adj.y,0.,1.);
       }
     }
-    vCut=dot(plane,own); vPart=dot(plane.xyz,plane.xyz)>0.?1.:0.; vFade=state.z; vBlend=pick.y; transformed=vec3(dot(rx,own),dot(ry,own),dot(rz,own)); if(plane.w<-.5&&vPart<.5||made.z>.5&&!worn(int(made.z)-1)) transformed=vec3(0.,-90.,0.);\n`
+    vCut=dot(plane,own); vPart=dot(plane.xyz,plane.xyz)>0.?1.:0.; vFade=state.z; vBlend=pick.y; transformed=vec3(dot(rx,own),dot(ry,own),dot(rz,own));
+    if(influence>0.) transformed=mix(transformed,neighbour(own,row),influence);
+    if(plane.w<-.5&&vPart<.5||made.z>.5&&!worn(int(made.z)-1)) transformed=vec3(0.,-90.,0.);\n`
 const dots = 'float order4(){ vec2 c=floor(mod(gl_FragCoord.xy,4.)),d=floor(c*.5),e=mod(c,2.); return (4.*mod(2.*e.x+3.*e.y,4.)+mod(2.*d.x+3.*d.y,4.)+.5)/16.; }\n'
 const gone = 'if(vCut<0.) discard; if(vBlend!=0.||vFade<.3){ float o=order4(); if(vBlend>0.?o<vBlend:vBlend<0.&&o>=-vBlend) discard; if(o>vFade*3.4) discard; }\n'
 const head = `${vary} uniform highp sampler2D bones; uniform float clock,bloodLevel; uniform vec3 airTop,airLow,moonDir,moonTone;
@@ -221,7 +268,12 @@ export function createSkin(bones, light, motion) {
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, own)
     s.vertexShader = vertex + s.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-      row=int(pick.x+.5); vBare=objectNormal; { int j=int(made.x+.5)*4; objectNormal=normalize(vec3(dot(texel(j).xyz,objectNormal),dot(texel(j+1).xyz,objectNormal),dot(texel(j+2).xyz,objectNormal))); } vUp=objectNormal.y;`)
+      row=int(pick.x+.5); vBare=objectNormal; joint(int(made.x+.5),position);
+      { int j=int(made.x+.5)*4;
+        vec3 n=vec3(dot(texel(j).xyz,objectNormal),dot(texel(j+1).xyz,objectNormal),dot(texel(j+2).xyz,objectNormal));
+        if(influence>0.) n=mix(n,neighbour(vec4(objectNormal,0.),row),influence);
+        objectNormal=normalize(n);
+      } vUp=objectNormal.y;`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + place + `vWho=ivec3(row,bone,int(made.y+.5)); vLit=made.w/127.; vCav=wear.x; vEdge=wear.y*2.-1.; { float s=state.y; vAt=vOwn+vec3(fract(s*7.31),fract(s*3.17),fract(s*5.93))*7.+float(bone)*vec3(.37,.0,.19); }`)
     // Clear a swinging arm or lamp before it crosses the lens. Keep a
     // charging face or chest solid until it reaches the near clip.
@@ -249,7 +301,7 @@ export function createSkin(bones, light, motion) {
   }
   m.customProgramCacheKey = () => 'breakwater-dead'
   const d = new T.MeshDepthMaterial({ side: T.DoubleSide })
-  d.onBeforeCompile = s => { Object.assign(s.uniforms, own); s.vertexShader = vertex + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + place); s.fragmentShader = 'varying float vCut; flat varying float vFade,vPart,vBlend;\n' + dots + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(vCut<0.||vFade<.12) discard;') }
+  d.onBeforeCompile = s => { Object.assign(s.uniforms, own); s.vertexShader = vertex + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nrow=int(pick.x+.5); joint(int(made.x+.5),position);\n' + place); s.fragmentShader = 'varying float vCut; flat varying float vFade,vPart,vBlend;\n' + dots + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(vCut<0.||vFade<.12) discard;') }
   d.customProgramCacheKey = () => 'breakwater-dead-depth'
   return { m, d, own }
 }

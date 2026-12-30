@@ -165,7 +165,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                 if s.cool > 1.4 && d < 9.0 {
                     // It has had its bite and wants the wet again.
                     let (nx,nz,k) = dead_way(w,i,-dx/d,-dz/d,3.6)
-                    dead_drive(mut f,nx*4.2*k,nz*4.2*k,std.f32.atan2(nx,nz),body.turn,14.0)
+                    dead_drive(mut f,mut s,body.mass,nx*4.2*k,nz*4.2*k,std.f32.atan2(nx,nz),body.turn,14.0)
                     w.s.foes[i] = f
                     w.dead.soul[i] = s
                     return true
@@ -183,7 +183,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                 return false }
             if f.state == 2 {
                 f.u += DT/up
-                dead_drive(mut f,0.0,0.0,face,body.turn,14.0)
+                dead_drive(mut f,mut s,body.mass,0.0,0.0,face,body.turn,14.0)
                 if f.u >= 1.0 {
                     // Off the ground, at where you are about to be.
                     f.state = 3
@@ -209,7 +209,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                     w.dead.soul[i] = s
                     hurt_me(mut w,body.harm,v3(f.x,f.y+1.0,f.z),0)
                 }
-                if f.u > 1.45 { dead_drive(mut f,0.0,0.0,f.yaw,0.0,20.0) }
+                if f.u > 1.45 { dead_drive(mut f,mut s,body.mass,0.0,0.0,f.yaw,0.0,20.0) }
                 if f.u >= 2.0 {
                     f.state = 1
                     f.act = 0
@@ -225,7 +225,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
         2 => {
             if f.state == 2 && f.act == 5 {
                 f.u += DT/up
-                dead_drive(mut f,0.0,0.0,face,body.turn,14.0)
+                dead_drive(mut f,mut s,body.mass,0.0,0.0,face,body.turn,14.0)
                 if f.u >= 1.0 {
                     f.state = 3
                     s.cool = 15.0
@@ -253,7 +253,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                     let v = if d < 12.0 { 2.6f32 } else { 0.0 }
                     let (nx,nz,k) = dead_way(w,i,-dx/d,-dz/d,2.6)
                     if !nav_walk(w,cell_of(f.x+nx*0.8,f.z+nz*0.8)) { v = 0.0 }
-                    dead_drive(mut f,nx*v*k,nz*v*k,face,body.turn,9.0)
+                    dead_drive(mut f,mut s,body.mass,nx*v*k,nz*v*k,face,body.turn,9.0)
                     s.stuck = 0.0
                     w.s.foes[i] = f
                     w.dead.soul[i] = s
@@ -264,7 +264,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
         3 => {
             if f.act == 6 && f.state == 2 {
                 f.u += DT/up
-                dead_drive(mut f,0.0,0.0,if f.u < 0.72 { face } else { f.yaw },body.turn,14.0)
+                dead_drive(mut f,mut s,body.mass,0.0,0.0,if f.u < 0.72 { face } else { f.yaw },body.turn,14.0)
                 if f.u >= 1.0 {
                     f.state = 3
                     s.turn = f.yaw
@@ -296,7 +296,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                     if f.plate <= 0.0 { plate_off(mut w,i) }
                     return true
                 }
-                dead_drive(mut f,sx*body.run,sz*body.run,s.turn,3.0,22.0)
+                dead_drive(mut f,mut s,body.mass,sx*body.run,sz*body.run,s.turn,3.0,22.0)
                 for k in 0..FOES {
                     let o = w.s.foes[k]
                     if k == i || !living(o) || o.state == 7 { continue }
@@ -340,7 +340,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
         4 => {
             if f.act == 7 && f.state == 2 {
                 f.u += DT/up
-                dead_drive(mut f,0.0,0.0,face,body.turn,14.0)
+                dead_drive(mut f,mut s,body.mass,0.0,0.0,face,body.turn,14.0)
                 if f.u >= 1.0 {
                     f.state = 3
                     s.cool = 8.5
@@ -358,7 +358,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                     w.legs.push_x += ax*7.0*DT
                     w.legs.push_z += az*7.0*DT
                 }
-                if walks { dead_drive(mut f,-dx/d*0.7,-dz/d*0.7,face,body.turn,8.0)
+                if walks { dead_drive(mut f,mut s,body.mass,-dx/d*0.7,-dz/d*0.7,face,body.turn,8.0)
                     w.s.foes[i] = f
                     w.dead.soul[i] = s
                     return true }
@@ -374,7 +374,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
             if f.state == 2 {
                 f.u += DT/up
                 f.look = toward(f.look,0.5,1.5*DT)
-                dead_drive(mut f,dx/d*0.8,dz/d*0.8,face,body.turn,4.0)
+                dead_drive(mut f,mut s,body.mass,dx/d*0.8,dz/d*0.8,face,body.turn,4.0)
                 if f.u >= 1.0 {
                     w.s.foes[i] = f
                     w.dead.soul[i] = s
@@ -410,8 +410,12 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                     return false
                 }
                 let far = nav_far(w,1,cell_of(f.x,f.z))
-                if far < 16.0 && far > 7.0 {
-                    dead_drive(mut f,0.0,0.0,face,1.2,6.0)
+                // Lure for up to three seconds, then walk in under the
+                // light. A keeper circling beyond the reveal radius could
+                // otherwise strand this enemy for an entire round.
+                if far >= 16.0 && s.cool > 0.0 { s.cool = 3.0 }
+                if far < 16.0 && far > 7.0 && s.cool > 0.0 {
+                    dead_drive(mut f,mut s,body.mass,0.0,0.0,face,1.2,6.0)
                     s.stuck = 0.0
                     w.s.foes[i] = f
                     w.dead.soul[i] = s

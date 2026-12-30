@@ -70,9 +70,18 @@ pub fn frame_gait(build: f32, v: f32) -> (f32, f32, f32, f32) {
             (stride,hold,0.085+0.20*run+0.095*sprint,run)
         }
         1 => (0.9,0.7,0.05,0.0)
-        3 => (0.74+0.36*v,0.64-0.20*run,0.07+0.12*run,run)
-        4 => (0.76+0.43*v,0.68-0.22*run,0.11+0.12*run,run)
-        5 => (0.86+0.47*v,0.72-0.18*run,0.08+0.12*run,run)
+        3 => {
+            let stride = 0.74+0.36*v
+            (stride,std.f32.min(0.64-0.20*run,0.91/stride),0.07+0.12*run,run)
+        }
+        4 => {
+            let stride = 0.76+0.43*v
+            (stride,std.f32.min(0.68-0.22*run,0.91/stride),0.11+0.12*run,run)
+        }
+        5 => {
+            let stride = 0.86+0.47*v
+            (stride,std.f32.min(0.72-0.18*run,0.91/stride),0.08+0.12*run,run)
+        }
         6 => (0.70+0.45*v,0.62-0.38*run,0.10+0.13*run,run)
         _ => (0.66+0.42*v,0.63-0.27*run,0.085+0.20*run,run)
     }
@@ -146,8 +155,11 @@ pub fn frame_post(build: f32, kind: u32, seed: f32, v: f32) -> Post {
 /// A blow gathers, lands and lets go: how far into each a body is.
 pub fn frame_beat(u: f32, lead: f32, heavy: f32) -> (f32, f32) {
     let t = u+lead
-    let w = frame_soft(t/(0.76+0.10*heavy))
-    let x = std.f32.clamp((t-0.885-0.03*heavy)/(0.115-0.03*heavy),0.0,1.0)
+    // A heavier body must commit earlier to arrive on the same beat.
+    // Keep both the head target and the visible trunk on this clock.
+    let w = frame_soft(t/(0.66-0.06*heavy))
+    let span = 0.245+0.080*heavy
+    let x = std.f32.clamp((t-1.0+span)/span,0.0,1.0)
     let hit = x*x*(3.0-2.0*x)
     let start = 1.32+0.14*heavy
     let back = frame_soft((t-start)/(1.98-start))

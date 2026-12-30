@@ -19,12 +19,36 @@ import { createDetailView, detailRanges, detailOf, sortPieces } from './detail.j
 const at = new T.Object3D(), tone = new T.Vector4(), hue = new T.Color()
 export function matrixOf(o, out = new T.Matrix4()) { at.position.set(...o.at); at.rotation.set(...o.turn, 'YXZ'); at.scale.set(...o.s); at.updateMatrix(); return out.copy(at.matrix) }
 // All the layers of a piece sewn into one, each point marked with its layer and,
-// for timber, which way the grain runs there. how: 'index' in full, 'lean' or
+// the grain direction on wood or the handle finish on bare metal. how: 'index' in full, 'lean' or
 // 'far' for the same piece with fewer triangles and only the points they use.
 export function sew(foundry, o, how) {
   const [form, layersOf, grainOf] = pieces[o.name], parts = Object.keys(layersOf).map(l => [+l, foundry.get(form, +l, o.size)]).filter(([, m]) => m).map(([l, m]) => { const from = m[how] ?? m.index, name = new Int32Array(m.position.length / 3).fill(-1), used = [], index = new Uint32Array(from.length); for (let i = 0; i < from.length; i++) { const v = from[i]; if (name[v] < 0) { name[v] = used.length; used.push(v) } index[i] = name[v] } return [l, m, index, used] }); if (!parts.length) return null
   const n = parts.reduce((a, p) => a + p[3].length, 0), k = parts.reduce((a, p) => a + p[2].length, 0), position = new Float32Array(n * 3), normal = new Int8Array(n * 4), wear = new Uint8Array(n * 4), index = new (n < 65536 ? Uint16Array : Uint32Array)(k); let v = 0, i = 0
-  for (const [layer, m, list, used] of parts) { for (const u of used) { const x = m.position[u * 3], y = m.position[u * 3 + 1], z = m.position[u * 3 + 2]; position[v * 3] = x; position[v * 3 + 1] = y; position[v * 3 + 2] = z; for (let c = 0; c < 4; c++) normal[v * 4 + c] = m.normal[u * 4 + c]; wear[v * 4] = m.wear[u * 2]; wear[v * 4 + 1] = m.wear[u * 2 + 1]; wear[v * 4 + 2] = layer; wear[v * 4 + 3] = layer === 2 ? 255 * (grainOf ? grainOf(x, y, z, o.size) : .5) : 0; v++ } const at = v - used.length; for (let j = 0; j < list.length; j++) index[i + j] = list[j] + at; i += list.length }
+  for (const [layer, m, list, used] of parts) {
+    const handle = o.name === 'door' && layer === 3 ? 255 : 0
+    const frost = o.name === 'vault' && layer === 7
+    const start = v
+    for (const u of used) {
+      const x = m.position[u * 3], z = m.position[u * 3 + 2]
+      let y = m.position[u * 3 + 1]
+      if (frost && y < 0) {
+        // Icicles stop short of the rails and signs at the vault edges.
+        // Keep their long tips over the middle of a ceiling panel.
+        const rim = Math.min(o.size[0] * .5 - Math.abs(x), o.size[1] * .5 - Math.abs(z))
+        y *= Math.max(.22, Math.min(1, 1.3 * rim - .75))
+      }
+      position[v * 3] = x
+      position[v * 3 + 1] = y
+      position[v * 3 + 2] = z
+      for (let c = 0; c < 4; c++) normal[v * 4 + c] = m.normal[u * 4 + c]
+      wear[v * 4] = m.wear[u * 2]
+      wear[v * 4 + 1] = m.wear[u * 2 + 1]
+      wear[v * 4 + 2] = layer
+      wear[v * 4 + 3] = layer === 2 ? 255 * (grainOf ? grainOf(x, y, z, o.size) : .5) : handle
+      v++
+    }
+    for (let j = 0; j < list.length; j++) index[i++] = start + list[j]
+  }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(position, 3)); g.setAttribute('normal', new T.BufferAttribute(normal, 4, true)); g.setAttribute('wear', new T.BufferAttribute(wear, 4, true)); g.setIndex(new T.BufferAttribute(index, 1)); return g
 }
 const grades = ['index', 'far']

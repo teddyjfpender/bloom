@@ -11,7 +11,8 @@ pub struct Soul {
     from_x: f32, from_y: f32, from_z: f32, to_x: f32
     to_y: f32, to_z: f32, top: f32, len: f32
     spot: u32, side: f32, stuck: f32, rest: f32
-    was_x: f32, was_z: f32, gone: f32, think: f32
+    force_x: f32, force_z: f32, spin: f32
+    gone: f32, think: f32
     turn: f32, bumped: f32, direct: u32, landed: u32
     arms: f32, cool: f32, seat: f32, impact: f32
 }
@@ -177,8 +178,9 @@ pub fn dead_enter(mut w: Watch, kind: u32, spot: u32) -> u32 {
     f.yaw = std.f32.atan2(nx,nz)
     if p.kind == 2 || p.kind == 4 || p.kind == 5 { f.yaw = std.f32.atan2(w.s.me.x-p.x,w.s.me.z-p.z) }
     if kind > 0 { kind_begin(w,mut f,mut s) }
-    s.was_x = f.x
-    s.was_z = f.z
+    s.force_x = 0.0
+    s.force_z = 0.0
+    s.spin = 0.0
     s.aim_x = p.x
     s.aim_z = p.z
     w.s.foes[i] = f
@@ -379,6 +381,8 @@ pub fn dead_hurt(mut w: Watch, i: u32, blow: Blow) -> bool {
             s.impact += impulse
         } else { s.impact = std.f32.max(s.impact,impulse) }
         let kick = if trips { 0.20*impulse } else { impulse }
+        if trips || kick > 2.0 { s.force_x = 0.0
+            s.force_z = 0.0 }
         f.vx += b.dir.x*kick
         f.vz += b.dir.z*kick
     }
@@ -598,13 +602,12 @@ priv fn dead_in(mut w: Watch, i: u32) {
         f.act = if f.kind == 6 && w.s.world.special == 1 { 9 } else { 0 }
         f.u = 0.0
         f.y = s.to_y
-        s.was_x = f.x
-        s.was_z = f.z
-        // The lead foot is already over the sill. Carry the landing into
-        // the run instead of standing up and starting again from rest.
+        // Start loading the lead foot as the landing ends. Speed builds
+        // through the next push rather than jumping by 2.2 m/s in one tick.
         if s.pace > 5.0 && f.kind == 0 && f.state == 1 {
-            f.vx = std.f32.sin(f.yaw)*2.2
-            f.vz = std.f32.cos(f.yaw)*2.2
+            let power = w.deck.kin[f.kind].mass*12.0
+            s.force_x = std.f32.sin(f.yaw)*power
+            s.force_z = std.f32.cos(f.yaw)*power
         }
     }
     w.s.foes[i] = f
@@ -690,7 +693,7 @@ priv fn dead_think(mut w: Watch, i: u32) {
     // On its back: it slides to a stop, lies a moment, and gets up.
     if f.state == 7 {
         f.u += if f.u < 1.0 { DT/(0.9+0.5*s.seat) } else { DT/1.15 }
-        dead_drive(mut f,0.0,0.0,f.yaw,0.0,7.0)
+        dead_drive(mut f,mut s,body.mass,0.0,0.0,f.yaw,0.0,7.0)
         if f.u >= 2.0 {
             f.state = if crawls { 6 } else { 1 }
             f.u = 0.0
@@ -710,7 +713,7 @@ priv fn dead_think(mut w: Watch, i: u32) {
             w.s.foes[i] = f
             hurt_me(mut w,12.0,v3(f.x,f.y+1.2,f.z),3)
         }
-        dead_drive(mut f,if d > 0.8 { dx/d*2.0 } else { 0.0 },if d > 0.8 { dz/d*2.0 } else { 0.0 },face,body.turn,16.0)
+        dead_drive(mut f,mut s,body.mass,if d > 0.8 { dx/d*2.0 } else { 0.0 },if d > 0.8 { dz/d*2.0 } else { 0.0 },face,body.turn,16.0)
         if f.u > 1.7 || d > 1.8 || w.dead.snare <= 0.0 {
             if w.dead.snared_by == i { w.dead.snare = 0.0 }
             f.state = 3
@@ -882,22 +885,83 @@ priv fn dead_think(mut w: Watch, i: u32) {
             return
         }
     } } }
-    dead_drive(mut f,want_x,want_z,turn_to,quick,if hyp2(f.vx,f.vz) > pace+0.6 { 9.0 } else { grip })
+    dead_drive(mut f,mut s,body.mass,want_x,want_z,turn_to,quick,if hyp2(f.vx,f.vz) > pace+0.6 { 9.0 } else { grip })
     w.s.foes[i] = f
     w.dead.soul[i] = s
 }
-/// Push off towards a velocity and turn towards a heading, no faster than legs can.
-pub fn dead_drive(mut f: Foe, want_x: f32, want_z: f32, turn_to: f32, quick: f32, grip: f32) {
+@inline priv fn dead_mass(base: f32, size: f32) -> f32 {
+    std.f32.max(1.0,base)*size*size*size
+}
+/// Accelerate the root at the fixed simulation rate. Muscles can only
+/// build force over time. Impacts change momentum immediately, independently
+/// of this drive. Larger bodies have more strength but more inertia still.
+pub fn dead_drive(mut f: Foe, mut s: Soul, base: f32, want_x: f32, want_z: f32, turn_to: f32, quick: f32, grip: f32) {
+    let size = std.f32.clamp(f.size,0.8,1.2)
+    let kg = dead_mass(base,size)
+    let strength = (0.35*base+0.65*std.f32.sqrt(80.0*base))*size*size
     let ex = want_x-f.vx
     let ez = want_z-f.vz
-    let e = hyp2(ex,ez)
-    if e > 0.0001 {
-        let k = std.f32.min(e,grip*DT)
-        f.vx += ex/e*k
-        f.vz += ez/e*k
+    let error = hyp2(ex,ez)
+    // A planted foot can absorb more momentum than it can generate.
+    // Limit the vector, not both axes separately. Taper effort as the
+    // requested pace is reached to avoid hard starts and stops.
+    let brace = clamp01(-(ex*f.vx+ez*f.vz)/std.f32.max(1.0,error*2.4))
+    let limit = grip*strength*(1.0+0.20*brace)
+    let push = std.f32.min(kg*17.0,limit/std.f32.max(0.001,error))
+    let rate = std.f32.min(0.62,0.50*strength/kg)
+    s.force_x = mix(s.force_x,ex*push,rate)
+    s.force_z = mix(s.force_z,ez*push,rate)
+    let force = hyp2(s.force_x,s.force_z)
+    if force > limit {
+        s.force_x *= limit/force
+        s.force_z *= limit/force
     }
-    f.yaw = wrap(f.yaw+std.f32.clamp(wrap(turn_to-f.yaw),-quick*DT,quick*DT))
+    // Release pressure when the next impulse would run past the
+    // requested velocity. In particular, never backslide after braking.
+    let inc_x = s.force_x*DT/kg
+    let inc_z = s.force_z*DT/kg
+    if inc_x*ex+inc_z*ez >= error*error {
+        f.vx = want_x
+        f.vz = want_z
+        s.force_x = 0.0
+        s.force_z = 0.0
+    } else {
+        f.vx += inc_x
+        f.vz += inc_z
+    }
+
+    // Brake early enough to face the target without snapping at the last
+    // frame. A committed strike has a hard ceiling on the remaining turn.
+    let angle = wrap(turn_to-f.yaw)
+    let torque = quick*12.0*strength/kg
+    let brake = std.f32.sqrt(2.0*torque*std.f32.abs(angle))
+    let aim = std.f32.clamp(angle*16.0,-brake,brake)
+    s.spin = std.f32.clamp(toward(s.spin,aim,DT*torque),-quick,quick)
+    if s.spin*angle > 0.0 && std.f32.abs(s.spin*DT) > std.f32.abs(angle) { s.spin = angle/DT }
+    f.yaw = wrap(f.yaw+s.spin*DT)
 }
+@repr(C)
+pub struct DriveStrip { speed: [f32; 600] }
+
+/// Studio acceleration strip. Use the exact flat-ground drive at 60 Hz.
+@export("drive_sample")
+pub fn drive_sample(w: Watch, mut out: DriveStrip, count: u32, mass: f32, speed: f32, grip: f32, start: u32, brake: u32) {
+    let f = w.s.foes[0]
+    let s = w.dead.soul[0]
+    f.size = 1.0
+    f.vx = 0.0
+    f.vz = 0.0
+    f.yaw = 0.0
+    s.force_x = 0.0
+    s.force_z = 0.0
+    s.spin = 0.0
+    for tick in 0..std.num.min<u32>(count,600) {
+        let pace = if tick >= start && tick < brake { speed } else { 0.0 }
+        dead_drive(mut f,mut s,mass,0.0,pace,0.0,0.0,grip)
+        out.speed[tick] = f.vz
+    }
+}
+
 /// Out of sight, and in again by a better way.
 pub fn dead_again(mut w: Watch, i: u32) {
     let f = w.s.foes[i]
@@ -996,11 +1060,13 @@ pub fn dead_step(mut w: Watch) {
     }
     // Step, then settle: nobody inside anybody, nobody inside a wall.
     let active = [0u32; 32]
+    let mass = [0.0f32; 32]
     let count = 0u32
     for i in 0..FOES {
         let f = w.s.foes[i]
         if !living(f) || (f.state == 0 && f.act == 16) { continue }
         active[count] = i
+        mass[i] = dead_mass(w.deck.kin[f.kind].mass,std.f32.clamp(f.size,0.8,1.2))
         count += 1
         if f.state == 0 { continue }
         w.dead.soul[i].from_x = f.x
@@ -1034,7 +1100,10 @@ pub fn dead_step(mut w: Watch) {
                     dx = 0.001
                     d = 0.001
                 }
-                let k = if a.state == 0 { 1.0f32 } else { if b.state == 0 { 0.0 } else { 0.5 } }
+                // Resolve contact around the pair's centre of mass. A
+                // much lighter runner must yield to a charging Plater.
+                // Bodies climbing through a window are pinned to it.
+                let k = if a.state == 0 { 1.0f32 } else { if b.state == 0 { 0.0 } else { mass[i]/(mass[i]+mass[j]) } }
                 let m = (r-d)/d
                 w.s.foes[j].x += dx*m*k
                 w.s.foes[j].z += dz*m*k
@@ -1101,7 +1170,13 @@ pub fn dead_step(mut w: Watch) {
             f.y = f.y+2.6*DT
             f.vx = f.vx*0.86
             f.vz = f.vz*0.86
-        } else { f.y = if f.y-h > 0.3 { std.f32.max(h,f.y-5.0*DT) } else { toward(f.y,h,3.5*DT) } }
+            f.vy = 0.0
+        } else if f.y-h > 0.30 || f.vy < 0.0 {
+            // A drop off a crate should accelerate until the feet land.
+            f.vy -= 9.81*DT
+            f.y = std.f32.max(h,f.y+f.vy*DT)
+            if f.y <= h { f.vy = 0.0 }
+        } else { f.y = toward(f.y,h,3.5*DT) }
         // At contact the shoulders stop driving forwards but the hands
         // can still reach. Measure after wall and neighbour corrections.
         // The Buoy uses look for its height. The Diver is restrained by

@@ -33,12 +33,30 @@ export function floorMesh() {
 // The rock: half a metre between points near the station, more further out.
 // Triangles wholly under a floor are left out. `lids` is the rock over the cellar.
 export function rockMesh() {
-  const line = (lo, hi, fine) => { const l = []; for (let v = lo; v <= hi + .001; v += fine) l.push(v); for (let v = hi, s = fine; v < hi + 60;) { s *= 1.22; v += s; l.push(v) } for (let v = lo, s = fine; v > lo - 60;) { s *= 1.22; v -= s; l.unshift(v) } return l }, xs = line(-39, 41, .5), zs = line(-27, 39, .5), pos = [], zone = [], idx = [], nx = xs.length, inside = (x, z) => ground.some(f => x > f.box[0] + .02 && x < f.box[2] - .02 && z > f.box[1] + .02 && z < f.box[3] - .02)
+  const line = (lo, hi, fine) => { const l = []; for (let v = lo; v <= hi + .001; v += fine) l.push(v); for (let v = hi, s = fine; v < hi + 60;) { s *= 1.22; v += s; l.push(v) } for (let v = lo, s = fine; v > lo - 60;) { s *= 1.22; v -= s; l.unshift(v) } return l }, xs = line(-39, 41, .5), zs = line(-27, 39, .5), pos = [], zone = [], idx = [], nx = xs.length, inside = (x, z) => Number.isFinite(heightAt(x, z))
   for (const z of zs) for (const x of xs) { const near = Math.max(0, Math.abs(x - 1) - 40, Math.abs(z - 6) - 33), h = Math.max(inside(x, z) ? heightAt(x, z) - .35 : rise(x, z), outcrop(x, z)); pos.push(x, near > 30 ? SEA - 6 : h, z); zone.push(8) }
   for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, q = [a, a + 1, a + nx, a + nx + 1]; if (q.every(k => pos[k * 3 + 1] < SEA + .2) || q.every(k => inside(pos[k * 3], pos[k * 3 + 2]))) continue; idx.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1) }
-  // Over the cellar and the ways into it the rock closes again.
+  // Keep the rock skirt above all three cellar mouths. Include one extra
+  // row of vertices so no sloping triangle stretches through a jamb.
+  const mouths = ground.filter(f => ['cellarRamp', 'iceStairs', 'moleStairs'].includes(f.id))
+  function overPassage(x, z, y) {
+    for (const f of mouths) {
+      const [a, b, c, d] = f.box
+      if (x < a - .51 || x > c + .51 || z < b - .51 || z > d + .51) continue
+      const floor = heightAt(Math.max(a, Math.min(c, x)), Math.max(b, Math.min(d, z)))
+      y = Math.max(y, floor + 3.08)
+    }
+    return y
+  }
   for (const [x0, z0, x1, z1, y] of [[9.7, 13.0, 31.2, 23.7, 2.15], [22.2, 23.2, 27.3, 26.7, 3.45]]) { const step = .5, w = Math.round((x1 - x0) / step), d = Math.round((z1 - z0) / step), at = pos.length / 3
-    for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) { const x = mixed(x0, x1, i / w), z = mixed(z0, z1, j / d), rim = Math.min(x - x0, x1 - x, z - z0, z1 - z), high = x < 14.4 && z < 17.6 ? 3.3 : y, open = x > 20.6 && x < 24.9 && z < 13.55; pos.push(x, open ? y - 1.6 : rim < .05 ? high - 2.6 : high + .55 * ease(0, 2.6, rim) + .5 * rough(x, z) * ease(.2, 2, rim), z); zone.push(8) }
+    for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) {
+      const x = mixed(x0, x1, i / w), z = mixed(z0, z1, j / d)
+      const rim = Math.min(x - x0, x1 - x, z - z0, z1 - z)
+      const high = x < 14.4 && z < 17.6 ? 3.3 : y
+      const h = rim < .05 ? high - 2.6 : high + .55 * ease(0, 2.6, rim) + .5 * rough(x, z) * ease(.2, 2, rim)
+      pos.push(x, overPassage(x, z, h), z)
+      zone.push(8)
+    }
     for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) { const a = at + j * (w + 1) + i; idx.push(a, a + w + 1, a + 1, a + 1, a + w + 1, a + w + 2) } }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('zone', new T.Float32BufferAttribute(zone, 1)); g.setIndex(idx); g.computeVertexNormals(); return g
 }

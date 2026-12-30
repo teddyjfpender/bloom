@@ -3,9 +3,10 @@
 import * as T from 'three'
 import { acceptsMod, capacity, EXTENDED, RAPID, guns, modStation, modRows } from '../data/guns.js'
 import { inks } from '../data/ink.js'
-import { doorNames, useOf } from '../data/uses.js'
+import { doorNames, iconPath, useFor, useOf } from '../data/uses.js'
 import { left as leavings, machines, modEffect, mods, oaths, prices, refits, traps } from '../data/shop.js'
 import { deeds, steps } from '../data/lines.js'
+import { hasDetails } from './bindings.js'
 import { boat, inkMarks, leftMarks, tideMark, tideNames } from './signs.js'
 const el = (id, html = '') => { const d = document.createElement('div'); d.id = id; d.innerHTML = html; return d }
 export { doorNames }
@@ -45,9 +46,9 @@ function fitting(arm, id, [what, why, cost, name], words, station) {
   }).join('')
   const cycle = `<div class="cycle">${station.category}<div aria-hidden="true">${track}</div>${row.indexOf(id) + 1} / ${row.length}<samp>${words.change}</samp>Next</div>`
   const stats = acceptsMod(arm.id, id) ? ' · ' + modEffect(arm, id) : ''
-  if (why === 'Fitted') return `${what}<small>Fitted to ${name}${stats}</small>${cycle}<u></u>`
+  if (why === 'Fitted') return `${what}<small>Fitted to ${name}${stats}</small>${cycle}`
   const action = why ? '' : `<span>Hold</span><kbd>${words.use}</kbd>Fit `
-  return `${action}${why ? what : what.toLowerCase()}<b>${cost}</b><small>${name}${stats}${why ? `<em>${why}</em>` : ''}</small>${cycle}<u></u>`
+  return `${action}${why ? what : what.toLowerCase()}<b>${cost}</b><small>${name}${stats}${why ? `<em>${why}</em>` : ''}</small>${cycle}`
 }
 const sub = state => {
   const m = state.me, id = m.use_id
@@ -200,13 +201,16 @@ export function createHud(root, { keep } = {}) {
       set('inks', [...now.ink].filter(Boolean).map(i => inkMarks[i - 1]).join('')); set('luck', leftMarks[left & 255] ? `${leftMarks[left & 255]}<b>${Math.ceil((left >>> 8) / 60)}</b>` : ''); set('carry', now.carry ? 'Hands full' : '')
       set('streak', now.streak > 2 ? `<b>${now.streak}</b>${[...Array(8)].map((_, i) => `<i class="${i < now.streak % 8 || now.streak % 8 === 0 ? 'on' : ''}"></i>`).join('')}` : ''); if (now.streak > 2) o.streak.style.opacity = Math.min(1, now.streak_t)
       // What is in reach.
-      const sign = useOf(state), offer = offerOf(state, sign)
+      const sign = useFor(state), offer = offerOf(state, sign)
       show('use', offer && !(now.down > 0))
       if (offer && !(now.down > 0)) {
         const [what, why, cost] = offer, more = sub(state), verb = verbs[now.use_kind]
         const button = now.use_kind === 50 && now.use_id === 6 ? '' : '<span>Hold</span>'
-        const html = now.use_kind === 28 ? fitting(arm, now.use_id, offer, words, sign) :
-          `${button}<kbd>${words.use}</kbd>${verb ? verb + ' ' : ''}${what}${cost ? `<b>${cost}</b>` : ''}${why ? `<em>${why}</em>` : more ? `<small>${more}</small>` : ''}<u></u>`
+        const icon = `<svg class="stamp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${iconPath(sign?.sort)}"/></svg>`
+        const details = hasDetails(state.me) && words.details ? `<div class="more"><samp>${words.details}</samp>Details</div>` : ''
+        const action = now.use_kind === 28 ? fitting(arm, now.use_id, offer, words, sign) :
+          `${button}<kbd>${words.use}</kbd>${verb ? verb + ' ' : ''}${what}${cost ? `<b>${cost}</b>` : ''}${why ? `<em>${why}</em>` : more ? `<small>${more}</small>` : ''}`
+        const html = `<div class="offer">${icon}<div>${action}</div>${details}</div><u></u>`
         if (html !== was.use || was.window !== innerWidth || was.height !== innerHeight || was.text !== document.body.dataset.words) {
           set('use', html)
           o.use.className = why === 'Fitted' ? 'fitted' : why ? 'no' : ''

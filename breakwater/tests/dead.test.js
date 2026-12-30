@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { createKeeper, turnTo } from '../tools/keeper.js'
 import { start } from './rig.js'
 const dice = seed => { let n = seed; return () => ((n = Math.imul(n ^ n >>> 15, 0x2c1b3c6d) + 0x6d2b79f5 | 0) >>> 0) / 4294967296 }
-// A player who cannot die plays one round; look() sees every tick.
+// The patrol replenishes health and calls look() on every tick.
 function fight(round, secs, look, { seed = round, fire = true, walk = true } = {}) {
-  // Keep the unarmed patrol on its original route past the Lantern. Armed
-  // fights exercise the current targeting and trigger controls.
+  // Keep the unarmed patrol on its original route past the Lantern. A
+  // long patrol can clear the starting wave without firing.
   const r = start(seed), bot = createKeeper({ skill: .7, dice: dice(seed * 31 + 7), buys: false, classic: !fire }); r.world.open = 511; r.ask(3, round); const all = []
   for (let i = 0; i < 60 * secs; i++) {
     r.me.hp = 100; const p = bot.think(r.s, 1 / 60), I = r.input; I.yaw = turnTo(I.yaw, p.yaw, .08); I.pitch += Math.max(-.05, Math.min(.05, p.pitch - I.pitch)); r.s.arms[0].reserve = 48; if (!fire) p.keys.delete('fire'); const [x, z] = walk ? p.move : [0, 0], c = Math.cos(I.yaw), n = Math.sin(I.yaw)
@@ -16,7 +16,9 @@ function fight(round, secs, look, { seed = round, fire = true, walk = true } = {
 }
 test('each kind comes when it should, and does the thing it is for', () => {
   const met = new Set(), acts = new Set(), tags = new Set()
-  for (const [round, secs] of [[3, 60], [4, 45], [5, 170], [6, 60], [7, 60], [13, 60], [8, 60], [10, 75]]) fight(round, secs, (r, ev) => { for (const e of ev) { tags.add(e.tag); if (e.tag === 40) { const k = r.s.foes[e.who].kind; met.add(k); assert.ok(k === 0 || round >= [0, 3, 4, 6, 7, 8, 5, 10][k], `kind ${k} in round ${round}`) } if (e.tag === 33) acts.add(r.s.foes[e.who].kind + ':' + e.kind) } }, { fire: ![5, 6, 8].includes(round) })
+  // Check the round at spawn. The patrol can reach round six in the
+  // 170-second round-five run, which is when Platers first become legal.
+  for (const [round, secs] of [[3, 60], [4, 45], [5, 170], [6, 60], [7, 60], [13, 60], [8, 60], [10, 75]]) fight(round, secs, (r, ev) => { for (const e of ev) { tags.add(e.tag); if (e.tag === 40) { const k = r.s.foes[e.who].kind; met.add(k); assert.ok(k === 0 || r.world.round >= [0, 3, 4, 6, 7, 8, 5, 10][k], `kind ${k} in round ${r.world.round}`) } if (e.tag === 33) acts.add(r.s.foes[e.who].kind + ':' + e.kind) } }, { fire: ![5, 6, 8].includes(round) })
   assert.deepEqual([...met].sort(), [0, 1, 2, 3, 4, 5, 6, 7]); for (const a of ['0:1', '0:2', '1:4', '2:5', '3:6', '4:7']) assert.ok(acts.has(a), `nobody did ${a}: ${[...acts]}`); assert.ok(['7:10', '7:11', '7:12'].some(a => acts.has(a)), 'the Diver strikes'); for (const t of [34, 35, 37, 39, 44]) assert.ok(tags.has(t), `no event ${t}`)
 })
 test('no blow lands without a warning of at least half a second, and never two on one tick', () => {

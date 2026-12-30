@@ -106,11 +106,14 @@ export async function createIsland({ frame }) {
   })
   bw.keep.taught = 9
   bw.sound.volume(0)
-  doc.getElementById('menu').hidden = true
+  const menu = doc.getElementById('menu')
+  const reading = () => doc.body.dataset.view === 'details'
+  menu.hidden = true
   doc.activeElement?.blur()
 
   function release() {
     active = locked = false
+    menu.hidden = true
     controls.clear()
     if (doc.pointerLockElement) doc.exitPointerLock()
     frame.inert = true
@@ -126,7 +129,11 @@ export async function createIsland({ frame }) {
   win.addEventListener('keydown', e => {
     if (!active || e.code === 'Escape' || e.code === 'Tab') {
       e.stopImmediatePropagation()
-      if (active) { e.preventDefault(); pause() }
+      if (active) {
+        e.preventDefault()
+        if (reading()) bw.menu.back()
+        else pause()
+      }
     }
   }, true)
   win.addEventListener('blur', e => {
@@ -140,7 +147,7 @@ export async function createIsland({ frame }) {
     if (current && !current.playing && !frame.hidden && win.innerWidth && win.innerHeight) pose(current, 0)
   })
   doc.addEventListener('pointerlockchange', () => {
-    if (locked && !doc.pointerLockElement) pause()
+    if (locked && !doc.pointerLockElement && !reading()) pause()
     locked = !!doc.pointerLockElement
   }, true)
 
@@ -240,7 +247,7 @@ export async function createIsland({ frame }) {
     if (active && !v.playing) release()
     active = v.playing
     if (frame.inert === active) frame.inert = !active
-    if (doc.body.dataset.view !== 'play') doc.body.dataset.view = 'play'
+    if (!active || !reading()) doc.body.dataset.view = 'play'
     if (!active) {
       controls.look.yaw = yaw + v.azimuth * radians
       controls.look.pitch = clamp(pitch + (v.elevation - cameraHome.elevation) * radians, -1.45, 1.45)
@@ -254,7 +261,14 @@ export async function createIsland({ frame }) {
       yaw = controls.look.yaw - v.azimuth * radians
       pitch = controls.look.pitch - (v.elevation - cameraHome.elevation) * radians
     }
-    if (doc.body.dataset.view !== 'play') pause()
+    // Reading a plaque suspends the simulation inside the active playtest.
+    // All other game menus still hand control back to the studio.
+    const reveal = active && reading()
+    if (menu.hidden === reveal) {
+      menu.hidden = !reveal
+      if (reveal) menu.querySelector('#start')?.focus({ preventScroll:true })
+    }
+    if (doc.body.dataset.view !== 'play' && !reading()) pause()
   }
   function pose(v, dt = 0) {
     current = v

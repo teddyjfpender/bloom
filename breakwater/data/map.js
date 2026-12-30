@@ -71,7 +71,7 @@ export const map = {
   { id: 'power', at: [0, -20.2] }, { id: 'tideBoard', at: [4, 0.8] }, { id: 'tank', at: [28.5, 21.6] }, { id: 'hutDoor', at: [20.75, -13] }, { id: 'boat', at: [-33, 28.5] },
   { id: 'gun rifle', at: [-9.2, 12] }, { id: 'gun slam', at: [-23, -19.2] }, { id: 'gun stitcher', at: [17, -3.2] },
   { id: 'bench capstan', at: [-15, 13.5] }, { id: 'bench stormjar', at: [7.2, -19.5] }, { id: 'bench lamplighter', at: [27, -20.5] }, { id: 'bench lodestone', at: [34, -3.2] }, { id: 'bench fathom', at: [29, 14.4] }, { id: 'bench foghorn', at: [14, 28.2] },
-  { id: 'ink pig', at: [9.2, 15.5] }, { id: 'ink swallow', at: [-29, 2] }, { id: 'ink shark', at: [-15, -19] }, { id: 'ink rope', at: [-7, -8] }, { id: 'ink star', at: [15, -10] }, { id: 'ink anchor', at: [34, 9] }, { id: 'ink holdfast', at: [15, 18.5] },
+  { id: 'ink pig', at: [9.2, 16.7] }, { id: 'ink swallow', at: [-29, 2] }, { id: 'ink shark', at: [-15, -19] }, { id: 'ink rope', at: [-7, -8] }, { id: 'ink star', at: [15, -10] }, { id: 'ink anchor', at: [34, 9] }, { id: 'ink holdfast', at: [15, 18.5] },
   { id: 'shop line', at: [-29, 13] }, { id: 'shop tins', at: [3, 15.8] },
   { id: 'haul west', at: [-28, 32] }, { id: 'haul boat', at: [-16, 14.2] }, { id: 'haul east', at: [30, 32] },
   { id: 'trap glass', at: [3.2, 8.5] }, { id: 'trap stator', at: [0, -9.5] }, { id: 'trap cradle', at: [-18.2, 4.4] }, { id: 'trap ice', at: [17, 21.4] }, { id: 'trap crane', at: [1, 30] }, { id: 'trap wave', at: [6, 28] },

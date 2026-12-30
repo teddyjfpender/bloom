@@ -23,23 +23,47 @@ playtesting and feedback pinned to individual frames.
 ## Controls
 
 Pair a controller in the operating system’s Bluetooth settings or plug it in,
-then press a button in the game. Settings → Controller shows the device and
-lets you change buttons. A dropped active controller pauses the game. The
-browser must expose the controller through the Gamepad API. Rumble also needs
-browser and device support. Use localhost or HTTPS.
+then press a button in the game. Open **Controls** from the title screen or
+pause menu. Select an action or a button on the diagram to rebind it.
+**Symbols** overrides automatic button labels for controllers that report a
+generic name. Choose **Test buttons** to check both sticks, trigger travel
+and button presses. Press Options, Menu, + or Esc to finish the test.
+
+![Live controller test with a simulated DualSense.](frames/controls.jpg)
+
+A dropped active controller pauses the game. The browser must expose the
+controller through the Gamepad API. Rumble also needs browser and device
+support. Use localhost or HTTPS.
 
 | Action | PlayStation layout | Keyboard and mouse |
 |---|---|---|
 | Move, look | Left stick, right stick | WASD, mouse |
 | Sprint, slide or crouch, jump | L3, ○, × | Hold Shift, C, Space |
 | Aim, fire | L2, R2 | Right click, left click |
-| Reload, inspect, boathook | □, Share or Create, R3 | R, I, V |
+| Reload, inspect or read details, boathook | □, Share or Create, R3 | R, I, V |
 | Switch weapons | △ | Y or wheel, 1 and 2 for specific slots |
 | Buy, open or mend | Hold R1 | Hold F |
 | Belt tool, cycle tool or gunsmith choice | L1, D-pad right | Q, G |
 | Call the tide during slack water | Hold △ | Hold X |
 | Change camera, torch | D-pad up, D-pad left | T, L |
 | Log and map, pause | D-pad down, Options | Tab, Esc |
+
+### Doors and purchases
+
+Look for an overhead destination and a wheel on a striped steel door.
+The sign stays up when the way opens. Braced panels on the sheds and
+at the lighthouse stay shut. Pickups cast a small pool of light and a
+glint that disappears when you collect them.
+
+Look at a rack, door or fitting bench and press **I** or **Share** to pause
+and read the current offer. On a bench the list shows which fittings work
+on the weapon in hand, what each does, and which are installed. Return to
+play to cycle the selection and hold **F** or **R1** to buy. Reading costs
+nothing. Away from an offer the same button inspects the weapon.
+
+![The Picket rack with the price, balance and weapon details in view.](frames/offer.jpg)
+
+### Preferences
 
 Settings → Keyboard & mouse and Settings → Controller swap conflicting
 bindings. The pad inherits the lobby profile until you edit it here. The
@@ -94,14 +118,42 @@ The left column shows `ca5ca75`. On the right, the magazine sits behind
 the Picket's trigger and its extension moves with it during reload. The
 selector changes position with Rapid Fire. On the revolver, look for the
 front blade, barrel rib and the fingers curling around the grip. Contact
-tests measure firing-hand points against the Bloodshot surfaces of the
+tests compare firing-hand points with the Bloodshot surfaces of the
 Picket, revolver and Signal .45 to a 3 mm tolerance. The supporting hand
-has separate grips for the four removable feeds and the Riveter’s extended box. A regression test
-tracks the wrist, index finger and thumb relative to each moving box.
+has separate grips for the four removable feeds and the Riveter’s extended
+box. Tests track the wrist, index finger and thumb on a moving box, and
+check the hand against the lever, pump, fore-end and belt as they move.
 
 ## Hands, weapons and movement
 
+On a reload the support hand releases the fore-end, moves clear of the
+receiver and rotates into the next grip. When it has the magazine, the
+hand and magazine travel together. The elbow bends to reach the wrist
+and the collarbone follows the load. The held view in the studio keeps
+the camera fixed through the motion so you can judge the shoulder travel.
+
+![Hand, Slip and Plater at eight-frame intervals in the Signal Yard.](frames/stride.jpg)
+
+Each row follows one runner at 60 Hz with the camera alongside it. The
+pelvis shifts toward the planted foot. The knee and elbow each flex on a
+single axis. The Slip transfers weight between four claws, and a wave of
+motion runs from the pelvis to the tip of the tail. The joins share skin
+weights in the main view, shadows and motion vectors.
+
+Choose **Zombies → Accelerate** in the studio to see a start, a run and a
+stop. The game and the clip share the Blood drive calculation. Muscle force
+builds over several ticks and the available push depends on traction and
+body size. In a collision a lighter enemy gives up more ground. A Lantern
+that waits out of reach advances after three seconds.
+
 ![The Picket on inspection and reload, Signal .45, Stitcher and Riveter reloads, then the Picket held close at a wall.](frames/handling.jpg)
+
+![Reloading the Picket with the extended magazine in the held view.](frames/reach.jpg)
+
+Set [Picket, held with extended mags](http://127.0.0.1:47936/design/?game=breakwater&subject=weapon&gun=20&mods=1&clip=reload&grip=held&azimuth=142&elevation=4)
+to quarter speed and follow the left hand below the stock. The contact
+tests sample the actual cast surface of each receiver. Soft fingertip
+contact, small accessories and loose rounds still need visual checks.
 
 The Picket and Stitcher charge on an empty reload. A partial reload skips
 that stroke. If firing interrupts a reload, the barrel returns to the firing
@@ -127,7 +179,7 @@ runner so far that aiming at the visible head could miss. The torso now
 absorbs the excess bend before the final skull alignment, which runs after
 foot placement. The pose test compares the skull matrix sent to the GPU
 with the aim point in the rules over 40 seconds each in rounds 2, 6 and 9.
-Over 63,395 samples the worst separation fell from 77 cm to 6 cm. The
+Over 67,546 samples the worst separation fell from 77 cm to 6 cm. The
 test excludes entry animations, knockdowns, newly created enemies and
 the floating Buoy.
 
@@ -188,7 +240,7 @@ Across 832 scripted grounded deaths covering eight kinds, 13 seeds and
 eight impact patterns, the median torso collapse took 0.30 s, down from
 0.70 s. The 95th percentile fell from 1.33 s to 0.52 s.
 
-The [first-person dusk](frames/first.jpg) and [over-the-shoulder night](frames/shoulder.jpg)
+The earlier [first-person dusk](frames/first.jpg) and [over-the-shoulder night](frames/shoulder.jpg)
 sheets approach the same four objects with the power off and 500 salvage.
 The Boathouse and Boat Rifle show the shortfall, the Capstan names its
 missing drum, and the Signal .45 is affordable. Columns show the approach
@@ -236,49 +288,55 @@ buffer, excluding shadows. On `4d164be`, all three counts dropped to
 zero on the first frame of the rise and stayed there through frame 120.
 The fixed build showed all three at every sample from the rise onward.
 
+For a longer check, `soak.mjs` starts on round 13 and replenishes the bot's
+health and ammunition. In all 1,484,083 samples with at least one attached
+joint in view, the renderer submitted a visible body for that enemy. This
+check examines draw lists. The shorter browser check reads rendered pixels.
+
+| Seed | Simulated time | Last round | Kills | In-view samples |
+|---|---:|---:|---:|---:|
+| 13 | 23 min 20 s | 20 | 645 | 412,537 |
+| 29 | 30 min | 22 | 748 | 515,565 |
+| 71 | 30 min | 23 | 810 | 555,981 |
+
 ### Rendering and verification
 
-These runs preceded the point-blank posture fix. They used headless
-Chromium with Metal on the M5 Max at
-1512 × 982 CSS pixels and device scale 2. Each crowd test starts round 13
-with seed 11, waits for 24 live enemies, gives the renderer five seconds
-to settle and samples 15 seconds. The simulated keeper moves. Enemy counts,
-facing, shadow updates and the cost of each view vary between runs.
+The table uses headless Chromium with Metal, 1512 × 982 CSS pixels,
+device scale 2, automatic resolution and seed 11. The browser runs at
+60 Hz. Each crowd test starts round 13, waits for 24 live enemies,
+gives the renderer five seconds to settle and samples 15 or 90 seconds.
+The keeper moves, so the route, draw counts and visibility can differ.
 
-| Camera and scale | Live enemies | FPS | 95th percentile | Worst gap | Gaps over 34 ms |
+| Camera and test | Live enemies | FPS | 95th percentile | Worst gap | Gaps over 34 ms |
 |---|---:|---:|---:|---:|---:|
-| First person, fixed 62% | 27–29 | 60.0 | 17.3 ms | 25 ms | 0 |
-| First person, automatic | 26–28 | 59.9 | 18.6 ms | 53 ms | 1 |
-| Third person, automatic | 4–28 | 57.5 | 17.4 ms | 83 ms | 6 |
+| First person, crowd, 15 s | 27–28 | 60.0 | 17.5 ms | 19 ms | 0 |
+| First person, crowd, 90 s | 24–29 | 59.6 | 17.3 ms | 67 ms | 2 |
+| Third person, crowd, 15 s | 26–28 | 60.0 | 18.0 ms | 19 ms | 0 |
+| Third person, 15 s repeat | 28–29 | 59.5 | 17.5 ms | 34 ms | 0 |
+| First person, minute from round one | 0–5 | 59.9 | 18.6 ms | 50 ms | 2 |
 
-The third-person sample had 27–28 enemies for five observations and four
-at the last observation. The three crowd tests opened in 0.96–1.02 s.
+These runs had screenshot capture disabled. The crowd runs opened in
+about one second. In the 90-second run, 99% of the frame gaps were at
+most 17.7 ms. The median gap was 16.7 ms across 5,370 frames.
+In separate runs with screenshots enabled, first person
+held 60 FPS with a 19 ms worst gap. Third person averaged 59.7 FPS with
+one 83 ms gap. Another 100 seconds of instrumented play showed one
+51 ms gap after warm-up. The 34 ms worst-frame target remains open.
 
-A separate minute of first-person play averaged 59.4 FPS over the 3,271 frames after
-warm-up. The 95th percentile was 17.5 ms. Five gaps exceeded 34 ms and
-the longest was 83 ms. The worst-frame target remains open.
-
-The fixed-scale run spent a median 2.7 ms per frame in JavaScript. In a
-separate blocking pixel readback, the median was 15.2 ms. Before the last
-round of crowd optimisations, two fixed-scale samples averaged 52.7 and
-57.1 FPS. Automatic resolution can reduce the cost of the temporal buffers without
-resizing the HUD or canvas. The 60 Hz browser limits the frame rates
-these tests can demonstrate.
-
-- The island alone peaked at 317,916 submitted triangles in 30 draws by day
-  and 316,668 in 30 by night across 11 views, including weather, water and
-  shadow passes. The earlier unculled map reached 3,284,344.
-- A fixed group of 24 Hands used 312,503 triangles including shadows from
-  the first frame. Replacing four with Netters used 417,174. The regression
+- Across 11 island views the peak was 333,289 triangles in the powered
+  starting yard run and 314,143 in the unpowered round-eight run. Both
+  peaked at 31 draws, including weather, water and shadow passes.
+- A fixed group of 24 Hands used 317,731 triangles including shadows from
+  the first frame. Replacing four with Netters used 410,746. The regression
   counts all 24 visible bodies and their submitted geometry for 45 frames.
   Other enemy mixes, close-ups and transitions can cost more.
-- All eight cast packs and the baked light total 19,877,837 bytes. The light
+- All eight cast packs and the baked light total 19,985,341 bytes. The light
   test checks the map and lamp signature, forge stamps and size limit.
 - The patrol runs 36,000 steps in each camera mode. Each route covered
   3,759 m and 139 surfaces with zero unaccounted stops. It compares pushes
   against rasterised model triangles within 0.33 m. A player still needs to
   check visibility and readability on screen.
-- At 3024 × 1964 the paired shutter check changed 65,578 moving body pixels
+- At 3024 × 1964 the paired shutter check changed 61,740 moving body pixels
   and zero tagged first-person gun or protected centre pixels. Median
   additional time in the final film pass was 0.15 ms. The shared work to
   generate motion vectors and accumulate history is outside that comparison.
@@ -287,10 +345,10 @@ these tests can demonstrate.
   separately. It excludes HTML overlays and is a regression tool, with no
   medical certification. Before the posture fix, a close attacker could
   fill the picture and trigger this check even with flash effects off.
-  In the reruns, the standard Stitcher peaked at three transitions per
-  rolling second and the fully fitted Picket at two. Comfort mode recorded
-  zero for both over 60 seconds and for the Wreck Gun over 45 and 55 seconds
-  on two seeds. All six recorded zero saturated-red transitions.
+  In four 60-second runs the standard Stitcher peaked at two transitions
+  in a rolling second and a Picket with all ten fittings peaked at three.
+  Comfort mode recorded zero with the fully fitted Picket and Wreck Gun.
+  All four recorded zero saturated-red transitions.
 
 ## Reproduce the checks
 
@@ -306,16 +364,21 @@ npm run build
 node breakwater/tools/response.mjs           # optional argument is another checkout
 node breakwater/tools/falls.mjs              # optional argument is an earlier dead.wasm
 node breakwater/tools/drive.cjs shell
+node breakwater/tools/drive.cjs controls
+ROUND=0 POWER=1 node breakwater/tools/place.mjs
+ROUND=8 POWER=0 node breakwater/tools/place.mjs
 node breakwater/tools/drive.cjs feel
 SIZE=1280x800 SCALE=1 QUERY='seed=11&share=.8' node breakwater/tools/drive.cjs visibility
+node breakwater/tools/soak.mjs              # optional seconds and seed, defaults 1400 13
 node breakwater/tools/drive.cjs upgrades
-QUERY='seed=11&share=.62' node breakwater/tools/drive.cjs load 10
-QUERY=seed=11 node breakwater/tools/drive.cjs load 10
-VIEW=1 QUERY=seed=11 node breakwater/tools/drive.cjs load 10
+QUERY='seed=11&share=.62' node breakwater/tools/drive.cjs load 15
+QUERY=seed=11 node breakwater/tools/drive.cjs load 15
+VIEW=1 QUERY=seed=11 node breakwater/tools/drive.cjs load 15
+QUERY=seed=11 node breakwater/tools/drive.cjs load 90
 QUERY=seed=11 node breakwater/tools/drive.cjs play 60 .8
-node breakwater/tools/flash.cjs 60
+SEED=77 node breakwater/tools/flash.cjs 60
 CALM=1 SEED=77 node breakwater/tools/flash.cjs 60
-CALM=1 GUN=11 SEED=44 node breakwater/tools/flash.cjs 45
+CALM=1 GUN=11 SEED=44 node breakwater/tools/flash.cjs 60
 CALM=1 GUN=11 SEED=17 node breakwater/tools/flash.cjs 55
 GUN=20 MODS=1023 SEED=22 node breakwater/tools/flash.cjs 60
 CALM=1 GUN=20 MODS=1023 SEED=22 node breakwater/tools/flash.cjs 60

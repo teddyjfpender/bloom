@@ -35,9 +35,21 @@ export function takeControls(canvas, { live, settings, layout, onPage, onLost })
     if (name === 'first' || name === 'second') { slot = +(name === 'second'); return }
     if (name) { down.set(code, name); latched |= held[name] ?? 0 }
   }
+  // The remapped inspection control is a toggle at stations, including
+  // mouse buttons and arrows. Keep the prompt on the most recent device.
+  const reading = (e,name) => {
+    if (document.body.dataset.view !== 'details') return false
+    say(false)
+    if (name === 'inspect') {
+      e.preventDefault()
+      if (!e.repeat) onPage('details')
+    }
+    return true
+  }
   addEventListener('keydown', e => {
     if (e.defaultPrevented || e.metaKey || e.altKey) return
     const name = e.code === 'Escape' ? 'pause' : action(e.code)
+    if (!live() && reading(e,name)) return
     if (!name || !live() && !(name === 'log' && document.body.dataset.view === 'log')) return
     e.preventDefault()
     if (!e.repeat) press(e.code, name)
@@ -57,9 +69,9 @@ export function takeControls(canvas, { live, settings, layout, onPage, onLost })
     say(false); turn(e.movementX * gain, e.movementY * gain)
   })
   addEventListener('mousedown', e => {
-    if (!live()) return
-    const code = 'mouse' + e.button
-    press(code,action(code)); if (live()) grab()
+    const code = 'mouse' + e.button, name = action(code)
+    if (!live()) { reading(e,name); return }
+    press(code,name); if (live()) grab()
   })
   addEventListener('mouseup', e => down.delete('mouse' + e.button))
   addEventListener('wheel', e => { if (live() && Math.abs(e.deltaY) > 3) { say(false); latched |= held.swap } }, { passive: true })
@@ -129,7 +141,7 @@ export function takeControls(canvas, { live, settings, layout, onPage, onLost })
           if (assist && (l || m)) look.yaw += Math.max(-.21, Math.min(.21,(target.slip || 0)*.55)) * assist * dt
         }
       }
-      if (!live()) return { edge: playing ? 0 : edge, bits: 0, x: 0, y: 0 }
+      if (!live()) return { edge: playing ? 0 : edge, raw, bits: 0, x: 0, y: 0 }
       for (const action of down.values()) {
         if (action === 'forward') y++; else if (action === 'back') y--
         else if (action === 'left') x--; else if (action === 'right') x++

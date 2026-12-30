@@ -221,13 +221,14 @@ export async function createWeapons({ scene, camera, renderer, foundry }) {
   parts.set(actor.arms, partsFor(actor.arms, keeper(get).arms, forms))
   let eye, rest, skeleton, metrics = {}, active = []
   const keyLight = scene.children.find(o => o.isDirectionalLight), cue = muzzleCue(scene, camera, actor)
+  let take, recording
   const live = []
-  function sample(meshes, points) {
+  function sample(meshes, points, stride = 73) {
     let n = 0
     for (const mesh of meshes) {
       const g = mesh.geometry, { position, rig } = g.attributes
       const m = pack.bones
-      for (let i = 0, end = count(g); i < end; i += 73) {
+      for (let i = 0, end = count(g); i < end; i += stride) {
         const j = g.index.getX(i), b = rig.getZ(j) > 127 ? rig.getY(j) : rig.getX(j), k = b * 12
         if (!(m[k] || m[k + 1] || m[k + 2])) continue
         const p = points[n++] ??= new T.Vector3()
@@ -244,6 +245,10 @@ export async function createWeapons({ scene, camera, renderer, foundry }) {
     player.position.set(0, 1.6, 0)
     player.updateMatrixWorld()
     actor.step(args)
+    if (recording && args.frame > 0 && args.frame % 6 === 0) {
+      const meshes = current(state.arms[0]).all
+      take.points.push(...sample([...meshes, actor.arms], [], 839))
+    }
     if (args.frame === 0) {
       const gun = state.arms[0], set = current(gun)
       const points = sample(set.all, [])
@@ -311,7 +316,14 @@ export async function createWeapons({ scene, camera, renderer, foundry }) {
           rest.key = key
         }
         const follow = ['inspect', 'aim', 'sprint', 'reload'].includes(v.clip)
-        const fit = follow ? fitView(sample(active, live)) : rest.fit
+        let fit = rest.fit
+        if (follow && heldView) {
+          if (take.view !== key) {
+            take.fit = fitView(take.points)
+            take.view = key
+          }
+          fit = take.fit
+        } else if (follow) fit = fitView(sample(active, live))
         // Don't push in as a long barrel turns towards the camera.
         distance = Math.max(rest.fit.distance, fit.distance)
         aim.copy(fit.target)
@@ -324,6 +336,18 @@ export async function createWeapons({ scene, camera, renderer, foundry }) {
   }
 
   function pose(v) {
+    // Fit the held take once. Reframing around each pose makes a planted
+    // shoulder swing when the other hand reaches down for a magazine.
+    if (v.grip === 'held' && ['inspect', 'aim', 'sprint', 'reload'].includes(v.clip)) {
+      const key = [v.gun, v.mods, v.refit, v.seed, v.clip].join('/')
+      if (take?.key !== key) {
+        seek({ ...v, time: 0 })
+        take = { key, points: rest.held.slice() }
+        recording = true
+        seek({ ...v, time: duration(v) })
+        recording = false
+      }
+    }
     const { arm, me, shots, frame: tick } = seek(v)
     const kit = current(arm)
     if (!parts.has(kit.all[0])) {

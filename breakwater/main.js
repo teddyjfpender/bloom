@@ -22,6 +22,7 @@ import { createGore } from './arms/gore.js'
 import { createImpact } from './arms/impact.js'
 import { takeControls } from './loop/input.js'
 import { createHud } from './loop/hud.js'
+import { stationCard } from './loop/station.js'
 import { createMenu } from './loop/menu.js'
 import { createLog } from './loop/log.js'
 import { createSound } from './loop/sound.js'
@@ -36,17 +37,29 @@ const book = profiles(storage, matchMedia('(prefers-reduced-motion: reduce)').ma
 const keep = createKeep(storage), night = createNight(keep), sound = createSound(), hud = createHud(document.getElementById('hud'), { keep }), log = createLog(document.getElementById('log'), { keep, sound })
 const menu = createMenu(document.getElementById('menu'), { book, keep, sound, onStart: go, onRestart: () => { begin(); go() }, onLobby: () => location.assign('/'), onChange: id => { listen(); if (id === 'layout') { controls.clear(); menu.words(controls.labels()) } }, controller: () => controls.device, onLog: () => read('menu'), onChoose: n => { state.input.choice = n; watch.ask(state.ptr, 1); go() } })
 const listen = () => { sound.volume(cfg().audio ? cfg().volume / 100 : 0); document.body.dataset.words = keep.settings.words; document.body.dataset.blood = keep.settings.blood }; listen()
-const controls = takeControls(canvas, { live, settings: cfg, layout: keep.layout, onLost: () => pause(), onPage: name => { if (name === 'pause') pause(); else if (name === 'view') menu.setView(1 - menu.view); else if (mode() === 'log') shut(); else read('play') } })
+const controls = takeControls(canvas, { live, settings: cfg, layout: keep.layout, onLost: () => pause(), onPage: name => { if (name === 'details') menu.back(); else if (name === 'pause') pause(); else if (name === 'view') menu.setView(1 - menu.view); else if (mode() === 'log') shut(); else read('play') } })
 menu.show('loading', { go: 'Loading', ready: false, line: 'Outpost 44, a rock with a dead lighthouse. The relief boat is late and the sea is coming up the steps.' })
 
 let torch = false
-let state, watch, deck, recall, eye, lens, parts, ready = false, seed = 1, carry = 0, clock = 0, last = performance.now(), before = 0, taps = 0, gone = 0, fresh = true, onPad = false, reader = 'play', slow = { rate: 1, left: 0 }, frames = 0, target = { on: false, slip: 0 }; const times = [], renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }), scene = new T.Scene(), camera = new T.PerspectiveCamera(57, 1.5, .05, 400), speed = createPace(), flash = createFlash({ calm })
+let state, watch, deck, recall, eye, lens, parts, ready = false, seed = 1, carry = 0, clock = 0, last = performance.now(), before = 0, taps = 0, gone = 0, fresh = true, reader = 'play', slow = { rate: 1, left: 0 }, frames = 0, target = { on: false, slip: 0 }; const times = [], renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }), scene = new T.Scene(), camera = new T.PerspectiveCamera(57, 1.5, .05, 400), speed = createPace(), flash = createFlash({ calm })
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap; renderer.toneMapping = T.NoToneMapping; renderer.toneMappingExposure = 1; renderer.info.autoReset = false; scene.background = null
 
 // A new night: the same place, another seed, set as the player likes. day: the day's own.
 function begin(n = (Math.random() * 2 ** 31 | 0) + 1, day) { seed = day?.seed ?? n; state.u.fill(0); packDeck(deck, seed, night.start(day)); watch.boot(state.ptr, deck.ptr); recall.keep(); before = taps = carry = gone = 0; lens?.reset(); target = { slot: 0 }; torch = false; fresh = true; slow.left = 0; controls.look.yaw = state.me.yaw; controls.look.pitch = 0; controls.clear(); parts?.hands.reset?.(); parts?.horde.reset(); parts?.gore.clear(); parts?.voice.reset(); parts?.tale.reset(); hud.reset() }
 const shut = () => { log.close(); if (reader === 'menu') return menu.again(); document.body.dataset.view = 'play'; controls.clear(); controls.grab() }, read = by => { reader = by; log.open(state, controls.labels()); document.body.dataset.view = 'log'; if (by === 'play') document.exitPointerLock?.() }
-function go(day) { if (!ready) return; before = taps = 0; sound.wake(); listen(); if (mode() === 'end' || mode() === 'intro') begin(day ? undefined : Number(ask.get('seed')) || undefined, day); fresh = false; document.body.dataset.view = 'play'; document.activeElement?.blur(); controls.clear(); controls.grab(); last = performance.now() }
+// The studio can drive a held game manually, including closing a station card.
+function go(day) {
+  if (!ready && mode() !== 'details') return
+  before = taps = 0
+  if (ready) { sound.wake(); listen() }
+  if (mode() === 'end' || mode() === 'intro') begin(day ? undefined : Number(ask.get('seed')) || undefined, day)
+  fresh = false
+  document.body.dataset.view = 'play'
+  document.activeElement?.blur()
+  controls.clear()
+  if (ready) controls.grab()
+  last = performance.now()
+}
 function pause() { if (!live() || state.world.over) return; controls.clear(); menu.show('pause', { title: 'Paused', line: state.world.round ? `Round ${state.world.round}` : '', words: controls.labels() }); document.exitPointerLock?.() }
 function finish() { menu.show('end', { ...night.end(state, parts.tale.over(state.world.over).title), words: controls.labels() }); document.exitPointerLock?.() }
 // The night stops and asks: an oath, or how it ends.
@@ -98,7 +111,22 @@ function frame(now) {
   requestAnimationFrame(frame); const raw = Math.max(0, Math.min(.25, (now - last) / 1000)); last = now; if (ready) draw(raw)
 }
 function draw(raw) {
-  const dt = Math.min(raw, .1), input = controls.sample(dt, target, keep.settings.help / 50), on = live(); if (mode() === 'log') { if (log.press(input.edge)) shut() } else menu.press(input.edge); sound.rest(!on, mode()); if (onPad !== controls.onPad) { onPad = controls.onPad; menu.words(controls.labels()) }
+  const dt = Math.min(raw, .1), input = controls.sample(dt, target, keep.settings.help / 50)
+  if (live() && input.taps & held.inspect) {
+    const card = stationCard(state,controls.labels())
+    if (card) {
+      controls.clear()
+      menu.show('details',card)
+      document.exitPointerLock?.()
+      input.edge = 0
+    }
+  }
+  const on = live()
+  if (mode() === 'log') { if (log.press(input.edge)) shut() }
+  else menu.press(input.edge,input.raw)
+  sound.rest(!on, mode())
+  // labels() reuses the same object until the device or a binding changes.
+  menu.words(controls.labels())
   const events = on ? advance(dt, input) : [], shown = recall.blend(on ? Math.min(1, carry / TICK) : 1, on), me = shown.me, w = state.world, step = on ? dt : 0; clock += step; flash.step(dt)
   eye.step(dt || .001, me, controls.look, { over: w.over === 1, asked: menu.view === 1 && !w.over, open: w.open & ~w.shut, lean: keep.settings.shake / 100, surge: keep.settings.surge / 100, fov: 2 * Math.atan(Math.tan(cfg().fov * Math.PI / 360) * 1.54) * 180 / Math.PI, zoom: 1 + (state.arms[me.slot].id === 16 ? 1.15 : .28) * me.aim, calm: calm() }); if (w.over > 1) parts.tale.camera(camera, w.over)
   const foes = shown.foes.filter(f => f.on && f.state !== 8), hits = events.filter(e => e.tag >= 30 && e.tag <= 32), f = { dt: step, real: dt, clock, state, shown, me, foes, events, look: controls.look, camera, view: eye, water: w.water, torch, calm: calm(), bob: calm() ? 0 : keep.settings.bob / 100, height: renderer.domElement.height * share(), words: controls.labels(), slow: (rate, time) => { slow = { rate, left: time } } }

@@ -10,6 +10,12 @@ export const commands = [
   ['use','Use or buy','KeyF',5], ['tide','Call tide','KeyX'], ['belt','Belt tool','KeyQ',4], ['change','Cycle tool or mod','KeyG',15],
   ['torch','Torch','KeyL',14], ['view','Switch view','KeyT',12], ['log','Log and map','Tab',13], ['inspect','Inspect weapon','KeyI',8]
 ]
+// Inspection opens the station card only while a contextual offer is
+// present. Repairing windows and tapping the Morse key stay uninterrupted.
+export const hasDetails = m => !!m && !m.down && (m.use_kind === 10 || m.use_kind === 12 ||
+  m.use_kind >= 20 && m.use_kind <= 26 || m.use_kind === 28 || m.use_kind === 30 ||
+  m.use_kind === 31 || m.use_kind === 40 || m.use_kind === 50 && m.use_id !== 6)
+
 export const initial = Object.fromEntries(commands.filter(a => a[2]).map(([id,,code]) => [id,code]))
 export const allowed = k => validKey(k) || ['mouse0','mouse1','mouse2','mouse3','mouse4','ControlLeft','Tab'].includes(k)
 export const keyLabel = k => ({ mouse0:'Left click', mouse1:'Middle click', mouse2:'Right click', mouse3:'Mouse 4', mouse4:'Mouse 5', ControlLeft:'Ctrl' })[k] ?? keyName(k)
@@ -24,5 +30,6 @@ export function labels(onPad, id = '', keys = initial, pad = defaultPad, style =
   for (const [name,,code,i] of commands) if (onPad ? i != null : code) words[name] = onPad ? names[pad[i]] : keyLabel(keys[name])
   if (onPad) { words.move = 'Left stick'; words.tide = words.swap }
   else { words.move = [words.forward, words.left, words.back, words.right].join(' '); words.swap = words.first + ' / ' + words.second }
+  words.details = words.inspect
   return words
 }

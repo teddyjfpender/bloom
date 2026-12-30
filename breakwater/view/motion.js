@@ -33,6 +33,7 @@ export function trackBody(shader, motion) {
       vec3 old=vec3(dot(texelFetch(bones,ivec2(k,earlier),0),own),
                     dot(texelFetch(bones,ivec2(k+1,earlier),0),own),
                     dot(texelFetch(bones,ivec2(k+2,earlier),0),own));
+      if(influence>0.) old=mix(old,neighbour(own,earlier),influence);
       if(dot(old-transformed,old-transformed)<2.25) then=old;
     }
     previousClip=previousView*vec4(then,1.);

@@ -411,13 +411,20 @@ priv fn foe_wrap(l: u32, p: V3, kind: f32, big: f32) -> f32 {
 priv fn foe_hips(l: u32, p: V3, big: f32) -> f32 {
     let w = 1.0+0.30*big
     let q = v3(ab(p.x)/w,p.y,p.z/w)
-    let seat = egg(q,v3(0.0,0.020,-0.020),v3(0.124,0.118,0.098))
-    let hip = egg(q,v3(0.086,-0.030,0.0),v3(0.076,0.090,0.086))
-    let base = meld(meld(seat,hip,0.03),both(hyp(q.x*0.86,q.z)-0.112,ab(p.y-0.075)-0.050,0.03),0.04)
+    // The pelvis is wider at the iliac crest. Gluteal volume follows
+    // the diagonal from the sacrum to the outside of each thigh.
+    let seat = egg(q,v3(0.0,0.024,-0.012),v3(0.126,0.106,0.100))
+    let hip = egg(q,v3(0.091,-0.021,0.004),v3(0.077,0.095,0.089))
+    let haunch = egg(v3(q.x+0.30*q.y,q.y,q.z-0.18*q.y),v3(0.064,-0.018,-0.059),v3(0.073,0.096,0.069))
+    let side = foe_taper(q,v3(0.092,0.062,-0.048),v3(0.128,-0.036,-0.014),0.050,0.039)
+    let crest = both(hyp(q.x*0.86,q.z)-0.112,ab(p.y-0.075)-0.050,0.03)
+    let base = meld(meld(meld(seat,hip,0.036),meld(side,haunch,0.021),0.026),crest,0.034)
     match l {
         0 => {
             let stride = both(ab(q.x)-0.020,p.y+0.055,0.01)
-            0.74*carve(base-0.004-foe_crease(p,1.2)-0.0035*clamp01(p.y*8.0)*std.f32.sin(foe_round(q)*26.0),stride,0.02)
+            let fold = 0.008*clamp01((-q.z-0.065)*22.0)*clamp01(1.0-ab(q.y+0.083-0.23*(q.x-0.06))*85.0)
+            let seam = 0.006*clamp01(1.0-q.x*78.0)*clamp01((-q.z-0.07)*20.0)
+            0.74*carve(base+fold+seam-0.004-foe_crease(p,1.2)-0.0035*clamp01(p.y*8.0)*std.f32.sin(foe_round(q)*26.0),stride,0.02)
         }
         3 => {
             let r = tilt(q,0.06)
@@ -1011,15 +1018,34 @@ priv fn foe_slip(l: u32, p: V3, part: f32) -> f32 {
         }
         _ => {
             let n = part-9.0
-            let ra = 0.064-0.017*n
-            let rb = ra-0.017
-            let long = if n > 1.5 { 0.42f32 } else { 0.31 }
+            // Measure along the entire tail, including the overlap at
+            // each joint. The dorsal rays continue into a swept fork.
+            let s = 0.30*n-p.y
+            let u = clamp01(s/0.99)
+            let r = 0.009+0.063*(1.0-u)*(1.0-0.36*u)
+            let end = if n > 1.5 { 0.48f32 } else { 0.312 }
+            let cut = sdf_max(p.y-0.012,-p.y-end)
             match l {
-                2 => 0.88*foe_taper(v3(p.x*(1.0+0.25*n),p.y,p.z),v3(0.0,0.0,0.0),v3(0.0,-long,0.0),ra,if n > 1.5 { 0.006 } else { rb })
+                2 => {
+                    let muscle = hyp(p.x*(1.0+0.64*u),p.z)-r
+                    let ridge = hyp(p.x*1.32,p.z+0.70*r)-0.47*r
+                    0.86*both(meld(muscle,ridge,0.009),sdf_max(cut,s-0.99),0.008)
+                }
                 7 => {
-                    let high = ab(p.z)-0.5*ra
-                    let top = 0.055+0.016*n+(if n > 1.5 { 0.050*std.f32.sin(clamp01(-p.y/0.46)*2.6) } else { 0.0 })-0.016*ab(std.f32.sin(p.y*44.0))
-                    0.7*both(both(ab(p.x)-0.0052-0.0020*clamp01(std.f32.sin(p.y*88.0)*3.0-1.8),high-top,0.004),sdf_max(p.y-0.01,-(if n > 1.5 { 0.50f32 } else { 0.32 })-p.y),0.006)
+                    let high = ab(p.z)
+                    let shank = 0.032+0.031*(1.0-u)+0.021*std.f32.cos(7.7*s-1.5)
+                    let lobe = clamp01((s-0.65)/0.38)
+                    let reach = shank+0.137*lobe*lobe*(3.0-2.0*lobe)
+                    let angle = (s-0.41*high)*97.0
+                    let rib = std.f32.sin(angle)
+                    let lip = 0.007*ab(rib)+0.003*std.f32.sin(angle*1.83)
+                    let edge = high-reach+lip+0.08*p.z
+                    let fork = s-0.902-0.88*high+lip+0.17*p.z
+                    let point = s-1.072+0.54*ab(high-0.125)+lip
+                    let fin = both(edge,sdf_max(fork,point),0.024)
+                    let wave = 0.004*std.f32.sin(33.0*s-15.0*high)*clamp01(high*11.0)
+                    let membrane = ab(p.x-wave)-0.0063-0.0028*clamp01(3.0*rib-1.8)
+                    0.72*both(membrane,sdf_max(fin,cut),0.005)
                 }
                 _ => NONE
             }

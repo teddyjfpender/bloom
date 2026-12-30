@@ -27,6 +27,7 @@ const strides = [[.66, .42, 1.1], [.70, .45, 1.1], [.74, .36, 1.27], [.76, .43, 
 function duration({ enemy, clip }) {
   if (clip === 'fall') return 2.2
   if (clip === 'revive') return 2
+  if (clip === 'accelerate') return 4.25
   if (clip === 'attack') return attacks[enemy][1] + attacks[enemy][2] + .75
   if (clip === 'idle' || !strides[enemy]) return 4
   const [base, rate, scale] = strides[enemy], stride = base * scale / kin[enemy][clip] + rate
@@ -49,11 +50,25 @@ function joinEnds(tape, count, overlap) {
   }
 }
 
-function take(module, p, v) {
+// The drive in Watch integrates muscle force, traction and mass at 60 Hz.
+// Keep one scratch actor for the turntable. Neither a live game nor the
+// animation solver is asked to advance when the user scrubs backwards.
+function driveSampler(watch) {
+  const scratch = watch.blood_alloc(4 * watch.watch_words(), 16)
+  const out = watch.blood_alloc(4 * 600, 16)
+  return (enemy, count) => {
+    const actor = kin[enemy], grip = enemy === 0 ? 29 : enemy === 3 ? 22 : 13
+    watch.drive_sample(scratch, out, count, actor.mass, actor.run, grip, 24, 150)
+    return new Float32Array(watch.memory.buffer, out, count)
+  }
+}
+
+function take(module, p, v, sampleDrive) {
   const { enemy, seed, clip } = v, actor = kin[enemy], [act, up, back] = attacks[enemy]
   const falls = clip === 'fall', rises = clip === 'revive', moving = clip === 'walk' || clip === 'run'
   const count = Math.round(hz * duration(v)), overlap = falls || rises ? 0 : 48
   const tape = new Float32Array((count + overlap) * words)
+  const drive = clip === 'accelerate' ? sampleDrive(enemy, count / 2) : null
   const hit = rises ? -1.9 : .45, lift = rises ? .25 : Infinity
   const pace = moving ? actor[clip] : falls || rises ? Math.min(actor.walk, 1.7) : 0
   const f = p.foes[0], a = p.rows
@@ -71,7 +86,13 @@ function take(module, p, v) {
       f.act = f.state === 1 ? 0 : act
       f.k = f.state === 1 ? 0 : f.state === 2 ? u / up : 1 + (u - up) / back
     }
-    if (down) {
+    if (drive) {
+      // The game low-passes ground velocity by .25 per tick. Split that
+      // response into two pose samples while integrating actual travel.
+      f.vz = i < 0 ? 0 : drive[i >> 1]
+      f.fwd += (f.vz - f.fwd) * (1 - Math.sqrt(.75))
+      f.z += f.vz * dt
+    } else if (down) {
       f.on = f.state === 8 ? 0 : 1
       Object.assign(f, { state: 8, fate: 1, blow_x: .92, blow_y: .78, blow_z: -2.9 })
     } else if (rises && t >= lift) {
@@ -87,14 +108,14 @@ function take(module, p, v) {
     tape.set(a.subarray(start, start + words), dst)
     // Keep the body on the turntable. Feet still plant in world space
     // during simulation. The solver never reads the recentered matrices.
-    if (moving) for (let b = 0; b < bones; b++) tape[dst + b * 16 + 11] -= f.z
+    if (moving || drive) for (let b = 0; b < bones; b++) tape[dst + b * 16 + 11] -= f.z
   }
   if (overlap) joinEnds(tape, count, overlap)
   if (rises) for (let i = 0; i < count; i++) for (let j = 0; j < bones; j++) {
     tape[i * words + j * 16 + 3] -= f.x
     tape[i * words + j * 16 + 11] -= f.z
   }
-  return { frames: tape.subarray(overlap * words), count, hit, lift }
+  return { frames: tape.subarray(overlap * words), count, hit, lift, drive }
 }
 
 // Joint order in blood/dead/bones.blood. Connect the shoulder and hip
@@ -156,7 +177,7 @@ const piecesByForm = {
 const sculpt = ['head', 'jaw', 'cap', 'trunk', 'wrap', 'hips', 'skirt', 'arm', 'fore', 'thigh', 'shin',
   'growth', 'strand', 'burden', 'slip', 'buoy', 'diver']
 const actorSource = clip => 'breakwater/blood/dead/' +
-  ({ attack: 'acts', fall: 'doll', revive: 'hurt' }[clip] ?? 'walk') + '.blood'
+  ({ attack: 'acts', fall: 'doll', revive: 'hurt', accelerate: 'live' }[clip] ?? 'walk') + '.blood'
 
 // Both passes share the game's vertex shader, including its cloth folds,
 // body proportions and hidden wardrobe bits. A CPU raycast against the
@@ -233,9 +254,13 @@ function overlayPasses(horde, renderer, scene, foundry) {
 }
 
 export async function createZombies({ scene, camera, renderer, foundry }) {
-  const response = await fetch(new URL('../../breakwater/wasm/dead.wasm', import.meta.url))
-  if (!response.ok) throw Error('Could not load Breakwater poses (' + response.status + ')')
-  const module = await load(await response.arrayBuffer())
+  const wasm = async name => {
+    const response = await fetch(new URL('../../breakwater/wasm/' + name + '.wasm', import.meta.url))
+    if (!response.ok) throw Error('Could not load Breakwater ' + name + ' (' + response.status + ')')
+    return load(await response.arrayBuffer())
+  }
+  const [module, watch] = await Promise.all([wasm('dead'), wasm('watch')])
+  const sampleDrive = driveSampler(watch)
   const [deck, pack] = rooms(module, ['Deck'], ['DeadPack', module.dead_words()])
   deck.floors_n = 1
   Object.assign(deck.floors[0], { x0: -100, x1: 100, z0: -100, z1: 100 })
@@ -263,7 +288,7 @@ export async function createZombies({ scene, camera, renderer, foundry }) {
       const next = [enemy, seed, v.clip].join('/')
       if (key !== next) {
         horde.reset()
-        clip = take(module, pack, v)
+        clip = take(module, pack, v, sampleDrive)
         key = next
         poseSource = actorSource(v.clip)
       }
@@ -273,11 +298,15 @@ export async function createZombies({ scene, camera, renderer, foundry }) {
       const a = azimuth * rad, e = elevation * rad, name = kin[enemy].name
       const prone = v.clip === 'fall' ? smooth((t - clip.hit) / .62) : v.clip === 'revive' ? 1 - smooth((t - clip.lift) / 1.08) : 0
       const height = [1.89, 1.21, 2.27, 2.28, 2.16, 2.55, 2.72, 3.32][enemy]
-      const width = enemy === 1 ? 1.28 + 1.25 * Math.abs(Math.sin(a)) : height * (.82 + .58 * prone)
-      const span = Math.max(height, width / camera.aspect, enemy === 1 && v.clip === 'attack' ? 1.95 : 0,
+      const rear = enemy === 1 ? Math.max(0, -Math.cos(a)) : 0
+      const width = enemy === 1 ? 1.28 + 1.40 * Math.abs(Math.sin(a)) + .70 * rear : height * (.82 + .58 * prone)
+      const span = Math.max(height + .55 * rear, width / camera.aspect, enemy === 1 && v.clip === 'attack' ? 1.95 : 0,
         enemy === 1 && (v.clip === 'fall' || v.clip === 'revive') ? 1.65 : 0)
-      const distance = span * .63 / Math.tan(16 * rad)
-      focus.set(row[3] * prone, height * (.5 - .34 * prone), row[11] * prone + .09 * (1 - prone))
+      // Leave room for the raised net, gauntlets and the Slip's forked fin.
+      const overhead = v.clip === 'attack' ? (enemy === 4 ? .62 : enemy === 7 ? .22 : 0) : 0
+      const distance = (span + overhead) * .63 / Math.tan(16 * rad)
+      focus.set(row[3] * prone, height * (.5 - .34 * prone) + .5 * overhead,
+        row[11] * prone + (enemy === 1 ? -.20 : .09) * (1 - prone))
       // Keep an orbit outside the actor even at 500%. Move the optical
       // centre up towards the skull as the field narrows.
       const face = smooth((zoom - 1) / 2.3)
@@ -302,6 +331,11 @@ export async function createZombies({ scene, camera, renderer, foundry }) {
       for (const mesh of horde.mesh.children) if (mesh.visible && !mesh.castShadow) triangles += mesh.geometry.index.count / 3
       info = { Actor: name, Action: v.clip === 'attack' ? attacks[enemy][3] : v.clip,
         Triangles: triangles, Joints: bones, 'Hip height': row[7].toFixed(2) + ' m', Tick: Math.floor(frame / 2) }
+      if (clip.drive) {
+        const speed = clip.drive[info.Tick], previous = clip.drive[info.Tick - 1] ?? 0
+        info.Speed = speed.toFixed(2) + ' m/s'
+        info.Acceleration = ((speed - previous) * 60).toFixed(2) + ' m/s²'
+      }
     },
     inspect(x, y) {
       const hit = overlay.inspect(camera, x, y)

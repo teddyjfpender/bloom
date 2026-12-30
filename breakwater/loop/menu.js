@@ -6,7 +6,8 @@ import { deeds, rankOf } from '../data/lines.js'
 import { guns } from '../data/guns.js'
 import { daily, kits, oaths, winds } from '../data/shop.js'
 import { choices } from './keep.js'
-import { initial, allowed, commands, keyLabel } from './bindings.js'
+import { controlPanel, nextStyle, livePad, padIcon } from './controller.js'
+import { initial, allowed, commands } from './bindings.js'
 import { buttonNames, physicalKey, remap } from '../../afterglow/preferences.js'
 const time = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, date = n => `${n % 100}.${Math.floor(n / 100) % 100}`
 export const endings = { 1: 'fell', 2: 'left by boat', 3: 'brought them home' }
@@ -25,25 +26,33 @@ export const options = [
 ]
 export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestart, onChange, onLog, onChoose, controller = () => "" }) {
   const cfg = () => book.active.settings, own = keep.settings, esc = s => String(s).replace(/[<&]/g, c => ({ '<': '&lt;', '&': '&amp;' })[c]); let page = 'loading', back = 'intro', told = {}, words = null, armed = ''
-  root.innerHTML = '<header><h1></h1><p id="line" role="status"></p></header><div id="grid" class="grid"></div><footer id="keys"></footer>'
+  root.innerHTML = '<header><h1 id="menu-heading"></h1><p id="line" role="status"></p></header><div id="grid" class="grid"></div><footer id="keys"></footer>'
   const $ = id => root.querySelector('#' + id), items = () => [...$('grid').querySelectorAll('button')].filter(b => !b.disabled), shown = () => !['play', 'log'].includes(document.body.dataset.view)
   const b = (id, name, small = '', cls = '', more = '') => `<button id="${id}" class="${cls}" ${more}><span>${name}</span>${small ? `<small>${small}</small>` : ''}</button>`, gap = '<i class="row"></i>', head = t => `<h2>${t}</h2>`
   const valueOf = ([id, , list, , mine]) => { const v = mine ? own[id] : id === 'volume' && !cfg().audio ? 0 : cfg()[id]; return list.includes(v) ? v : list.reduce((a, c) => Math.abs(c - v) < Math.abs(a - v) ? c : a) }
   const locked = id => cfg().steady && ['blur','shake','bob','surge'].includes(id)
   function change(o, by = 1) { const [id, , list, , mine] = o, v = list[(list.indexOf(valueOf(o)) + by + list.length) % list.length]; if (mine) { own[id] = v; keep.save() } else { cfg()[id] = v; if (id === 'volume') cfg().audio = v > 0; book.save() } onChange(id); paint(id) }
-  let capture = null, lastPad = ''
-  const controlsLine = () => page === 'keyboard' ? 'Choose an action, then press a key or a mouse button. Esc cancels.'
-    : controller() ? 'Connected · ' + controller().replace(/\s*\(Vendor:.+$/i, '') + '. Choose an action, then press a button. ' + buttonNames(cfg().prompts,controller())[9] + ' cancels.'
-      : 'Pair a controller in Bluetooth settings or connect by USB, then press a button.'
-  const controlsGrid = pad => {
-    const names = buttonNames(cfg().prompts,controller()), map = keep.layout.pad ?? cfg().pad
-    return commands.map(([id,label,key,i]) => {
-      if (pad ? i == null : !key) return ''
-      const waiting = capture?.id === id
-      return b('bind-' + id, label, waiting ? 'Listening…' : pad ? names[map[i]] : keyLabel(keep.layout.keys[id]), waiting ? 'on' : '')
-    }).join('') + gap + b('reset','Reset bindings',pad ? 'Use profile buttons' : 'Default keys','') + b('back','Back')
+  let capture = null, lastPad = '', guideFrom = '', preview = null, testing = false
+  const inGuide = () => page === 'controller' || page === 'keyboard'
+  const controlsLine = () => {
+    if (page === 'keyboard') return 'Choose an action, then press a key or mouse button. Esc cancels.'
+    const exit = buttonNames(cfg().prompts,controller())[9]
+    if (testing) return 'Move the sticks or press any button. Press ' + exit + ' or Esc to end the test.'
+    if (capture) return 'Press a controller button. ' + exit + ' or Esc cancels.'
+    if (!controller()) return 'Pair a controller in Bluetooth settings or connect by USB, then press a button.'
+    return controller().replace(/\s*\(Vendor:.+$/i, '') + ' connected · Choose an action to rebind it.'
   }
-  function bindings(name) { title(name === 'keyboard' ? 'Keyboard & mouse' : 'Controller'); go(name); $('line').textContent = controlsLine() }
+  const controlsGrid = pad => controlPanel(pad,cfg(),keep.layout,controller(),capture,testing)
+  function bindings(name) {
+    if (!inGuide()) guideFrom = page
+    go(name)
+    title('Controls', controlsLine())
+  }
+  function testPad(on) {
+    testing = on
+    $('line').textContent = controlsLine()
+    paint('test-pad')
+  }
   function assign(value) {
     const { id, index } = capture
     capture = null
@@ -52,30 +61,65 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
     keep.save(); onChange('layout'); $('line').textContent = controlsLine(); paint('bind-' + id)
   }
   function cancel() { const at = capture.id; capture = null; $('line').textContent = controlsLine(); paint('bind-' + at) }
+  const guide = () => b('controls',padIcon + 'Controls')
   const pages = {
     loading: () => b('start', told.go || 'Loading', '', 'big', 'disabled'),
     intro: () => { const day = daily(), left = keep.count; return b('start', 'Take the watch', keep.best[own.wind] ? `Best, ${winds[own.wind].name}: round ${keep.best[own.wind]}` : 'Outpost 44. Night one', 'big') + b('day', "Tonight's tide", keep.dayDone ? `Stood today: round ${keep.dayRound}` : `${oaths[Math.log2(day.oaths)].name}. ${kits[day.kit].name}`, 'side')
       + head('How hard it blows') + winds.map((w, i) => b('wind' + i, w.name, w.line, own.wind === i ? 'on third' : 'third', `aria-pressed="${own.wind === i}"`)).join('') + head('What you came with') + kits.map((k, i) => b('kit' + i, k.name, k.line, own.kit === i ? 'on' : '', `aria-pressed="${own.kit === i}"`)).join('') + gap
-      + b('book', "Keeper's log", `${left} of 24 deeds`) + b('records', 'Records', keep.nights ? `${keep.nights} nights` : 'None yet') + b('settings', 'Settings') + b('lobby', 'Leave') },
+      + '<div class="menu-tools">' + b('book', "Keeper's log", `${left} of 24 deeds`) + b('records', 'Records', keep.nights ? `${keep.nights} nights` : 'None yet') + guide() + b('settings', 'Settings') + b('lobby', 'Leave') + '</div>' },
     settings: () => b('keyboard','Keyboard & mouse','Edit bindings','third') + b('controller','Controller',controller() ? 'Connected · Edit buttons' : 'Connect or edit buttons','third') + b('back','Back','','third')
       + options.map(o => locked(o[0]) ? b('set-' + o[0], o[1], 'Off · Comfort mode', 'third', 'disabled') : b('set-' + o[0], o[1], o[3](valueOf(o)), 'third')).join(''),
     keyboard: () => controlsGrid(false), controller: () => controlsGrid(true),
     records: () => { const top = Object.entries(keep.arms).sort((a, b) => b[1] - a[1]).slice(0, 4); return `<div class="sheet"><div><h2>Furthest</h2>${winds.map((w, i) => `<p><b>${keep.best[i] || '–'}</b> ${w.name}${keep.best[i] ? ` <em>${rankOf(keep.best[i])}</em>` : ''}</p>`).join('')}${keep.ended ? `<p><b>${keep.ended}</b> times brought home</p>` : ''}</div><div><h2>What did it</h2>${top.map(([id, n]) => `<p><b>${n}</b> ${esc(+id === 0 ? 'Boathook' : +id === 12 ? 'Traps and the sea' : guns[id]?.name ?? '')}</p>`).join('') || '<p>Nothing yet</p>'}</div><div><h2>Last nights</h2>${keep.runs.slice(0, 6).map(r => `<p><b>${r.round}</b> ${endings[r.how] ?? ''} <em>${r.kills} down, ${time(r.secs)}, ${date(r.on)}</em></p>`).join('') || '<p>None yet</p>'}</div></div>` + b('back', 'Back') },
-    pause: () => b('start', 'Resume', '', 'big') + b('book', "Keeper's log", 'Map, pages, deeds', 'side') + b('settings', 'Settings') + b('again', armed === 'again' ? 'Sure? Press again' : 'Start over') + b('lobby', armed === 'lobby' ? 'Sure? Press again' : 'Leave'),
+    details: () => told.card + b('start','Back to game'),
+    pause: () => b('start', 'Resume', '', 'big') + b('book', "Keeper's log", 'Map, pages, deeds', 'side') + guide() + b('settings', 'Settings') + b('again', armed === 'again' ? 'Sure? Press again' : 'Start over') + b('lobby', armed === 'lobby' ? 'Sure? Press again' : 'Leave'),
     oath: () => (told.answers ?? []).map((n, i) => b('pick' + i, oaths[n].name, oaths[n].line, 'card third')).join(''),
     ending: () => b('pick0', 'Bring them home', 'Dawn. The log is closed.', 'card') + b('pick1', 'Keep the watch', 'Put the light out. The rounds go on.', 'card'),
     end: () => `<div class="sheet">${(told.sheet ?? []).map(([n, t]) => `<div><p><b>${n}</b> ${t}</p></div>`).join('')}</div>${told.fresh?.length ? `<p class="fresh">${told.fresh.map(n => `<b>${deeds[n].name}</b> ${deeds[n].how}`).join('<br>')}</p>` : ''}` + b('start', 'Stand up again', told.next ?? '', 'big') + b('home', 'Another night', 'Change the wind or the kit', 'side') + b('book', "Keeper's log", `${keep.count} of 24 deeds`) + b('records', 'Records') + b('lobby', 'Leave')
   }
-  function paint(at) { $('grid').className = 'grid ' + page; $('grid').innerHTML = pages[page](); const w = words, list = page === 'pause' || page === 'intro' && !keep.nights ? [['Move', w?.move], ['Look', w?.look], ['Fire', w?.fire], ['Aim', w?.aim], ['Boathook', w?.gaff], ['Use, buy, mend', w?.use], ['Run', w?.sprint], ['Slide', w?.slide], ['Jump', w?.jump], ['Reload', w?.reload], ['Change weapon', w?.swap], ['Belt tool', w?.belt], ['Camera', w?.view], ['Log and map', w?.log]] : []
-    $('keys').innerHTML = w ? list.map(([a, c]) => `<span><b>${c}</b>${a}</span>`).join('') : ''; const to = !at ? null : (root.querySelector('#' + at) ?? root.querySelector('#set-' + at)); (to ?? root.querySelector('#start:enabled') ?? items()[0])?.focus({ preventScroll: true }) }
-  function go(name, at) { page = name; capture = null; armed = ''; root.scrollTop = 0; paint(at); if (at) document.activeElement?.scrollIntoView?.({ block: 'nearest' }) }
+  function paint(at) {
+    const grid = $('grid')
+    grid.className = 'grid ' + page
+    grid.innerHTML = pages[page]()
+    preview = page === 'controller' ? livePad(grid) : null
+    const w = words, list = page === 'pause' || page === 'intro' && !keep.nights
+      ? [['Move', w?.move], ['Look', w?.look], ['Fire', w?.fire], ['Use / buy', w?.use]] : []
+    $('keys').innerHTML = w ? list.map(([a, c]) => `<span><b>${c}</b>${a}</span>`).join('') : ''
+    const to = at && ($(at) ?? $('set-' + at))
+    ;(to || root.querySelector('#start:enabled') || items()[0])?.focus({ preventScroll: true })
+  }
+  function go(name, at) {
+    page = name
+    capture = null
+    testing = false
+    armed = ''
+    root.scrollTop = 0
+    paint(at)
+    if (at) document.activeElement?.scrollIntoView?.({ block: 'nearest' })
+  }
   const heads = { settings: ['Settings', ''], records: ['Records', ''], intro: ['Breakwater', 'Hold the light station. What the sea took comes back with every tide.'], pause: ['Paused', ''] }
   function sub(name) { back = page; title(...heads[name]); go(name) } function title(a, c = '') { root.querySelector('h1').textContent = a; $('line').textContent = c }
-  function leave() { const from = page; if (page === 'keyboard' || page === 'controller') { title(...heads.settings); go('settings',from); return } title(...(back === 'intro' ? heads.intro : told.head ?? heads[back] ?? heads.pause)); go(back, from) }
+  function leave() {
+    const from = page
+    if (inGuide()) {
+      const settings = guideFrom === 'settings'
+      title(...(settings ? heads.settings : told.head))
+      go(guideFrom, settings ? from : 'controls')
+      return
+    }
+    title(...(back === 'intro' ? heads.intro : told.head ?? heads[back] ?? heads.pause))
+    go(back, from)
+  }
   // Leaving a night in the middle is asked twice, on the same button.
   const sure = (id, then) => { if (page !== 'pause' || armed === id) { armed = ''; then() } else { armed = id; paint(id) } }
   const press = id => {
+    if (id === 'test-pad') return testPad(!testing)
+    if (id === 'controls') return bindings('controller')
     if (id === 'keyboard' || id === 'controller') return bindings(id)
+    if (id === 'prompts') {
+      cfg().prompts = nextStyle(cfg().prompts)
+      book.save(); onChange('layout'); $('line').textContent = controlsLine(); paint(id); return
+    }
     if (id.startsWith('bind-')) {
       const [name,,,index] = commands.find(row => row[0] === id.slice(5))
       capture = { id: name, index }
@@ -92,40 +136,95 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
   // Capture before menu navigation, so arrows and the confirm button
   // can be rebound without activating a second action on the same press.
   addEventListener('keydown', e => {
-    if (!capture) return
+    if (!capture && !testing) return
     e.stopImmediatePropagation(); e.preventDefault()
     if (e.repeat) return
+    if (testing) { if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') testPad(false); return }
     if (e.code === 'Escape') return cancel()
     if (page === 'keyboard' && allowed(physicalKey(e.code))) assign(physicalKey(e.code))
   }, true)
+  let boundOnDown = false
   addEventListener('mousedown', e => {
+    boundOnDown = false
     if (page !== 'keyboard' || !capture || e.button > 4) return
+    boundOnDown = true
     e.preventDefault(); e.stopImmediatePropagation(); assign('mouse' + e.button)
   }, true)
-  root.addEventListener('contextmenu',e => { if (page === 'keyboard') e.preventDefault() })
-  root.addEventListener('click', e => { const t = e.target.closest?.('button'); if (t && !t.disabled) press(t.id) }); root.addEventListener('focusin', () => sound?.play?.('move', { to: 'menu', loud: .25 })); arrowKeys(() => shown() ? items() : [])
+  root.addEventListener('contextmenu',e => { if (page === 'keyboard' || page === 'details') e.preventDefault() })
+  root.addEventListener('click', e => {
+    if (!shown()) return
+    if (boundOnDown && e.detail) { boundOnDown = false; return }
+    const t = e.target.closest?.('button')
+    if (!t || t.disabled) return
+    if (capture) return cancel()
+    if (testing) return testPad(false)
+    press(t.id)
+  })
+  root.addEventListener('focusin', e => {
+    if (inGuide()) e.target.scrollIntoView({ block: 'nearest' })
+    sound?.play?.('move', { to: 'menu', loud: .25 })
+  })
+  // A station card has a single action. Leave arrows available to a
+  // player who uses one for Inspect.
+  arrowKeys(() => shown() && page !== 'details' ? items() : [])
   addEventListener('keydown', e => { if (!shown() || e.repeat) return; if (e.code === 'Escape' || e.code === 'Backspace') { e.preventDefault(); api.back() } })
   const api = {
     get page() { return page }, get view() { return own.view }, setView(v) { own.view = v; keep.save(); if (page === 'settings') paint('view') },
-    back() { if (capture) cancel(); else if (['settings','records','keyboard','controller'].includes(page)) leave(); else if (page === 'pause') onStart(); else if (page === 'end') api.show('intro') },
-    // name: loading, intro, pause, oath, ending or end. fresh: deeds done tonight. sheet: [number, word] pairs.
-    show(name, given = {}) { told = { ...given, head: [given.title ?? heads[name]?.[0] ?? 'Breakwater', given.line ?? heads[name]?.[1] ?? ''] }; words = given.words ?? words; document.body.dataset.view = name; title(...told.head); go(name) },
+    back() {
+      if (capture) cancel()
+      else if (testing) testPad(false)
+      else if (inGuide() || page === 'settings' || page === 'records') leave()
+      else if (page === 'pause' || page === 'details') onStart()
+      else if (page === 'end') api.show('intro')
+    },
+    // name: loading, intro, pause, details, oath, ending or end. fresh: deeds done tonight. sheet: [number, word] pairs.
+    show(name, given = {}) {
+      told = { ...given, head: [given.title ?? heads[name]?.[0] ?? 'Breakwater', given.line ?? heads[name]?.[1] ?? ''] }
+      words = given.words ?? words
+      document.body.dataset.view = name
+      root.setAttribute('aria-labelledby','menu-heading')
+      if (name === 'details') {
+        root.setAttribute('role','dialog')
+        root.setAttribute('aria-modal','true')
+      } else {
+        root.removeAttribute('role')
+        root.removeAttribute('aria-modal')
+      }
+      title(...told.head)
+      go(name)
+    },
     // The names of the buttons, when the player picks up the pad or puts it down.
-    words(w) { words = w; const at = document.activeElement?.id; if (shown()) paint(at) },
+    words(w) {
+      if (words === w) return
+      words = w
+      if (!shown() || inGuide()) return
+      if (page === 'details') {
+        for (const key of $('grid').querySelectorAll('[data-action]')) key.textContent = words[key.dataset.action]
+      } else paint(document.activeElement?.id)
+    },
     // Back from the log: the page that was up, as it was.
     again() { document.body.dataset.view = ['settings', 'records'].includes(page) ? back : page; paint('book') },
     // The pad's new presses while a menu is up. A value also goes back and forth on L1 and R1.
-    press(edge) {
+    press(edge,raw) {
       if (!shown()) return
       if (lastPad !== controller()) {
         lastPad = controller()
-        if (page === 'controller' && !capture) $('line').textContent = controlsLine()
+        if (page === 'controller') {
+          if (!lastPad) { capture = null; testing = false }
+          $('line').textContent = controlsLine()
+        }
         if (page === 'settings' || page === 'controller') paint(document.activeElement?.id)
       }
+      preview?.(raw)
       if (!edge) return
+      // A stick also produces virtual D-pad edges for navigation. Only
+      // a physical press can trigger a binding or close the card.
+      const pressed = i => (edge & 1 << i) && (raw?.buttons[i] ?? 1) > .3
+      if (page === 'details' && (pressed(9) || pressed((keep.layout.pad ?? cfg().pad)[8]))) return api.back()
+      if (testing) { if (edge & 1 << 9) testPad(false); return }
       if (capture) {
-        if (edge & 1 << 9) cancel()
-        else if (page === 'controller') for (let i = 0; i < 16; i++) if (edge & 1 << i) { assign(i); break }
+        if (edge & 1 << 9) return cancel()
+        if (page === 'controller') for (let i = 0; i < 16; i++) if (pressed(i)) return assign(i)
         return
       }
       const list = items(), at = list.includes(document.activeElement) ? document.activeElement : null; for (const [i, way] of Object.entries(directions)) if (edge & 1 << i) { const to = at ? neighbour(list, at, way) : list[0]; to?.focus({ preventScroll: true }); to?.scrollIntoView?.({ block: 'nearest' }) }

@@ -15,6 +15,9 @@ const ROWS = 72, ROW = 368, stride = WIDE * 4, names = Object.keys(groups), near
 function indices(g, level, form, bone, layer, choice) {
   const trim = form === 211 || form === 212
   if (level === 3) {
+    // The Netter's glass floats already cast the outline of his pack.
+    // Omit the fine twine wrapped directly around them in the shadow pass.
+    if (form === 213 && bone === 1 && layer === 1) return null
     // Only the outer silhouette can cast a useful shadow. The body already
     // has arms, legs, a skull and a trunk under the layers of clothing.
     if (trim || layer === 5 || form < 213 && (layer === 3 || layer === 4 || form === 202 || form === 204 || form === 206 || choice && bone < 12)) return null

@@ -31,7 +31,89 @@ const shapes = {
   boat: () => { const s = new T.Shape(); s.moveTo(-3, 0); s.quadraticCurveTo(-3, 1.1, -2.4, 1.15); s.lineTo(1.6, 1.05); s.quadraticCurveTo(3, .8, 3.8, 0); s.quadraticCurveTo(3, -.8, 1.6, -1.05); s.lineTo(-2.4, -1.15); s.quadraticCurveTo(-3, -1.1, -3, 0); const hull = new T.ExtrudeGeometry(s, { depth: 1.1, bevelEnabled: true, bevelSize: .12, bevelThickness: .2, bevelSegments: 2, curveSegments: 10 }), deck = new T.ShapeGeometry(s, 10)
     return [[hull, 0x27424a, 0, -.45, 0, -Math.PI / 2, 0, 0, [1, 1, 1]], [deck, 0x7a6243, 0, .87, 0, -Math.PI / 2], [box(1.5, 1.35, 1.4), 0xb9b19a, -.9, 1.5, 0], [box(1.7, .1, 1.6), red, -.9, 2.2, 0], [box(.05, .5, 1.1), 0x1b2a2e, -.13, 1.75, 0], [tube(.05, .06, 2.4), wood, .6, 2, 0], [tube(.13, .13, .5), dark, -1.5, 2.5, 0], ...[-1, 1].flatMap(z => [0, 1, 2].map(i => [ring(.22, .08), dark, -1.6 + i * 1.7, .55, z * 1.24])) ] }
 }
-const nameOf = (slot, t) => t.kind === 14 ? 'prism' : slot >= 70 && slot <= 75 ? 'part' + (t.state - 10) : slot >= 80 && slot <= 83 ? 'page' : slot === 87 ? 'key' : slot === 88 || slot === 89 ? 'net' : slot >= 92 && t.kind === 13 && t.state < 5 ? 'left' + t.state : null
+// Slots 88–95 can also be occupied by projectiles. Never put a pickup
+// model or a light on one of those, or on a prism that is being carried.
+export function pickupName(slot, t) {
+  if (!t.on || t.link > 0) return null
+  if (t.kind === 14) return 'prism'
+  if (t.kind !== 13) return null
+  if (slot >= 70 && slot <= 75) return 'part' + (t.state - 10)
+  if (slot >= 80 && slot <= 83) return 'page'
+  if (slot === 87) return 'key'
+  if (slot === 88 || slot === 89) return 'net'
+  if (slot >= 92 && t.state > 0 && t.state < 5) return 'left' + t.state
+  return null
+}
+
+// A patch reflected on the wet floor and a glint just above the object,
+// depth tested against walls and actors. One draw for all visible objects,
+// no real lights, scene copies, per-item materials or hot-path allocations.
+export function pickupLights() {
+  const g = new T.InstancedBufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute([
+    -1,-1,0, 1,-1,0, 1,1,0, -1,1,0,
+    -1,-1,1, 1,-1,1, 1,1,1, -1,1,1
+  ], 3))
+  g.setIndex([0,1,2, 2,3,0, 4,5,6, 6,7,4])
+  const slot = n => new T.InstancedBufferAttribute(new Float32Array((96 - 65) * n), n).setUsage(T.DynamicDrawUsage)
+  const spot = slot(4), hue = slot(3), color = new T.Color()
+  g.setAttribute('spot', spot)
+  g.setAttribute('hue', hue)
+  const material = new T.ShaderMaterial({
+    transparent: true, blending: T.AdditiveBlending, depthWrite: false,
+    vertexShader: `
+      attribute vec4 spot;
+      attribute vec3 hue;
+      varying vec3 mark, radiance;
+      void main() {
+        mark = position;
+        radiance = hue.rgb;
+        vec4 center = modelViewMatrix * vec4(spot.xyz, 1.);
+        if (position.z < .5) {
+          center += modelViewMatrix * vec4(position.x * .70, .028, -position.y * .70, 0.);
+        } else {
+          center += modelViewMatrix * vec4(0., spot.w, 0., 0.);
+          center.xy += position.xy * (.47 + .018 * clamp(-center.z, 0., 16.));
+        }
+        gl_Position = projectionMatrix * center;
+      }`,
+    fragmentShader: `
+      varying vec3 mark, radiance;
+      void main() {
+        float r = dot(mark.xy, mark.xy);
+        float light = max(0., 1. - r);
+        light *= light;
+        if (mark.z < .5) {
+          light *= .31 * light;
+        } else {
+          vec2 axes = abs(mark.xy);
+          float streak = max(0., 1. - (min(axes.x, axes.y) * 45. + max(axes.x, axes.y) * 2.8));
+          float core = max(0., 1. - r * 96.);
+          light = light * light * .20 + .9 * streak * streak + 1.45 * core * core;
+        }
+        gl_FragColor = vec4(radiance * light, 1.);
+      }`
+  })
+  const mesh = new T.Mesh(g, material)
+  mesh.name = 'Pickup glints'
+  mesh.frustumCulled = false
+  mesh.visible = false
+  let count = 0
+  return {
+    mesh,
+    add(t, high, tint, gain) {
+      color.setHex(tint)
+      spot.setXYZW(count, t.x, t.y, t.z, high)
+      hue.setXYZ(count++, color.r * gain, color.g * gain, color.b * gain)
+    },
+    finish() {
+      mesh.visible = count > 0
+      if (count) spot.needsUpdate = hue.needsUpdate = true
+      g.instanceCount = count
+      count = 0
+    }
+  }
+}
 // The sign on the lamp: long, short, then three long. Seconds lit and dark.
 const sign = [.9, .35, .3, .35, .9, .35, .9, .35, .9, 2.2], signLong = sign.reduce((a, b) => a + b); const signOn = t => { t %= signLong; for (let i = 0; i < sign.length; i++) { if (t < sign[i]) return i % 2 === 0; t -= sign[i] } return false }
 const titles = { 1: 'The sea has the island', 2: 'Relieved', 3: 'They are home' }
@@ -48,7 +130,9 @@ export function createTale({ scene, flares, lens }) {
   const slots = new Map(), pool = new Map(), take = k => { const free = pool.get(k)?.pop(); return free ?? piece(k) }; for (const k in shapes) { const m = piece(k); if (!['bell', 'frame', 'boat'].includes(k)) pool.set(k, [m]); else made['the ' + k] = m }
   // A glint over what can be taken, so that it is found in the dark.
   const glow = soft(), hue = { page: 0xfff0c4, key: 0xffcf70, prism: 0x8ff5dd, net: 0xffd9a0, left1: 0xffcf70, left2: 0xff6a4e, left3: 0x6ff0dc, left4: 0xffd23e }, spark = (c, size) => { const s = new T.Sprite(new T.SpriteMaterial({ map: glow, color: c, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 })); s.scale.setScalar(size); s.visible = false; root.add(s); return s }
-  const glints = [...Array(20)].map(() => spark(0xffffff, .8)), hut = spark(0xffc266, 1.4), flare = spark(0xff4a30, 3), lampSpark = spark(0xfff0cc, 9), bow = spark(0xffd9a0, .9)
+  const glints = pickupLights()
+  root.add(glints.mesh)
+  const hut = spark(0xffc266, 1.4), flare = spark(0xff4a30, 3), lampSpark = spark(0xfff0cc, 9), bow = spark(0xffd9a0, .9)
   const bell = made['the bell'], frame = made['the frame'], ship = made['the boat']; frame.position.set(30.5, 1.2, 8.9); const held = piece('prism'); held.scale.setScalar(.8)
   // The great light: a long cone, brightest at the glass, seen from inside and out.
   const cone = new T.Mesh(new T.ConeGeometry(1, 1, 40, 1, true).translate(0, -.5, 0).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { k: { value: 0 }, t: { value: 0 } }, vertexShader: 'varying float a,q;varying vec3 n,e;void main(){a=clamp(position.z,0.,1.);vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);e=-normalize(p.xyz);q=smoothstep(1.,14.,-p.z);gl_Position=projectionMatrix*p;}', fragmentShader: 'uniform float k,t;varying float a,q;varying vec3 n,e;void main(){float r=pow(abs(dot(normalize(n),normalize(e))),1.6);gl_FragColor=vec4(vec3(1.,.88,.62)*k*r*q*(1.-a*.8)*(.92+.08*sin(a*60.-t*9.)),1.);}' })); cone.visible = false; cone.frustumCulled = false; root.add(cone)
@@ -60,12 +144,32 @@ export function createTale({ scene, flares, lens }) {
     hold: how => ({ 1: 2.6, 2: 9, 3: 16 })[how] ?? 2.6,
     reset() { ended = 0; fired = 9; shipAt = 60; lit = 0 },
     step({ dt, state, me, events, camera, calm }) {
-      const w = state.world, over = w.over; clock += dt; let g = 0
+      const w = state.world, over = w.over
+      clock += dt
       for (const e of events) if (e.tag === 96 && e.kind === 2) fired = 0
-      for (let i = 65; i < 96; i++) { const t = state.things[i], k = t.on ? nameOf(i, t) : null; let s = slots.get(i); if (s && s.k !== k) { s.m.visible = false; (pool.get(s.k) ?? pool.set(s.k, []).get(s.k)).push(s.m); slots.delete(i); s = null } if (!k || !shapes[k] || t.link > 0) { if (s) s.m.visible = false; continue }
-        if (!s) slots.set(i, s = { k, m: take(k), born: clock }); const m = s.m, left = k.startsWith('left'), up = left ? .25 + Math.sin(clock * 2.4 + i) * .05 : 0, d = Math.hypot(t.x - me.x, t.z - me.z); m.visible = d < 45; m.position.set(t.x, t.y + up, t.z); m.rotation.y = left ? clock * 1.4 : i * 1.7; m.scale.setScalar(left ? 1.25 * Math.min(1, (clock - s.born) * 4 + .1) : 1.25)
-        if (d < 26 && g < 20) { const p = glints[g++]; p.visible = true; p.position.set(t.x, t.y + up + .3, t.z); p.material.color.set(hue[k] ?? 0xffd9a0); p.material.opacity = (left ? .30 : .13) * (.7 + .3 * Math.sin(clock * 3 + i)) * Math.min(1, 26 / Math.max(6, d) - 1 + .4); p.scale.setScalar(left ? 1.1 : .8) } }
-      for (; g < 20; g++) glints[g].visible = false
+      for (let i = 65; i < 96; i++) {
+        const t = state.things[i], k = pickupName(i, t)
+        let s = slots.get(i)
+        if (s && s.k !== k) {
+          s.m.visible = false
+          pool.get(s.k).push(s.m)
+          slots.delete(i)
+          s = null
+        }
+        if (!k || !shapes[k]) continue
+        if (!s) slots.set(i, s = { k, m: take(k), born: clock })
+        const m = s.m, left = k.startsWith('left'), up = left ? .25 + (calm ? 0 : Math.sin(clock * 2.4 + i) * .05) : 0
+        const d = Math.hypot(t.x - me.x, t.z - me.z)
+        m.visible = d < 45
+        m.position.set(t.x, t.y + up, t.z)
+        m.rotation.y = left && !calm ? clock * 1.4 : i * 1.7
+        m.scale.setScalar(left ? 1.25 * Math.min(1, (clock - s.born) * 4 + .1) : 1.25)
+        if (d >= 26 || k === 'prism' && state.me.carry) continue
+        const high = k === 'page' || k === 'key' ? .135 : k === 'prism' ? .72 : .4
+        const pulse = calm ? .86 : .88 + .18 * Math.sin(clock * 2.6 + i)
+        glints.add(t, high + up, hue[k] ?? 0xffc976, pulse * Math.min(1, (26 - d) / 8))
+      }
+      glints.finish()
       // A prism under one arm.
       held.visible = state.me.carry > 0 && !over; if (held.visible) { v.set(-.34, -.42, -.62).applyQuaternion(camera.quaternion).add(camera.position); held.position.copy(v); held.quaternion.copy(camera.quaternion) }
       // The bell comes up out of the sea by the wreck, and then hangs in the court.

@@ -8,7 +8,7 @@ export const weapons = guns.flatMap((g, id) => g?.name ? [id] : [])
 export const enemies = kin.map((_, i) => i)
 export const clips = {
   weapon: ['idle', 'aim', 'fire', 'reload', 'inspect', 'sprint'],
-  zombie: ['idle', 'walk', 'run', 'attack', 'fall', 'revive'],
+  zombie: ['idle', 'walk', 'run', 'accelerate', 'attack', 'fall', 'revive'],
   map: [], play: []
 }
 export const subjects = Object.keys(clips)

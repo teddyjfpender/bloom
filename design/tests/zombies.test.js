@@ -64,3 +64,24 @@ test('orbit, zoom and overlays leave the captured pose untouched', async t => {
     assert.equal(scene.getObjectByName('Joint overlay').visible, overlay === 'skeleton')
   }
 })
+
+test('the acceleration clip starts and finishes at rest, reaches a sprint and scrubs back through braking', async t => {
+  const { stage, sample } = await fixture(t)
+  for (const enemy of enemies) {
+    const v = { enemy, clip: 'accelerate', playing: false }
+    const speed = () => parseFloat(stage.metrics().Speed)
+    const acceleration = () => parseFloat(stage.metrics().Acceleration)
+    sample(v, .1)
+    assert.equal(speed(), 0)
+    sample(v, .45)
+    assert.ok(acceleration() > 0)
+    const starting = speed()
+    sample(v, 1.7)
+    assert.ok(speed() > starting && acceleration() === 0)
+    const braking = sample(v, 2.55)
+    assert.ok(acceleration() < 0)
+    sample(v, stage.duration(v))
+    assert.equal(speed(), 0)
+    assert.deepEqual(sample(v, 2.55), braking)
+  }
+})

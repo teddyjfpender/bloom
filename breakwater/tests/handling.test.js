@@ -1,0 +1,219 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three'
+import { unpack } from '../../design/casts.js'
+import { load, rooms } from '../abi.js'
+import { build, keeper, kits } from '../arms/weapons.js'
+import { capacity, guns } from '../data/guns.js'
+import { openForge } from '../view/cast.js'
+
+const read = file => readFileSync(new URL('../' + file, import.meta.url))
+const code = new WebAssembly.Module(read('wasm/hands.wasm'))
+const receivers = guns.flatMap((g, id) => g?.reserve || id === 11 ? [id] : [])
+
+// Follow a complete reach, including opening, repeated feeds and recovery.
+// The Wreck Gun has no reload. Inspect it to check heavy handling instead.
+async function cycle(id, third, mods, visit, fire = false) {
+  const e = await load(code), [p] = rooms(e, ['HandsPack'])
+  Object.assign(p.me, { hp: 100, hp_max: 100, eye: 1.62 })
+  const arm = p.arms[0]
+  Object.assign(arm, { id, mods, mag: capacity({ id, mods }), reserve: 100, charge: 1 })
+  p.eye.set([0, 0, 9, 9, 9, 0])
+  p.third = third
+  p.parts[25] = 1
+  p.water = -3
+  p.dt = 1 / 60
+  let frame = -30
+  function run(act, duration) {
+    for (let i = 0; i < Math.ceil(duration * 60); i++) {
+      Object.assign(p.me, { act, act_t: i / 60, act_len: duration })
+      p.eye[2] += p.dt
+      p.eye[5] += p.dt
+      e.hands(p.ptr)
+      if (frame >= 0) visit(p, frame)
+      frame++
+    }
+  }
+  run(0, .5)
+  if (fire) {
+    arm.mag--
+    p.eye[2] = -p.dt
+    return run(0, .55)
+  }
+  if (id === 11) return run(6, 1.75)
+  arm.mag = 0
+  const speed = mods & 4 ? .7 : 1
+  if (guns[id].single) {
+    run(2, .28 * speed)
+    run(2, guns[id].reload * speed)
+    arm.mag++
+  }
+  run(2, guns[id].reload * speed)
+  run(0, .3)
+}
+
+function joint(p, b, out = new Matrix4()) {
+  const m = p.bones, i = b * 12
+  return out.set(m[i], m[i+1], m[i+2], m[i+3], m[i+4], m[i+5], m[i+6], m[i+7],
+    m[i+8], m[i+9], m[i+10], m[i+11], 0, 0, 0, 1)
+}
+
+test('reloads fold the elbow, keep both sleeve seams attached and turn the wrist continuously', async () => {
+  for (const id of receivers) for (const third of [0, 1]) for (const mods of [0, 4]) {
+    const side = [2, 14, 16].includes(id) ? 0 : 18
+    const name = guns[id].name + ' camera ' + third + ' mods ' + mods
+    const bend = []
+    let previous, peak = 0, swing = 0, shoulder
+    await cycle(id, third, mods, p => {
+      const upper = joint(p, side), lower = joint(p, side + 1), hand = joint(p, side + 2)
+      const base = new Vector3(0, 0, .52).applyMatrix4(upper)
+      const elbow = new Vector3(0, 0, .25).applyMatrix4(lower)
+      const wrist = new Vector3().setFromMatrixPosition(hand)
+      assert.ok(elbow.distanceTo(new Vector3(0, 0, .25).applyMatrix4(upper)) < .00001, name)
+      assert.ok(wrist.distanceTo(new Vector3().setFromMatrixPosition(lower)) < .00001, name)
+      shoulder ??= base
+      swing = Math.max(swing, base.distanceTo(shoulder))
+      bend.push(base.clone().sub(elbow).angleTo(wrist.clone().sub(elbow)))
+      const orientation = new Quaternion().setFromRotationMatrix(hand)
+      if (previous) {
+        peak = Math.max(peak, wrist.distanceTo(previous.wrist))
+        assert.ok(orientation.angleTo(previous.orientation) < .57, name + ' wrist flip')
+        if (id === 20 || id === 4) assert.ok(base.distanceTo(previous.base) < .055, name + ' shoulder snap')
+      }
+      previous = { wrist, orientation, base }
+    })
+    assert.ok(peak < .1, name + ' wrist jump ' + peak)
+    assert.ok(Math.max(...bend) - Math.min(...bend) > .23, name + ' rigid arm')
+    if (id === 11) assert.ok(swing < .09, name + ' swings from the shoulder')
+  }
+})
+
+// Apply the packed two-joint weights, including the wrist seam and sleeves.
+// Sample spatially on each bone, then query the production Bloodshot field
+// in the moving part's local space. No bounding proxy decides contact.
+const pieces = new Map(['hands', 'arms'].flatMap(name => unpack(gunzipSync(read('casts/' + name + '.bin'))).casts))
+const get = (f, layer) => pieces.get([f, layer, 0, 0, 0].join(':'))
+const forge = openForge(new WebAssembly.Module(read('wasm/forge.wasm')))
+function samples() {
+  const { position, rig } = build(keeper(get).arms).attributes
+  const bins = new Map()
+  for (let i = 0; i < position.count; i++) {
+    const point = new Vector3().fromBufferAttribute(position, i)
+    const a = rig.getX(i), b = rig.getY(i), w = rig.getZ(i) / 255
+    const bone = w > .5 ? b : a
+    const key = [bone, ...point.toArray().map(x => Math.floor(x / .007))].join('/')
+    if (bone < 36 && !bins.has(key)) bins.set(key, { point, a, b, w, bone })
+  }
+  return [...bins.values()]
+}
+
+const skin = samples()
+const point = new Vector3(), other = new Vector3()
+const matrices = Array.from({ length: 36 }, () => new Matrix4())
+
+function contactField([form, bone, offset = {}], filter) {
+  const bounds = new Box3()
+  for (let layer = 0; layer < 16; layer++) {
+    const cast = get(form, layer)
+    if (cast) bounds.union(new Box3().setFromArray(cast.position))
+  }
+  const scale = new Vector3(...offset.stretch ?? [1, 1, 1]).multiplyScalar(offset.scale ?? 1)
+  const part = new Matrix4().compose(new Vector3(...offset.at ?? [0, 0, 0]),
+    new Quaternion().setFromEuler(new Euler(...offset.turn ?? [0, 0, 0])), scale).invert()
+  const vertices = skin.filter(s => filter(s.bone))
+  const data = [], source = []
+
+  function sample(p) {
+    const local = joint(p, bone).invert().premultiply(part)
+    matrices.forEach((m, i) => joint(p, i, m).premultiply(local))
+    for (const { point: vertex, a, b, w, bone } of vertices) {
+      point.copy(vertex).applyMatrix4(matrices[a])
+      if (w) point.lerp(other.copy(vertex).applyMatrix4(matrices[b]), w)
+      if (bounds.containsPoint(point)) {
+        data.push(point.x, point.y, point.z)
+        source.push(bone)
+      }
+    }
+  }
+  function verify(name, touch = false) {
+    assert.ok(data.length, name + ' missed the entire contact region')
+    const depths = forge.feel({ form }, new Float32Array(data))
+    let worst = 0
+    for (let j = 1; j < depths.length; j++) if (depths[j] < depths[worst]) worst = j
+    const gap = depths[worst] * Math.min(scale.x, scale.y, scale.z)
+    assert.ok(gap > -.003 && (!touch || gap < .003),
+      name + ' bone ' + source[worst] + ' at ' + (gap * 1000).toFixed(1) + ' mm')
+  }
+  return { sample, verify }
+}
+
+test('the reaching hand and both sleeves clear the actual receiver during the exchange', async () => {
+  for (const id of receivers) for (const third of [0, 1]) {
+    const side = [2, 14, 16].includes(id) ? 0 : 18
+    const stock = kits[id].parts.find(([, b]) => b === 56)
+    const field = contactField(stock, b => b % 18 < 2 || (b >= side && b < side + 18))
+    await cycle(id, third, 0, (p, frame) => {
+      if (frame % 3 === 0) field.sample(p)
+    })
+    field.verify(guns[id].name + ' camera ' + third)
+  }
+})
+
+test('the Picket support hand wraps the actual box and clears it on the way to the charging handle', async () => {
+  const kit = kits[20]
+  for (const third of [0, 1]) for (const mods of [0, 1, 4, 5]) {
+    const parts = [kit.parts.find(([, b]) => b === 57)]
+    if (mods & 1) parts.push(kit.hardware.find(([, b]) => b === 69))
+    const fields = parts.map(part => contactField(part, b => b >= 18))
+    await cycle(20, third, mods, p => {
+      for (const field of fields) field.sample(p)
+    })
+    fields.forEach((field, i) => field.verify('Picket camera ' + third + ' mods ' + mods, i === fields.length - 1))
+  }
+})
+
+test('the Twins pinch both loose shells together before insertion', async () => {
+  for (const third of [0, 1]) {
+    const shells = [66, 67].map(bone => contactField(kits[15].parts.find(([, b]) => b === bone), b => b >= 21))
+    await cycle(15, third, 0, p => {
+      const t = p.me.act_t / p.me.act_len
+      if (p.me.act === 2 && t >= .36 && t <= .45) {
+        for (const shell of shells) shell.sample(p)
+      }
+    })
+    shells.forEach((shell, i) => shell.verify('Twins shell ' + (i + 1), true))
+  }
+})
+
+test('the Picket hand decelerates to seat the magazine before accelerating toward the charging handle', async () => {
+  for (const third of [0, 1]) for (const mods of [0, 4]) {
+    let previous, approach = 0, seated = Infinity, departure = 0
+    await cycle(20, third, mods, p => {
+      const wrist = new Vector3().setFromMatrixPosition(joint(p, 20))
+      const t = p.me.act_t / p.me.act_len
+      if (previous && p.me.act === 2) {
+        const travel = wrist.distanceTo(previous)
+        if (t >= .48 && t <= .59) approach = Math.max(approach, travel)
+        if (t >= .62 && t <= .65) seated = Math.min(seated, travel)
+        if (t >= .69 && t <= .77) departure = Math.max(departure, travel)
+      }
+      previous = wrist
+    })
+    assert.ok(approach > .015 && seated < .003 && departure > .02)
+  }
+})
+
+test('the lever, pump, hinged fore-end and belt clear the fingers as they move', async () => {
+  for (const [id, form, joint] of [[14, 373, 57], [3, 311, 57], [15, 311, 57], [17, 315, 59]]) {
+    const part = kits[id].parts.find(([f, b]) => f === form && b === joint)
+    const fingers = id === 14 ? b => b >= 3 && b < 18 : b => b >= 21
+    for (const fire of [false, true]) {
+      if (fire && id !== 14 && id !== 3) continue
+      const field = contactField(part, fingers)
+      await cycle(id, 0, 0, p => field.sample(p), fire)
+      field.verify(guns[id].name + (fire ? ' cycle' : ' reload'), true)
+    }
+  }
+})
