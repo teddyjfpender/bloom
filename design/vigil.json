@@ -60,7 +60,7 @@
       },
       "combat": {
         "health": 118,
-        "cut": 3,
+        "cut": 3.15,
         "slug": 1,
         "splash": 0,
         "tempo": 1.7
@@ -124,8 +124,8 @@
         "gun": "mortar"
       },
       "combat": {
-        "health": 172,
-        "cut": 6.4,
+        "health": 166,
+        "cut": 6.1,
         "slug": 4,
         "splash": 2.2,
         "tempo": 1.7
