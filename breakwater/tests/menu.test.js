@@ -35,7 +35,7 @@ test('what the use button would do is said in a few words, with a reason when it
 })
 test('lines are short, everybody named is somebody, and there is something to say for every round to twenty', () => {
   for (const l of lines) assert.ok(l.say.split(/\s+/).filter(w => /\w/.test(w)).length <= 12, l.say); for (let r = 1; r <= 20; r++) assert.ok(lines.some(l => l.on === 'round:' + r || l.on === 'cleared:' + r), 'round ' + r)
-  assert.equal(deeds.length, 24); assert.equal(pages.length, 6); assert.equal(steps.length, 7); assert.equal(oaths.length, 6); assert.equal(kits.length, 4); assert.equal(winds.length, 3); assert.equal(rankOf(1), 'Washed out'); assert.equal(rankOf(40), 'Old Keeper'); assert.equal(guns.length, 12)
+  assert.equal(deeds.length, 24); assert.equal(pages.length, 6); assert.equal(steps.length, 7); assert.equal(oaths.length, 6); assert.equal(kits.length, 4); assert.equal(winds.length, 3); assert.equal(rankOf(1), 'Washed out'); assert.equal(rankOf(40), 'Old Keeper'); assert.equal(guns.filter(g => g.name).length, 19)
 })
 test('one voice at a time, what matters first, and other words on another night', () => {
   const said = [], keep = createKeep(store()), v = createVoice({ keep, sound: { speak: () => 2 }, hud: { subtitle: (n, t) => said.push(t) } }), { s } = start(4), f = (events = [], dt = .1) => v.step({ dt, state: s, events, me: s.me, foes: [] })

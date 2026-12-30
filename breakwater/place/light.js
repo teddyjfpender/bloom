@@ -10,28 +10,35 @@ import { open } from './open.js'
 const mix = (a, b, k) => a + (b - a) * k, clamp = x => Math.min(1, Math.max(0, x)), blend = (a, b, k) => a.map((v, i) => mix(v, b[i], k))
 // Dusk, then night. sky and key are the light itself; high, low and glow what the eye sees.
 const dusk = { sky: [.62, .72, .76], key: [5.2, 2.5, .95], bounce: [4.4, 2.1, .85], high: [.034, .056, .070], low: [.098, .100, .092], glow: [.62, .25, .062], fog: [.066, .074, .073], air: [.42, .20, .065] }
-const night = { sky: [.20, .29, .34], key: [.50, .74, .86], bounce: [.42, .62, .72], high: [.0085, .0145, .0185], low: [.020, .032, .036], glow: [.020, .034, .036], fog: [.0165, .0275, .0315], air: [.022, .036, .040] }
+const night = { sky: [.36, .51, .58], key: [1.04, 1.52, 1.82], bounce: [.80, 1.12, 1.32], high: [.014, .028, .043], low: [.037, .059, .071], glow: [.034, .060, .071], fog: [.023, .041, .048], air: [.036, .054, .063] }
 export function createLight({ scene, lens, renderer, camera, flash, calm }) {
   const sun = new T.DirectionalLight(0xffffff, 1), way = new T.Vector3(...sunWay).normalize(); scene.add(sun, sun.target); sun.castShadow = true; sun.shadow.autoUpdate = false; sun.shadow.mapSize.set(1536, 1536); sun.shadow.bias = -.0005; sun.shadow.normalBias = .05; const reach = 25; Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 130 })
   const beam = new T.SpotLight(0xffe2b0, 0, 70, harbour.angle, .45, 1.1); beam.position.set(harbour.x, harbour.y, harbour.z); beam.castShadow = true; beam.shadow.autoUpdate = false; beam.shadow.mapSize.set(1024, 1024); beam.shadow.bias = -.002; beam.shadow.normalBias = .03; beam.shadow.camera.near = 1.2; scene.add(beam, beam.target)
   const glow = createGlow(renderer), hues = Array.from({ length: SPECIAL + lamps.length + WEDGES }, () => new T.Color(0)), held = Array.from({ length: FIRES }, () => ({ source: -1, k: 0 })), burn = lamps.map(() => 0), wob = new T.Color(), wayOf = new T.Vector3(), aim = new T.Vector3()
-  const ready = open('../light.bin', true).then(d => glow.load(d)).catch(e => console.warn('No baked light', e)); lens.air.dir.value.copy(way); let beat = 0, wasPower = 0, since = 99, bolt = 0, boltGo = 0, slowBolt = 0
+  const ready = open('../light.bin', true).then(d => glow.load(d)).catch(e => console.warn('No baked light', e)); lens.air.dir.value.copy(way); let beat = 0, wasPower = 0, since = 99, bolt = 0, boltTime = 1, twilight = -1
   const light = {
     key: way, ready, glow, sun, beam, burn, hues, sources: lamps, beamOn: 0,
-    hear(events) { for (const e of events) if (e.tag === 63) { const got = flash.ask(.9); if (got) { boltGo = 1; bolt = got } else slowBolt = 1 } else if (e.tag === 66) since = 0 },
-    step({ state, me, foes, dt, clock, real }) {
-      const w = state.world, dark = w.special === 1 && w.phase !== 0, n = clamp((w.round - .6 + (w.phase === 0 ? 0 : .3)) / 4), kind = {}; for (const k in dusk) kind[k] = blend(dusk[k], night[k], n)
-      way.set(...blend(sunWay, moonWay, n > .75 ? 1 : n * .3)).normalize(); hall.skyDir.value.set(...sunWay).normalize(); lens.air.dir.value.copy(hall.skyDir.value)
-      // Lightning: two strokes inside a fifth of a second through the flash purse, or in comfort one slow swell of the cloud.
-      let strike = 0; if (boltGo > 0) { boltGo += real * 60; const t = boltGo / 60; strike = bolt * (t < .05 ? 1 : t < .09 ? .25 : Math.exp(-(t - .09) * 7)); if (t > .9) boltGo = 0 } if (slowBolt > 0) { slowBolt -= real / 1.6; strike = Math.max(strike, .10 * Math.sin(Math.PI * clamp(slowBolt))) } light.strike = strike
+    hear(events) { for (const e of events) if (e.tag === 63) { const got = flash.ask(.9); if (got) { boltTime = 0; bolt = got } } else if (e.tag === 66) since = 0 },
+    step({ state, me, foes, dt, clock, real, torch }) {
+      hall.handLamp.value += ((torch ? 1 : 0) - hall.handLamp.value) * (1 - Math.exp(-dt * (calm() ? 4 : 9)))
+      const w = state.world, dark = w.special === 1 && w.phase !== 0, target = clamp((w.round - .6 + (w.phase === 0 ? 0 : .3)) / 4)
+      twilight = twilight < 0 || !w.clock ? target : mix(twilight, target, 1 - Math.exp(-dt * .8))
+      const n = twilight, t = clamp((n - .47) / .5), moon = t*t*(3-2*t), kind = {}
+      for (const k in dusk) kind[k] = blend(dusk[k], night[k], n)
+      way.set(...blend(sunWay, moonWay, moon)).normalize(); hall.skyDir.value.copy(way); lens.air.dir.value.copy(way)
+      // One rise and one decay for each granted stroke. A denied
+      // request leaves the sky untouched, including in comfort mode.
+      boltTime = calm() ? 1 : boltTime + real
+      const strike = boltTime < .85 ? bolt * .58 * clamp(boltTime / .055) * Math.exp(-Math.max(0,boltTime-.055)*6.5) : 0
+      light.strike = strike
       hall.storm.value = w.storm; hall.now.value = clock; hall.tideAt.value = w.water
       hall.skyHigh.value.setRGB(...kind.high).add(wob.setRGB(.30, .38, .46).multiplyScalar(strike)); hall.skyLow.value.setRGB(...kind.low).add(wob.multiplyScalar(.8)); hall.skyGlow.value.setRGB(...kind.glow); lens.air.fog.value.setRGB(...kind.fog).add(wob.setRGB(.05, .065, .08).multiplyScalar(strike)); lens.air.glare.value.setRGB(...kind.air); lens.air.haze.value = .0065 + .0085 * w.storm
-      hues[0].setRGB(...kind.sky).add(wob.setRGB(1.5, 1.9, 2.3).multiplyScalar(strike)); hues[1].setRGB(...kind.bounce).multiplyScalar(1 - clamp((n - .6) * 4)); hues[2].setRGB(...kind.bounce).multiplyScalar(clamp((n - .75) * 4)).add(wob.setRGB(3, 3.8, 4.6).multiplyScalar(strike))
+      hues[0].setRGB(...kind.sky).add(wob.setRGB(1.5, 1.9, 2.3).multiplyScalar(strike)); hues[1].setRGB(...kind.bounce).multiplyScalar(1 - moon); hues[2].setRGB(...kind.bounce).multiplyScalar(moon).add(wob.setRGB(3, 3.8, 4.6).multiplyScalar(strike))
       sun.color.setRGB(...kind.key).add(wob.setRGB(5, 6.4, 7.6).multiplyScalar(strike)); sun.intensity = 1; const texel = 2 * reach / 1536 * 4, x = Math.round((me.x - Math.sin(me.yaw) * 9) / texel) * texel, z = Math.round((me.z - Math.cos(me.yaw) * 9) / texel) * texel; sun.target.position.set(x, 0, z); sun.position.copy(way).multiplyScalar(60).add(sun.target.position)
       // The lamps: a filament that takes a moment, a dynamo that is not steady, and a Blackout that puts out all but fire.
       since += dt; if (w.power !== wasPower) { wasPower = w.power; since = 0 } const powered = w.power && !dark
-      lamps.forEach((l, i) => { const lit = l.on === 'fire' ? 1 : l.on === 'cell' ? dark ? 0 : powered ? 1 : .72 : l.on === 'quest' ? (w.quest >= 7 ? 1 : 0) : powered ? 1 : 0, shaky = l.on === 'fire' ? .84 + .10 * Math.sin(clock * 9.1 + i * 3) * Math.sin(clock * 5.3 + i) + .06 * Math.sin(clock * 23 + i) : powered ? 1 - .5 * Math.max(0, Math.sin(clock * 41 + i * 2)) * (Math.sin(clock * .37 + i * 1.7) > .985 ? 1 : 0) : .9 + .1 * Math.sin(clock * 2.1 + i * 5)
-        const start = lit > .5 && since < 1.6 && l.on !== 'fire' ? (Math.sin(since * 37 + i * 4) > .3 - since ? .8 : .1) : 1; burn[i] += (lit - burn[i]) * (1 - Math.exp(-(dt || .016) * (lit > burn[i] ? 5 : 9))); const b = burn[i] * shaky * start; hues[SPECIAL + i].setRGB(l.hue[0], l.hue[1], l.hue[2]).multiplyScalar(l.power * 1.6 * b); lampHue.value[Math.min(31, i + 1)].set(l.hue[0], l.hue[1], l.hue[2]).multiplyScalar(b * 2.6) })
+      lamps.forEach((l, i) => { const lit = l.on === 'fire' ? 1 : l.on === 'cell' ? dark ? 0 : powered ? 1 : .72 : l.on === 'quest' ? (w.quest >= 7 ? 1 : 0) : powered ? 1 : 0, shaky = calm() ? 1 : l.on === 'fire' ? .84 + .10 * Math.sin(clock * 9.1 + i * 3) * Math.sin(clock * 5.3 + i) + .06 * Math.sin(clock * 23 + i) : powered ? 1 - .5 * Math.max(0, Math.sin(clock * 41 + i * 2)) * (Math.sin(clock * .37 + i * 1.7) > .985 ? 1 : 0) : .9 + .1 * Math.sin(clock * 2.1 + i * 5)
+        const start = lit > .5 && l.on !== 'fire' ? clamp(.18 + since * 2) : 1; burn[i] += (lit - burn[i]) * (1 - Math.exp(-(dt || .016) * (lit > burn[i] ? 5 : 9))); const b = burn[i] * shaky * start; hues[SPECIAL + i].setRGB(l.hue[0], l.hue[1], l.hue[2]).multiplyScalar(l.power * 1.6 * b); lampHue.value[Math.min(31, i + 1)].set(l.hue[0], l.hue[1], l.hue[2]).multiplyScalar(b * 2.6) })
       // Which four are near enough to be true lights.
       const worth = lamps.map((l, i) => ({ i, v: (hues[SPECIAL + i].r + hues[SPECIAL + i].g) * Math.max(0, 1.4 - Math.hypot(l.x - me.x + 2 * Math.sin(me.yaw), l.z - me.z + 2 * Math.cos(me.yaw)) / (l.r + 5)) / (1 + .02 * ((l.x - me.x) ** 2 + (l.z - me.z) ** 2)) * (Math.abs(l.y - me.y - 1.6) > 6 ? .2 : 1) })).sort((a, b) => b.v - a.v)
       const want = worth.slice(0, FIRES).filter(v => v.v > .002).map(v => v.i + SPECIAL), rate = 1 - Math.exp(-(dt || .016) * 6)
@@ -45,7 +52,7 @@ export function createLight({ scene, lens, renderer, camera, flash, calm }) {
       const e = lens.air, off = wayOf.copy(beam.target.position).sub(beam.position).normalize(); e.beamAt.value.set(harbour.x, harbour.y, harbour.z, mix(30, 150, g) * light.beamOn); e.beamWay.value.set(off.x, off.y, off.z, Math.cos(beam.angle)); e.thick.value = 1 + .8 * w.storm
       const under = roofOver(camera.position.x, camera.position.z) > camera.position.y ? 1 : 0; e.shelter.value += (under - e.shelter.value) * (1 - Math.exp(-(dt || .016) * 4))
       // The eye opens in the dark: slowly going in, quicker coming out.
-      const see = mix(mix(1, 1.55, n), 1.9, e.shelter.value); renderer.toneMappingExposure += (see - renderer.toneMappingExposure) * (1 - Math.exp(-(dt || .016) * (see > renderer.toneMappingExposure ? 1.6 : 3)))
+      const see = mix(mix(1, 1.58, n), 2.05, e.shelter.value); renderer.toneMappingExposure += (see - renderer.toneMappingExposure) * (1 - Math.exp(-(dt || .016) * (see > renderer.toneMappingExposure ? 1.6 : 3)))
     }
   }
   return light

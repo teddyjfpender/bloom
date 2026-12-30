@@ -45,8 +45,10 @@ older than the source: rebuild, and recast the models, before judging anything.
 
 ### Breakwater, the WWII game
 
-Start from `wip/loop`: map, enemies, weapons and systems in one game, newer than
-the version on `codex/bloom-afterglow`. Then bring in the others.
+Build and test from `codex/bloom-afterglow`. [Breakwater's notes](breakwater/README.md)
+cover the sprint and aim changes, the first pursuing Hand, eight additional weapons,
+island signs and lighting, and how to reproduce the checks. Use the following
+snapshots only for historical reference. The table records where each stopped.
 
 | Branch | Piece | Where it stopped |
 |---|---|---|
@@ -60,9 +62,9 @@ the version on `codex/bloom-afterglow`. Then bring in the others.
 | `wip/rush` | Faster enemies that break and fall properly | Not started: only measuring had been done |
 | `wip/siege` | The first design and core | Kept for its notes; superseded by `wip/loop` |
 
-Next: finish `solid`, `signs` and `grip`, then `rush`, `speed` and `armoury`, in the
-order given in [the brief](breakwater/BRIEF.md). `solid`, `signs`, `speed` and `armoury`
-change some of the same files, so join them one at a time and test between.
+The next checks need a player on a physical pad, a first-time visitor at the
+Boathouse, and footage of deaths on slopes and in doorways. See the acceptance
+criteria in [the brief](breakwater/BRIEF.md).
 
 ### Ashen Vigil
 

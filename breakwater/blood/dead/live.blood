@@ -18,8 +18,18 @@ priv fn kin_plant(mut l: KinLife, k: KinFoe, mut p: KinPose, free: f32, slip: V3
         let f = l.foot[i]
         let show = goal
         let air = std.f32.max(free,if i > 1 { free } else { p.air })
-        if air > 0.96 || k.fresh > 0.5 { f = KinFoot { at: flat, from: flat, t: 1.0, yaw: l.face } }
+        // At speed a planted boot must stay where it landed even while the
+        // hips turn or accelerate. Roll it off the toe on the way back up.
+        let running = k.build < 0.5 && k.act == 0.0 && free > 0.96 && k.fwd > 3.5 && !hurt_crawls(k)
+        if running && f.t < 0.0 && goal.y < 0.18 && k.fresh < 0.5 && f.at.distance(flat) < 0.24 {
+            let lift = kin_soft(goal.y,0.093,0.18)
+            show = v3(f.at.x,goal.y,f.at.z).lerp(goal,lift)
+        }
+        else if air > 0.96 || k.fresh > 0.5 {
+            f = KinFoot { at: flat, from: flat, t: if running && goal.y < 0.094 { -1.0 } else { 1.0 }, yaw: l.face }
+        }
         else {
+            if f.t < 0.0 { f.t = 1.0 }
             let mate = l.foot[if i%2 == 0 { i+1 } else { i-1 }]
             let cross = l.foot[(i+2)%4]
             if f.t >= 1.0 {
@@ -48,7 +58,8 @@ priv fn kin_plant(mut l: KinLife, k: KinFoe, mut p: KinPose, free: f32, slip: V3
         let under = ground_under(pack,show.x*k.scale,show.z*k.scale,k.y+0.5)
         let step = if under > 800.0 || under < -40.0 || k.act == 12.0 || k.act == 14.0 { 0.0 } else { std.f32.clamp((under-k.y)/k.scale,-0.34,0.40) }
         l.ground[i] = if k.fresh > 0.5 { step } else { glide_to(l.ground[i],step,22.0,dt) }
-        show.y += l.ground[i]
+        // Ease off a ledge, but never ease up through a stair tread.
+        show.y = std.f32.max(show.y+l.ground[i],step+(if beast { 0.0 } else { 0.045 }))
         l.foot[i] = f
         let local = kin_unway(root,show.sub(root.o))
         drag = drag.add(local.sub(want[i]))
@@ -118,6 +129,8 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
         l.push = zero
         l.slip = zero
         l.last = here
+        l.velocity = zero
+        l.height = k.y
         l.sink = 0.0
         l.drop = 0.0
         l.crawl = 0.0
@@ -127,7 +140,8 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
     }
     l.clock += dt
     // The head turns first, the shoulders after it and the hips last of all.
-    let quick = (match k.build.to_u32() { 0 => 9.0f32, 1 => 13.0, 2 => 7.5, 3 => 7.0, 4 => 5.5, 5 => 4.0, _ => 10.0 })*(if k.act > 0.5 && k.u > 0.02 { 2.2 } else { 1.0 })
+    let sprint = if k.build < 0.5 { kin_soft(k.fwd,3.0,6.0) } else { 0.0 }
+    let quick = (match k.build.to_u32() { 0 => 9.0+7.0*sprint, 1 => 13.0, 2 => 7.5, 3 => 7.0, 4 => 5.5, 5 => 4.0, _ => 10.0 })*(if k.act > 0.5 && k.u > 0.02 { 2.2 } else { 1.0 })
     let round = -signed_angle(k.yaw-l.face)
     // The further it has to come round the harder it turns, but it never snaps.
     let (off,spin) = kin_chase(round,l.spin,quick*(1.0+0.5*clamp01(std.f32.abs(round)-0.6)),dt)
@@ -147,9 +161,17 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
         else if far > 9.0 { slip = slip.mul(9.0/far) }
         l.slip = l.slip.lerp(slip,1.0-std.f32.exp(-15.0*dt))
     }
+    let travel = here.distance(l.last)/k.scale
+    if dt > 0.0005 && !fresh {
+        let motion = v3(k.x-l.last.x,k.y-l.height,k.z-l.last.z).mul(1.0/dt)
+        if motion.length() < 18.0 { l.velocity = l.velocity.lerp(motion,1.0-std.f32.exp(-38.0*dt)) }
+        else { l.velocity = zero }
+    }
+    l.height = k.y
+    l.period = dt
     l.last = here
     if fresh { l.vel = own; l.pace = own }
-    l.pace = l.pace.lerp(own,1.0-std.f32.exp(-13.0*dt))
+    l.pace = l.pace.lerp(own,1.0-std.f32.exp(-(13.0+14.0*sprint)*dt))
     l.vel = l.vel.lerp(own,1.0-std.f32.exp(-(if big > 0.5 { 3.6 } else { 5.0 })*dt))
     let surge = own.sub(l.vel)
     k.fwd = l.pace.z
@@ -157,7 +179,10 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
     let v = hyp2(k.fwd,k.side)
     let (stride,_,_,run) = kin_gait(k.build,v)
     let before = l.phase
-    l.phase += v*dt/stride
+    // On a sprint the stride is driven by the actual ground covered. Keep
+    // the velocity clock for a shove, a teleport or a missed render frame.
+    let distance = if !fresh && k.act == 0.0 && travel < 10.0*dt { std.f32.lerp(v*dt,travel,sprint) } else { v*dt }
+    l.phase += distance/stride
     let thump = 0.0f32
     let beats = if beast { 4u32 } else { 2 }
     for i in 0..beats {

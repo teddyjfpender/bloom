@@ -2,7 +2,7 @@
 /// down the barrel, +y up, +x to the right, and its origin just above the grip.
 /// Layers here: plate is painted metal, trim brass, under leather, cord and
 /// rubber, steel is blued, bone is wood, ember glows, edge is bright steel.
-/// 300 to 304 revolver, 305 306 rifle, 310 to 312 pump gun, 314 to 317 rapid gun,
+/// 300 to 303 revolver, 304 trigger, 305 to 307 rifle, 310 to 312 pump gun, 314 to 317 rapid gun,
 /// 318 to 321 Capstan, 322 to 325 Lodestone, 326 to 328 Lamplighter, 330 331 Storm
 /// Jar, 334 335 Foghorn, 338 to 340 Fathom, 342 wreck gun, 344 gaff, 346 tin,
 /// 347 348 cartridges, 350 to 353 hand and arm, 354 the body.
@@ -77,18 +77,24 @@ priv fn ar_nut(p: V3, x: f32, y: f32, z: f32, r: f32, h: f32) -> f32 {
 // ---- the revolver: break-top, six shots, bore .0185 up ----
 priv fn ar_revolver(l: u32, p: V3) -> f32 {
     if l == STEEL {
-        let breech = both(block(p,v3(0.0,0.020,0.016),v3(0.0115,0.026,0.0055),0.005),hyp(p.x,p.y-0.0165)-0.0245,0.002)
-        let web = block(p,v3(0.0,-0.010,0.022),v3(0.0088,0.014,0.012),0.006)
+        // Dished recoil shield, rolled into the tall shoulders of the lock.
+        let shield = ar_z(p,0.0,0.0053,0.0120,0.0218,0.0052,0.0021)
+        let crown = block(p,v3(0.0,0.022,0.016),v3(0.0104,0.017,0.0065),0.004)
+        let breech = meld(shield,crown,0.006)
+        let web = block(p,v3(0.0,-0.006,0.022),v3(0.0114,0.019,0.013),0.006)
         let floor_ = block(p,v3(0.0,-0.0165,-0.022),v3(0.0082,0.0065,0.036),0.0035)
         let nose = meld(ar_x(p,0.0,-0.010,-0.054,0.0098,0.0092,0.0012),block(p,v3(0.0,-0.018,-0.048),v3(0.0080,0.007,0.010),0.003),0.006)
-        let hump = ar_rod(p,v3(0.0,0.030,0.024),v3(0.0,0.006,0.040),0.0075,0.0095)
+        let hump = ar_rod(p,v3(0.0,0.030,0.024),v3(0.0,0.003,0.040),0.0095,0.0115)
         let d = meld(meld(meld(breech,web,0.010),floor_,0.006),meld(nose,hump,0.004),0.006)
         // The slot the hammer falls through, and a line cut round the side plate.
-        d = carve(d,block(p,v3(0.0,0.042,0.026),v3(0.0034,0.022,0.020),0.001),0.001)
-        d = groove(d,hyp(p.y+0.010,p.z-0.012)-0.016,0.0006,0.0006)
+        d = carve(d,block(p,v3(0.0,0.034,0.032),v3(0.0045,0.025,0.019),0.001),0.0008)
+        d = join(d,ar_x(p,0.0,0.008,0.030,0.007,0.0115,0.0015))
+        d = carve(d,ar_ringz(p,0.0,0.0053,0.0175,0.0195,0.0011),0.0004)
+        d = carve(d,ar_ringx(p,0.0113,0.008,0.030,0.0056,0.0008),0.0004)
+        d = carve(d,ar_ringx(p,-0.0113,0.008,0.030,0.0056,0.0008),0.0004)
         d = join(d,ar_guard(p,-0.040,-0.012,0.0190))
         // Lanyard loop under the butt.
-        join(d,ar_ringx(p,0.0,-0.122,0.066,0.0072,0.0016))
+        join(d,ar_ringx(p,0.0,-0.104,0.056,0.0072,0.0016))
     } else if l == BONE {
         let g = ar_grip(p,0.092,0.0142,0.0205,0.36)
         let v = std.f32.sin((p.y+p.z)*2100.0)*std.f32.sin((p.y-p.z)*2100.0)
@@ -96,9 +102,12 @@ priv fn ar_revolver(l: u32, p: V3) -> f32 {
     } else if l == TRIM {
         // A brass disc let into the grip, and the pins.
         let c = tilt(v3(p.x,p.y+0.012,p.z-0.022),0.36)
-        join(both(hyp(c.y+0.030,c.z)-0.0062,ab(ab(c.x)-0.0136)-0.0016,0.0008),both(hyp(c.y+0.078,c.z)-0.0030,ab(c.x)-0.0182,0.0008))
+        let disc = both(hyp(c.y+0.030,c.z)-0.0062,ab(ab(c.x)-0.0136)-0.0016,0.0008)
+        let pin = both(hyp(c.y+0.078,c.z)-0.0030,ab(c.x)-0.0182,0.0008)
+        let rim = ar_ringz(p,0.0,0.0053,0.0168,0.0195,0.00085)
+        join(join(disc,pin),join(rim,ar_x(p,0.0,0.008,0.030,0.0034,0.0122,0.0007)))
     } else if l == EDGE {
-        join(ar_screw(p,0.0102,-0.010,-0.054,0.0052,0.6),join(ar_screw(p,0.0090,-0.006,0.020,0.0030,1.9),ar_trigger(p,-0.028,-0.006)))
+        join(ar_screw(p,0.0102,-0.010,-0.054,0.0052,0.6),ar_screw(p,0.0116,-0.006,0.020,0.0030,1.9))
     } else { NONE }
 }
 /// The barrel, with its strap and latch: hung on the hinge, its origin.
@@ -107,25 +116,38 @@ priv fn ar_barrel(l: u32, p0: V3) -> f32 {
     if l == STEEL {
         let round = ar_z(p,0.0,0.0185,-0.126,0.0104,0.076,0.0014)
         let q = ar_spin(v3(p.x,p.y-0.0185,p.z),8.0)
-        let flats = sdf_max(q.y-0.0098,ab(p.z+0.116)-0.062)
+        let flats = sdf_max(q.y-0.0098,ab(p.z+0.126)-0.076)
         let d = both(round,flats,0.0012)
         d = join(d,ar_z(p,0.0,0.0185,-0.055,0.0128,0.010,0.002))
-        let rib = block(p,v3(0.0,0.0325,-0.122),v3(0.0036,0.0060,0.072),0.0012)
-        let strap = block(p,v3(0.0,0.0440,-0.014),v3(0.0072,0.0034,0.042),0.0018)
-        let ears = block(p,v3(0.0,0.0470,0.020),v3(0.0098,0.0075,0.0055),0.0022)
+        let rib = block(p,v3(0.0,0.0325,-0.122),v3(0.0042,0.0060,0.072),0.0012)
+        let strap = block(p,v3(0.0,0.0420,-0.014),v3(0.0072,0.0044,0.042),0.0018)
+        let ears = block(p,v3(0.0,0.0465,0.020),v3(0.0114,0.0082,0.0060),0.0022)
         d = meld(d,rib,0.004)
         d = meld(d,meld(strap,ears,0.004),0.003)
         d = meld(d,block(p,v3(0.0,0.032,-0.052),v3(0.0060,0.014,0.0075),0.002),0.006)
         // Down in front of the cylinder to the hinge, and the rod that throws the cases.
         d = meld(d,block(p,v3(0.0,-0.001,-0.056),v3(0.0072,0.020,0.0062),0.002),0.004)
-        d = carve(d,sdf_max(hyp(p.x,p.y-0.0185)-0.0057,-p.z-0.21),0.0006)
+        // Ferrule and a spring-loaded rod in the web underneath.
+        d = join(d,ar_z(p,0.0,0.0185,-0.196,0.0118,0.0060,0.0012))
+        d = join(d,ar_rod(p,v3(0.0,0.0055,-0.055),v3(0.0,0.0060,-0.149),0.0070,0.0048))
+        d = carve(d,hyp(p.x,p.y-0.0185)-0.0057,0.0006)
         // Notch between the ears, and a groove down the rib.
-        d = carve(d,block(p,v3(0.0,0.0565,0.020),v3(0.0019,0.0042,0.02),0.0004),0.0004)
-        groove(d,ab(p.x)-0.0022,0.0004,0.0004)
+        d = carve(d,block(p,v3(0.0,0.0565,0.020),v3(0.0033,0.0078,0.02),0.0012),0.0005)
+        let channel = block(p,v3(0.0,0.0385,-0.117),v3(0.0020,0.0014,0.060),0.0007)
+        let leaf = block(p,v3(0.0,0.0465,-0.014),v3(0.0035,0.0016,0.030),0.0008)
+        carve(d,join(channel,leaf),0.0005)
     } else if l == TRIM {
-        join(both(block(p,v3(0.0,0.0440,-0.186),v3(0.0014,0.0085,0.0070),0.0008),(p.y-0.0525)+0.5*(ab(p.z+0.186)-0.002),0.0006),sdf_sphere(p.sub(v3(0.0,0.0520,-0.1835)),0.0021))
+        let blade = both(block(p,v3(0.0,0.0450,-0.186),v3(0.0014,0.0085,0.0070),0.0008),(p.y-0.0535)+0.5*(ab(p.z+0.186)-0.002),0.0006)
+        let latch = ar_x(p,0.0,0.0445,0.017,0.0031,0.0126,0.0008)
+        let band = ar_ringz(p,0.0,0.0185,-0.193,0.0118,0.0010)
+        join(blade,join(latch,band))
+    } else if l == PLATE {
+        // Amber enamel is the point of aim. Two ivory insets frame the notch.
+        join(ar_z(mir(p),0.0068,0.0524,0.0259,0.00125,0.0007,0.00035),ar_z(p,0.0,0.0535,-0.1835,0.00185,0.00155,0.0004))
     } else if l == EDGE {
-        join(ar_x(p,0.0,0.0470,0.021,0.0033,0.0135,0.0008),ar_z(p,0.0,0.0185,-0.2025,0.0082,0.0006,0.0004))
+        let cap = carve(ar_z(p,0.0,0.0185,-0.2025,0.0108,0.0011,0.0004),hyp(p.x,p.y-0.0185)-0.006,0.0003)
+        let pin = ar_z(p,0.0,0.0057,-0.144,0.0035,0.027,0.0007)
+        join(ar_screw(p,0.0123,0.0445,0.017,0.0022,0.85),join(cap,pin))
     } else { NONE }
 }
 /// The cylinder turns about z; its origin is on its axis.
@@ -140,9 +162,12 @@ priv fn ar_cylinder(l: u32, p: V3) -> f32 {
         let o = ar_spin(v3(p.x*c-p.y*s,p.x*s+p.y*c,p.z),6.0)
         d = carve(d,ar_rod(o,v3(0.0,0.0245,-0.030),v3(0.0,0.0245,0.004),0.0060,0.0060),0.0008)
         d = carve(d,block(o,v3(0.0,0.0215,0.0145),v3(0.0018,0.0016,0.0032),0.0004),0.0004)
+        d = carve(d,ar_ringz(p,0.0,0.0,0.0085,0.0214,0.00088),0.0003)
         join(d,ar_z(p,0.0,0.0,0.0230,0.0062,0.0022,0.0006))
     } else if l == EDGE {
-        ar_z(p,0.0,0.0,-0.026,0.0034,0.010,0.0008)
+        let star = ar_spin(p,6.0)
+        let tooth = block(star,v3(0.0,0.0044,0.0234),v3(0.0015,0.0025,0.0021),0.0006)
+        join(ar_z(p,0.0,0.0,-0.026,0.0034,0.010,0.0008),join(tooth,ar_z(p,0.0,0.0,0.025,0.0028,0.0018,0.0006)))
     } else { NONE }
 }
 priv fn ar_hammer(l: u32, p: V3) -> f32 {
@@ -150,8 +175,9 @@ priv fn ar_hammer(l: u32, p: V3) -> f32 {
     let d = ar_rod(p,v3(0.0,0.0,0.0),v3(0.0,0.036,0.004),0.0052,0.0040)
     d = meld(d,ar_rod(p,v3(0.0,0.036,0.004),v3(0.0,0.044,0.019),0.0036,0.0026),0.003)
     d = join(d,ar_rod(p,v3(0.0,0.034,0.0),v3(0.0,0.030,-0.008),0.0026,0.0012))
-    let ridge = 0.0004*std.f32.sin(p.z*1900.0)*clamp01((p.y-0.036)*300.0)
-    both(d,ab(p.x)-0.0030,0.0012)+ridge
+    let spur = block(tilt(p.sub(v3(0.0,0.042,0.015)),0.45),v3(0.0,0.0,0.0),v3(0.0062,0.0026,0.0090),0.0020)
+    let ridge = 0.00055*std.f32.sin(p.z*1900.0)*clamp01((p.y-0.037)*300.0)
+    meld(both(d,ab(p.x)-0.0033,0.0012),spur,0.0012)+ridge
 }
 
 // ---- the boat rifle ----
@@ -162,6 +188,7 @@ priv fn ar_rifle(l: u32, p: V3) -> f32 {
         let deep = block(p.sub(v3(0.0,-0.072,0.255)),v3(0.0,0.0,0.0),v3(0.0165,0.052,0.075),0.015)
         let comb = both(meld(butt,deep,0.05),p.y+0.010+0.10*(p.z-0.06),0.012)
         let wrist = ar_rod(p,v3(0.0,-0.020,-0.020),v3(0.0,-0.038,0.095),0.0205,0.0185)
+        wrist = carve(wrist,block(p,v3(0.0,-0.0405,0.016),v3(0.032,0.0165,0.022),0.008),0.002)
         let fore = both(block(p,v3(0.0,-0.004,-0.300),v3(0.0205,0.026,0.280),0.017),p.y-0.0145,0.003)
         fore = both(fore,-(p.z+0.575),0.010)
         let d = meld(meld(comb,wrist,0.030),fore,0.012)
@@ -187,11 +214,9 @@ priv fn ar_rifle(l: u32, p: V3) -> f32 {
         // Rear sight: a leaf on a bed, with a slide; front sight between two ears.
         d = join(d,block(p,v3(0.0,0.0330,-0.150),v3(0.0085,0.0045,0.034),0.0020))
         let leaf = block(tilt(p.sub(v3(0.0,0.0385,-0.176)),-0.12),v3(0.0,0.004,0.028),v3(0.0072,0.0016,0.030),0.0008)
-        let v = block(p,v3(0.0,0.0490,-0.122),v3(0.0085,0.0055,0.0016),0.0006)
-        d = join(d,join(leaf,carve(v,block(p,v3(0.0,0.0555,-0.122),v3(0.0014,0.0045,0.01),0.0002),0.0003)))
+        d = join(d,leaf)
         d = join(d,ar_z(p,0.0,0.0185,-0.716,0.0110,0.014,0.0012))
-        let ears = both(ab(hyp(p.x,p.y-0.0440)-0.0110)-0.0011,ab(p.z+0.716)-0.0075,0.0006)
-        join(d,sdf_max(ears,-(p.y-0.034)))
+        join(d,block(p,v3(0.0,0.031,-0.716),v3(0.006,0.006,0.010),0.002))
     } else if l == TRIM {
         // Three bands with their springs, and the bead in the front sight.
         let far = NONE
@@ -200,10 +225,9 @@ priv fn ar_rifle(l: u32, p: V3) -> f32 {
             let b = both(ab(block(p,v3(0.0,0.002,z),v3(0.0200,0.0270,0.02),0.0165))-0.0016,ab(p.z-z)-0.0075,0.0010)
             far = join(far,b)
         }
-        far = join(far,block(p,v3(0.0,0.0430,-0.716),v3(0.0010,0.0098,0.0040),0.0005))
-        join(far,sdf_sphere(p.sub(v3(0.0,0.0525,-0.713)),0.0018))
+        far
     } else if l == EDGE {
-        join(ar_trigger(p,-0.028,0.018),join(ar_screw(p,0.0130,0.004,0.028,0.0036,0.4),ar_screw(p,0.0130,0.004,-0.112,0.0036,1.4)))
+        join(ar_screw(p,0.0130,0.004,0.028,0.0036,0.4),ar_screw(p,0.0130,0.004,-0.112,0.0036,1.4))
     } else if l == UNDER {
         // Tarred cord round the wrist and behind the first band; a canvas sling.
         let q = tilt(p.sub(v3(0.0,-0.036,0.090)),-0.155)
@@ -265,9 +289,9 @@ priv fn ar_slam(l: u32, p: V3) -> f32 {
         let wrap = both(ab(hyp(c.x,c.y)-0.0215)-0.0021+0.0012*ab(std.f32.sin(p.z*520.0+p.y*60.0)),ab(p.z-0.150)-0.030,0.0012)
         join(wrap,both(block(p,v3(0.0,-0.075,0.3365),v3(0.0180,0.058,0.0075),0.006),ab(p.x)-0.018,0.002))
     } else if l == TRIM {
-        join(sdf_sphere(p.sub(v3(0.0,0.0385,-0.628)),0.0028),block(p,v3(0.0,0.0350,-0.628),v3(0.0014,0.0030,0.0034),0.0008))
+        ar_ringz(p,0.0,0.0215,-0.630,0.0125,0.0018)
     } else if l == EDGE {
-        join(ar_trigger(p,-0.034,0.028),join(ar_screw(p,0.0178,-0.014,0.020,0.0040,0.8),join(ar_screw(p,0.0178,0.008,0.038,0.0030,2.1),block(p,v3(0.012,0.019,-0.056),v3(0.0035,0.0090,0.033),0.002))))
+        join(ar_screw(p,0.0178,-0.014,0.020,0.0040,0.8),join(ar_screw(p,0.0178,0.008,0.038,0.0030,2.1),block(p,v3(0.012,0.019,-0.056),v3(0.0035,0.0090,0.033),0.002)))
     } else { NONE }
 }
 /// The slide: wood round the lower tube, on two bars.
@@ -324,15 +348,12 @@ priv fn ar_stitcher(l: u32, p: V3) -> f32 {
         wire = join(wire,ar_rod(p,v3(-0.0125,-0.090,0.312),v3(0.0125,-0.090,0.312),0.0042,0.0042))
         let guard = ar_guard(p,-0.040,0.004,0.0185)
         let cap = ar_z(p,0.0,0.0185,0.113,0.0205,0.0070,0.0020)
-        let sight = block(p,v3(0.0,0.0440,0.060),v3(0.0085,0.0090,0.0018),0.0010)
-        sight = carve(sight,hyp(p.x,p.y-0.0470)-0.0022,0.0003)
-        let front = both(ab(hyp(p.x,p.y-0.0450)-0.0085)-0.0011,ab(p.z+0.425)-0.0050,0.0006)
-        join(join(join(bore,wire),join(guard,cap)),join(sight,join(front,block(p,v3(0.0,0.0395,-0.425),v3(0.0011,0.0070,0.0028),0.0004))))
+        join(join(bore,wire),join(guard,cap))
     } else if l == BONE {
         let q = tilt(v3(p.x,p.y+0.028,p.z-0.036),0.22)
         let g = both(hyp(q.x/0.0145,q.z/0.0200)*0.0145-0.0145,ab(q.y+0.040)-0.046,0.005)
         g-0.0004*std.f32.sin(q.y*1100.0)
-    } else if l == EDGE { join(ar_trigger(p,-0.028,0.008),join(ar_screw(p,0.0128,-0.018,0.060,0.0032,0.3),ar_screw(p,0.0128,-0.018,-0.036,0.0032,1.2))) }
+    } else if l == EDGE { join(ar_screw(p,0.0128,-0.018,0.060,0.0032,0.3),ar_screw(p,0.0128,-0.018,-0.036,0.0032,1.2)) }
     else if l == UNDER {
         // A strip of oilcloth where the jacket burns the hand.
         both(ab(hyp(p.x,p.y-0.0185)-0.0205)-0.0016+0.0009*ab(std.f32.sin(p.z*330.0+p.x*40.0)),ab(p.z+0.232)-0.020,0.001)
@@ -1097,6 +1118,153 @@ priv fn ar_refit(n: u32, l: u32, p: V3) -> f32 {
     NONE
 }
 
+/// Separate sight castings keep the notch and enamel true even on long barrels.
+/// The point the eye should see is the origin for all three.
+priv fn ar_post(l: u32, p: V3) -> f32 {
+    if l == STEEL {
+        let foot = block(p,v3(0.0,-0.017,0.0),v3(0.005,0.006,0.007),0.002)
+        let blade = block(p,v3(0.0,-0.007,0.0),v3(0.0014,0.0075,0.0032),0.0007)
+        meld(foot,blade,0.002)
+    } else if l == PLATE { ar_z(p,0.0,0.0,0.003,0.00195,0.0014,0.0006) }
+    else if l == EDGE {
+        let hood = ar_z(p,0.0,0.0,0.0,0.011,0.0045,0.0008)
+        carve(hood,hyp(p.x,p.y)-0.0092,0.00035)
+    } else { NONE }
+}
+priv fn ar_notch(l: u32, p: V3) -> f32 {
+    let q = mir(p)
+    if l == STEEL {
+        let foot = block(p,v3(0.0,-0.009,0.0),v3(0.009,0.004,0.010),0.0014)
+        let leaf = block(p,v3(0.0,-0.0035,0.0),v3(0.0112,0.0050,0.0026),0.0011)
+        let slot = block(p,v3(0.0,0.001,0.0),v3(0.0036,0.0055,0.006),0.0018)
+        let bed = carve(foot,block(p,v3(0.0,-0.005,0.0),v3(0.006,0.0015,0.012),0.0009),0.0003)
+        meld(bed,carve(leaf,slot,0.0004),0.001)
+    } else if l == PLATE { ar_z(q,0.0068,-0.0008,0.0025,0.00115,0.00065,0.0004) }
+    else if l == EDGE { ar_screw(p,0.0091,-0.009,-0.0040,0.0027,0.8) }
+    else { NONE }
+}
+priv fn ar_peep(l: u32, p: V3) -> f32 {
+    if l == STEEL {
+        let seat = block(p,v3(0.0,-0.009,0.0),v3(0.007,0.004,0.004),0.0014)
+        let eye = ar_z(p,0.0,0.0,0.0,0.0070,0.0028,0.0012)
+        carve(meld(seat,eye,0.003),hyp(p.x,p.y)-0.0040,0.0006)
+    } else if l == TRIM { ar_ringz(p,0.0,0.0,0.0025,0.0050,0.00065) }
+    else { NONE }
+}
+
+// ---- Later finds. Stock, trigger, sights, box, shroud and barrel are shared. ----
+/// A short self-loader, also the grip for the single signal tube.
+priv fn ar_signal(l: u32, p: V3) -> f32 {
+    if l == STEEL {
+        let rail = block(p,v3(0.0,-0.005,-0.023),v3(0.0122,0.014,0.070),0.005)
+        let tail = ar_rod(p,v3(0.0,-0.013,0.024),v3(0.0,-0.002,0.055),0.013,0.004)
+        let guard = ar_guard(p,-0.040,-0.012,0.0190)
+        let catch = ar_x(p,0.0,-0.011,-0.052,0.008,0.0138,0.0014)
+        join(meld(rail,tail,0.008),join(guard,catch))
+    } else if l == EDGE { join(ar_screw(p,0.0135,-0.011,-0.052,0.004,0.52),ar_x(p,0.0,-0.007,0.022,0.0036,0.013,0.0008)) }
+    else if l == BONE || l == TRIM { ar_revolver(l,p) }
+    else { NONE }
+}
+priv fn ar_slide(l: u32, p: V3) -> f32 {
+    if l == STEEL {
+        let top = ar_z(p,0.0,0.022,-0.054,0.0115,0.101,0.0024)
+        let slide = block(p,v3(0.0,0.0135,-0.054),v3(0.0132,0.0125,0.101),0.0038)
+        let d = meld(top,slide,0.003)
+        let r = p.z+0.24*p.y
+        let rows = r-0.0044*std.f32.floor(r/0.0044+0.5)
+        let flutes = both(hyp(ab(p.x)-0.0136,rows)-0.00155,ab(r-0.030)-0.0146,0.0006)
+        let window = block(p,v3(0.007,0.027,-0.049),v3(0.016,0.012,0.021),0.005)
+        d = carve(d,join(flutes,window),0.0007)
+        d = carve(d,ar_z(p,0.0,0.022,-0.143,0.0064,0.040,0.0006),0.0004)
+        carve(d,ar_z(p,0.0,0.021,0.047,0.0064,0.0018,0.0006),0.0004)
+    } else if l == EDGE {
+        let port = ar_z(p,0.0,0.020,-0.049,0.0096,0.022,0.001)
+        let pin = ar_z(p,0.0,0.021,0.046,0.003,0.0017,0.0006)
+        join(pin,port)
+    } else { NONE }
+}
+priv fn ar_loop_bar(l: u32, p: V3) -> f32 {
+    if l == TRIM {
+        let q = tilt(v3(p.x,p.y+0.075,p.z-0.100),0.12)
+        let band = hyp(q.y,sdf_max(0.0,ab(q.z)-0.035))-0.026
+        let loop_ = both(ab(band)-0.0038,ab(q.x)-0.0050,0.0024)
+        let spine = ar_rod(p,v3(0.0,-0.065,0.041),v3(0.0,-0.041,0.022),0.005,0.0065)
+        meld(loop_,spine,0.006)
+    } else if l == STEEL {
+        let tube_ = ar_z(p,0.0,-0.006,-0.620,0.0096,0.062,0.0016)
+        let clasp = block(p,v3(0.0,0.004,-0.662),v3(0.0120,0.022,0.011),0.007)
+        join(tube_,clasp)
+    } else { NONE }
+}
+/// Shared break-action receiver, its hinge is the pin below the chamber.
+priv fn ar_breech(l: u32, p: V3) -> f32 {
+    if l == BONE { return ar_slam(l,p) }
+    if l == STEEL {
+        let lock = block(p,v3(0.0,-0.007,0.016),v3(0.0230,0.0180,0.039),0.009)
+        let shield = block(p,v3(0.0,0.011,-0.006),v3(0.0270,0.0270,0.014),0.011)
+        let pin = ar_x(p,0.0,-0.009,-0.060,0.0095,0.0255,0.0015)
+        let bed = block(p,v3(0.0,-0.014,-0.029),v3(0.022,0.008,0.037),0.004)
+        let d = meld(meld(lock,shield,0.008),meld(pin,bed,0.004),0.006)
+        join(d,ar_guard(p,-0.0465,0.026,0.0200))
+    } else if l == TRIM {
+        let tang = ar_rod(p,v3(0.0,0.027,0.0),v3(0.0,0.004,0.058),0.0085,0.005)
+        let lock = ar_x(p,0.0,0.003,0.008,0.011,0.024,0.002)
+        join(tang,join(lock,ar_screw(p,0.0258,-0.009,-0.060,0.0052,0.4)))
+    } else { NONE }
+}
+/// Tapered smoothbore. Scale and offset yield single, paired and clustered tubes.
+priv fn ar_tube(l: u32, p: V3) -> f32 {
+    if l == STEEL {
+        let tube_ = ar_z(p,0.0,0.0,-0.197,0.0134+0.004*clamp01((p.z+0.400)*2.5),0.197,0.002)
+        let lip = ar_z(p,0.0,0.0,-0.017,0.0180,0.0172,0.0015)
+        carve(join(tube_,lip),hyp(p.x,p.y)-0.0104,0.0005)
+    } else if l == TRIM { join(ar_ringz(p,0.0,0.0,-0.0150,0.018,0.0014),ar_ringz(p,0.0,0.0,-0.385,0.0137,0.0013)) }
+    else { NONE }
+}
+/// Clear through to the target. The field of view is set by the camera.
+priv fn ar_scope(l: u32, p: V3) -> f32 {
+    let r = hyp(p.x,p.y)
+    if l == STEEL {
+        let tube_ = ar_z(p,0.0,0.0,-0.092,0.022,0.102,0.002)
+        let flare = ar_z(p,0.0,0.0,-0.203,0.028,0.024,0.004)
+        let cup = ar_z(p,0.0,0.0,0.006,0.0295,0.014,0.004)
+        let dial = ar_y(p,0.0,0.023,-0.092,0.010,0.0090,0.0012)
+        let d = carve(join(join(tube_,dial),join(flare,cup)),r-0.0185,0.0008)
+        d = carve(d,sdf_max(r-0.024,-p.z-0.002),0.0008)
+        let m = v3(p.x,p.y,ab(p.z+0.092)-0.060)
+        let saddle = block(m,v3(0.0,-0.038,0.0),v3(0.0095,0.022,0.008),0.003)
+        join(d,saddle)
+    } else if l == TRIM {
+        let m = ab(p.z+0.092)-0.060
+        join(ar_ringz(p,0.0,0.0,0.017,0.027,0.0018),both(ab(r-0.0225)-0.002,ab(m)-0.004,0.001))
+    } else { NONE }
+}
+/// Cover over the belt, a brass catch and a heavy vent jacket.
+priv fn ar_feed(l: u32, p: V3) -> f32 {
+    if l == STEEL {
+        let cover = block(p,v3(0.0,0.036,-0.100),v3(0.029,0.012,0.106),0.006)
+        let hinge = ar_x(p,0.0,0.038,-0.192,0.011,0.031,0.002)
+        join(cover,hinge)
+    } else if l == TRIM {
+        let clip = ar_x(p,0.0,0.027,-0.015,0.0085,0.031,0.0016)
+        join(clip,ar_x(p,0.0,0.037,-0.193,0.006,0.033,0.001))
+    } else if l == PLATE {
+        let r = hyp(p.x,p.y-0.0185)
+        let z = p.z-0.019*std.f32.floor(p.z/0.019+0.5)
+        let fins = both(r-0.024,ab(z)-0.0030,0.001)
+        both(join(fins,r-0.018),ab(p.z+0.435)-0.121,0.003)
+    } else { NONE }
+}
+/// Stamped removable lock with a brass rim on the back of the receiver.
+priv fn ar_end(l: u32, p: V3) -> f32 {
+    if l == STEEL {
+        let boss = ar_z(p,0.0,0.0,0.0,0.011,0.0036,0.001)
+        let seam = block(p,v3(0.0,0.0,0.0035),v3(0.0012,0.012,0.001),0.0003)
+        join(carve(boss,seam,0.0005),ar_ringz(p,0.0,0.0,0.0015,0.0166,0.0014))
+    } else if l == TRIM { ar_ringz(p,0.0,0.0,0.0018,0.0128,0.0008) }
+    else { NONE }
+}
+
 priv fn arms_form(f: Form, l: u32, p: V3) -> f32 {
     match f.id {
         300 => ar_revolver(l,p)
@@ -1138,6 +1306,18 @@ priv fn arms_form(f: Form, l: u32, p: V3) -> f32 {
         351 => ar_forearm(l,p)
         352 => ar_sleeve(l,p)
         353 => ar_strap(l,p)
+        304 => if l == EDGE { ar_trigger(p,0.0,0.0) } else { NONE }
+        307 => ar_post(l,p)
+        312 => ar_notch(l,p)
+        317 => ar_peep(l,p)
+        371 => ar_signal(l,p)
+        372 => ar_slide(l,p)
+        373 => ar_loop_bar(l,p)
+        374 => ar_breech(l,p)
+        375 => ar_tube(l,p)
+        376 => ar_scope(l,p)
+        377 => ar_feed(l,p)
+        378 => ar_end(l,p)
         354 => ar_body(l,p)
         _ => if f.id > 360 { ar_refit(f.id-360,l,p) } else { NONE }
     }
@@ -1147,8 +1327,8 @@ priv fn arms_extent(f: Form) -> (V3, V3) {
         300 => (v3(-0.022,-0.135,-0.072),v3(0.022,0.050,0.085))
         301 => (v3(-0.018,-0.040,-0.158),v3(0.018,0.070,0.085))
         302 => (v3(-0.024,-0.024,-0.040),v3(0.024,0.024,0.028))
-        303 => (v3(-0.006,-0.008,-0.012),v3(0.006,0.052,0.026))
-        305 => (v3(-0.028,-0.142,-0.735),v3(0.028,0.062,0.340))
+        303 => (v3(-0.008,-0.008,-0.012),v3(0.008,0.052,0.026))
+        305 => (v3(-0.028,-0.142,-0.754),v3(0.028,0.062,0.340))
         306 => (v3(-0.014,-0.032,-0.055),v3(0.060,0.014,0.078))
         310 => (v3(-0.024,-0.136,-0.645),v3(0.024,0.046,0.348))
         311 => (v3(-0.028,-0.040,-0.086),v3(0.028,0.020,0.225))
@@ -1183,6 +1363,18 @@ priv fn arms_extent(f: Form) -> (V3, V3) {
         351 => (v3(-0.052,-0.050,-0.016),v3(0.050,0.044,0.266))
         352 => (v3(-0.080,-0.080,-0.080),v3(0.080,0.080,0.290))
         353 => (v3(-0.034,-0.032,-0.018),v3(0.034,0.036,0.018))
+        304 => (v3(-0.006,-0.022,-0.012),v3(0.006,0.006,0.005))
+        307 => (v3(-0.013,-0.026,-0.009),v3(0.013,0.013,0.009))
+        312 => (v3(-0.015,-0.015,-0.012),v3(0.015,0.004,0.012))
+        317 => (v3(-0.010,-0.016,-0.006),v3(0.010,0.009,0.006))
+        371 => (v3(-0.022,-0.108,-0.096),v3(0.022,0.018,0.085))
+        372 => (v3(-0.016,-0.003,-0.158),v3(0.016,0.037,0.051))
+        373 => (v3(-0.016,-0.111,-0.686),v3(0.016,0.032,0.173))
+        374 => (v3(-0.030,-0.138,-0.080),v3(0.030,0.042,0.336))
+        375 => (v3(-0.022,-0.022,-0.397),v3(0.022,0.022,0.003))
+        376 => (v3(-0.033,-0.063,-0.231),v3(0.033,0.036,0.023))
+        377 => (v3(-0.036,-0.010,-0.560),v3(0.036,0.053,0.011))
+        378 => (v3(-0.020,-0.020,-0.006),v3(0.020,0.020,0.006))
         354 => (v3(-0.290,-0.004,-0.250),v3(0.290,1.790,0.260))
         361 => (v3(-0.016,-0.020,-0.140),v3(0.016,0.022,-0.008))
         362 => (v3(-0.042,0.004,-0.470),v3(-0.004,0.040,-0.068))

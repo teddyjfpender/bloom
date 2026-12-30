@@ -117,6 +117,24 @@ priv fn row_bone(mut m: Morgue, q: u32, f: KinFrame, o: V3, s: f32, a: f32, b: f
     m.p.rows[q+15] = d
 }
 
+// Recover exactly the pose that was on screen, including a leap, a grab,
+// a scramble through a window or a body already down on the ground. Death
+// clears the action in the rules, so posing again would snap it upright.
+priv fn last_pose(m: Morgue, i: u32, at: V3, scale: f32) -> [KinFrame; 22] {
+    let bones = [blank_frame(); 22]
+    let inv = 1.0/scale
+    for b in 0..BONES {
+        let q = i*ROW+b*16
+        bones[b] = KinFrame {
+            x: v3(m.p.rows[q],m.p.rows[q+4],m.p.rows[q+8]).mul(inv)
+            y: v3(m.p.rows[q+1],m.p.rows[q+5],m.p.rows[q+9]).mul(inv)
+            z: v3(m.p.rows[q+2],m.p.rows[q+6],m.p.rows[q+10]).mul(inv)
+            o: v3(m.p.rows[q+3],m.p.rows[q+7],m.p.rows[q+11]).sub(at).mul(inv)
+        }
+    }
+    bones
+}
+
 @export("dead")
 pub fn dead(mut m: Morgue) {
     let dt = std.f32.clamp(m.p.dt,0.0,0.1)
@@ -135,7 +153,7 @@ pub fn dead(mut m: Morgue) {
             m.foe[i].on = 0.0
             continue
         }
-        if f.state == 8 && (fresh || m.foe[i].on < 0.5) {
+        if f.state == 8 && !fresh && m.foe[i].on < 0.5 {
             m.foe[i].on = 0.0
             continue
         }
@@ -177,14 +195,7 @@ pub fn dead(mut m: Morgue) {
     for i in 0..DOLLS {
         if m.doll[i].build < 0.0 { continue }
         let d = m.doll[i]
-        let stood = d.age < d.stand
         d.age += dt
-        // The knees go first.
-        if stood && d.age >= d.stand && d.solid[0] > 0.5 {
-            let front = kin_torso(d.knot[0].sub(d.knot[1]),d.knot[14].sub(d.knot[0].add(d.knot[1]).mul(0.5))).z
-            d.vel[10] = d.vel[10].add(front.mul(1.5*d.scale))
-            d.vel[12] = d.vel[12].add(front.mul((0.6+1.2*d.seed)*d.scale))
-        }
         if d.age > 21.0 || d.knot[14].y < m.p.water-2.2 { d.build = -1.0 }
         else if (d.still < 0.6 && d.age < 6.0) || (d.wet > 0.5 && d.age < 21.0) { kin_tumble(mut d,dt,m.p) }
         m.doll[i] = d
@@ -216,6 +227,19 @@ pub fn dead(mut m: Morgue) {
         let l = m.life[i]
         let h = m.hurt[i]
         if k.fresh > 0.5 { h = hurt_new(k) }
+        if k.fate > 0.5 && k.fresh < 0.5 {
+            k.x = l.last.x
+            k.y = l.height
+            k.z = l.last.z
+            k.jx = f.blow_x
+            k.jy = f.blow_y
+            k.jz = f.blow_z
+            let bones = last_pose(m,i,v3(k.x,k.y,k.z),k.scale)
+            kin_fell(mut m,k,l,l.velocity,bones)
+            m.foe[i].on = 0.0
+            m.p.rows[o+2] = 0.0
+            continue
+        }
         // Whatever comes off or goes down starts from the body as last seen.
         let seen = l
         let last = l.knot

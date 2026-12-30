@@ -5,7 +5,9 @@ import { start } from './rig.js'
 const dice = seed => { let n = seed; return () => ((n = Math.imul(n ^ n >>> 15, 0x2c1b3c6d) + 0x6d2b79f5 | 0) >>> 0) / 4294967296 }
 // A player who cannot die plays one round; look() sees every tick.
 function fight(round, secs, look, { seed = round, fire = true, walk = true } = {}) {
-  const r = start(seed), bot = createKeeper({ skill: .7, dice: dice(seed * 31 + 7), buys: false }); r.world.open = 511; r.ask(3, round); const all = []
+  // Keep the unarmed patrol on its original route past the Lantern. Armed
+  // fights exercise the current targeting and trigger controls.
+  const r = start(seed), bot = createKeeper({ skill: .7, dice: dice(seed * 31 + 7), buys: false, classic: !fire }); r.world.open = 511; r.ask(3, round); const all = []
   for (let i = 0; i < 60 * secs; i++) {
     r.me.hp = 100; const p = bot.think(r.s, 1 / 60), I = r.input; I.yaw = turnTo(I.yaw, p.yaw, .08); I.pitch += Math.max(-.05, Math.min(.05, p.pitch - I.pitch)); r.s.arms[0].reserve = 48; if (!fire) p.keys.delete('fire'); const [x, z] = walk ? p.move : [0, 0], c = Math.cos(I.yaw), n = Math.sin(I.yaw)
     const ev = r.tick([...p.keys], [x * c - z * n, -x * n - z * c]); all.push(...ev); if (look?.(r, ev, i)) break

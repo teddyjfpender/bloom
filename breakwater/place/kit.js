@@ -3,6 +3,7 @@
 // from data/map.js, so what is drawn is where the rules say it is. The shapes
 // are in blood/forge/{place,walls,works,props}.blood.
 import { lamps } from './lamps.js'
+import { wallAt } from '../data/uses.js'
 import { rise } from './land.js'
 import { blocks, edges, floorAt, floors, heightAt, map, shutters } from '../data/map.js'
 // Which stone and which timber a piece is made of; see surface.js.
@@ -29,7 +30,7 @@ export function put(name, x, y, z, { yaw = 0, pitch = 0, roll = 0, s = unit, siz
 }
 let n = 7; const dice = () => (n = n * 16807 % 2147483647) / 2147483647, pick = l => l[Math.floor(dice() * l.length)], span = (a, b) => a + (b - a) * dice()
 export const at = id => blocks.find(k => k.id === id), mid = k => [(k.box[0] + k.box[2]) / 2, (k.box[1] + k.box[3]) / 2]
-const packOf = { yard: 'yard', boathouse: 'west', mess: 'north', generator: 'north', terrace: 'east', court: 'east', cellar: 'south', mole: 'south', reef: 'west', netSteps: 'yard', hallPassage: 'yard', bunkSteps: 'west', pipeRun: 'north', courtSteps: 'yard', cellarRamp: 'yard', aerialStairs: 'north', terraceSteps: 'east', iceStairs: 'east', moleStairs: 'south', seaGate: 'yard', slip: 'west', wreckRamp: 'west' }
+export const packOf = { yard: 'yard', boathouse: 'west', mess: 'north', generator: 'north', terrace: 'east', court: 'east', cellar: 'south', mole: 'south', reef: 'west', netSteps: 'yard', hallPassage: 'yard', bunkSteps: 'west', pipeRun: 'north', courtSteps: 'yard', cellarRamp: 'yard', aerialStairs: 'north', terraceSteps: 'east', iceStairs: 'east', moleStairs: 'south', seaGate: 'yard', slip: 'west', wreckRamp: 'west' }
 // What each room's walls are built of, and the height that piece was sculpted at.
 const styles = { yard: ['concrete', 3.6], courtSteps: ['concrete', 3.6], seaGate: ['concrete', 3.6], terraceSteps: ['concrete', 3.6], aerialStairs: ['hall', 5.5], pipeRun: ['hall', 3.3], hallPassage: ['hall', 3.3], generator: ['hall', 5.5], boathouse: ['timber', 5], netSteps: ['timber', 5], bunkSteps: ['timber', 5], mess: ['plaster', 3.4], terrace: ['parapet', 1.1], court: ['parapet', 1.1], mole: ['parapet', 1.1], cellar: ['cellar', 3], cellarRamp: ['cellar', 3], iceStairs: ['cellar', 3], moleStairs: ['cellar', 3] }
 const ice = { stone: stone.ice }, finishes = { yard: {}, cellar: ice, cellarRamp: ice, iceStairs: ice, moleStairs: ice, generator: { stone: stone.brick, tint: paint.green }, hallPassage: { stone: stone.brick, tint: paint.green }, pipeRun: { stone: stone.brick, tint: paint.green }, aerialStairs: { stone: stone.brick, tint: paint.green }, mess: { stone: stone.lime, wood: wood.paint, tint: 0x4e6258 }, boathouse: { wood: wood.tar }, netSteps: { wood: wood.tar }, bunkSteps: { wood: wood.tar } }
@@ -43,7 +44,7 @@ edges.forEach((e, i) => {
     const wide = along[1] - along[0], [x, z] = spot((along[0] + along[1]) / 2, -.12); if (f.door) put('door', x, e.base, z, { yaw, size: [+wide.toFixed(2), 2.98, 0], tint: paint[['ochre', 'green', 'blue'][e.door % 3]], id: 'door' + i, pack })
     if (style && f.wall > 3.3) { const [name, tall] = style, own = finishes[f.id] ?? {}, many = Math.round(wide / 2); for (let k = 0; k < many; k++) { const [x, z] = spot(along[0] + wide * (k + .5) / many); put(name, x, e.base + 2.98, z, { yaw, size: [2, .75, 0], s: [wide / many / 2, (f.wall - 2.98) / .75, 1], pack, ...own }) } } return }
   if (!style) { // The reef and the slip are walled by the rock itself.
-    const long = along[1] - along[0], many = Math.max(1, Math.round(long / 1.35)); for (let i = 0; i < many; i++) { const [x, z] = spot(along[0] + long * (i + .5) / many, -.72), tall = e.top - e.base; put('crag', x, Math.min(heightAt(...spot(along[0] + long * (i + .5) / many, .02)), e.base + 9) - .25, z, { yaw: Math.floor(dice() * 6) * Math.PI / 3, size: [.95, 1.75, i % 3], s: [1, span(.92, 1.12) * tall / 1.6, 1], pack, far: 1 }) } return }
+    const long = along[1] - along[0], many = Math.max(1, Math.round(long / 1.35)); for (let i = 0; i < many; i++) { const [x, z] = spot(along[0] + long * (i + .5) / many, -.59), tall = e.top - e.base; put('crag', x, Math.min(heightAt(...spot(along[0] + long * (i + .5) / many, .02)), e.base + 9) - .25, z, { yaw: Math.floor(dice() * 6) * Math.PI / 3, size: [.95, 1.75, i % 3], s: [1, span(.92, 1.12) * tall / 1.6, 1], pack, far: 1 }) } return }
   const [name, tall] = style, own = finishes[f.id] ?? {}, high = e.top - e.base
   const run = (from, to, y, h) => { const long = to - from; if (long < .05) return; const many = Math.max(1, Math.round(long / 2)); for (let i = 0; i < many; i++) { const [x, z] = spot(from + long * (i + .5) / many); put(name, x, y, z, { yaw, size: [2, h, Math.floor(dice() * 3)], s: [long / many / 2, 1, 1], pack, ...own }) } }
   const sized = (from, to, y, h, cast) => { const at = list.length; run(from, to, y, cast); for (const o of list.slice(at)) o.s = [o.s[0], h / cast, o.s[2]] }
@@ -88,7 +89,10 @@ lamps.forEach((l, i) => { const kind = ['pendant', 'wall', 'post'].indexOf(l.fit
 
 // ---- against the walls ----
 // Puts a piece with its back to the nearest wall of the room that (x, z) is in.
-function wall(name, x, z, o = {}) { const n = floorAt(x, z), f = floors[n], c = edges.filter(e => e.floor === n && !e.door).map(e => { const px = Math.min(e.box[2], Math.max(e.box[0], x)), pz = Math.min(e.box[3], Math.max(e.box[1], z)); return { e, px, pz, d: Math.hypot(x - px, z - pz) } }).sort((a, b) => a.d - b.d)[0]; return put(name, c.px + c.e.nx * (o.off ?? .06), f.h0 + (o.up ?? 0), c.pz + c.e.nz * (o.off ?? .06), { yaw: Math.atan2(c.e.nx, c.e.nz), pack: packOf[f.id], ...o }) }
+function wall(name, x, z, o = {}) {
+  const w = wallAt(x, z), off = o.off ?? .06
+  return put(name, w.x + w.nx * off, w.floor.h0 + (o.up ?? 0), w.z + w.nz * off, { yaw: Math.atan2(w.nx, w.nz), pack: packOf[w.floor.id], ...o })
+}
 const benchTint = { capstan: 0, stormjar: 1, lamplighter: 2, lodestone: 0, fathom: 1, foghorn: 2 }
 for (const p of map.places) { const [x, z] = p.at, [what, which] = p.id.split(' ')
   if (what === 'bench') { if (which === 'foghorn') put('bench', 14, .6, 28.35, { yaw: Math.PI, wood: wood.grey, pack: 'south' }); else wall('bench', x, z, { size: [benchTint[which], 0, 0], wood: wood.oiled }) }
@@ -103,14 +107,14 @@ for (const p of panes) for (let k = 0; k < 5; k++) put('board', p.x + p.e.nx * (
 const set = (name, x, z, yaw = 0, o = {}) => put(name, x, heightAt(x, z) + (o.up ?? 0), z, { yaw, pack: packOf[floors[floorAt(x, z)].id], ...o })
 const cask = (x, z, kind, yaw = 0, o = {}) => set('cask', x, z, yaw, { size: [kind, 0, 0], tint: kind === 1 ? pick([paint.green, 0x5a3420, paint.blue, 0x4d5138]) : 0x8a7a55, wood: kind ? wood.grey : wood.oiled, ...o })
 // Yard: the way it looked when the order came.
-wall('net', -9.9, 3.2); wall('ringbuoy', -9.9, 8.9 - .3, { up: 1.5, tint: 0x9c3d22 }); wall('ringbuoy', 9.9, 7.2, { up: 1.5, tint: 0x9c3d22 }); wall('pipes', 6.2, .1, { up: 2.7, size: [4, 0, 0], tint: paint.green }); wall('pipes', -5, .1, { up: 2.7, size: [4, 0, 0], tint: paint.green }); wall('coats', -6.1, .1, { tint: 0x7d6a2c, wood: wood.oiled })
+wall('net', -9.9, 3.2); wall('ringbuoy', -9.9, 8.9 - .3, { up: 1.5, tint: 0x9c3d22 }); wall('ringbuoy', 9.9, 7.2, { up: 1.5, tint: 0x9c3d22 }); wall('pipes', 6.2, .1, { up: 2.7, size: [4, 0, 0], tint: paint.green }); wall('pipes', -5, .1, { up: 2.7, size: [4, 0, 0], tint: paint.green }); wall('coats', -2.95, .1, { tint: 0x7d6a2c, wood: wood.oiled })
 cask(-9.6, 15.9, 1); cask(-9.55, 16.55, 1, 1); cask(-8.95, 16.6, 0, .4); cask(9.6, .45, 2, .1); cask(8.75, .4, 3, -.06, { tint: 0x7f7752 }); cask(9.6, .45, 2, .25, { up: .59 }); cask(9.55, 16.5, 0); set('coil', -9.45, 14.0, .4, { tint: 0x7f6a42 }); set('coil', 2.5, 10.9, 2, { tint: 0x7f6a42 }); set('anchor', 9.72, 11.2, Math.PI / 2, { pitch: 0, roll: .12 }); set('bags', -4.9, 16.55, 0, { tint: 0x7d7354 }); set('bags', 4.4, 16.6, .04, { tint: 0x7d7354 }); set('bags', 7.2, 16.55, -.03, { tint: 0x7d7354 }); set('bollard', 3.4, 16.6); wall('steps', 9.9, 6.6, { up: 1.4 })
 // Boathouse.
 wall('net', -20.5, 1.1, { up: .5 }); wall('net', -26.6, 14.9, { up: .4 }); wall('anchor', -28.6, 14.8, { off: .30 }); wall('ringbuoy', -29.9, 10.9, { up: 2, tint: 0x9c3d22 }); wall('ringbuoy', -29.9, 5.0, { up: 2, tint: 0x9c3d22 }); wall('shelf', -18.6, 14.9, { tint: 0x7a6a48, wood: wood.oiled }); cask(-29.55, 3.6, 0); cask(-29.55, 4.35, 0, 1); cask(-14.5, 1.5, 2, .05); cask(-14.5, 1.5, 2, -.12, { up: .59 }); cask(-15.4, 1.45, 3); cask(-14.4, 10.4, 1); cask(-14.4, 11.1, 1, 1); set('coil', -18.9, 11.6, 1, { tint: 0x7f6a42 }); set('coil', -29.4, 9.4, 1, { tint: 0x7f6a42 }); wall('bench', -28.0, 1.1, { wood: wood.oiled, size: [1, 0, 0] })
 // Mess: five beds, one stripped; six hooks and five coats.
-for (const x of [-16.0, -21.6, -24.0]) wall('bunk', x, -8.1, { tint: 0x5b5e52, wood: wood.oiled }); wall('bunk', -14.1, -18.0, { tint: 0x5b5e52, wood: wood.oiled }); wall('coats', -23.5 + .2, -19.9, { off: .05, dx: 0, tint: 0x7d6a2c, wood: wood.oiled }); wall('shelf', -26.4, -19.9, { tint: 0x7a6a48, wood: wood.oiled }); wall('shelf', -29.9, -15.6, { tint: 0x7a6a48, wood: wood.oiled }); wall('shelf', -14.1, -11.4 + .3, { size: [1, 0, 0], tint: paint.green }); wall('shelf', -14.1, -9.6, { size: [2, 0, 0], tint: 0x9b8f70, wood: wood.oiled }); cask(-29.5, -9.0, 0); cask(-20.8, -19.5, 2, .1)
+for (const x of [-16.0, -21.6, -24.0]) wall('bunk', x, -8.1, { tint: 0x5b5e52, wood: wood.oiled }); wall('bunk', -14.1, -18.0, { tint: 0x5b5e52, wood: wood.oiled }); wall('coats', -17.0, -19.9, { off: .05, dx: 0, tint: 0x7d6a2c, wood: wood.oiled }); wall('shelf', -29.9, -14.1, { tint: 0x7a6a48, wood: wood.oiled }); wall('shelf', -29.9, -15.6, { tint: 0x7a6a48, wood: wood.oiled }); wall('shelf', -14.1, -11.4 + .3, { size: [1, 0, 0], tint: paint.green }); wall('shelf', -14.1, -9.6, { size: [2, 0, 0], tint: 0x9b8f70, wood: wood.oiled }); cask(-29.5, -9.0, 0); cask(-20.8, -19.5, 2, .1)
 // Hall.
-wall('pipes', -7.9, -10.2, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', 7.9, -11.2, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', -4.4, -20.9, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', 4.4, -20.9, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('shelf', -7.9, -17.6, { size: [1, 0, 0], tint: paint.green }); wall('shelf', 7.9, -11.6, { tint: 0x7a6a48, wood: wood.oiled }); cask(7.6, -7.45, 1); cask(-3.4, -20.5, 1); cask(-7.55, -7.5, 1, 2)
+wall('pipes', -7.9, -10.2, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', 7.9, -11.2, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', -4.4, -20.9, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', 4.4, -20.9, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('shelf', -7.9, -17.6, { size: [1, 0, 0], tint: paint.green }); wall('shelf', 7.9, -11.6, { tint: 0x7a6a48, wood: wood.oiled }); cask(7.6, -7.45, 1); cask(-5.5, -20.5, 1); cask(-7.55, -7.5, 1, 2)
 // Terrace, court, cellar and mole.
 set('pole', 26.9, -14.6, .3, { size: [7.5, 0, 0], lamp: 30, far: 2, id: 'aerial' }); set('pole', 15.0, -16.2 - 4.6, .3, { size: [9, 0, 0], lamp: 30, far: 2 }); set('pole', 27.3, -21.4, .3, { size: [9, 0, 0], lamp: 30, far: 2 }); set('bags', 17.2, -21.6, 0, { tint: 0x7d7354 }); set('bags', 24.9, -21.6, 0, { tint: 0x7d7354 }); set('bags', 27.6, -17, Math.PI / 2, { tint: 0x7d7354 }); cask(24.1, -13.9, 2, .2); cask(14.45, -12.4, 1)
 cask(15.5, 9.55, 1); cask(16.15, 9.5, 1, 1); cask(19.4, 9.5, 0); wall('ringbuoy', 34.9, 5.4, { up: .55, tint: 0x9c3d22 }); set('coil', 34.4, -.9, 0, { tint: 0x7f6a42 }); set('anchor', 32.4, 9.65, 0, {}); cask(34.5, 3.6, 2, .1); set('bags', 29.6, -3.6, 0, { tint: 0x7d7354 })
@@ -120,4 +124,24 @@ for (let x = -30; x <= 30; x += 7.5) { set('bollard', x, 32.55); if (Math.abs(x)
 // ---- rock round about, set so that the shore is never a smooth slope ----
 for (const [x, z, a, b, c, yaw] of [[-12.4, 17.6, 1.3, 2.6, 0, .3], [-9, 24.6, 1.3, 2.2, 1, 1], [-7, 19.6, 1.3, 2.6, 2, 2], [5.6, 19.4, 1.3, 2.2, 0, 1.4], [8.4, 23.4, 1.3, 2.6, 1, 2], [12.4, 9.2, 1.3, 2.6, 2, .5], [12.6, -1.6, 1.3, 2.6, 0, 2.2], [-12.2, -3.2, 1.3, 2.6, 1, .9], [-19.2, -3.4, 1.3, 2.6, 2, .1], [-31.8, -3, 1.3, 2.6, 0, 1], [-32, -21, 1.3, 2.6, 1, 0], [29.4, -8.4, 1.3, 2.6, 2, 0], [32.2, 12.6, 1.3, 2.6, 0, 1], [31.8, 24.8, 1.3, 2.2, 1, 1], [17.6, 25.4, 1.3, 2.2, 2, 1], [36.6, 3, 1.3, 2.2, 0, 0], [30.4, -21, 1.3, 2.6, 1, 0], [11.2, -8.6, 1.3, 2.6, 2, 0], [-10.8, -10.4, 1.3, 2.2, 0, 2], [16.6, -7.2, 1.3, 2.6, 1, 0]]) put('crag', x, Math.min(rise(x, z), 3) - .9, z, { yaw, size: [a, b, c], s: 1.25, pack: 'yard' })
 for (const [x, z, c] of [[-28.5, 24.4, 0], [-13.8, 24.8, 1], [12.4, 24.8, 0], [20, 25.6, 1], [29.5, 25.4, 0], [36.4, 9, 1], [37, -2, 0], [-33.6, 5, 0], [-33.4, 13, 1], [-11, 21.4, 1], [6.4, 25.2, 1], [-4.4, 21.4, 0]]) put('boulders', x, rise(x, z) - .15, z, { yaw: x, size: [c, 0, 0], s: 1.3, pack: 'yard' })
+// Substantial runners, seat boards and retaining timbers show the full
+// footprint of machines with overhangs. The cradle remains when the boat runs.
+for (const id of ['boatWinch', 'cradleBoat', 'longTable', 'stove', 'oilTank']) {
+  const b = at(id), [x0, z0, x1, z1] = b.box, [x, z] = mid(b)
+  const bench = id === 'longTable', cradle = id === 'cradleBoat'
+  const rail = (cx, cz, length, yaw) => {
+    const count = Math.max(1, Math.round(length / 2)), span = length / count
+    for (let i = 0; i < count; i++) {
+      const d = (i + .5) * span - length / 2
+      put('board', cx + d * Math.cos(yaw), b.base + (bench ? .43 : .33), cz - d * Math.sin(yaw), {
+        yaw, size: [i % 3, 0, 0], wood: bench ? wood.oiled : wood.tar,
+        s: [span / 1.5, bench ? .87 : cradle ? 2.4 : 1.85, bench ? 6 : 4]
+      })
+    }
+  }
+  for (const k of [-1, 1]) {
+    rail(x, z + k * ((z1 - z0) / 2 - .15), x1 - x0 - .1, k === 1 ? 0 : Math.PI)
+    rail(x + k * ((x1 - x0) / 2 - .15), z, z1 - z0 - .16, k * Math.PI / 2)
+  }
+}
 export const layout = list, moving = goes

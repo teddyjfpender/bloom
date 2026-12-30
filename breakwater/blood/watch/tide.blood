@@ -64,9 +64,10 @@ pub fn sheltered(w: Watch, x: f32, z: f32) -> bool {
     }
     false
 }
-/// Send a great wave now, or as soon as there has been time to see it coming.
+/// Only one warning or crest can be in flight at once.
+@inline pub fn wave_ready(w: Watch) -> bool { w.tide.run < 0.0 && w.tide.told == 0 }
+/// Send a great wave after there has been time to see it coming.
 pub fn wave_call(mut w: Watch, side: u32, warn: f32) {
-    if w.tide.run >= 0.0 || w.tide.told > 0 { return }
     w.tide.side = side
     w.tide.wave = warn
     w.tide.told = 1
@@ -90,7 +91,7 @@ priv fn wave_cover(w: Watch, x: f32, y: f32, z: f32) -> bool {
 }
 priv fn wave_step(mut w: Watch) {
     let big = w.s.world.special == 2 && (w.s.world.phase == 1 || w.s.world.phase == 2)
-    if w.tide.told == 0 && w.tide.run < 0.0 {
+    if wave_ready(w) {
         if big {
             w.tide.wave = w.tide.wave-DT
             if w.tide.wave <= WARN { wave_call(mut w,if tide_dice(mut w) < 0.7 { 0u32 } else { 1 },WARN) }

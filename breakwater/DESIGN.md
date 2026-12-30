@@ -2,6 +2,8 @@
 
 A first-person siege on a storm-lashed signal station, 1944. This file is the contract for the team that builds it. Numbers marked *checked* were worked out by a script on 30 Dec 2026 (section 10); every other number is a starting guess to tune by play. Names in `code` are exact.
 
+Use [the current build notes](README.md) for controls, timings, test conditions and remaining checks. The tables below include the original tuning estimates. `data/tally.js`, `data/kin.js`, `data/guns.js` and `data/map.js` supply the live numbers.
+
 **In one breath.** You are the relief keeper of Outpost 44. The sea gives back the drowned in rounds. The tide decides which rooms, routes and monsters you get, and the next three tides are chalked on a board, so every round is a plan. You earn salvage by killing up close, spend it on doors, guns, tattoos you can see on your own hands, and machines built from the station. You can leave by boat from round 10, or find out who is calling them.
 
 ## 0. Rules for everyone
@@ -172,6 +174,15 @@ You carry **two** weapons, the gaff, and one tool on the belt. Six machines, six
 | 8 `stormjar` | **The Storm Jar** | Two stakes and a jar of lightning | | *Black Squall* |
 | 9 `foghorn` | **The Foghorn** | Compressed air and a note too low to hear | | *Undertone* |
 | 10 `fathom` | **The Fathom** | Lobs a lead that opens a ball of deep water | | *Moonpull* |
+| 11 | **Wreck Gun** | Temporary heavy automatic | 60, 200 / 0 | Spent when empty |
+| 13 | **Signal .45**, 350 | Fast pistol in the Signal Yard | 82, 8 / 64 | *Last Word* staggers on the last two rounds |
+| 14 | **Switchback**, 750 | Lever action in the Boathouse | 138, 10 / 70 | *Return Ticket* feeds one reserve round on a head hit |
+| 15 | **Twins**, 900 | Short double in the Mess | 12 × 41, 2 / 44 | *Broadside* narrows the spread when aimed and throws bodies back |
+| 16 | **Lookout**, 1,350 | Scoped rifle on the Radio Terrace | 290, 5 / 35 | *Dead Reckoning* carries through heads |
+| 17 | **Riveter**, 1,800 | Belt gun in Lighthouse Court | 43, 60 / 180 | *Hot Iron* sets targets alight once the barrel heats up |
+| 18 | **Red Kite**, 650 | Flare gun in the Signal Yard | 95, 1 / 15 | *Mayday* ignites a group and holds the lane for 5.5 s |
+| 19 | **Line Gun**, 1,200 | Stake thrower in the Ice Cellar | 158, 4 / 28 | *Harbour Chain* pins neighbours too |
+| 20 | **Picket**, 1,250 | Three-round bursts in Generator Hall | 66, 24 / 144 | *Roll Call* chains bursts and staggers on the third shot |
 | - | **The gaff** | Melee, always there: a boathook. Swing 0.62 s, 130; crouched it hooks legs and drops them | | |
 | - | **Rescue line** (belt) | Movement: hook any white ring within 16 m and fly to it in 0.5 to 0.9 s, or hook a body and yank it to you, open to the gaff. Ready again in 6 s | | |
 | - | **Carbide tins** (belt) | Dry: a hard bang, 260 within 2.5 m. In water: a gas cloud that drifts 4 m and lights from any flame or spark, 380 | | |
@@ -235,7 +246,7 @@ At round 20 there are two hoses. In the quest's last pulse she climbs the tower 
 - **Turns.** Only the number in the table may strike together. The rest press, circle, or fill the way out. A better-placed body takes the turn from one that cannot reach.
 - **Bodies are solid** to each other, to you and to walls. A crowd therefore has a length: at a run, 24 dead string out over 14 to 18 m. You can push past one Hand, never two abreast.
 - **It learns.** Go round the same loop the same way twice without a kill and Tam says "They're going round the other way"; for that round cutters wait at the next door of *that* loop and *that* direction. Turning, crossing the yard or making kills clears it. So a good runner changes loops; a lazy one is boxed in.
-- **It is slower than a sprint and faster than a run.** You: walk back 3.4, run 4.6, sprint 6.4 for 5 s (3 s to recover), slide 8.2 for 0.55 s, wading ×0.72 at 0.4 m and ×0.5 at 0.8 m. They wade at ×0.85, Slips at ×2.
+- **A runner gains on your run and loses to your sprint.** Backpedal at 4.25 m/s, run at 5.15, aim at 3.55 and sprint at 8.4 for 5 s with a full refill in 3 s. A slide starts at 10.3 m/s and lasts up to 0.47 s. Wade at half speed in 0.8 m of water. The Hand has a base run of 7 m/s and the Slip 7.5.
 - **No perches.** Anywhere you can stand they can reach, within 3 s: they climb blocks under 1.3 m, and pull at your ankles on anything higher.
 - **Fair ways in.** Never within 9 m, never in view unless climbing or breaking through where you can see it start. A blow from behind needs its sound first.
 - **They hurt.** Arms and legs come off; the legless crawl at 1.1 and still grab. The dead that fell whole stay as bodies for 20 s, then the water takes them, so the floor tells the story of the fight.
@@ -393,7 +404,9 @@ Spots marked `shutter` are windows with five boards. `rings` are white rescue-li
 | Jump, mantle | ✕ | Space |
 | Slide, crouch | ○ | C or Ctrl |
 | Reload | □ | R |
-| Swap weapon; in slack water, hold to call the tide | △ | 1, 2 or wheel; hold X for the tide |
+| Switch weapon | △ | Y or wheel, 1 and 2 for slots |
+| Call tide in slack water | Hold △ | Hold X |
+| Inspect | Share / Create | I |
 | Sprint | L3 | Shift |
 | Gaff | R3 | V or E |
 | Change belt tool | D-pad right | G |
@@ -402,7 +415,7 @@ Spots marked `shutter` are windows with five boards. `rings` are white rescue-li
 | Torch | D-pad left | L |
 | Pause | Options | Esc |
 
-One job a button. The one double is △ held, which only does anything in slack water and only after the weapon has visibly not swapped. Up is up on every device; inversion is an option and starts off. Presses are remembered 0.12 s. The gaff, firing and swapping cut a reload short and keep the rounds already in; sprint, slide and jump do not. Aim help on a pad only: the stick slows 35% over a body and drifts at most 12° a second, never through walls, with a setting from 0 to 100. The page reads the bindings, dead zone and speeds saved by `afterglow/preferences.js`. Menus are grids moved by D-pad, stick or arrows, with the focus always visible.
+One job a button. The shared action is △ held, which only does anything in slack water and only after the weapon has visibly not swapped. Up is up on every device; inversion is an option and starts off. Presses are remembered 0.12 s. The gaff, firing and swapping cut a reload short and keep the rounds already in; sprint, slide and jump do not. Aim help on a pad only: the stick slows 35% over a body and drifts at most 12° a second, never through walls, with a setting from 0 to 100. The pad inherits the profile layout until the first local edit. Breakwater saves keyboard, mouse and pad bindings in its own logbook. Dead zone and sensitivity remain profile settings. Menus are grids moved by D-pad, stick or arrows, with the focus always visible.
 
 **First minute.** You start at the west of the yard looking east: the mast, the dark lighthouse beyond it, and one Hand climbing the rocks 17 m ahead between you and it. Four prompts, each shown until done once: move, gaff, aim and fire, use. Nothing else is ever explained by a panel.
 
@@ -566,7 +579,7 @@ State (6264 words)
   @3127 world: World
   @3191 event_count: u32
   @3192 events: [Event; 256]
-Deck (3921 words)
+Deck (4065 words)
   @0 seed: u32
   @1 floors_n: u32
   @2 walls_n: u32
@@ -580,11 +593,11 @@ Deck (3921 words)
   @1997 blocks: [Block; 48]
   @2333 spots: [Spot; 96]
   @2909 links: [Link; 16]
-  @3005 guns: [Gun; 16]
-  @3293 kin: [Kin; 8]
-  @3389 tally: [Tally; 32]
-  @3901 doors: [u32; 12]
-  @3913 inks: [u32; 8]
+  @3005 guns: [Gun; 24]
+  @3437 kin: [Kin; 8]
+  @3533 tally: [Tally; 32]
+  @4045 doors: [u32; 12]
+  @4057 inks: [u32; 8]
 DeadPack (30380 words)
   @0 count: u32
   @1 dt: f32

@@ -13,7 +13,7 @@ pub struct Soul {
     spot: u32, side: f32, stuck: f32, rest: f32
     was_x: f32, was_z: f32, gone: f32, think: f32
     turn: f32, bumped: f32, direct: u32, landed: u32
-    arms: f32, cool: f32, seat: f32, spare: f32
+    arms: f32, cool: f32, seat: f32, impact: f32
 }
 /// Somebody who fell whole and could be called up again.
 @repr(C)
@@ -111,9 +111,12 @@ pub fn dead_enter(mut w: Watch, kind: u32, spot: u32) -> u32 {
     let body = w.deck.kin[kind]
     let f = w.s.foes[i]
     let s = w.dead.soul[i]
-    let r = roll(mut w)
-    let gait = if r < row.run { body.run } else { if r < row.run+row.lurch { 2.9 } else { body.walk } }
-    if w.s.world.round > 13 && r < row.run { gait += 0.6 }
+    // Space the gaits through the wave, even in a six-person round. A golden
+    // ratio step with a little jitter always puts a runner over the rocks first.
+    let phase = w.round.sent.to_f32()*0.618034+0.18*roll(mut w)
+    let r = phase-std.f32.floor(phase)
+    let gait = if r < row.run { body.run } else { if r < row.run+row.lurch { 3.55 } else { body.walk } }
+    if w.s.world.round > 13 && r < row.run { gait += 0.25 }
     f.on = 1
     f.kind = kind
     f.state = 0
@@ -129,7 +132,7 @@ pub fn dead_enter(mut w: Watch, kind: u32, spot: u32) -> u32 {
     let nx = w.dead.in_x[spot]
     let nz = w.dead.in_z[spot]
     let floor = floor_at(w,p.x,p.z)
-    s.pace = gait*(0.93+0.14*roll(mut w))
+    s.pace = std.f32.min(7.7,gait*(0.93+0.14*roll(mut w)))
     s.legs = 0.0
     s.side = if roll(mut w) < 0.5 { 1.0 } else { -1.0 }
     s.spot = spot
@@ -139,6 +142,7 @@ pub fn dead_enter(mut w: Watch, kind: u32, spot: u32) -> u32 {
     s.bumped = 0.0
     s.landed = 0
     s.arms = 0.0
+    s.impact = 0.0
     s.cool = 0.0
     s.seat = 0.55+0.75*roll(mut w)
     s.gone = 0.0
@@ -162,6 +166,10 @@ pub fn dead_enter(mut w: Watch, kind: u32, spot: u32) -> u32 {
         let k = floor_of(w,p.x,p.z)
         s.from_y = floor+std.f32.max(3.0,w.deck.floors[k].roof)-0.3
         s.len = 0.95
+    }
+    if kind == 0 && p.kind != 4 {
+        if s.pace > 5.0 { s.len *= 0.70 }
+        else if s.pace > 3.0 { s.len *= 0.86 }
     }
     f.x = s.from_x
     f.y = s.from_y
@@ -355,9 +363,24 @@ pub fn dead_hurt(mut w: Watch, i: u32, blow: Blow) -> bool {
     e.b = if stopped { 1.0 } else { 0.0 }
     emit(mut w,e)
     let mass = w.deck.kin[f.kind].mass/80.0
-    if f.state != 0 {
-        f.vx += b.dir.x*b.push/mass
-        f.vz += b.dir.z*b.push/mass
+    let entering = f.state == 0
+    let trips = b.part == 2 && b.how == 1 && f.kind == 0 && f.lost&12 == 0 && f.state != 7 && hyp2(f.vx,f.vz) > 4.0
+    // Let the rifle's weight and the sum of the pellets in a blast matter.
+    // Keep damage, armour and the original head/limb rules independent.
+    let impulse = b.push
+    if b.how == 1 {
+        let gun = w.deck.guns[w.s.arms[w.s.me.slot].id]
+        if gun.pellets == 1 { impulse = std.f32.min(4.8,b.push*std.f32.clamp(gun.damage/55.0,0.7,4.5)) }
+    }
+    impulse /= mass
+    if !entering {
+        if b.how == 1 {
+            impulse = std.f32.min(impulse,std.f32.max(0.0,8.0-s.impact))
+            s.impact += impulse
+        } else { s.impact = std.f32.max(s.impact,impulse) }
+        let kick = if trips { 0.20*impulse } else { impulse }
+        f.vx += b.dir.x*kick
+        f.vz += b.dir.z*kick
     }
     if f.hp <= 0.0 {
         f.hp = 0.0
@@ -365,9 +388,11 @@ pub fn dead_hurt(mut w: Watch, i: u32, blow: Blow) -> bool {
         if f.fate == 4 { f.lost = f.lost|16 }
         f.state = 8
         f.u = 0.0
-        f.blow_x = b.dir.x*(1.6+b.push)
-        f.blow_y = 1.0+b.push*0.25
-        f.blow_z = b.dir.z*(1.6+b.push)
+        let last = w.s.world.phase == 1 && w.s.world.left == 0 && w.round.owed == 0 && dead_alive(w) == 1
+        let force = (1.6+std.f32.max(impulse,s.impact))*(if last { 1.38f32 } else { 1.0 })
+        f.blow_x = b.dir.x*force
+        f.blow_y = 0.55+force*0.17
+        f.blow_z = b.dir.z*force
         f.nx = b.plane.x
         f.ny = b.plane.y
         f.nz = b.plane.z
@@ -382,7 +407,7 @@ pub fn dead_hurt(mut w: Watch, i: u32, blow: Blow) -> bool {
         emit(mut w,k)
         pay(mut w,i,b.how)
         // Those who fell whole on dry ground may be called up again.
-        if f.kind == 0 && f.fate == 1 && f.lost == 0 && f.state != 0 {
+        if f.kind == 0 && f.fate == 1 && f.lost == 0 && !entering {
             let n = w.dead.fell_n%12
             w.dead.fell[n] = Fallen { x: f.x, z: f.z, t: w.s.world.clock, yaw: f.yaw, nx: b.dir.x, nz: b.dir.z, size: f.size, seed: f.seed }
             w.dead.fell_n += 1
@@ -431,15 +456,24 @@ pub fn dead_hurt(mut w: Watch, i: u32, blow: Blow) -> bool {
     }
     // Hard enough, and it loses its footing and its turn; harder, and it goes over.
     let heavy = f.kind == 3 || f.kind == 4 || f.kind == 7
-    if f.kind == 2 && f.act == 5 && f.state == 2 && (b.part == 1 || share > 0.14) {
+    if trips {
+        // The knee buckles, but the rest of the runner still moves forward.
+        let speed = std.f32.max(0.01,hyp2(f.vx,f.vz))
+        f.state = 7
+        f.u = 0.0
+        f.act = 0
+        f.nx = f.vx/speed
+        f.ny = 0.0
+        f.nz = f.vz/speed
+    } else if f.kind == 2 && f.act == 5 && f.state == 2 && (b.part == 1 || share > 0.14) {
         // Struck in the throat with its breath drawn.
         f.state = 4
         f.act = 0
         f.u = 0.0
         f.reel = 0.9
         s.cool = 7.0
-    } else { if (share > (if heavy { 0.55f32 } else { 0.33 }) || (b.push > 3.5 && !heavy)) && f.state != 0 && f.state != 7 && f.lost&12 == 0 && f.kind != 7 && f.kind != 5 {
-        if b.push > 3.5 && f.kind != 1 && !heavy {
+    } else { if (share > (if heavy { 0.55f32 } else { 0.33 }) || (s.impact > 3.5 && !heavy)) && f.state != 0 && f.state != 7 && f.lost&12 == 0 && f.kind != 7 && f.kind != 5 {
+        if s.impact > 3.5 && f.kind != 1 && !heavy {
             let m = std.f32.max(0.01,hyp2(b.dir.x,b.dir.z))
             f.state = 7
             f.nx = b.dir.x/m
@@ -535,7 +569,7 @@ priv fn dead_in(mut w: Watch, i: u32) {
             f.act = 15
             f.u = 0.0
         } else {
-            f.u += DT/1.05
+            f.u += DT/(if s.pace > 5.0 { 0.74f32 } else { 1.05 })
             if f.u >= 1.0 {
                 f.u = 0.0
                 boards_set(mut w,s.spot,boards_of(w,s.spot)-1)
@@ -566,6 +600,12 @@ priv fn dead_in(mut w: Watch, i: u32) {
         f.y = s.to_y
         s.was_x = f.x
         s.was_z = f.z
+        // The lead foot is already over the sill. Carry the landing into
+        // the run instead of standing up and starting again from rest.
+        if s.pace > 5.0 && f.kind == 0 && f.state == 1 {
+            f.vx = std.f32.sin(f.yaw)*2.2
+            f.vz = std.f32.cos(f.yaw)*2.2
+        }
     }
     w.s.foes[i] = f
     w.dead.soul[i] = s
@@ -612,6 +652,8 @@ pub fn dead_way(w: Watch, i: u32, wx: f32, wz: f32, v: f32) -> (f32,f32,f32) {
         }
         let score = std.f32.cos(t)-1.5*(1.0-soon)
         if !nav_walk(w,cell_of(f.x+dx*0.55,f.z+dz*0.55)) { score -= 1.6 }
+        // No other candidate can beat a clear path straight ahead.
+        if k == 0 && score == 1.0 { return (dx,dz,1.0) }
         if score > best+0.001 {
             best = score
             turn = t
@@ -651,7 +693,7 @@ priv fn dead_think(mut w: Watch, i: u32) {
         f.u += if f.u < 1.0 { DT/(0.9+0.5*s.seat) } else { DT/1.15 }
         dead_drive(mut f,0.0,0.0,f.yaw,0.0,7.0)
         if f.u >= 2.0 {
-            f.state = 1
+            f.state = if crawls { 6 } else { 1 }
             f.u = 0.0
             f.reel = 0.0
             f.way = 0
@@ -692,7 +734,8 @@ priv fn dead_think(mut w: Watch, i: u32) {
     let want_z = 0.0f32
     let turn_to = f.yaw
     let quick = body.turn
-    let grip = 13.0f32
+    let runs = f.kind == 0 && pace > 4.0 && !crawls
+    let grip = if runs { 29.0f32 } else { 13.0 }
     let level = std.f32.abs(me.y-f.y) < 1.5
 
     if f.state == 4 {
@@ -703,8 +746,12 @@ priv fn dead_think(mut w: Watch, i: u32) {
         f.u += DT/windup
         turn_to = face
         quick = body.turn*0.5
-        // It comes on through the blow, so standing just out of reach is no answer; moving is.
-        let v = if d > 1.0 { std.f32.min(pace,3.4)*0.85 } else { 0.0f32 }
+        // A runner plants a foot and commits. Once the arm comes through,
+        // dodging to either side can take the player clean out of its path.
+        let lunges = f.act == 2 && f.kind == 0
+        if lunges { quick = body.turn*0.48*(1.0-clamp01((f.u-0.28)*3.0)) }
+        let speed = if lunges { std.f32.min(pace,5.2) } else { std.f32.min(pace,3.4)*0.85 }
+        let v = std.f32.min(speed,std.f32.max(0.0,(d-0.94)*6.0))
         want_x = std.f32.sin(f.yaw)*v
         want_z = std.f32.cos(f.yaw)*v
         if f.u >= 1.0 {
@@ -731,6 +778,13 @@ priv fn dead_think(mut w: Watch, i: u32) {
         }
     } else { if f.state == 3 {
         f.u += DT/recover
+        // Pull the striking shoulder back and give the next one a lane.
+        // Otherwise a stationary ring can pin both player and attackers.
+        if f.kind == 0 && !crawls && f.u > 1.24 && d < 1.85 {
+            want_x = (-dx+0.5*s.side*dz)/d*2.45
+            want_z = (-dz-0.5*s.side*dx)/d*2.45
+            turn_to = face
+        }
         if f.u >= 2.0 {
             f.state = if crawls { 6 } else { 1 }
             f.act = 0
@@ -741,7 +795,7 @@ priv fn dead_think(mut w: Watch, i: u32) {
         // Choose a way a few times a second, in turn, so no tick is heavier than another.
         s.think -= DT
         if s.think <= 0.0 {
-            s.think = 0.07+0.03*(i%3).to_f32()
+            s.think = if runs { DT*(3.0+(i%3).to_f32()) } else { 0.07+0.03*(i%3).to_f32() }
             let field = 1u32
             let ahead = nav_far(w,2,cell_of(f.x,f.z))
             if f.role > 0 && d > 5.0 && ahead < AWAY && (ahead > 1.5 || f.role == 2) { field = 2 }
@@ -753,6 +807,17 @@ priv fn dead_think(mut w: Watch, i: u32) {
                 s.direct = 1
                 s.aim_x = me.x
                 s.aim_z = me.z
+                // Cut across a moving target's line, then chase the body
+                // itself for the final steps. Never aim through a wall.
+                if runs && d > 3.5 {
+                    let lead = std.f32.min(0.24,(d-3.5)*0.055)*s.seat
+                    let x = me.x+me.vx*lead
+                    let z = me.z+me.vz*lead
+                    if nav_line(w,f.x,f.z,x,z) {
+                        s.aim_x = x
+                        s.aim_z = z
+                    }
+                }
             } else {
                 let (ax,az) = nav_aim(w,field,f.x,f.z)
                 s.aim_x = ax
@@ -765,8 +830,8 @@ priv fn dead_think(mut w: Watch, i: u32) {
             // The last step to the player is taken slower, so they press and do not bounce.
             if s.direct > 0 { v = std.f32.clamp((d-1.10)*5.0,-1.0,pace) }
             // Without a turn to take, go round him rather than stand behind the next one.
-            if s.direct > 0 && d < 3.4 && d > 1.2 && s.rest+w.dead.lull > 0.0 && f.kind == 0 {
-                let m = 0.75*s.side*s.seat
+            if s.direct > 0 && d < 3.4 && d > 1.2 && (s.rest+w.dead.lull > 0.0 || w.dead.striking >= row.turns) && f.kind == 0 {
+                let m = 1.35*s.side*s.seat
                 let bx = gx/g-gz/g*m
                 let bz = gz/g+gx/g*m
                 let l = std.f32.max(0.01,hyp2(bx,bz))
@@ -799,7 +864,7 @@ priv fn dead_think(mut w: Watch, i: u32) {
             turn_to = face
             s.stuck = 0.0
         }
-        let start = if pace > 4.0 { body.reach+0.55 } else { body.reach+0.05 }
+        let start = if runs { body.reach+1.55 } else if pace > 4.0 { body.reach+0.55 } else { body.reach+0.05 }
         if d < start && std.f32.abs(off) < 0.6 && level && s.rest <= 0.0 && s.direct > 0 && w.dead.striking < (if w.dead.snare > 0.0 { 1u32 } else { row.turns }) && w.dead.lull <= 0.0 && me.down <= 0.0 {
             f.state = 2
             // From behind, or for a change, some take hold instead; never two at once.
@@ -860,6 +925,32 @@ pub fn dead_again(mut w: Watch, i: u32) {
     w.dead.soul[k].pace = pace
 }
 
+// A body thrown through a crowd can knock over the first person it meets.
+// Resolve this after the whole volley so a pierced target is still available
+// to the bullet and a pellet cannot start a chain of free knockdowns.
+priv fn dead_bowl(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    if f.state != 7 && f.state != 8 { return }
+    let speed = hyp2(f.vx,f.vz)
+    if speed < 3.2 { return }
+    let sx = f.vx/speed
+    let sz = f.vz/speed
+    let first = NONE
+    let near = std.f32.min(2.0,0.55+0.16*speed)
+    for j in 0..FOES {
+        let b = w.s.foes[j]
+        if j == i || !living(b) || b.state == 0 || b.state == 7 || std.f32.abs(b.y-f.y) > 0.75 { continue }
+        let x = b.x-f.x
+        let z = b.z-f.z
+        let along = x*sx+z*sz
+        if along <= 0.0 || along >= near || std.f32.abs(x*sz-z*sx) > 0.8*(girth_of(w,f)+girth_of(w,b)) { continue }
+        if !clear_line(w,v3(f.x,f.y+0.8,f.z),v3(b.x,b.y+0.8,b.z)) { continue }
+        near = along
+        first = j
+    }
+    if first != NONE { dead_floor(mut w,first,sx,sz,std.f32.min(4.6,speed*0.70)) }
+}
+
 pub fn dead_step(mut w: Watch) {
     w.dead.lull = std.f32.max(0.0,w.dead.lull-DT)
     w.dead.calling = std.f32.max(0.0,w.dead.calling-DT)
@@ -878,6 +969,11 @@ pub fn dead_step(mut w: Watch) {
     let busy = 0u32
     for i in 0..FOES {
         let s = w.dead.soul[i]
+        if s.impact > 0.0 {
+            if s.impact > 3.5 { dead_bowl(mut w,i) }
+            s.impact = 0.0
+            w.dead.soul[i].impact = 0.0
+        }
         if s.gone > 0.0 {
             s.gone = s.gone-DT
             w.dead.soul[i] = s
@@ -889,34 +985,50 @@ pub fn dead_step(mut w: Watch) {
         if living(w.s.foes[i]) && w.s.foes[i].state == 2 { busy += 1 }
     }
     w.dead.striking = busy
-    for i in 0..FOES {
-        let f = w.s.foes[i]
-        if !living(f) { continue }
-        if f.state == 0 { dead_in(mut w,i) } else { dead_think(mut w,i) }
-        if f.fresh > 0 && (f.u > 0.05 || f.state != 0) { w.s.foes[i].fresh = 0 }
+    // Let a ready special claim a turn before the common Hands. The same
+    // warning period, shared cooldown and limit on concurrent blows apply.
+    for pass in 0..2u32 {
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            if !living(f) || (f.kind == 0) != (pass == 1) { continue }
+            if f.state == 0 { dead_in(mut w,i) } else { dead_think(mut w,i) }
+            if f.fresh > 0 && (f.u > 0.05 || f.state != 0) { w.s.foes[i].fresh = 0 }
+        }
     }
     // Step, then settle: nobody inside anybody, nobody inside a wall.
+    let active = [0u32; 32]
+    let count = 0u32
     for i in 0..FOES {
         let f = w.s.foes[i]
-        if !living(f) || f.state == 0 { continue }
+        if !living(f) || (f.state == 0 && f.act == 16) { continue }
+        active[count] = i
+        count += 1
+        if f.state == 0 { continue }
         w.dead.soul[i].from_x = f.x
         w.dead.soul[i].from_z = f.z
         w.s.foes[i].x = f.x+f.vx*DT
         w.s.foes[i].z = f.z+f.vz*DT
     }
+    // Only project a body against the map again if a neighbour moved it.
+    // Open ground normally settles in one pass. A crush still gets all eight.
+    let dirty = 0xffffffffu32
     for _ in 0..8u32 {
-        for i in 0..FOES {
+        let again = false
+        for ai in 0..count {
+            let i = active[ai]
             let a = w.s.foes[i]
-            if !living(a) || (a.state == 0 && a.act == 16) { continue }
             let ra = girth_of(w,a)
-            for j in (i+1)..FOES {
+            for bj in (ai+1)..count {
+                let j = active[bj]
                 let b = w.s.foes[j]
-                if !living(b) || (b.state == 0 && b.act == 16) || (a.state == 0 && b.state == 0) { continue }
+                if a.state == 0 && b.state == 0 { continue }
                 let dx = b.x-a.x
                 let dz = b.z-a.z
                 let r = ra+girth_of(w,b)+0.004
                 let q = dx*dx+dz*dz
                 if q >= r*r || std.f32.abs(b.y-a.y) > 1.6 { continue }
+                dirty = dirty|(1u32<<i)|(1u32<<j)
+                again = true
                 let d = std.f32.sqrt(q)
                 // Exactly on top of each other: part them by their numbers.
                 if d < 0.001 {
@@ -932,14 +1044,18 @@ pub fn dead_step(mut w: Watch) {
                 a = w.s.foes[i]
             }
         }
-        for i in 0..FOES {
+        let pushed = 0u32
+        for ai in 0..count {
+            let i = active[ai]
+            if dirty&(1u32<<i) == 0 { continue }
             let f = w.s.foes[i]
-            if !living(f) || f.state == 0 { continue }
+            if f.state == 0 { continue }
             let r = ME_R+girth_of(w,f)+0.006
             let dx = f.x-w.s.me.x
             let dz = f.z-w.s.me.z
-            let d = std.f32.max(0.001,hyp2(dx,dz))
-            if d < r && std.f32.abs(f.y-w.s.me.y) < 1.6 {
+            let q = dx*dx+dz*dz
+            if q < r*r && std.f32.abs(f.y-w.s.me.y) < 1.6 {
+                let d = std.f32.max(0.001,std.f32.sqrt(q))
                 f.x = w.s.me.x+dx/d*r
                 f.z = w.s.me.z+dz/d*r
             }
@@ -951,8 +1067,11 @@ pub fn dead_step(mut w: Watch) {
                 f.x = w.dead.soul[i].from_x
                 f.z = w.dead.soul[i].from_z
             }
+            if f.x != w.s.foes[i].x || f.z != w.s.foes[i].z { pushed = pushed|(1u32<<i) }
             w.s.foes[i] = f
         }
+        if !again && pushed == 0 { break }
+        dirty = pushed
     }
     for i in 0..FOES {
         let f = w.s.foes[i]

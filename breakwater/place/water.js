@@ -3,6 +3,7 @@
 // poke (a splash, a body, blood) goes in sea.pack.pokes; see blood/sea/sea.blood.
 // A great wave over the mole is a ridge that runs through both.
 import * as T from 'three'
+import { patches } from './patches.js'
 import { floorAt, heightAt } from '../data/map.js'
 import { reach } from './glow.js'
 import { outcrop, rise } from './land.js'
@@ -54,7 +55,7 @@ export function createWater({ scene, sea }) {
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a=1.-wetness*.9;')
   }
   const tideNow = { value: -1.6 }, rough = { value: .5 }; m.customProgramCacheKey = () => 'breakwater-sea'
-  const mesh = new T.Mesh(g, m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'sea'; scene.add(mesh)
+  const mesh = patches(g, m, 8, 4.5); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'sea'; scene.add(mesh)
   let beat = 0, ring = 0, wash = null; const poke = (x, z, hard = .5, blood = 0) => { if (pack.pokes_n >= 64) return; pack.pokes.set([x, z, hard, blood], pack.pokes_n++ * 4); if (!blood) { own.wakes.value[ring = (ring + 1) % RINGS].set(x, z, 0, hard) } }
   const wades = new Map()
   return {

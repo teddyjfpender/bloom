@@ -8,6 +8,7 @@ export const RATE = 32000
 // name: [number in voices.blood, how many versions, arg]
 export const bank = {
   shot1: [1, 3], shot2: [2, 2], shot3: [3, 2], shot4: [4, 4], shot5: [5, 1], shot6: [6, 2], shot7: [7, 1], shot8: [8, 2], shot9: [9, 1], shot10: [10, 1], shot11: [11, 3],
+  shot13: [160, 3], shot14: [161, 2], shot15: [162, 2], shot16: [163, 2], shot17: [164, 4], shot18: [165, 2], shot19: [166, 2], shot20: [167, 3],
   dry: [12, 2], round: [13, 3], clip: [14, 2], shut: [15, 2], bolt: [16, 2], draw: [17, 2], brass: [18, 3],
   swing: [20, 3], thud: [21, 4], skull: [22, 3], cut: [23, 3], body: [24, 3], tear: [25, 2], snap: [26, 2],
   moan: [30, 5], windup: [31, 4], run: [32, 4], die: [33, 3], breath: [34, 1], call: [35, 1], gurgle: [36, 2], scrape: [37, 1], net: [38, 1], swell: [39, 1], burst: [40, 1], knock: [41, 1], gasp: [42, 1],
@@ -26,7 +27,7 @@ export function jobs(rooms = RATE) {
   const list = []; for (const [name, [id, many, arg = 0]] of Object.entries(bank)) for (let k = 0; k < many; k++) list.push({ key: name + k, id, seed: id * 131 + k * 7 + 3, arg })
   for (let who = 0; who < 3; who++) for (let v = 0; v < 5; v++) for (const start of [0, 8, 16]) list.push({ key: `say${who}${v}${start}`, id: 150 + who, seed: 900 + v * 7 + start, arg: v + start })
   for (let r = 0; r < 3; r++) for (let side = 0; side < 2; side++) list.push({ key: `room${r}${side}`, id: 200, seed: 50 + r * 2 + side, arg: r, rate: rooms })
-  const soon = j => first.some(n => j.key.startsWith(n) && /^\d+$/.test(j.key.slice(n.length))); return [...list.filter(soon), ...list.filter(j => !soon(j))]
+  const soon = j => first.includes(j.key.slice(0, -1)); return [...list.filter(soon), ...list.filter(j => !soon(j))]
 }
 const zoneRoof = (x, z) => floors.find(f => x >= f.box[0] && x <= f.box[2] && z >= f.box[1] && z <= f.box[3])
 // Which room a place sounds like: 0 open air, 1 a hall, 2 stone and ice.
@@ -71,10 +72,10 @@ export function createSound() {
   const again = (key, gap) => { const t = ctx.currentTime; if (t - (lately.get(key) ?? -9) < gap) return false; lately.set(key, t); return true }
   // Loud things push the music and the weather down for a moment, so that they are loud.
   const duck = (depth, time) => { for (const n of [g.music, g.bed]) { const v = n.gain, base = n === g.music ? .55 : .8, t = ctx.currentTime; v.cancelScheduledValues(t); v.setValueAtTime(v.value, t); v.linearRampToValueAtTime(base * depth, t + .02); v.setTargetAtTime(base, t + .06, time) } }
-  const ear = { x: 0, y: 0, z: 0 }, big = { 2: 1, 3: 1, 9: 1 }
+  const ear = { x: 0, y: 0, z: 0 }, big = { 2: 1, 3: 1, 9: 1, 15: 1, 16: 1 }
   const ground = (x, z) => roomOf(x, z) === 1 && zoneRoof(x, z).id !== 'generator' ? 'plank' : zoneRoof(x, z)?.id === 'generator' ? 'plate' : 'step'
   const hear = {
-    1(e) { const id = e.kind || 1; if (e.a) return; play('shot' + Math.min(11, id), { loud: { 1: .9, 2: 1, 3: 1, 4: .62, 11: .8 }[id] ?? .85, vary: .04 }); duck(big[id] ? .35 : .6, big[id] ? .35 : .14); if (id === 2) play('bolt', { at: .34, loud: .5 }); if (id < 5 || id === 11) play('brass', { at: .42 + Math.random() * .2, loud: .16 }) },
+    1(e) { const id = e.kind || 1; if (e.a) return; play('shot' + id, { loud: { 1: .9, 2: 1, 3: 1, 4: .62, 11: .8, 15: 1, 16: 1, 17: .67, 20: .72 }[id] ?? .85, vary: .04 }); duck(big[id] ? .35 : .6, big[id] ? .35 : .14); if (id === 2) play('bolt', { at: .34, loud: .5 }); if (id < 5 || id === 11 || id === 13 || id === 14 || id === 16 || id === 17 || id === 20) play('brass', { at: .42 + Math.random() * .2, loud: .16 }) },
     2() { play('dry', { loud: .6 }) }, 3(e) { play(e.kind === 1 ? 'round' : e.kind === 2 ? 'shut' : e.kind === 5 ? 'clip' : 'draw', { loud: .5 }) }, 4() { play('draw', { loud: .45 }) }, 5() { play('swing', { loud: .5 }) },
     6(e) { if (e.kind === 9) from('thud', e.x, e.y, e.z); else play('shot5', { loud: .8 }) }, 7(e) { play('cut', { loud: 1 }); play('stake', { rate: .7, loud: .9 }); if (e.value > 0) from('tear', e.x, e.y, e.z, { loud: 1.2, sure: true }); duck(.3, .3) },
     8(e) { from('swell', e.x, e.y, e.z, { rate: 1.8, loud: .5 }) }, 9(e) { if (e.kind === 55) from('stake', e.x, e.y, e.z, { loud: .4 }); else play('leap', { loud: .6 }) }, 10(e) { if (e.kind === 1) { play('shot7', { loud: .9 }); duck(.35, .4) } }, 11(e) { from('stake', e.x, e.y, e.z, { to: 'place' }); if (e.value) from('splash', e.x, e.y, e.z, { loud: .5 }) },

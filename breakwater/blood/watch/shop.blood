@@ -122,7 +122,7 @@ priv fn left_take(mut w: Watch, what: u32) {
     emit(mut w,said(86,NOBODY,60,what.to_f32(),at.x,at.y,at.z))
     if what == 1 {
         arms_fill(mut w)
-        for k in 0..2u32 { if w.s.arms[k].id > 0 && w.s.arms[k].id < 5 { w.s.arms[k].mag = full(w.deck.guns[w.s.arms[k].id],w.s.arms[k]) } }
+        for k in 0..2u32 { if wall_arm(w.s.arms[k].id) { w.s.arms[k].mag = full(w.deck.guns[w.s.arms[k].id],w.s.arms[k]) } }
         return
     }
     if what == 3 {
@@ -190,7 +190,8 @@ priv fn offer(mut w: Watch, kind: u32, id: u32, cost: u32, why: u32) {
 }
 @inline priv fn carries(w: Watch, id: u32) -> u32 { if w.s.arms[0].id == id { 0 } else { if w.s.arms[1].id == id { 1 } else { NONE } } }
 /// A weapon is only in the game once its row in data/guns.js has been written.
-@inline pub fn made(w: Watch, id: u32) -> bool { id < 16 && w.deck.guns[id].rate > 0.0 }
+@inline priv fn wall_arm(id: u32) -> bool { (id > 0 && id <= 4) || id >= 13 }
+@inline pub fn made(w: Watch, id: u32) -> bool { id < 24 && id != 12 && w.deck.guns[id].rate > 0.0 }
 /// What a spot has to say to somebody standing at it. False when it has nothing.
 priv fn spot_says(mut w: Watch, i: u32) -> bool {
     let p = w.deck.spots[i]
@@ -428,7 +429,7 @@ priv fn buy(mut w: Watch, kind: u32, id: u32, cost: u32) {
         w.s.world.tank = w.s.world.tank-1.0
         w.s.arms[me.slot].refit = 1
         arms_load(mut w,me.slot)
-        if id < 5 { w.s.arms[me.slot].mag = full(w.deck.guns[id],w.s.arms[me.slot]) }
+        if wall_arm(id) { w.s.arms[me.slot].mag = full(w.deck.guns[id],w.s.arms[me.slot]) }
         emit(mut w,said(92,NOBODY,id,cost.to_f32(),me.x,me.y,me.z))
         return
     }

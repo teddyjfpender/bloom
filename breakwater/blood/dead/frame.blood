@@ -60,6 +60,15 @@ pub fn frame_build(kind: u32) -> f32 {
 pub fn frame_gait(build: f32, v: f32) -> (f32, f32, f32, f32) {
     let run = std.f32.clamp((v-1.5)/2.0,0.0,1.0)
     match build.to_u32() {
+        0 => {
+            // Past a jog, the extra distance comes from time in the air.
+            // Keeping the same stance time would pull the hips to the floor
+            // as soon as the feet travel further than the legs can reach.
+            let stride = 0.66+0.42*v
+            let hold = std.f32.min(0.63-0.27*run,0.89/stride)
+            let sprint = std.f32.clamp((v-3.5)/3.0,0.0,1.0)
+            (stride,hold,0.085+0.20*run+0.095*sprint,run)
+        }
         1 => (0.9,0.7,0.05,0.0)
         3 => (0.74+0.36*v,0.64-0.20*run,0.07+0.12*run,run)
         4 => (0.76+0.43*v,0.68-0.22*run,0.11+0.12*run,run)
@@ -80,7 +89,9 @@ pub fn frame_post(build: f32, kind: u32, seed: f32, v: f32) -> Post {
     match build.to_u32() {
         0 => {
             let d = frame_dice(seed,4.0)
-            p.b += 0.14*d
+            let sprint = std.f32.clamp((v-3.5)/3.0,0.0,1.0)
+            p.b += 0.14*d+0.08*sprint
+            p.n -= 0.10*sprint
             match frame_manner(seed) {
                 0 => {
                     p.y -= 0.02

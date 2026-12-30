@@ -20,7 +20,7 @@ one() { # name, exports, files
 [ $# -gt 0 ] || set -- watch dead hands spray sea forge sound
 for name in "$@"; do
   case $name in
-    watch) one watch '"tick", "boot", "ask", "watch_words", "head_at"' abi.blood dead/frame.blood $(cd breakwater/blood && ls watch/*.blood) ;;
+    watch) one watch '"tick", "boot", "ask", "watch_words", "head_at", "stand"' abi.blood dead/frame.blood $(cd breakwater/blood && ls watch/*.blood) ;;
     dead) one dead '"dead", "dead_words"' abi.blood dead/frame.blood $(cd breakwater/blood && ls dead/*.blood | grep -v frame) ;;
     hands) one hands '"hands"' abi.blood $(cd breakwater/blood && ls hands/*.blood) ;;
     spray) one spray '"spray"' abi.blood $(cd breakwater/blood && ls spray/*.blood) ;;

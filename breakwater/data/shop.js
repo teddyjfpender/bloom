@@ -4,6 +4,7 @@
 // 1 how hard, 2 the day's own, 3 the second book), doors[11] oaths, inks[0] what
 // is in the pocket, spots[0].price the bulkhead.
 import { inks } from './ink.js'
+import { guns } from './guns.js'
 export const prices = { bench: 1500, tank: 4000, line: 750, tins: 200, haul: 800, bulkhead: 150, trap: [1000, 1000, 1250, 750, 1250, 750] }
 // Weapons and machines by id, for the signs, the log and the prompts. guns.js has the numbers.
 export const machines = {
@@ -14,8 +15,9 @@ export const machines = {
   9: { name: 'The Foghorn', part: 'brass throat', line: 'A shove, or a note that breaks bone', room: 'The Mole' },
   10: { name: 'The Fathom', part: 'sounding lead', line: 'A ball of deep water that drags them in', room: 'Ice Cellar' }
 }
-export const names = { 1: "Keeper's Revolver", 2: 'Boat Rifle', 3: 'Slam Gun', 4: 'Stitcher', 11: 'Wreck gun', ...Object.fromEntries(Object.entries(machines).map(([id, m]) => [id, m.name])) }
-export const refits = { 1: 'Fair Warning', 2: 'Long Sounding', 3: 'Double Tide', 4: 'Bootlace', 5: 'Keelhaul', 6: 'North', 7: 'High Noon', 8: 'Black Squall', 9: 'Undertone', 10: 'Moonpull' }
+export const names = Object.fromEntries(guns.flatMap((gun, id) => id ? [[id, gun.name]] : []))
+export const refits = { 1: 'Fair Warning', 2: 'Long Sounding', 3: 'Double Tide', 4: 'Bootlace', 5: 'Keelhaul', 6: 'North', 7: 'High Noon', 8: 'Black Squall', 9: 'Undertone', 10: 'Moonpull',
+  13: 'Last Word', 14: 'Return Ticket', 15: 'Broadside', 16: 'Dead Reckoning', 17: 'Hot Iron', 18: 'Mayday', 19: 'Harbour Chain', 20: 'Roll Call' }
 export const traps = ['Burning Glass', 'Stator', 'Cradle', 'Deep Freeze', 'The Hook', 'Sea Valve']
 export const left = { 1: ['Cartridges', 'Everything loaded'], 2: ['Black bottle', 'Every blow kills'], 3: ['Undertow', 'The sea takes them'], 4: ["Paymaster's bag", 'Double pay'] }
 // Four ways to begin, none better than another.

@@ -1,0 +1,72 @@
+/// Lift and roll the whole assembly in front of the eye. These are absolute
+/// camera-space poses, so a long stock can swing past the shoulder while the
+/// smaller mechanisms come in close. No motion is added to the camera.
+namespace breakwater
+
+priv fn examine(id: u32, t: f32) -> Pose {
+    let (a,b) = match id {
+        // Keeper's revolver: catch the light on both sides of the cylinder.
+        1 => (pose(0.071,-0.018,-0.260,0.18,1.27,0.09),pose(-0.051,-0.037,-0.304,0.24,-0.86,0.39))
+        // Boat Rifle, Slam Gun, Stitcher: sight ladder, pump and side magazine.
+        2 => (pose(0.072,-0.052,-0.343,0.22,1.09,0.05),pose(0.114,-0.060,-0.370,0.03,0.78,-0.70))
+        3 => (pose(0.056,-0.008,-0.361,-0.12,1.01,0.24),pose(0.087,-0.035,-0.332,0.07,1.13,0.46))
+        4 => (pose(0.134,-0.032,-0.369,0.17,0.95,-0.27),pose(0.091,-0.047,-0.381,0.11,1.08,0.46))
+        // The Capstan's drum, the Lodestone's face, the Lamplighter's iris.
+        5 => (pose(0.089,-0.060,-0.381,0.11,0.93,0.24),pose(0.032,-0.042,-0.373,-0.06,0.47,-0.50))
+        6 => (pose(0.005,-0.053,-0.329,-0.16,0.10,0.05),pose(0.073,-0.011,-0.343,0.25,0.94,0.21))
+        7 => (pose(0.113,-0.022,-0.353,0.15,1.16,0.20),pose(-0.012,-0.027,-0.344,0.04,0.15,0.05))
+        // Keep the Storm Jar hanging by its handle while the stake turns.
+        8 => (pose(-0.058,-0.023,-0.377,0.07,-0.39,0.01),pose(-0.101,-0.056,-0.342,-0.12,0.42,0.18))
+        // Foghorn gauge and Fathom hinge.
+        9 => (pose(-0.002,-0.074,-0.346,-0.09,-0.13,-0.16),pose(0.095,-0.024,-0.393,0.18,0.86,0.02))
+        10 => (pose(0.119,-0.052,-0.363,0.26,1.07,0.24),pose(0.041,-0.035,-0.349,-0.06,0.79,-0.35))
+        // Two spade grips. He has to lift the Wreck Gun with both arms.
+        11 => (pose(0.083,-0.066,-0.448,0.20,0.49,0.24),pose(-0.030,-0.057,-0.439,0.07,-0.21,-0.31))
+        // Signal .45: the ejection window, then the left side of the slide.
+        13 => (pose(-0.025,-0.023,-0.306,0.38,-0.65,0.48),pose(0.074,-0.008,-0.253,0.07,1.13,-0.24))
+        // Switchback loop lever and the Twins' paired tubes.
+        14 => (pose(0.058,0.002,-0.334,-0.05,1.06,0.65),pose(0.133,-0.064,-0.356,0.20,0.94,0.10))
+        15 => (pose(0.098,-0.057,-0.372,0.26,0.75,-0.73),pose(0.097,-0.012,-0.339,-0.05,1.21,-0.28))
+        // Lookout scope and mounts, Riveter belt and cover.
+        16 => (pose(0.037,-0.075,-0.332,0.06,1.04,-0.06),pose(0.046,-0.076,-0.356,0.09,0.58,-0.48))
+        17 => (pose(0.071,-0.010,-0.397,-0.02,1.06,0.15),pose(0.104,-0.050,-0.404,0.08,0.69,-0.36))
+        // Red Kite latch and flared muzzle, Line Gun frame, Picket magazine.
+        18 => (pose(0.040,-0.076,-0.265,0.63,0.88,-0.42),pose(0.078,-0.037,-0.284,0.29,1.32,0.20))
+        19 => (pose(0.121,-0.035,-0.397,0.10,0.92,-0.47),pose(0.061,-0.018,-0.361,0.32,1.17,0.37))
+        _ => (pose(0.096,-0.046,-0.357,0.20,1.18,0.24),pose(0.132,-0.018,-0.337,-0.02,0.79,0.62))
+    }
+    // Start the roll a little ahead of the pan. The wrist dips on the way
+    // through and settles into each hold without a dead stop.
+    let roll = over(t,0.31,0.66)
+    let pan = over(t,0.36,0.70)
+    let out = lerp(a,b,pan)
+    out.rz = mix(a.rz,b.rz,roll)
+    out.ry += 0.048*std.f32.sin((t-0.15)*std.f32.TAU)
+    out.rx += 0.028*std.f32.sin(t*std.f32.TAU)
+    out.y += 0.009*std.f32.sin(t*2.0*std.f32.TAU)
+    out.z += 0.017*std.f32.sin(pan*std.f32.PI)
+    out
+}
+
+/// Ease the index finger out through the guard, then straighten it along
+/// the frame. Each grip has a different path past the trigger and the lip.
+priv fn safe_index(g: Grip, id: u32, t: f32) -> Grip {
+    let (fan,base,middle,tip,spread,lift,uncurl,release) = match id {
+        1 | 13 | 18 => (-0.630f32,-0.043f32,0.115f32,0.0f32,0.154f32,0.020f32,0.586f32,0.032f32)
+        2 | 14 | 16 => (-0.569f32,-0.130f32,0.110f32,0.076f32,0.378f32,-0.013f32,0.385f32,-0.206f32)
+        3 | 15 | 19 => (-0.366f32,-0.080f32,0.073f32,0.0f32,0.019f32,0.068f32,0.397f32,-0.142f32)
+        4 | 17 | 20 => (-0.509f32,-0.159f32,0.150f32,0.097f32,0.265f32,0.025f32,0.315f32,-0.114f32)
+        5 => (-0.406f32,-0.069f32,0.149f32,0.094f32,0.140f32,-0.088f32,0.572f32,-0.169f32)
+        6 => (-0.524f32,-0.120f32,0.129f32,0.027f32,-0.040f32,0.082f32,0.209f32,-0.109f32)
+        7 => (-0.484f32,-0.122f32,0.103f32,0.126f32,0.069f32,0.096f32,0.287f32,-0.082f32)
+        9 => (-0.341f32,-0.032f32,0.053f32,0.000f32,0.215f32,0.012f32,0.207f32,0.017f32)
+        _ => (-0.617f32,0.126f32,0.122f32,0.001f32,0.234f32,0.048f32,0.199f32,-0.007f32)
+    }
+    let arc = std.f32.sin(t*std.f32.PI)
+    let out = g
+    out.bend[0] = mix(g.bend[0],fan,t)+spread*arc
+    out.bend[1] = mix(g.bend[1],base,t)-lift*arc
+    out.bend[2] = std.f32.max(0.0,mix(g.bend[2],middle,t)-uncurl*arc)
+    out.bend[3] = mix(g.bend[3],tip,t)+release*arc
+    out
+}

@@ -116,6 +116,12 @@ pub fn round_spot_for(mut w: Watch, kind: u32) -> u32 {
             let sees = (-dx*std.f32.sin(me.yaw)-dz*std.f32.cos(me.yaw))/d > 0.6
             if sees && pass == 0 && (p.kind == 2 || p.kind == 4) && clear_line(w,v3(me.x,me.y+1.6,me.z),v3(p.x,floor_at(w,p.x,p.z)+1.0,p.z)) { continue }
             let score = -0.05*std.f32.abs(way-16.0)+0.9*(dx*w.round.side_x+dz*w.round.side_z)/d+0.8*roll(mut w)
+            // Chargers and net throwers need a clear approach. Prefer the
+            // side the player is running towards, beyond the melee.
+            if kind == 3 || kind == 4 {
+                score += 0.15*(dx*me.vx+dz*me.vz)/d-0.12*std.f32.abs(way-12.0)
+                if d < 16.0 && nav_line(w,p.x,p.z,me.x,me.z) { score += 1.5 }
+            }
             // The Diver and the Buoys come out of the sea: her hose has to lie where it can be cut.
             if kind == 7 || kind == 5 {
                 if p.kind == 5 { score += 3.0 }
@@ -287,8 +293,11 @@ priv fn round_clear(mut w: Watch) {
     // eighteen for the revolver, one magazine for a gun off the wall.
     for k in 0..2u32 {
         let a = w.s.arms[k]
-        if a.id == 0 || a.id > 4 { continue }
+        // Machines and the wreck gun have no reserve. All other firearms
+        // take the magazine size from their row, including later finds.
+        if a.id == 0 { continue }
         let g = w.deck.guns[a.id]
+        if g.reserve == 0 { continue }
         let more = a.reserve+(if a.id == 1 { 18 } else { g.mag })
         if a.reserve < g.reserve { w.s.arms[k].reserve = std.num.min<u32>(g.reserve,more) }
     }

@@ -16,5 +16,14 @@ export const guns = [
   { name: 'The Foghorn', machine: 1, unit: 'breaths', rate: 2, mag: 5, refit_mag: 5 },
   { name: 'The Fathom', machine: 1, unit: 'leads', rate: 1.4, mag: 5, refit_mag: 5, refit_damage: 1.6 },
   // Off a drowned floatplane: two hundred rounds, and then nothing.
-  { name: 'Wreck Gun', damage: 60, head: 2, rate: 18, mag: 200, reserve: 0, reload: 9, pellets: 1, cone: .022, kick: .010, pierce: 2, range: 60, fall: 30, refit_damage: 1, refit_mag: 200, auto: 1 }
+  { name: 'Wreck Gun', damage: 60, head: 2, rate: 18, mag: 200, reserve: 0, reload: 9, pellets: 1, cone: .022, kick: .010, pierce: 2, range: 60, fall: 30, refit_damage: 1, refit_mag: 200, auto: 1 },
+  , // 12 is the trap kill counter in saved logbooks.
+  { name: 'Signal .45', damage: 82, head: 2.25, rate: 5.6, mag: 8, reserve: 64, reload: 1.18, pellets: 1, cone: 0, kick: .039, pierce: 1, range: 43, fall: 12, refit_damage: 2.4, refit_mag: 12, price: 350 },
+  { name: 'Switchback', damage: 138, head: 2.6, rate: 3.6, mag: 10, reserve: 70, reload: .28, pellets: 1, cone: 0, kick: .045, pierce: 2, range: 70, fall: 32, refit_damage: 2.45, refit_mag: 12, price: 750, single: 1 },
+  { name: 'Twins', damage: 41, head: 1.4, rate: 5, mag: 2, reserve: 44, reload: 1.4, pellets: 12, cone: .103, kick: .089, pierce: 1, range: 15, fall: 4, refit_damage: 2.2, refit_mag: 2, price: 900 },
+  { name: 'Lookout', damage: 290, head: 4, rate: 1.45, mag: 5, reserve: 35, reload: 1.85, pellets: 1, cone: 0, kick: .067, pierce: 2, range: 110, fall: 78, refit_damage: 2.35, refit_mag: 7, price: 1350 },
+  { name: 'Riveter', damage: 43, head: 1.75, rate: 13, mag: 60, reserve: 180, reload: 2.95, pellets: 1, cone: .016, kick: .012, pierce: 2, range: 65, fall: 21, refit_damage: 2.1, refit_mag: 90, price: 1800, single: 0, auto: 1 },
+  { name: 'Red Kite', damage: 95, head: 1.5, rate: 1, mag: 1, reserve: 15, reload: .9, pellets: 1, cone: 0, kick: .05, pierce: 1, range: 39, fall: 20, refit_damage: 2, refit_mag: 1, price: 650 },
+  { name: 'Line Gun', damage: 158, head: 1.7, rate: 1.75, mag: 4, reserve: 28, reload: .35, pellets: 1, cone: 0, kick: .057, pierce: 2, range: 42, fall: 24, refit_damage: 2.4, refit_mag: 6, price: 1200, single: 1 },
+  { name: 'Picket', damage: 66, head: 2.35, rate: 13, mag: 24, reserve: 144, reload: 1.62, pellets: 1, cone: .007, kick: .012, pierce: 1, range: 60, fall: 24, refit_damage: 2.25, refit_mag: 36, price: 1250 }
 ].map(g => ({ ...none, ...g }))

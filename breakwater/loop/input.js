@@ -1,68 +1,144 @@
-// Keyboard, mouse and pad, one job a button (DESIGN.md section 6). Up looks up on
-// every device unless the player turns that round. yaw 0 looks along -z and
-// grows to the left, as the rules want it.
+// The DOM, mouse and each gamepad are sampled together at the display rate.
+// Preserve a rising edge until main has actually run a 60 Hz simulation tick.
 import { held } from '../abi.js'
 import { readPad } from '../../afterglow/input.js'
-import { buttonNames } from '../../afterglow/preferences.js'
-const walk = { KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
-const keys = { KeyF: 'use', KeyQ: 'belt', Space: 'jump', KeyC: 'slide', ControlLeft: 'slide', KeyR: 'reload', KeyX: 'tide', ShiftLeft: 'sprint', ShiftRight: 'sprint', KeyV: 'gaff', KeyE: 'gaff', KeyG: 'change', KeyL: 'torch', Digit1: 'swap', Digit2: 'swap', mouse0: 'fire', mouse2: 'aim', mouse1: 'gaff' }
-// Standard order: cross circle square triangle L1 R1 L2 R2 create options L3 R3 up down left right touchpad.
-const pads = ['jump', 'slide', 'reload', 'swap', 'belt', 'use', 'aim', 'fire', 'log', 'pause', 'run', 'gaff', 'view', 'log', 'torch', 'change', null, 'log']
-const page = { KeyT: 'view', Tab: 'log' }
-export function labels(onPad, id = '') {
-  if (!onPad) return { move: 'W A S D', look: 'Mouse', fire: 'Left click', aim: 'Right click', use: 'F', jump: 'Space', slide: 'C', reload: 'R', swap: '1 / 2', tide: 'X', sprint: 'Shift', gaff: 'V', view: 'T', log: 'Tab', pause: 'Esc', belt: 'Q' }
-  const n = buttonNames('auto', id); return { move: 'Left stick', look: 'Right stick', fire: n[7], aim: n[6], use: n[5], jump: n[0], slide: n[1], reload: n[2], swap: n[3], tide: n[3], sprint: n[10], gaff: n[11], view: 'D-pad up', log: 'D-pad down', pause: n[9], belt: n[4] }
+import { physicalKey } from '../../afterglow/preferences.js'
+import { initial, labels } from './bindings.js'
+export { labels }
+
+const aliases = { ArrowUp:'forward', ArrowDown:'back', ArrowLeft:'left', ArrowRight:'right', ControlLeft:'slide', KeyE:'gaff', mouse1:'gaff' }
+const pads = ['jump', 'slide', 'reload', 'swap', 'belt', 'use', 'aim', 'fire', 'inspect', 'pause', 'run', 'gaff', 'view', 'log', 'torch', 'change', null, 'log']
+const busy = raw => raw.buttons.some(v => v > .3) || raw.axes.some(v => Math.abs(v) > .4)
+function stick(x, y, dead) {
+  const d = Math.hypot(x,y)
+  if (d <= dead) return [0,0,0]
+  const k = Math.min(1,(d-dead)/(.96-dead))
+  return [x/d,y/d,k]
 }
-// live(): the game is running. settings(): the player's saved ones. onPage(name): view, log or pause was pressed.
-export function takeControls(canvas, { live, settings, onPage, onLost }) {
-  const down = new Set(), look = { yaw: 0, pitch: 0 }; let latched = 0, wheel = false, was = 0, onPad = false, id = '', mine = null, running = false, quiet = true, device = null, lock = false, gripped = 0
-  const say = (pad, name = '') => { onPad = pad; id = name }, clear = () => { down.clear(); latched = 0; running = false; quiet = true }
-  const turn = (x, y) => { const s = settings(); look.yaw -= x; look.pitch = Math.max(-1.45, Math.min(1.45, look.pitch - (s.invert ? -y : y))) }
-  addEventListener('keydown', e => { if (e.metaKey) return; if (page[e.code] && (live() || e.code === 'Tab' && document.body.dataset.view === 'log')) { e.preventDefault(); if (!e.repeat) onPage(page[e.code]); return } if (!live()) return
-    if (keys[e.code] || walk[e.code]) e.preventDefault(); if (e.repeat) return; say(false); down.add(e.code); if (keys[e.code]) latched |= held[keys[e.code]] })
-  addEventListener('keyup', e => down.delete(e.code)); addEventListener('blur', clear)
-  addEventListener('mousemove', e => { if (!lock || !live()) return; const s = settings(), k = .0022 * s.mouse / 100 * (down.has('mouse2') ? s.ads / 100 + .2 : 1); say(false); turn(e.movementX * k, e.movementY * k) })
-  addEventListener('mousedown', e => { if (!live()) return; if (!lock) { grab(); return } const name = keys['mouse' + e.button]; down.add('mouse' + e.button); if (name) latched |= held[name] }); addEventListener('mouseup', e => down.delete('mouse' + e.button))
-  addEventListener('wheel', e => { if (live() && Math.abs(e.deltaY) > 3) wheel = true }, { passive: true }); canvas.addEventListener('contextmenu', e => e.preventDefault())
-  const grab = () => { if (!onPad) try { canvas.requestPointerLock()?.catch?.(() => {}) } catch { } }
-  document.addEventListener('pointerlockchange', () => { const had = lock; lock = document.pointerLockElement === canvas; if (had && !lock && live()) onLost() })
-  function pad() {
-    const all = [...navigator.getGamepads?.() ?? []].filter(p => p?.connected !== false && p).map(p => ({ p, raw: readPad(p) })).filter(o => o.raw), busy = o => o.raw.buttons.some(v => v > .3) || o.raw.axes.some(v => Math.abs(v) > .4)
-    // The pad last touched is the one listened to.
-    let at = all.find(o => o.p.index === mine); const other = all.find(o => o !== at && busy(o)); if (other && !(at && busy(at))) at = other; at ??= all[0]
-    if (!at) { if (mine !== null && onPad) { say(false); mine = null; clear(); if (live()) onLost() } return null }
-    if (mine !== at.p.index) { mine = at.p.index; was = 0 } device = at.p; if (busy(at)) say(true, at.p.id); return at
+
+export function takeControls(canvas, { live, settings, layout, onPage, onLost }) {
+  const down = new Map(), look = { yaw: 0, pitch: 0 }
+  let latched = 0, slot = null, was = 0, suppress = 0, onPad = false, id = '', mine = null
+  let running = false, device = null, lock = false, gripped = 0, words = null
+  const keys = () => layout?.keys ?? initial, padMap = () => layout?.pad ?? settings().pad
+  const say = (pad, name = '') => { if (onPad !== pad || id !== name) words = null; onPad = pad; id = name }
+  const clear = () => { down.clear(); slot = null; latched = 0; running = false; suppress = was; gripped = 0; words = null }
+  const turn = (x, y) => { look.yaw -= x; look.pitch = Math.max(-1.45, Math.min(1.45, look.pitch + (settings().invert ? y : -y))) }
+  const action = code => {
+    const map = keys(), key = physicalKey(code)
+    for (const name in map) if (map[name] === key) return name
+    return aliases[key]
   }
-  const stick = (x, y, dead) => { const d = Math.hypot(x, y); if (d <= dead) return [0, 0, 0]; const k = Math.min(1, (d - dead) / (.96 - dead)); return [x / d, y / d, k] }
+  const press = (code, name) => {
+    say(false)
+    if (name === 'view' || name === 'log' || name === 'pause') return onPage(name)
+    if (name === 'first' || name === 'second') { slot = +(name === 'second'); return }
+    if (name) { down.set(code, name); latched |= held[name] ?? 0 }
+  }
+  addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.metaKey || e.altKey) return
+    const name = e.code === 'Escape' ? 'pause' : action(e.code)
+    if (!name || !live() && !(name === 'log' && document.body.dataset.view === 'log')) return
+    e.preventDefault()
+    if (!e.repeat) press(e.code, name)
+  })
+  addEventListener('keyup', e => down.delete(e.code))
+  addEventListener('blur', () => { clear(); if (live()) onLost() })
+  // If the browser declines pointer lock the player can still drag to turn.
+  const grab = () => { if (!onPad && !lock) try { canvas.requestPointerLock()?.catch?.(() => {}) } catch { } }
+  document.addEventListener('pointerlockchange', () => {
+    const had = lock; lock = document.pointerLockElement === canvas
+    if (had && !lock && live()) onLost()
+  })
+  addEventListener('mousemove', e => {
+    if (!live() || !lock && !e.buttons || !e.movementX && !e.movementY) return
+    const s = settings(), aim = [...down.values()].includes('aim')
+    const gain = .0022 * s.mouse / 100 * (aim ? s.ads / 100 : 1)
+    say(false); turn(e.movementX * gain, e.movementY * gain)
+  })
+  addEventListener('mousedown', e => {
+    if (!live()) return
+    const code = 'mouse' + e.button
+    press(code,action(code)); if (live()) grab()
+  })
+  addEventListener('mouseup', e => down.delete('mouse' + e.button))
+  addEventListener('wheel', e => { if (live() && Math.abs(e.deltaY) > 3) { say(false); latched |= held.swap } }, { passive: true })
+  canvas.addEventListener('contextmenu', e => e.preventDefault())
+
+  function pad() {
+    let pick, raw, active = false
+    for (const p of navigator.getGamepads?.() ?? []) {
+      if (!p || p.connected === false) continue
+      const input = readPad(p)
+      if (!input) continue
+      const touched = busy(input)
+      if (!pick || touched && !active || touched === active && p.index === mine) { pick = p; raw = input; active = touched }
+    }
+    if (!pick) {
+      const lost = mine !== null && onPad
+      device = mine = null; was = suppress = 0
+      if (lost) { say(false); clear(); if (live()) onLost() }
+      return null
+    }
+    if (mine !== pick.index) { mine = pick.index; was = suppress = 0; running = false; gripped = 0 }
+    device = pick; if (active) say(true,pick.id)
+    return raw
+  }
   return {
-    look, clear, grab, labels: () => labels(onPad, id), get onPad() { return onPad },
+    look, clear, grab, get onPad() { return onPad }, get device() { return device?.id ?? '' },
+    labels() { return words ??= labels(onPad,id,keys(),padMap(),settings().prompts) },
     rumble(ms, strong, weak) { if (onPad && settings().rumble) try { device?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch?.(() => {}) } catch { } },
-    // Once a frame. target: what the crosshair is on, for the pad's aim help:
-    // { on, slip } where slip is how fast it crosses the view, radians a second.
-    sample(dt, target = { on: false, slip: 0 }, help = 1) {
-      const s = settings(), o = pad(), playing = live(); let bits = 0, x = 0, y = 0, edge = 0
-      if (o) {
-        const b = o.raw.buttons, logic = s.pad.map(i => b[i] ?? 0); let now = 0; b.forEach((v, i) => { const k = i < 16 ? logic[i] : v; if (k > (was & 1 << i ? .15 : .3)) now |= 1 << i })
-        const [mx, my, m] = stick(o.raw.axes[0], o.raw.axes[1], s.deadzone / 100 + .04), [lx, ly, l] = stick(o.raw.axes[2], o.raw.axes[3], s.deadzone / 100)
-        if (!live() && m > .5) now |= 1 << (Math.abs(mx) > Math.abs(my) ? mx > 0 ? 15 : 14 : my > 0 ? 13 : 12)
-        edge = now & ~was; was = now
-        if (live()) {
-          // Buttons still down from the menu wait to be let go; the sticks do not.
-          if (quiet && now) now = 0; else quiet = false
-          pads.forEach((name, i) => { if (!(now & 1 << i) || !name) return; if (name === 'swap' && target.slack) return; if (held[name]) bits |= held[name]; else if (edge & 1 << i) { if (name === 'run') running = !running; else if (name !== 'pause' && name !== 'log' && name !== 'view') return; else onPage(name) } })
-          // △ does one thing in a fight. In slack water a tap still changes weapon, and holding it calls the tide.
-          if (target.slack) { if (now & 8) { gripped += dt; if (gripped > .18) bits |= held.tide } else { if (gripped > 0 && gripped < .3) latched |= held.swap; gripped = 0 } } else gripped = 0
-          if (m < .5 || my > -.2) running = false; if (running) bits |= held.sprint; x += mx * m; y -= my * m
-          // Slow near the middle to aim, quick at the rim to turn round.
-          const gain = l * (.25 + .75 * l * l) * s.stickSpeed / 100 * (bits & held.aim ? s.ads / 100 : 1) * (target.on ? 1 - .35 * help : 1); turn(lx * gain * 4.1 * dt, ly * gain * 2.5 * dt)
-          // The view goes a little with whoever is in the crosshair, only while a stick is in use.
-          if (target.on && (l || m)) look.yaw += Math.max(-.21, Math.min(.21, target.slip * .55)) * help * dt
+    sample(dt, target = {}, help = 1) {
+      const s = settings(), raw = pad(), playing = live()
+      let bits = 0, x = 0, y = 0, edge = 0
+      if (raw) {
+        let now = 0
+        raw.buttons.forEach((v,i) => { if (v > (was & 1 << i ? .15 : .3)) now |= 1 << i })
+        const [mx,my,m] = stick(raw.axes[0],raw.axes[1],s.deadzone / 100 + .04)
+        const [lx,ly,l] = stick(raw.axes[2],raw.axes[3],s.deadzone / 100)
+        if (!playing && m > .5) now |= 1 << (Math.abs(mx) > Math.abs(my) ? mx > 0 ? 15 : 14 : my > 0 ? 13 : 12)
+        suppress &= now
+        edge = now & ~was; was = now; now &= ~suppress
+        if (playing) {
+          // Menus use the standard physical buttons. In play only the
+          // buttons still held from the menu are suppressed, one by one.
+          const map = padMap()
+          for (let i = 0; i < pads.length; i++) {
+            const mask = 1 << (map[i] ?? i), name = pads[i]
+            if (!(now & mask) || !name || name === 'swap' && target.slack) continue
+            if (held[name]) { bits |= held[name]; if (edge & mask) latched |= held[name] }
+            else if (edge & mask) {
+              if (name === 'run') running = !running
+              else { onPage(name); if (!live()) break }
+            }
+          }
+          // A slack-water grip is either a tap or a hold, never both.
+          const triangle = 1 << map[3]
+          if (target.slack && now & triangle) {
+            if (gripped || edge & triangle) gripped += dt
+            if (gripped >= .18) bits |= held.tide
+          } else { if (target.slack && gripped > 0 && gripped < .18) latched |= held.swap; gripped = 0 }
+          if (m < .4 || my > .15) running = false
+          if (running) bits |= held.sprint
+          x = mx*m; y = -my*m
+          // Keep low-speed tracking precise. The last quarter of travel
+          // lets go of aim assist for a quick reversal in a crowd.
+          const rim = Math.min(1, Math.max(0,(l-.72)/.26)), assist = target.on ? help * (1-rim) : 0
+          const gain = l * (.22 + .78*l*l) * (s.stickSpeed/100) * (bits & held.aim ? s.ads/100 : 1) * (1-.34*assist)
+          turn(lx*gain*(4.6+2*rim)*dt,ly*gain*(2.9+.75*rim)*dt)
+          if (assist && (l || m)) look.yaw += Math.max(-.21, Math.min(.21,(target.slip || 0)*.55)) * assist * dt
         }
       }
-      // A press that opened a menu is not also a press in it.
       if (!live()) return { edge: playing ? 0 : edge, bits: 0, x: 0, y: 0 }
-      for (const c of down) { if (walk[c]) { x += walk[c][0]; y += walk[c][1] } if (keys[c]) bits |= held[keys[c]] } if (wheel) latched |= held.swap; wheel = false
-      const k = Math.max(1, Math.hypot(x, y)), tap = latched; latched = 0; return { edge, bits, taps: tap, x: x / k, y: y / k }
+      for (const action of down.values()) {
+        if (action === 'forward') y++; else if (action === 'back') y--
+        else if (action === 'left') x--; else if (action === 'right') x++
+        else bits |= held[action]
+      }
+      if (slot !== null && slot !== (target.slot ?? 0)) latched |= held.swap
+      const k = Math.max(1,Math.hypot(x,y)), taps = latched
+      slot = null; latched = 0
+      return { edge, bits, taps, x:x/k, y:y/k }
     }
   }
 }

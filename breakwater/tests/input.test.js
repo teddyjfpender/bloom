@@ -17,3 +17,45 @@ test('stick up looks up, stick right looks right, unless the player turns it rou
 })
 test('the log, the pause and the camera are one press each', () => { for (const [b, name] of [[13, 'log'], [9, 'pause'], [12, 'view'], [17, 'log']]) { press(b, 1); run(3); press(b, 0); run(2); assert.equal(pages.pop(), name); assert.equal(pages.length, 0) } })
 test('in a menu the stick is a D-pad, and the press that opened it is not a press in it', () => { live = true; press(9, 1); run(1); live = false; assert.equal(c.sample(1 / 60).edge & 1 << 9, 0); press(9, 0); c.sample(1 / 60); pad.axes[1] = 1; assert.ok(c.sample(1 / 60).edge & 1 << 13); pad.axes[1] = 0; c.sample(1 / 60); live = true })
+
+test('a resumed game suppresses the menu button alone and preserves a one-frame trigger tap', () => {
+  live=false; press(0,1); run(1); c.clear(); live=true
+  press(7,1)
+  const trigger=c.sample(1/144)
+  assert.ok(trigger.bits & held.fire)
+  assert.ok(trigger.taps & held.fire)
+  assert.ok(!(trigger.bits & held.jump))
+  press(7,0); press(0,0); run(1)
+  press(0,1); assert.ok(run(1).taps & held.jump); press(0,0); run(1)
+})
+
+test('the turn at the rim breaks free from assist in a quarter second', () => {
+  pad.axes[2]=1; c.look.yaw=0
+  for(let i=0;i<15;i++) c.sample(1/60,{on:true,slip:12},2)
+  assert.ok(c.look.yaw <= -Math.PI/2 && c.look.yaw >= -1.7)
+  pad.axes[2]=.1
+  const still=c.look.yaw; run(20)
+  assert.equal(c.look.yaw,still); pad.axes[2]=0
+})
+
+test('number keys select the requested slot and the first unlocked mouse press fires', () => {
+  const key=code=>{ on.keydown({code,preventDefault(){}}); on.keyup({code}) }
+  key('Digit1'); assert.equal(c.sample(.01,{slot:0}).taps,0)
+  key('Digit2'); assert.equal(c.sample(.01,{slot:0}).taps,held.swap)
+  key('Digit2'); assert.equal(c.sample(.01,{slot:1}).taps,0)
+  on.mousedown({button:0}); on.mouseup({button:0})
+  assert.equal(c.sample(.01).taps,held.fire)
+  on.keydown({code:'ShiftRight',preventDefault(){}})
+  assert.ok(c.sample(.01).bits & held.sprint)
+  on.keyup({code:'ShiftRight'})
+})
+
+test('button hints follow physical remapping and a short tide hold never swaps too', () => {
+  s.pad[4]=5; s.pad[5]=4; c.clear()
+  press(4,1); assert.ok(run(1).all & held.use)
+  assert.equal(c.labels().use,'L1'); press(4,0); run(1)
+  press(3,1); assert.ok(run(13,true).all & held.tide)
+  press(3,0); assert.equal(run(1,true).taps & held.swap,0)
+  press(8,1); assert.ok(run(1).all & held.inspect); press(8,0); run(1)
+  s.pad[4]=4; s.pad[5]=5; c.clear()
+})

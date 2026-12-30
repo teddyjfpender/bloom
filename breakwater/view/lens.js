@@ -7,6 +7,8 @@
 // anything nearer than that here is treated as held: no contact shade, and it
 // moves with the camera and not with the world.
 import * as T from 'three'
+import { preserveMotion, shutterFraction } from '../../afterglow/shutter.js'
+import { developMotion, velocity } from './motion.js'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { FIRES, hall, reach } from '../place/glow.js'
 
@@ -42,49 +44,62 @@ const mist = view + dither + reach + `uniform vec3 eye; uniform mat3 turn; unifo
 // The scene with its shade laid in, what stands on wet ground shown in it, and
 // the air between: thicker low down and far off, brighter towards the sky's light.
 const settle = view + dither + `uniform sampler2D colour,hints,airlight; uniform vec3 fog,glare,dir,eye; uniform mat3 turn; uniform mat4 project; uniform float haze,shelter;
-  void main(){ vec4 c=texture2D(colour,at); vec3 o=seen(at),air_=vec3(0.); vec2 px=1./size; vec3 sum=vec3(0.); float total=0.;
+  void main(){ vec4 c=texelFetch(colour,ivec2(gl_FragCoord.xy),0); vec3 o=seen(at),air_=vec3(0.); vec2 px=1./size; vec3 sum=vec3(0.); float total=0.;
     for(int y=-1;y<2;y++) for(int x=-1;x<2;x++){ vec2 p=at+vec2(x,y)*px*2.2; float z=seen(p).z,w=1./(1.+abs(z-o.z)*12./max(1.,-o.z*.2)); sum+=texture2D(hints,p).rgb*w; air_+=texture2D(airlight,at+vec2(x,y)*px*4.).rgb*w; total+=w; } sum/=total; air_/=total;
-    vec3 col=min(c.rgb,vec3(24.)); float bright=dot(col,vec3(.3,.6,.1)),held=step(.1,texture2D(depth,at).r); vec3 up=vec3(0.,1.,0.)*turn; float wet=clamp(1.-c.a,0.,1.)*held;
+    vec3 col=min(c.rgb,vec3(24.)); float bright=dot(col,vec3(.3,.6,.1)),held=step(.1,texture2D(depth,at).r); vec3 up=vec3(0.,1.,0.)*turn; float wet=c.a<0.?0.:clamp(1.-c.a,0.,1.)*held;
     if(wet>.10&&-o.z<70.){ vec3 to=normalize(o),w=turn*o+eye; up=normalize(up+(vec3(sin(w.x*9.+sin(w.z*5.)),0.,sin(w.z*8.+sin(w.x*6.)))*turn)*.014); vec3 r=reflect(to,up); float face=max(dot(-to,up),0.),fres=.03+.97*pow(1.-face,4.5),t=.04,grain=grit(gl_FragCoord.xy); vec3 got=vec3(0.); float hit=0.;
       for(int i=0;i<20;i++){ float s=.05+t*.24; t+=s*(i==0?grain+.3:1.); vec3 q=o+r*t; if(q.z>-.05) break; vec4 k=project*vec4(q,1.); vec2 e=k.xy/k.w*.5+.5; if(e.x<0.||e.x>1.||e.y<0.||e.y>1.) break; float raw=texture2D(depth,e).r,d=seen(e).z-q.z; if(raw>.1&&d>0.&&d<s*1.5+.12){ vec2 rim=smoothstep(vec2(0.),vec2(.10),e)*smoothstep(vec2(1.),vec2(.90),e); got=min(texture2D(colour,e).rgb,vec3(6.)); hit=rim.x*rim.y; break; } }
       col=mix(col,got,hit*fres*smoothstep(.10,.62,wet)*.94); }
     col*=mix(sum.r*mix(.45,1.,sum.b),1.,smoothstep(.8,2.5,bright));
     vec3 ray=turn*o; float far=length(ray); if(far<390.){ vec3 v=ray/far; float k=.10,rise=v.y*far*k,lay=abs(rise)<.01?1.:(1.-exp(-rise))/rise,open_=max(0.,far-9.*shelter),thick=haze*open_*(exp(-max(eye.y+1.,0.)*k)*lay*.7+.3)*mix(1.,.5,shelter),s=max(dot(v,dir),0.); col=mix(fog*(1.+.5*s)+glare*pow(s,8.),col,exp(-thick)); }
-    col+=air_*held; gl_FragColor=vec4(col*6./max(6.,max(col.r,max(col.g,col.b))),1.); }`
+    col+=air_*held; gl_FragColor=vec4(col*6./max(6.,max(col.r,max(col.g,col.b))),c.a); }`
 // Each frame looks through a slightly different corner of every pixel. This lays
 // it over the frames before, moved to where the camera and the bodies are now,
 // and keeps only what the new frame could still agree with, so nothing trails.
-const resolve = view + `uniform sampler2D now,past,drift; uniform vec2 shake,wide; uniform mat4 toWorld,wasSeen; uniform vec4 field; uniform float keep;
+const resolve = view + velocity + `uniform sampler2D now,past; uniform vec2 shake,wide; uniform mat4 toWorld,wasSeen,steady; uniform float keep,draw;
   vec3 squash(vec3 c){ c=c/(1.+max(c.r,max(c.g,c.b))); return vec3(dot(c,vec3(.25,.5,.25)),c.r-c.b,dot(c,vec3(-.25,.5,-.25))); }
   vec3 open(vec3 y){ float t=y.x-y.z; vec3 c=max(vec3(t+y.y*.5,y.x+y.z,t-y.y*.5),0.); return c/max(1.-max(c.r,max(c.g,c.b)),.004); }
-  void main(){ vec2 px=1./size,q=at*size,mid=floor(q)+.5; vec3 sum=vec3(0.),m1=vec3(0.),m2=vec3(0.); float total=0.,near=1.,best=0.; vec2 closest=mid*px; vec3 lo=vec3(9.),hi=vec3(-9.);
-    for(int y=-1;y<2;y++) for(int x=-1;x<2;x++){ vec2 s=mid+vec2(x,y),p=s*px; vec3 c=squash(texture2D(now,p).rgb); vec2 d=s-shake-q; float w=exp(-2.4*dot(d,d)); sum+=c*w; total+=w; best=max(best,w); m1+=c; m2+=c*c; lo=min(lo,c); hi=max(hi,c); float z=texture2D(depth,p).r; if(z<near){ near=z; closest=p; } }
-    vec3 fresh=clamp(sum/total,lo,hi); if(keep<=0.){ gl_FragColor=vec4(open(fresh),1.); return; }
-    if(near<.1){ vec3 old=squash(texture2D(past,at).rgb); m1/=9.; vec3 dev=sqrt(max(m2/9.-m1*m1,0.))*1.4+.002; old=clamp(old,m1-dev,m1+dev); gl_FragColor=vec4(open(mix(old,fresh,.16)),1.); return; }
-    vec4 v=unproject*vec4(vec3(closest,near)*2.-1.,1.),w=toWorld*vec4(v.xyz/v.w,1.); vec2 moved=vec2(0.),f=(w.xz-field.xy)/field.z+.5; if(w.y>.05&&w.y<4.&&all(lessThan(abs(f-.5),vec2(.5)))) moved=texture2D(drift,f).rg; vec4 b=wasSeen*vec4(w.x-moved.x,w.y,w.z-moved.y,1.),a=project_*vec4(v.xyz/v.w,1.); vec2 then=at+(b.xy/b.w-a.xy/a.w)*.5;
-    if(any(lessThan(then,vec2(0.)))||any(greaterThan(then,vec2(1.)))||b.w<=0.){ gl_FragColor=vec4(open(fresh),1.); return; }
+  void main(){ vec2 px=1./size,q=at*size,mid=floor(q)+.5; vec3 sum=vec3(0.),m1=vec3(0.),m2=vec3(0.); float total=0.,near=1.,best=0.,tag=1.; vec2 closest=mid*px; vec3 lo=vec3(9.),hi=vec3(-9.);
+    for(int y=-1;y<2;y++) for(int x=-1;x<2;x++){ vec2 s=mid+vec2(x,y),p=s*px; vec4 current=texelFetch(now,ivec2(clamp(s,vec2(.5),size-.5)),0); vec3 c=squash(current.rgb); vec2 d=s-shake-q; float w=exp(-2.4*dot(d,d)); sum+=c*w; total+=w; best=max(best,w); m1+=c; m2+=c*c; lo=min(lo,c); hi=max(hi,c); float z=texture2D(depth,p).r; if(z<near){ near=z; closest=p; tag=current.a; } }
+    vec3 fresh=clamp(sum/total,lo,hi); if(keep<=0.){ gl_FragColor=vec4(open(fresh),0.); return; }
+    if(near<.1||tag>1.5){ vec3 old=squash(texture2D(past,at).rgb); m1/=9.; vec3 dev=sqrt(max(m2/9.-m1*m1,0.))*1.4+.002; old=clamp(old,m1-dev,m1+dev); gl_FragColor=vec4(open(mix(old,fresh,mix(.18,.68,draw))),0.); return; }
+    // Camera motion comes from the actual view projection. The bone
+    // texture already includes the camera, so use either source once.
+    vec4 v=unproject*vec4(vec3(closest,near)*2.-1.,1.);
+    vec4 b=wasSeen*toWorld*vec4(v.xyz/v.w,1.),a=steady*v;
+    vec2 delta=tag<0.?unpackFlow(tag):(b.xy/max(.001,b.w)-a.xy/a.w)*.5;
+    vec2 then=at+delta;
+    float flow=tag<0.?tag:packFlow(delta);
+    if(any(lessThan(then,vec2(0.)))||any(greaterThan(then,vec2(1.)))||b.w<=0.){ gl_FragColor=vec4(open(fresh),flow); return; }
     // A sharp cubic read, in five taps.
     vec2 t=then*wide-.5,g=fract(t),h=floor(t)+.5; vec2 w0=g*(-.5+g*(1.-.5*g)),w1=1.+g*g*(-2.5+1.5*g),w2=g*(.5+g*(2.-1.5*g)),w3=g*g*(-.5+.5*g),w12=w1+w2,p0=(h-1.)/wide,p3=(h+2.)/wide,p12=(h+w2/w12)/wide;
     float k0=w12.x*w0.y,k1=w0.x*w12.y,k2=w12.x*w12.y,k3=w3.x*w12.y,k4=w12.x*w3.y; vec3 old=squash(max((texture2D(past,vec2(p12.x,p0.y)).rgb*k0+texture2D(past,vec2(p0.x,p12.y)).rgb*k1+texture2D(past,p12).rgb*k2+texture2D(past,vec2(p3.x,p12.y)).rgb*k3+texture2D(past,vec2(p12.x,p3.y)).rgb*k4)/(k0+k1+k2+k3+k4),0.));
     m1/=9.; vec3 dev=sqrt(max(m2/9.-m1*m1,0.)),span=dev*mix(1.6,1.1,min(1.,length((then-at)*wide)*.12))+.002,off=(old-fresh)/span; float far=max(abs(off.x),max(abs(off.y),abs(off.z))); if(far>1.){ old=fresh+(old-fresh)/far;
       // An edge just uncovered has no past to smooth it: spread it a little instead.
       fresh=mix(fresh,m1,.55*smoothstep(1.5,5.,far)); }
-    float blend=mix(.05,.13,best); blend=mix(blend,.6,smoothstep(2.,7.,far)); gl_FragColor=vec4(open(mix(old,fresh,blend)),1.); }`.replace('project_*', 'steady*').replace('uniform float keep;', 'uniform float keep; uniform mat4 steady;')
+    float blend=mix(.05,.13,best); blend=mix(blend,.6,smoothstep(2.,7.,far)); gl_FragColor=vec4(open(mix(old,fresh,blend)),flow); }`
 // Bloom: halve the picture five times, then add the sizes back together.
 const shrink = `varying vec2 at; uniform sampler2D from; uniform vec2 px; uniform float cut; void main(){ vec3 s=vec3(0.); float n=0.; for(int y=0;y<2;y++) for(int x=0;x<2;x++){ vec3 c=texture2D(from,at+(vec2(x,y)-.5)*2.*px).rgb; float l=max(c.r,max(c.g,c.b)); if(cut>0.) c*=smoothstep(cut*.8,cut*2.,l); c=min(c,vec3(9.)); float w=1./(1.+(cut>0.?l:0.)*.5); s+=c*w; n+=w; } gl_FragColor=vec4(s/n,1.); }`
 const spread = `varying vec2 at; uniform sampler2D from; uniform vec2 px; void main(){ vec3 s=texture2D(from,at).rgb*4.; for(int i=0;i<4;i++){ vec2 d=vec2(i<2?-1.:1.,i%2==0?-1.:1.); s+=texture2D(from,at+d*px).rgb*2.+texture2D(from,at+vec2(d.x*(i%2==0?2.:0.),d.y*(i%2==0?0.:2.))*px).rgb; } gl_FragColor=vec4(s/16.*.92,1.); }`
 // Develop the film: sharpen, add the glow, then a curve with a soft shoulder.
-const develop = `varying vec2 at; uniform sampler2D from,glowing; uniform vec2 wide; uniform float glow,exposure,crisp; uniform vec3 air;
+const develop = velocity + `varying vec2 at; uniform sampler2D from,glowing; uniform vec2 wide; uniform float glow,exposure,crisp; uniform vec3 air;
   vec3 curve(vec3 c){ c=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777)*c; c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.4329510)+.238081); return mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*c; }
-  void main(){ vec2 px=1./wide; vec3 c=texture2D(from,at).rgb,n=texture2D(from,at+vec2(0.,px.y)).rgb,s=texture2D(from,at-vec2(0.,px.y)).rgb,e=texture2D(from,at+vec2(px.x,0.)).rgb,w=texture2D(from,at-vec2(px.x,0.)).rgb;
-    vec3 lo=min(c,min(min(n,s),min(e,w))),hi=max(c,max(max(n,s),max(e,w))); float edge=max(hi.g-lo.g,hi.r-lo.r)/(max(hi.g,hi.r)+.04); c=clamp(c+(c-(n+s+e+w)*.25)*crisp*(1.-.75*smoothstep(.35,.85,edge))/(1.+hi),lo*.8,hi*1.15);
+  ${developMotion}
+  void main(){ vec3 c=developPixel(at);
     c+=texture2D(glowing,at).rgb*glow; float l=dot(c,vec3(.3,.6,.1)); c+=air*.014*exp(-l*14.); c=curve(c*exposure/.6); c=clamp(c,0.,1.)*.975; c=mix(1.055*pow(c,vec3(1./2.4))-.055,c*12.92,vec3(lessThan(c,vec3(.0031308)))); gl_FragColor=vec4(c,1.); }`
 const grade = { uniforms: { tDiffuse: { value: null }, clock: { value: 0 }, hurt: { value: 0 }, tinge: { value: new T.Vector3(1, 1, 1) }, pale: { value: 0 } }, vertexShader,
   fragmentShader: `varying vec2 at; uniform sampler2D tDiffuse; uniform float clock,hurt,pale; uniform vec3 tinge;
     void main(){ vec2 c=at-.5; float r=dot(c,c); vec2 o=c*r*(.0022+.02*hurt); vec3 p=vec3(texture2D(tDiffuse,at+o).r,texture2D(tDiffuse,at).g,texture2D(tDiffuse,at-o).b);
       float l=dot(p,vec3(.3,.59,.11)); // The colour of the place, and how much of it the dark has taken. Red is what is left.
       p=mix(vec3(l),p,1.06*(1.-pale*(1.-smoothstep(.12,.5,p.r-max(p.g,p.b)))))*tinge; p=mix(p*vec3(.92,.99,1.07),p*vec3(1.045,1.,.95),smoothstep(.05,.6,l)); p=mix(p,p*p*(3.-2.*p),.26); p*=1.-.7*r; p=mix(p,p*vec3(1.1,.30,.22)+vec3(.10,0.,0.),hurt*smoothstep(.06,.5,r));
-      p+=(fract(sin(dot(gl_FragCoord.xy+fract(clock)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.016*(1.-l*.6); gl_FragColor=vec4(p,1.); }` }
+      p+=(fract(sin(dot(gl_FragCoord.xy+fract(clock)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.016*(1.-l*.6);
+      // At arm's length a wet wound or an impact print can fill the view.
+      // After all effects, keep G+B >= .95 R in display space. Even an
+      // equal split leaves headroom below 80% red after linearisation.
+      p=clamp(p,0.,1.);
+      float excess=max(0.,.95*p.r-p.g-p.b)/3.33;
+      p+=excess*vec3(-1.4,1.,1.);
+      gl_FragColor=vec4(p,1.); }` }
 // Where in the pixel each frame looks: eight spots that cover it evenly.
 const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) r += (f /= b) * (i % b); return r }, spots = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - .5, halton(i + 1, 3) - .5])
 // Put on a material once: what it draws is held in the hand.
@@ -95,30 +110,27 @@ export function inHand(material) {
 export function createLens(renderer, scene, camera) {
   const half = { type: T.HalfFloatType }, make = (o = {}) => new T.WebGLRenderTarget(1, 1, { ...half, depthBuffer: false, ...o }), target = make({ depthBuffer: true }), hints = make(), air = make(), settled = make(), history = [make(), make()], plain = { type: T.UnsignedByteType }, print = [make(plain), make(plain)], glows = Array.from({ length: 6 }, () => make())
   target.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
-  // A plan of the floor that says how far each body moved since the last frame.
-  const plots = 96, span = 40, chart = new Float32Array(plots * plots * 2), driftMap = new T.DataTexture(chart, plots, plots, T.RGFormat, T.FloatType), was = new Map(); let drawn = []; driftMap.needsUpdate = true
   const eye = { depth: { value: target.depthTexture }, unproject: { value: new T.Matrix4() }, project: { value: new T.Matrix4() }, size: { value: new T.Vector2() }, veil: { value: 0 }, burst: { value: new T.Vector3() }, keyDir: { value: new T.Vector3(0, 1, 0) }, tick: { value: 0 }, colour: { value: target.texture }, hints: { value: hints.texture }, fog: { value: new T.Color(.05, .07, .08) }, glare: { value: new T.Color() }, dir: { value: new T.Vector3(0, 0, -1) }, haze: { value: .012 }, shelter: { value: 0 }, airlight: { value: air.texture }, beamAt: { value: new T.Vector4(0, 0, 0, 0) }, beamWay: { value: new T.Vector4(0, 0, 1, .9) }, thick: { value: 1 }, eye: { value: new T.Vector3() }, turn: { value: new T.Matrix3() } }
   const quad = (shader, own = eye) => new FullScreenQuad(new T.ShaderMaterial({ uniforms: own, vertexShader, fragmentShader: shader, depthTest: false, depthWrite: false })), first = quad(gather), hazy = quad(mist, { ...eye, ...hall }), second = quad(settle)
-  const blend = quad(resolve, { ...eye, now: { value: settled.texture }, past: { value: null }, drift: { value: driftMap }, shake: { value: new T.Vector2() }, wide: { value: new T.Vector2() }, toWorld: { value: new T.Matrix4() }, wasSeen: { value: new T.Matrix4() }, steady: { value: new T.Matrix4() }, field: { value: new T.Vector4(0, 0, span, 0) }, keep: { value: 0 } })
-  const down = quad(shrink, { from: { value: null }, px: { value: new T.Vector2() }, cut: { value: 0 } }), up = quad(spread, { from: { value: null }, px: { value: new T.Vector2() } }), film = quad(develop, { from: { value: null }, glowing: { value: glows[0].texture }, wide: blend.material.uniforms.wide, glow: { value: .5 }, exposure: { value: 1 }, crisp: { value: .5 }, air: { value: new T.Color() } }), last = quad(grade.fragmentShader, T.UniformsUtils.clone(grade.uniforms))
+  const blend = quad(resolve, { ...eye, now: { value: settled.texture }, past: { value: null }, draw: { value: 0 }, shake: { value: new T.Vector2() }, wide: { value: new T.Vector2() }, toWorld: { value: new T.Matrix4() }, wasSeen: { value: new T.Matrix4() }, steady: { value: new T.Matrix4() }, keep: { value: 0 } })
+  const down = quad(shrink, { from: { value: null }, px: { value: new T.Vector2() }, cut: { value: 0 } }), up = quad(spread, { from: { value: null }, px: { value: new T.Vector2() } }), film = quad(develop, { shutter: { value: 0 }, from: { value: null }, glowing: { value: glows[0].texture }, wide: blend.material.uniforms.wide, glow: { value: .5 }, exposure: { value: 1 }, crisp: { value: .5 }, air: { value: new T.Color() } }), last = quad(grade.fragmentShader, T.UniformsUtils.clone(grade.uniforms))
   up.material.blending = T.CustomBlending; up.material.blendSrc = up.material.blendDst = T.OneFactor; up.material.transparent = true
   const paint = (pass, to) => { renderer.setRenderTarget(to); pass.render(renderer) }, straight = new T.Matrix4(), seenFrom = new T.Matrix4(), from = new T.Vector3(), facing = new T.Quaternion(); let turnOf = 0, tick = 0, held = 0
-  // Lay every body's last step on the plan. Only the cells touched are cleared.
-  function trace(bodies) {
-    for (const i of drawn) chart[i] = chart[i + 1] = 0; const mark = drawn.length; drawn = []; const [mx, mz] = [camera.position.x, camera.position.z], cell = span / plots; blend.material.uniforms.field.value.set(mx, mz, span, 0)
-    for (const b of bodies) { const o = was.get(b.id), dx = o ? b.x - o.x : 0, dz = o ? b.z - o.z : 0; was.set(b.id, { x: b.x, z: b.z, tick }); if (!o || o.tick !== tick - 1 || Math.abs(dx) + Math.abs(dz) < 1e-5 || Math.hypot(dx, dz) > 1.5) continue
-      const r = b.r + .35, cx = (b.x - mx) / cell + plots / 2, cz = (b.z - mz) / cell + plots / 2, n = Math.ceil(r / cell); for (let z = Math.max(0, Math.floor(cz - n)); z <= Math.min(plots - 1, cz + n); z++) for (let x = Math.max(0, Math.floor(cx - n)); x <= Math.min(plots - 1, cx + n); x++) if (Math.hypot(x + .5 - cx, z + .5 - cz) * cell < r) { const i = (z * plots + x) * 2; chart[i] = dx; chart[i + 1] = dz; drawn.push(i) } }
-    if (mark || drawn.length) driftMap.needsUpdate = true
-  }
+  let lastAim = 0
   let frame = { calls: 0, triangles: 0 }; renderer.info.autoReset = false
   const lens = {
     get frame() { return frame },
+    motion: { previousView: { value: seenFrom }, renderSize: eye.size, jitterPixels: blend.material.uniforms.shake },
+    get shutter() { return film.material.uniforms.shutter.value },
+    reset() { held = 0 },
     // fog, glare (its colour towards `dir`) and haze (how thick, about .01) are the place's to set.
     air: eye,
     // Passes over the finished picture, each { active(), render(from, to, camera) }: the impact frame goes here.
     after: [],
     // Build shaders for the target they will be drawn to, off this thread where the browser can.
-    compile() { renderer.setRenderTarget(target); try { return renderer.compileAsync(scene, camera) } finally { renderer.setRenderTarget(null) } },
+    compile() {
+      scene.traverse(o => { if (Array.isArray(o.material)) o.material.forEach(preserveMotion); else if (o.material) preserveMotion(o.material) })
+      renderer.setRenderTarget(target); try { return renderer.compileAsync(scene, camera) } finally { renderer.setRenderTarget(null) } },
     // The same for the glass's own passes, on a card without normals so that three builds each only once.
     glaze() { const card = new T.PlaneGeometry(2, 2).deleteAttribute('normal'), cards = new T.Scene(); for (const q of [first, hazy, second, blend, down, up, film, last]) cards.add(new T.Mesh(card, q.material)); renderer.setRenderTarget(print[0]); try { return renderer.compileAsync(cards, camera) } finally { renderer.setRenderTarget(null) } },
     // The scene is drawn at one ratio and rebuilt from several frames at another.
@@ -127,16 +139,18 @@ export function createLens(renderer, scene, camera) {
       eye.size.value.set(x, y); blend.material.uniforms.wide.value.set(X, Y); held = 0; lens.sharper = x / X
     },
     sharper: 1,
-    // bodies: { id, x, z, r } of all that walks. hurt 0 to 1. cast: the grade's tint, three numbers. pale: how much colour the dark takes.
-    render({ glow = .5, hurt = 0, bodies = [], keyDir = null, cast = null, pale = 0, clock = 0 } = {}) {
-      tick++; const u = blend.material.uniforms, size = eye.size.value; if (from.distanceToSquared(camera.position) > 4 || facing.angleTo(camera.quaternion) > .6) held = 0; from.copy(camera.position); facing.copy(camera.quaternion)
+    // hurt 0 to 1. cast: the grade's tint, three numbers. pale: how much colour the dark takes.
+    render({ glow = .5, hurt = 0, dt = 0, blur = 0, aim = 0, keyDir = null, cast = null, pale = 0, clock = 0 } = {}) {
+      tick++; const u = blend.material.uniforms, size = eye.size.value; if (dt > .055 || from.distanceToSquared(camera.position) > 4 || facing.angleTo(camera.quaternion) > .6) held = 0; from.copy(camera.position); facing.copy(camera.quaternion)
       const p = camera.projectionMatrix, e = p.elements; straight.multiplyMatrices(p, camera.matrixWorldInverse); u.steady.value.copy(p)
       const [jx, jy] = held ? spots[tick % 16] : [0, 0]; e[8] -= jx * 2 / size.x; e[9] -= jy * 2 / size.y; camera.projectionMatrixInverse.copy(p).invert(); u.shake.value.set(jx, jy)
       renderer.info.reset(); renderer.setRenderTarget(target); renderer.render(scene, camera); frame = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
       eye.unproject.value.copy(camera.projectionMatrixInverse); eye.project.value.copy(p); eye.eye.value.copy(camera.position); eye.turn.value.setFromMatrix4(camera.matrixWorld); eye.tick.value = tick % 64; eye.veil.value = keyDir ? 1 : 0
       if (keyDir) eye.keyDir.value.copy(keyDir).transformDirection(camera.matrixWorldInverse); film.material.uniforms.air.value.copy(eye.fog.value)
       paint(first, hints); paint(hazy, air); paint(second, settled)
-      trace(bodies); u.keep.value = held; u.past.value = history[turnOf].texture; u.wasSeen.value.copy(seenFrom); u.toWorld.value.copy(camera.matrixWorld); turnOf ^= 1; paint(blend, history[turnOf]); held = 1; seenFrom.copy(straight)
+      u.draw.value = Math.min(1, Math.abs(aim-lastAim)*8); lastAim = aim
+      film.material.uniforms.shutter.value = held ? shutterFraction(dt, .42 * blur * (1 - .66 * aim)) : 0
+      u.keep.value = held; u.past.value = history[turnOf].texture; u.wasSeen.value.copy(seenFrom); u.toWorld.value.copy(camera.matrixWorld); turnOf ^= 1; paint(blend, history[turnOf]); held = 1; seenFrom.copy(straight)
       const clear = renderer.autoClear; renderer.autoClear = false; let source = history[turnOf]; glows.forEach((t, i) => { const d = down.material.uniforms; d.from.value = source.texture; d.px.value.set(.5 / source.width, .5 / source.height); d.cut.value = i ? 0 : 1.1; paint(down, t); source = t }); for (let i = glows.length - 1; i > 0; i--) { up.material.uniforms.from.value = glows[i].texture; up.material.uniforms.px.value.set(.5 / glows[i].width, .5 / glows[i].height); paint(up, glows[i - 1]) } renderer.autoClear = clear
       const f = film.material.uniforms; f.from.value = history[turnOf].texture; f.glow.value = glow * .28; f.exposure.value = renderer.toneMappingExposure; f.crisp.value = lens.sharper < .95 ? .85 : .35; paint(film, print[0]); let done = 0
       for (const pass of lens.after) if (pass.active()) { pass.render(print[done], print[done ^= 1], camera) }

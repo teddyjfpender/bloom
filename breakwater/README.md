@@ -1,68 +1,212 @@
-# Breakwater: how to work on it
+# Breakwater
 
-**Read [BRIEF.md](BRIEF.md) first**: what the game must be, and how work is judged.
-
-The game at `/breakwater`, opened by the WWII card in the lobby. [DESIGN.md](DESIGN.md)
-says what it should become and who owns which file; this says what is here now.
-What is here is the core: true rules, a grey-box island, and a stand-in at every
-seam, so that four people can each replace their own part without touching the others'.
+Play the WWII siege at `/breakwater` or use the WWII card in the lobby. Start in
+the Signal Yard. The first Hand can sprint, so keep moving. Look for the
+illuminated racks on the wall by Generator Hall. The Signal .45 costs 350
+salvage. The Boathouse and Boat Rifle are on the west wall.
 
 ```sh
-npm start                              # then open /breakwater
-. .toolchain/env.sh                    # first, or a Blood build tries to download its compiler
-sh breakwater/build.sh [watch dead hands spray sea forge]
-npm run test:breakwater                # rules, memory layout, replay, page list; about 20 s
-node breakwater/tools/run.mjs 4 .6     # four whole runs by the bot, no browser
-node breakwater/tools/drive.cjs play 60  # the page, a simulated pad and the bot; also load, look, shell
-node breakwater/tools/cast.mjs [pack]  # sculpt the lists in */castings.js into casts/*.bin
-node breakwater/tools/abi.mjs          # after changing abi.js: writes abi.blood and DESIGN.md, then rebuild all
+npm ci
+npm start
 ```
 
-`?go` starts at once, `?seed=3` fixes the night, `?debug` shows the frame times and
-`?share=.62` holds the drawing size still. On localhost `bw` in the console has the
-state and `bw.ask(3, 10)` begins round 10, `bw.ask(4, 5000)` gives salvage.
+Open the printed address and append `/breakwater`. The compiled Blood modules
+and compressed models ship with the game. [BRIEF.md](BRIEF.md) defines the
+quality bar. Its status table records an earlier build. [DESIGN.md](DESIGN.md)
+has the weapon list, map, rules and shared memory layout.
 
-## Where things run
+## Controls
 
-`main.js` samples the controls, runs `watch.tick` 0 to 3 times at 1/60 s, blends the
-last two states and calls every module's `step(frame)` once. Only `blood/watch`
-decides anything. **Nothing outside it may change `state`.**
+Pair a controller in the operating system’s Bluetooth settings or plug it in,
+then press a button in the game. Settings → Controller shows the device and
+lets you change buttons. A dropped active controller pauses the game. The
+browser must expose the controller through the Gamepad API. Rumble also needs
+browser and device support. Use localhost or HTTPS.
 
-Each module is made once by `createX(ctx)`, with `ctx = { T, scene, camera, renderer,
-lens, flash, flares, foundry, calm(), state, deck, dead, hands, spray, sea }`. The last
-four are `{ pack, run }`: fill the pack, run, read it. A module that loads something may
-return a `ready` promise; the start button waits for it (world, horde and hands).
-
-`frame` is `{ dt, real, clock, state, shown, me, foes, events, look, camera, view, water,
-calm, height, words, slow(rate, seconds) }`. `dt` is 0 in a menu. `me` and `foes` are blended for
-drawing; `state` is the last tick. `events` are this frame's, as plain objects, tags as in DESIGN.md.
-
-| Seam | Must return | Stand-in now |
+| Action | PlayStation layout | Keyboard and mouse |
 |---|---|---|
-| `place/world.js` | `step`, `hear` | boxes from `data/map.js`, doors, boards, name plates |
-| `place/light.js` | `key` (direction to the main light), `step` | one sun or moon, 5 room lamps, harbour lamp |
-| `place/water.js`, `weather.js` | `step` | swell on a grid; a sky and no rain |
-| `dead/horde.js` | `step({ foes, hits })`, `gore()`, `marks` | one box a bone, one draw |
-| `arms/hands.js`, `weapons.js` | `step`, `muzzle` | boxes on the bones |
-| `arms/sparks.js`, `gore.js`, `impact.js` | `step`, `clear` (gore), `active` and `render` (impact) | flash, tracers, blood; impact draws nothing |
-| `loop/hud.js`, `menu.js`, `log.js`, `sound.js` | as called in `main.js` | plain, working |
-| `loop/voice.js`, `tale.js`, `data/{shop,ink,lines}.js` | `step`, `stop`, `over(how)` | empty |
-| `blood/watch/{cable,things,traps,quest}.blood` | the functions `core.blood` calls | empty |
-| `blood/forge/{place,dead,arms}.blood` | `x_form`, `x_extent` | one small casting each |
+| Move, look | Left stick, right stick | WASD, mouse |
+| Sprint, slide or crouch, jump | L3, ○, × | Hold Shift, C, Space |
+| Aim, fire | L2, R2 | Right click, left click |
+| Reload, inspect, boathook | □, Share or Create, R3 | R, I, V |
+| Switch weapons | △ | Y or wheel, 1 and 2 for specific slots |
+| Buy, open or mend | Hold R1 | Hold F |
+| Belt tool, change tool | L1, D-pad right | Q, G |
+| Call the tide during slack water | Hold △ | Hold X |
+| Change camera, torch | D-pad up, D-pad left | T, L |
+| Log and map, pause | D-pad down, Options | Tab, Esc |
 
-Rules worth knowing. Make every real light at the start: adding one later rebuilds
-every shader in a fight; short lights go through `flares.add`. Whole-picture flashes
-go through `flash.ask`. What is held in the hand uses `inHand(material)` from
-`view/lens.js`, or it sinks into walls. The rules aim at `blood/dead/frame.blood` and the bones hang on
-it, so change it once and rebuild `watch` and `dead`. The site list reads these
-folders, so a new `.js`, `.bin` or still is served without editing `site.js`.
+Settings → Keyboard & mouse and Settings → Controller swap conflicting
+bindings. The pad inherits the lobby profile until you edit it here. The
+island logbook saves local layouts. Comfort mode disables motion blur, shake,
+weapon bob, sprint zoom and flash effects while preserving the individual
+settings. The default shutter spans 0.42 of a frame at full strength and
+shortens during aim. Cuts and long stalls reset the history.
 
-## Different from the design
+## What changed in play
 
-- `yardStore`, a sixth window, so the first yard has something to defend.
-- Sprinting, jumping and sliding do not cut a reload; firing, the gaff and swapping do.
-- Eighteen revolver rounds wash up each slack water. Rounds pay 100 + 20 a round.
-- The dead do not use the drop from the terrace ledge. One that is stuck for 6 s comes in again elsewhere.
-- Bindings from the main menu are followed for the pad, dead zone, speeds and inversion; the keyboard uses the table in DESIGN.md section 6.
-- Not there yet: benches, refits, tattoos, tins, line, hauls, traps, the lift, the bulkhead,
-  the generator's effect on anything but lamps, specials, every kind of dead but Hands, all six machines, the story, the endings.
+![Earlier build on the left and current work on the right. Draw, reload and first runner.](frames/yard.jpg)
+
+The first two pairs show the revolver at rest and on the 25th reload frame.
+The bottom pair follows the first Hand. At 3.88 seconds from a direct round
+start on seed 11 it was 15.65 m away at 1.33 m/s in the earlier build and
+4.31 m away at 6.67 m/s in the new one. With eight seeds and a stationary
+keeper, the first warning averaged 4.03 seconds, down from 14.13. The normal
+opening also has a four-second preparation period. A Hand gives 0.60 s of
+warning before a strike.
+
+![Impact beside the signal mast before and after correcting the contact with the ledge.](frames/mast.jpg)
+
+The top row shows a bug found during this pass. The mast base could lift a
+joint through solid stone and launch the body. The bottom row replays the
+same Stitcher burst after the fix. Peak hip height in the captured trace
+fell from 7.79 m to 0.66 m at 60 Hz. Hands or feet reached the ground within
+one second at 30, 60 and 90 Hz. The regression covers both rapid headshots
+and a rifle hit.
+
+The [first-person dusk](frames/first.jpg) and [over-the-shoulder night](frames/shoulder.jpg)
+sheets approach the same four objects with the power off and 500 salvage.
+The Boathouse and Boat Rifle show the shortfall, the Capstan names its
+missing drum, and the Signal .45 is affordable. Columns show the approach
+from 15 m, 6 m and within purchase range. The camera draws in automatically
+where a wall leaves too little space for the shoulder view.
+
+### Response
+
+Same input trace in the starting yard, compared with commit `eb216f4` on
+an Apple M5 Max. Both runs reported a one-minute system load of 2.66.
+Times are 60 Hz simulation steps rounded to milliseconds. The camera checks
+use both first person and the shoulder view. Device and display delays are
+outside these measurements.
+
+| Measure | Earlier | Current |
+|---|---:|---:|
+| Sprint speed | 6.4 m/s | 8.4 m/s |
+| Reach 95% sprint | 150 ms | 67 ms |
+| Redirect velocity through 90° | 217 ms | 67 ms |
+| Extra travel into a corner | 0.61 m | 0.15 m |
+| Stop from a sprint | 250 ms | 67 ms |
+| Revolver aim in / out | 150 / 150 ms | 117 / 83 ms |
+| Camera reaches 95% of aim zoom / return | 300 / 300 ms | 117 / 83 ms |
+| Sprint to aimed | 183 ms | 117 ms |
+| First shot with sprint still held | No shot within 500 ms | 17 ms |
+
+At default sensitivity a full right-stick turn covers 90° in 15 steps
+(250 ms). The 67 ms corner result measures movement after a heading
+change. The trigger can interrupt a sprint, slide, inspection or reload.
+Partially loaded rounds stay loaded. Weapon weight changes sight and
+recovery time. The Lookout has a 2.15× sight. Each weapon keeps its own cooldown when the player changes slots.
+
+### Rendering and verification
+
+Headless Chromium on the same Mac, Metal, 1512 × 982 CSS pixels at device
+scale 2. Both first-person crowd runs used seed 11 and a fixed 62% internal
+render scale on each axis. The one-minute system load was 4 at the end of
+both samples. Each test waits for at least 24 enemies, allows five seconds
+to settle and samples another 15 seconds. The simulated player moves and
+the fights diverge, so the two scenes differ.
+
+| Browser measure | Earlier | Current |
+|---|---:|---:|
+| Live enemies across six observations | 23–29 | 26–28 |
+| Frames per second | 60 | 60 |
+| Frame gap at the 95th percentile | 17.9 ms | 17.2 ms |
+| Worst frame gap | 19 ms | 23 ms |
+| Frame gaps over 34 ms | 0 | 0 |
+| JavaScript time, median | 2.3 ms | 2.4 ms |
+| Separate blocking pixel readback, median | 19.0 ms | 17.3 ms |
+| Triangles at final observation, whole frame | 4,062,909 | 1,199,152 |
+
+The third-person check with automatic resolution had 28–29 enemies, 60 FPS,
+a 17.7 ms 95th percentile and a 21 ms worst gap at load 3. Warm openings in
+these checks took about a second. Some cold runs during development took
+over four seconds on a busy machine. No guarantee applies to other GPUs or
+refresh rates. In a separate minute of play at load 3, the 3,295 frames
+after the first five seconds averaged 59.9 FPS. Two gaps exceeded 34 ms,
+with a worst gap of 80 ms. The brief’s worst-frame target remains open.
+
+- The island alone peaked at 338,813 submitted triangles in 30 draws by day
+  and 318,214 in 29 by night across 11 views, including weather, water and
+  shadow passes. Before culling, the same map exercise reached 3,284,344.
+  A separate synthetic 24-Hand crowd reached 392,163 triangles including
+  shadows. These are samples. Close groups and different mixes can cost more.
+- All eight cast packs and the baked light total 19,982,026 bytes. The light
+  test checks the map and lamp signature, forge stamps and size limit.
+- The patrol runs 36,000 steps in each camera mode. Each route covered
+  3,759 m and 139 surfaces with zero unaccounted stops. It compares pushes
+  against rasterised model triangles within 0.33 m. A player still needs to
+  check visibility and readability on screen.
+- At 3024 × 1964 the paired shutter check changed 65,043 moving body pixels
+  and zero tagged first-person gun or protected centre pixels. Median
+  additional time in the final film pass was 0.087 ms. The shared work to
+  generate motion vectors and accumulate history is outside that comparison.
+- The flash probe downsamples the WebGL canvas to 24 × 16 cells. It counts
+  both directions of change in rolling seconds and checks saturated red
+  separately. It excludes HTML overlays and is a regression tool, with no
+  medical certification. In 60 seconds the standard Stitcher test peaked at
+  one transition per rolling second. Comfort mode recorded zero for the
+  Stitcher over 60 seconds and the Wreck Gun over 45. All three recorded
+  zero saturated-red transitions.
+
+## Reproduce the checks
+
+Run from the repository root. Browser tools need Playwright and a compatible
+Chromium. Set `PLAYWRIGHT` to the package folder and `CHROMIUM` to the browser
+executable if they are installed elsewhere. `OUT` keeps screenshots.
+
+```sh
+npm run test:breakwater
+npm test
+npm run test:design
+npm run build
+node breakwater/tools/response.mjs           # optional argument is another checkout
+node breakwater/tools/drive.cjs shell
+node breakwater/tools/drive.cjs feel
+QUERY='seed=11&share=.62' node breakwater/tools/drive.cjs load 10
+VIEW=1 QUERY=seed=11 node breakwater/tools/drive.cjs load 10
+QUERY=seed=11 node breakwater/tools/drive.cjs play 60 .8
+node breakwater/tools/flash.cjs 60
+CALM=1 SEED=77 node breakwater/tools/flash.cjs 60
+GUN=11 SEED=44 node breakwater/tools/flash.cjs 45
+node breakwater/tools/late.mjs 13 --wave
+ROUND=1 POWER=0 node breakwater/tools/place.mjs /tmp/yard
+ROUND=15 POWER=0 node breakwater/tools/place.mjs /tmp/night
+node breakwater/tools/see.mjs /tmp/doors dusk 'door79,gun rifle,bench capstan,gun signal'
+```
+
+The wave comparison uses controlled weapons and restored health. It cannot
+establish the share of late kills in human play. Still needed are a
+first-time visitor buying the first door and gun, a physical controller
+session including rumble, listening tests, a complete frame review of every
+action and death on every surface, and an independent flash assessment.
+
+## Building the game
+
+`main.js` samples input, advances Blood's `watch.tick` at 60 Hz and draws
+interpolated enemies plus a collision-checked estimate of the local position.
+Only `blood/watch` owns the gameplay rules. The presentation modules pose the
+hands and bodies, simulate spray and water, synthesise sounds and draw.
+Bloodshot provides the sculpting and light-tracing tools. See the
+[toolchain notes](../afterglow/README.md) for Blood 0.0.23, a wasm-capable
+Clang, wasm-ld and the Bloodshot checkout.
+
+```sh
+. .toolchain/env.sh
+node breakwater/tools/abi.mjs              # after abi.js changes
+sh breakwater/build.sh                     # rebuild all modules
+node breakwater/tools/cast.mjs             # all packs after a forge change
+sh breakwater/blood/bake/build.sh          # when updating the light tracer
+node breakwater/tools/light.mjs 512 6      # after changing the map or lamps
+python3 breakwater/tools/compact.py        # offline gzip pass with zopfli 0.4.3
+```
+
+For iteration, `sh breakwater/build.sh watch` builds one module. Changes to
+`blood/dead/frame.blood` need both `watch` and `dead`. Regenerate all castings
+after changing the forge. The optional compression tool checks exact
+decompression before replacing a file. A fresh cast may need this step to
+meet the download budget.
+
+Declare lights during startup, route short lights through `view/flares.js`,
+request whole-picture changes from `view/flash.js` and tag held materials with
+`inHand`. On localhost, use `?go&seed=11&debug` to play immediately with timing
+information. `bw.ask(3, 10)` starts round 10 and `bw.ask(4, 5000)` gives salvage.

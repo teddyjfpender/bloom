@@ -248,6 +248,61 @@ priv fn gun(mut p: SoundPack, crack: f32, body: f32, low: f32, long: f32, hard: 
     drive(mut p,hard)
 }
 
+/// The wall rack. Each action has its own little rhythm, timed to the
+/// bolt, belt, hammer or charging lever in the first-person animation.
+priv fn rack(mut p: SoundPack) {
+    let id = p.id
+    if id == 160 {
+        gun(mut p,0.85,1.15,81.0,0.24,1.95)
+        iron(mut p,0.027,1480.0,0.08,0.13)
+        iron(mut p,0.069,2050.0,0.04,0.10)
+        walls(mut p,0.056,2,0.16,0.23)
+    }
+    if id == 161 {
+        gun(mut p,1.18,1.04,70.0,0.36,2.18)
+        walls(mut p,0.08,2,0.16,0.26)
+        timber(mut p,0.086,435.0,0.2)
+        air(mut p,0.135,0.075,1200.0,3400.0,1.1,0.33,0.008,1)
+        iron(mut p,0.199,1580.0,0.075,0.21)
+    }
+    if id == 162 {
+        gun(mut p,0.72,1.75,44.0,0.32,3.12)
+        air(mut p,0.008,0.28,850.0,130.0,0.65,1.8,0.002,0)
+        timber(mut p,0.032,260.0,0.32)
+        walls(mut p,0.062,3,0.18,0.18)
+    }
+    if id == 163 {
+        gun(mut p,1.62,1.24,55.0,0.71,2.32)
+        air(mut p,0.022,0.14,7500.0,1300.0,2.1,0.55,0.001,1)
+        walls(mut p,0.128,4,0.31,0.21)
+        iron(mut p,0.276,1290.0,0.11,0.18)
+        timber(mut p,0.488,327.0,0.27)
+    }
+    if id == 164 {
+        gun(mut p,0.96,1.22,63.0,0.134,2.4)
+        iron(mut p,0.041,920.0,0.062,0.25)
+        iron(mut p,0.058,1770.0,0.027,0.12)
+        walls(mut p,0.047,2,0.13,0.2)
+    }
+    if id == 165 {
+        gun(mut p,0.25,1.12,98.0,0.17,1.3)
+        air(mut p,0.015,0.94,3100.0,520.0,0.9,0.72,0.05,1)
+        boom(mut p,0.034,0.72,1350.0,390.0,0.52,0.11,0.055)
+        walls(mut p,0.078,2,0.17,0.26)
+    }
+    if id == 166 {
+        gun(mut p,0.37,1.36,53.0,0.22,1.62)
+        iron(mut p,0.009,645.0,0.18,0.3)
+        air(mut p,0.018,0.34,4150.0,670.0,1.7,0.65,0.015,1)
+        timber(mut p,0.216,350.0,0.2)
+    }
+    if id == 167 {
+        gun(mut p,1.17,0.83,91.0,0.15,1.67)
+        timber(mut p,0.039,710.0,0.2)
+        walls(mut p,0.048,2,0.14,0.19)
+    }
+}
+
 priv fn guns(mut p: SoundPack) {
     let id = p.id
     if id == 1 {
@@ -780,6 +835,7 @@ pub fn voice(mut p: SoundPack) {
     }
     if id >= 130 && id < 150 { players(mut p) }
     if id >= 150 && id < 160 { syllable(mut p) }
+    if id >= 160 && id <= 167 { rack(mut p) }
     if id == 200 { room(mut p) }
     if p.count == 0 { return }
     finish(mut p,0.89)

@@ -7,7 +7,7 @@ const amber = [1, .60, .24], gas = [1, .72, .40], green = [.32, .95, .62], cold 
 const L = (id, x, up, z, { r = 13, hue = amber, power = 9, on = 'power', fitting = 'pendant', yaw = 0 } = {}) => ({ id, x, y: heightAt(x, z) + up, z, r, hue, power, on, fitting, yaw })
 export const lamps = [
   L('yardStore', -9.6, 2.75, 10.6, { fitting: 'wall', yaw: Math.PI / 2, on: 'cell', power: 7 }), L('yardHall', 2.5, 2.8, .4, { fitting: 'wall', on: 'cell', power: 8 }), L('yardCourt', 9.6, 2.7, 1.2, { fitting: 'wall', yaw: -Math.PI / 2, power: 9 }), L('yardGate', -2.9, 2.75, 16.6, { fitting: 'wall', yaw: Math.PI, power: 9 }), L('yardCellar', 9.6, 2.7, 12.7, { fitting: 'wall', yaw: -Math.PI / 2, power: 8 }),
-  L('boatNorth', -21.8, 4.2, 3.2, { r: 15, power: 15, on: 'cell' }), L('boatSouth', -17, 4.2, 12, { r: 15, power: 14 }),
+  L('boatNorth', -21.8, 4.2, 3.2, { r: 15, power: 15, on: 'cell' }), L('boatSouth', -17, 4.2, 12, { r: 15, power: 14, on: 'cell' }),
   L('messTable', -22, 2.35, -14, { r: 12, hue: gas, power: 9, on: 'fire' }), L('messStove', -27.0, .75, -18.6, { r: 9, hue: fire, power: 6, on: 'fire', fitting: 'none' }), L('messBunks', -17, 2.7, -10, { r: 11, power: 7 }),
   L('hallWest', -4.6, 4.6, -9, { r: 15, power: 16 }), L('hallEast', 4.6, 4.6, -16, { r: 15, power: 16 }), L('hallBoard', 0, 2.7, -20.5, { r: 11, fitting: 'wall', on: 'cell', power: 8 }),
   L('hutPorch', 20.75, 2.6, -13.2, { r: 11, hue: gas, power: 7, on: 'fire', fitting: 'wall' }), L('terrace', 26.6, 2.9, -10.4, { r: 14, fitting: 'post', power: 11 }),

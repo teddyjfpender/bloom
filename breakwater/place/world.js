@@ -3,7 +3,9 @@
 // ground is land.js. What moves (doors, boards, wheels, the lamp's head) is a
 // batch of its own. createWorld(ctx) gives { root, ready, step(frame), hear(events) }.
 import * as T from 'three'
-import { edges, floors, heightAt } from '../data/map.js'
+import { patches } from './patches.js'
+import { createSight } from './sight.js'
+import { ways } from '../data/uses.js'
 import { layout, moving, panes, pieces } from './kit.js'
 import { nameOf, packs } from './castings.js'
 import { floorMesh, groundMaterial, rockMesh } from './land.js'
@@ -11,6 +13,8 @@ import { layGrain, sculpted } from './surface.js'
 import { open } from './open.js'
 import { createSigns } from './signs.js'
 import { createWorks } from './works.js'
+import { createBacking } from './backing.js'
+import { createDetailView, detailRanges, detailOf, sortPieces } from './detail.js'
 const at = new T.Object3D(), tone = new T.Vector4(), hue = new T.Color()
 export function matrixOf(o, out = new T.Matrix4()) { at.position.set(...o.at); at.rotation.set(...o.turn, 'YXZ'); at.scale.set(...o.s); at.updateMatrix(); return out.copy(at.matrix) }
 // All the layers of a piece sewn into one, each point marked with its layer and,
@@ -22,40 +26,111 @@ export function sew(foundry, o, how) {
   for (const [layer, m, list, used] of parts) { for (const u of used) { const x = m.position[u * 3], y = m.position[u * 3 + 1], z = m.position[u * 3 + 2]; position[v * 3] = x; position[v * 3 + 1] = y; position[v * 3 + 2] = z; for (let c = 0; c < 4; c++) normal[v * 4 + c] = m.normal[u * 4 + c]; wear[v * 4] = m.wear[u * 2]; wear[v * 4 + 1] = m.wear[u * 2 + 1]; wear[v * 4 + 2] = layer; wear[v * 4 + 3] = layer === 2 ? 255 * (grainOf ? grainOf(x, y, z, o.size) : .5) : 0; v++ } const at = v - used.length; for (let j = 0; j < list.length; j++) index[i + j] = list[j] + at; i += list.length }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(position, 3)); g.setAttribute('normal', new T.BufferAttribute(normal, 4, true)); g.setAttribute('wear', new T.BufferAttribute(wear, 4, true)); g.setIndex(new T.BufferAttribute(index, 1)); return g
 }
-const grades = ['index', 'lean', 'far']
+const grades = ['index', 'far']
 export function createWorld(ctx) {
   const { scene, renderer, foundry, camera } = ctx, root = new T.Group(), kit = sculpted(); scene.add(root)
-  const land = groundMaterial(), floor = new T.Mesh(floorMesh(), land), rock = new T.Mesh(rockMesh(), land); for (const m of [floor, rock]) { m.receiveShadow = true; m.castShadow = m === rock; m.frustumCulled = false; root.add(m) } floor.name = 'floor'; rock.name = 'rock'
-  const batches = [], bits = {}
+  const land = groundMaterial(), floor = patches(floorMesh(), land, 10), rock = patches(rockMesh(), land, 8); for (const m of [floor, rock]) { m.receiveShadow = true; m.castShadow = m === rock; m.frustumCulled = false; root.add(m) } floor.name = 'floor'; rock.name = 'rock'
+  const batches = [], bits = {}, backing = createBacking(), sight = createSight(), select = createDetailView(camera, sight)
+  root.add(backing.root)
   // One pack of castings, laid out.
   function lay(list, name) {
     const shapes = new Map(); let vs = 0, is = 0
-    for (const o of list) for (const how of grades) { const id = nameOf(o) + how; if (shapes.has(id)) continue; const g = sew(foundry, o, how); shapes.set(id, { g }); if (g) { vs += g.attributes.position.count; is += g.index.count } }
-    if (!vs) return null; const b = new T.BatchedMesh(list.length, vs, is, kit); b.name = name; b.castShadow = b.receiveShadow = true; b.sortObjects = true
-    for (const s of shapes.values()) if (s.g) { s.id = b.addGeometry(s.g); s.g.dispose() }
-    const kept = []; for (const o of list) { const ids = grades.map(how => shapes.get(nameOf(o) + how).id); if (ids[0] === undefined) continue; const id = b.addInstance(ids[0]); b.setMatrixAt(id, matrixOf(o)); hue.set(o.tint); b.setColorAt(id, tone.set(hue.r, hue.g, hue.b, o.code)); const x = o.at[0], y = o.at[1], z = o.at[2]; kept.push({ o, id, ids, now: 0, x, y, z }); if (o.id) bits[o.id] = { batch: b, id, o } }
-    b.computeBoundingSphere(); b.computeBoundingBox(); root.add(b); batches.push({ b, kept, turn: 0 }); return b
+    for (const o of list) for (const how of grades) {
+      const id = nameOf(o) + how
+      if (shapes.has(id)) continue
+      const g = sew(foundry, o, how)
+      const ranges = g && how === 'far' ? detailRanges(g, o.name) : null
+      shapes.set(id, { g, ranges })
+      if (g) { vs += g.attributes.position.count; is += g.index.count }
+    }
+    if (!vs) return null
+    const b = new T.BatchedMesh(list.length, vs, is, kit)
+    b.name = name
+    b.castShadow = b.receiveShadow = true
+    for (const s of shapes.values()) if (s.g) {
+      s.id = b.addGeometry(s.g)
+      const { start, count } = b.getGeometryRangeAt(s.id)
+      s.draw = s.ranges ? s.ranges.map(r => ({ start: r.start + start, count: r.count })) : { start, count }
+      s.g.dispose()
+    }
+    const kept = [], bounds = new T.Sphere()
+    for (const o of list) {
+      const full = shapes.get(nameOf(o) + 'index'), far = shapes.get(nameOf(o) + 'far')
+      if (full.id === undefined) continue
+      const id = b.addInstance(full.id), transform = matrixOf(o)
+      b.setMatrixAt(id, transform)
+      hue.set(o.tint)
+      b.setColorAt(id, tone.set(hue.r, hue.g, hue.b, o.code))
+      b.getBoundingSphereAt(full.id, bounds)
+      const detail = detailOf(o, full.draw, far.draw, bounds)
+      detail.center.applyMatrix4(transform)
+      if (!o.id) detail.box = b.getBoundingBoxAt(full.id, new T.Box3()).applyMatrix4(transform)
+      kept.push({ id, o, detail })
+      if (o.id) bits[o.id] = { batch: b, id, o, detail, local: bounds.center.clone() }
+    }
+    sortPieces(b, kept, camera)
+    b.computeBoundingSphere(); b.computeBoundingBox(); root.add(b); batches.push({ b, kept }); return b
   }
-  const own = packs.map(p => layout.filter(o => o.pack === p && !o.id)), first = ['yard'], later = packs.filter(p => p !== 'yard')
   const grainy = open('../../design/casts/grain.bin').then(layGrain).catch(e => console.warn('No grain sheets', e))
-  const started = Promise.all([foundry.pack('yard'), grainy]).then(() => { lay(own[0], 'yard'); lay(moving.filter(o => o.pack === 'yard'), 'moves') })
+  async function room(pack) {
+    const count = await foundry.pack(pack).catch(() => 0)
+    if (pack === 'yard') await grainy
+    else await new Promise(resolve => setTimeout(resolve, 30))
+    const fixed = layout.filter(o => o.pack === pack), mobile = moving.filter(o => o.pack === pack)
+    const still = lay(fixed, pack), moves = lay(mobile, pack === 'yard' ? 'moves' : 'moves ' + pack)
+    if (count && still?.instanceCount === fixed.length && (!mobile.length || moves?.instanceCount === mobile.length)) backing.ready(pack)
+  }
+  const started = room('yard')
   // The rest comes while the first round is played, a pack at a time.
-  const rest = started.then(async () => { for (const p of later) { await foundry.pack(p).catch(() => 0); await new Promise(r => setTimeout(r, 30)); lay(own[packs.indexOf(p)], p); lay(moving.filter(o => o.pack === p), 'moves ' + p) } foundry.rest?.() })
+  const rest = started.then(async () => {
+    for (const p of packs) if (p !== 'yard') await room(p)
+    await signs.load
+    foundry.rest?.()
+  })
   const signs = createSigns(ctx); root.add(signs.root)
-  const m4 = new T.Matrix4(), nil = new T.Matrix4().makeScale(0, 0, 0); let boards = -1, count = 0, tide = -1
-  const place = (bit, change) => { const b = bits[bit]; if (!b) return false; const o = b.o, c = { ...o, at: [...o.at], turn: [...o.turn], s: [...o.s] }; change(c); b.batch.setMatrixAt(b.id, matrixOf(c, m4)); return true }
-  const doors = edges.map((e, i) => ({ e, i })).filter(d => d.e.door).map(d => ({ ...d, k: -1 }))
+  const m4 = new T.Matrix4(); let boards = -1, count = 0
+  const place = (bit, change) => {
+    const b = bits[bit]
+    if (!b) return false
+    const o = b.o, c = { ...o, at: [...o.at], turn: [...o.turn], s: [...o.s] }
+    change(c)
+    b.batch.setMatrixAt(b.id, matrixOf(c, m4))
+    b.detail.center.copy(b.local).applyMatrix4(m4)
+    return true
+  }
+  const doors = ways.map(u => ({ u, k: -1 }))
   const works = createWorks(ctx, { place, bits }); root.add(works.root)
   const world = {
-    root, ready: started, rest, bits, batches, place, signs,
+    root, ready: started, rest, bits, batches, place, signs, backing,
     hear() {},
     step(f) {
-      const { dt, state, water } = f, w = state.world; if (count !== batches.length) { count = batches.length; boards = -1; for (const d of doors) d.k = -1 }
-      // Near pieces in full, far ones from the coarse copy: a few looked at each frame.
-      const eye = camera.position; for (const s of batches) { const n = Math.ceil(s.kept.length / 12); for (let i = 0; i < n; i++) { const p = s.kept[s.turn = (s.turn + 1) % s.kept.length], d = Math.hypot(p.x - eye.x, (p.y - eye.y) * .7, p.z - eye.z), wide = d / p.o.far + (p.now ? 1 : 0), want = wide > 17 ? 2 : wide > 7.5 ? 1 : 0; if (want !== p.now) { p.now = want; s.b.setGeometryIdAt(p.id, p.ids[want]) } } }
-      if (w.boards !== boards) { boards = w.boards; for (const p of panes) for (let k = 0; k < 5; k++) { const have = boards >> p.n * 3 & 7; place(`board${p.n}.${k}`, c => { if (k >= have) c.s = [0, 0, 0] }) } }
-      for (const d of doors) { const bit = 1 << d.e.door - 1, want = w.open & bit && !(w.shut & bit) ? 1 : 0; if (d.k === want) continue; d.k = d.k < 0 ? want : Math.abs(want - d.k) < .002 ? want : d.k + (want - d.k) * (1 - Math.exp(-(dt || .016) * 4)); const wide = Math.max(d.e.box[2] - d.e.box[0], d.e.box[3] - d.e.box[1]); place('door' + d.i, c => { if (d.e.nx) c.at[2] += (wide - .1) * d.k; else c.at[0] += (wide - .1) * d.k; if (d.k > .995) c.s = [0, 0, 0] }) }
-      works.step(f, count); signs.step(f)
+      const { dt, state } = f, w = state.world; backing.step(w); if (count !== batches.length) { count = batches.length; boards = -1; for (const d of doors) d.k = -1 }
+      if (w.boards !== boards) {
+        boards = w.boards
+        for (const p of panes) for (let k = 0; k < 5; k++) {
+          const bit = bits[`board${p.n}.${k}`]
+          if (bit) bit.batch.setVisibleAt(bit.id, k < (boards >> p.n * 3 & 7))
+        }
+      }
+      // Each steel leaf runs inside the passage, behind the wall. Recess
+      // first, then travel on the rail, never across a neighbouring gun rack.
+      let sliding = 0
+      for (const d of doors) {
+        const u = d.u, bit = 1 << (u.id - 1), want = w.open & bit && !(w.shut & bit) ? 1 : 0
+        if (d.k === want) continue
+        d.k = d.k < 0 || f.calm ? want : want ? Math.min(1, d.k + dt / .39) : Math.max(0, d.k - dt / .22)
+        if (d.k > 0 && d.k < 1) sliding |= bit
+        const recess = Math.min(1, 6 * d.k) * .48, slide = Math.max(0, (d.k - .1) / .9)
+        const offset = u.wide * (1 - (1 - slide) ** 2)
+        place(u.key, c => {
+          c.at[0] += u.nz * offset - u.nx * recess
+          c.at[2] -= u.nx * offset + u.nz * recess
+        })
+        const leaf = bits[u.key]
+        if (leaf) leaf.batch.setVisibleAt(leaf.id, d.k < 1)
+      }
+      sight.update(camera.position, w, sliding)
+      works.step(f, count); signs.step(f); select(batches)
     }
   }
   return world

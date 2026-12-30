@@ -141,6 +141,9 @@ pub fn traps_step(mut w: Watch) {
         let now = w.s.world.trap[i]
         let fresh = now == 1 && w.traps.was[i] != 1
         if fresh {
+            // A paid valve waits behind the current wave. Leave it fresh and
+            // keep its full run time until we can issue its own warning.
+            if i == 5 && !wave_ready(w) { continue }
             // Whoever started it may already have said how long.
             if w.s.world.trap_t[i] <= 0.0 { w.s.world.trap_t[i] = if i == 5 { 4.0 } else { TRAP_RUN } }
             w.traps.beat[i] = 0.0

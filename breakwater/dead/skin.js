@@ -2,6 +2,7 @@
 // and copper, bone and shell, eyes and lamps, membrane and hair. Which of them a
 // point is comes with the point; whose body it is comes from the row it is drawn from.
 import * as T from 'three'
+import { trackBody } from '../view/motion.js'
 import { fast, grain } from '../../design/surface.js'
 export const WIDE = 104
 const vertex = `attribute vec4 made; attribute vec2 wear; attribute vec2 pick; uniform highp sampler2D bones; varying float vCut,vFade,vPart,vBlend,vCav,vEdge,vLit; varying vec3 vOwn,vAt,vUp,vWorld,vBare; flat varying ivec3 vWho; flat varying vec3 vEye,vFace; flat varying vec4 vPlane;
@@ -102,7 +103,7 @@ const inside = `if(vPart>.5&&!gl_FrontFacing){ vec3 way=vOwn-vEye,P=vEye-way*(do
     vec3 c=mix(meat,vec3(.66,.60,.47)*(.6+.5*grit),bony); c=mix(c,vec3(.24,.03,.025),marrow*.9); c=mix(c,vec3(.14,.006,.006),smoothstep(.55,.75,n31(m*8.+2.))*.5);
     vec3 n=normalize(vFace+.5*(vec3(n31(m*60.),n31(m*60.+5.),n31(m*60.+9.))-.5)),V=normalize(vViewPosition); vec3 light=ambientLightColor+(airTop*3.7)*(.35+.25*n.y)*.32; light+=directionalLights[0].color*max(0.,dot(n,directionalLights[0].direction))*.30; for(int i=0;i<NUM_POINT_LIGHTS;i++){ vec3 to=pointLights[i].position+vViewPosition; float d=length(to); light+=pointLights[i].color*max(0.,dot(n,to/d))*getDistanceAttenuation(d,pointLights[i].distance,pointLights[i].decay)*.3; }
     float gloss=pow(max(0.,dot(n,normalize(directionalLights[0].direction+V))),50.)+.25*pow(1.-max(0.,dot(n,V)),4.); gl_FragColor=vec4(c*light+(directionalLights[0].color*.10+(airTop*3.7)*.05)*gloss*(1.-.6*bony),1.); }`
-export function createSkin(bones, light) {
+export function createSkin(bones, light, motion) {
   const own = { bones: { value: bones }, ...light, ...grain }
   const m = new T.MeshStandardMaterial({ side: T.DoubleSide })
   m.onBeforeCompile = s => {
@@ -111,20 +112,24 @@ export function createSkin(bones, light) {
       row=int(pick.x+.5); vBare=objectNormal; { int j=int(made.x+.5)*4; objectNormal=normalize(vec3(dot(texel(j).xyz,objectNormal),dot(texel(j+1).xyz,objectNormal),dot(texel(j+2).xyz,objectNormal))); } vUp=objectNormal;`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + place + `vWho=ivec3(row,bone,int(made.y+.5)); vLit=made.w/127.; vCav=wear.x; vEdge=wear.y*2.-1.; vPlane=plane; { float s=state.y; vAt=vOwn+vec3(fract(s*7.31),fract(s*3.17),fract(s*5.93))*7.+float(bone)*vec3(.37,.0,.19); } vWorld=transformed;
         { vec3 far=cameraPosition-vec3(rx.w,ry.w,rz.w); vEye=(rx.xyz*far.x+ry.xyz*far.y+rz.xyz*far.z)/max(1e-6,dot(rx.xyz,rx.xyz)); vFace=-(viewMatrix*vec4(dot(rx.xyz,plane.xyz),dot(ry.xyz,plane.xyz),dot(rz.xyz,plane.xyz),0.)).xyz; }`)
-    s.fragmentShader = head + 'float rough_,metal_,height_,wet_,cav_,thin_,thinness; vec3 glowing;\n' + fast + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + gone)
+    // Keep a falling body or a swinging arm from filling the lens. Fade
+    // only the part near the eye, and leave its shadow on the ground.
+    const clearEye = 'float eyeDist = dot(vViewPosition,vViewPosition); if (eyeDist < .49 && smoothstep(.018, vWho.x >= 32 ? .49 : .084, eyeDist) < order4()) discard;\n'
+    s.fragmentShader = head + 'float rough_,metal_,height_,wet_,cav_,thin_,thinness; vec3 glowing;\n' + fast + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + gone + clearEye)
       .replace('#include <color_fragment>', '#include <color_fragment>\n{ ' + recipe + ' }')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=rough_;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=metal_;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=bump(-vViewPosition,normal,height_,1.,faceDirection);')
       .replace('#include <emissivemap_fragment>', `{ vec3 V=normalize(vViewPosition),N=normalize(normal); float face=max(0.,dot(N,V)),fres=pow(1.-face,5.);
         // The sky and the wet ground, mirrored: this is most of what says wet.
         vec3 R=reflect(-V,N),W=normalize((vec4(R,0.)*viewMatrix).xyz); float gloss=1.-rough_; vec3 air=mix(airLow,airTop,smoothstep(-.25,.75,W.y))*(1.+1.5*smoothstep(.65,1.,W.y)); vec3 F=mix(vec3(.035),diffuseColor.rgb,metal_); F+=(1.-F)*fres*gloss; totalEmissiveRadiance+=air*F*(.25+.75*gloss*gloss)*mix(.35,1.,wet_)*cav_;
-        totalEmissiveRadiance+=airTop*pow(1.-face,3.)*.22*(.4+.6*cav_)*(1.-.6*gloss)+diffuseColor.rgb*mix(airLow,airTop,.5+.5*W.y)*.34*cav_*(1.-metal_);
+        totalEmissiveRadiance+=(airTop+vec3(.032,.068,.078))*pow(1.-face,3.)*.72*(.4+.6*cav_)*(1.-.6*gloss)+diffuseColor.rgb*mix(airLow,airTop,.5+.5*W.y)*.34*cav_*(1.-metal_);
         // Thin parts let the light behind them through, reddened.
         if(thin_>0.){ float back=max(0.,dot(-N,moonDir))*.6+.4*pow(max(0.,dot(-V,moonDir)),3.); totalEmissiveRadiance+=diffuseColor.rgb*mix(vec3(1.),vec3(1.5,.55,.42),.6)*moonTone*back*thin_*.22; }
         totalEmissiveRadiance+=glowing; float lamp=vLit*texel(89).z; if(lamp>0.) totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.55,.2)*lamp*lamp*3.;
         float shock=texel(89).y; if(shock>0.) totalEmissiveRadiance+=vec3(.35,.65,1.)*shock*(pow(1.-face,2.)*1.6+smoothstep(.03,.0,abs(n31(vAt*11.+floor(clock*18.))-.5))*2.2); }`)
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse*=cav_; reflectedLight.directDiffuse*=mix(.55,1.,cav_); reflectedLight.directSpecular*=mix(.3,1.,cav_); { float m=max(reflectedLight.directDiffuse.r,reflectedLight.directDiffuse.g); reflectedLight.directDiffuse/=1.+.55*max(0.,m-.45); reflectedLight.directSpecular=min(reflectedLight.directSpecular,vec3(4.)); }')
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n' + inside)
+    trackBody(s, motion)
   }
   m.customProgramCacheKey = () => 'breakwater-dead'
   const d = new T.MeshDepthMaterial({ side: T.DoubleSide })

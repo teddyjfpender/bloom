@@ -4,21 +4,26 @@
 import * as T from 'three'
 import { guns } from '../data/guns.js'
 import { inks } from '../data/ink.js'
+import { doorNames, useOf } from '../data/uses.js'
 import { left as leavings, machines, oaths, refits, traps } from '../data/shop.js'
 import { deeds, steps } from '../data/lines.js'
 import { boat, inkMarks, leftMarks, tideMark, tideNames } from './signs.js'
 const el = (id, html = '') => { const d = document.createElement('div'); d.id = id; d.innerHTML = html; return d }
-export const doorNames = ['', 'Boathouse', 'Generator Hall', 'Bunk steps', 'Pipe run', 'Lighthouse', 'Ice Cellar', 'Radio Terrace', 'Mole stairs', 'Sea gate']
+export { doorNames }
 const steps50 = { 1: 'Swing the crane over', 2: 'Break the shackle', 3: 'Lift the prism', 4: 'Set the prism', 5: 'Open the hut', 6: 'Tap his sign', 7: 'Light the lamp', 8: 'Ring the bell', 9: 'Fire the flare', 10: 'Get aboard', 11: 'Take the page', 12: 'Take the key', 13: 'Take the part' }
 export const hauled = id => id === 20 ? 'Everything loaded' : id === 21 ? 'Carbide tins' : guns[id]?.name ?? ''
 // What the use button would do here, and why not. [what, reason, cost]
-export function offerOf(state) {
+export function offerOf(state, sign = useOf(state)) {
+  if (!state.me.use_kind) return
   const m = state.me, id = m.use_id, holds = state.arms[0].id === id || state.arms[1].id === id
-  const what = { 3: 'Board the window', 10: 'Throw the turbines', 12: `Refit ${guns[id]?.name}`, 20: holds ? `${guns[id]?.name} rounds` : guns[id]?.name, 21: `Build ${guns[id]?.name}`, 22: inks[id - 1]?.name, 23: 'Rescue line', 24: 'Carbide tins', 25: 'Winch up a net', 26: traps[id], 30: `Open ${doorNames[id]}`, 31: 'Drop the bulkhead', 40: hauled(id), 50: steps50[id] }[m.use_kind]
+  const what = { 3: 'Board the window', 10: 'Throw the turbines', 12: `Refit ${guns[id]?.name}`, 20: holds ? `${guns[id]?.name} rounds` : guns[id]?.name, 21: `${m.use_cost === 250 ? 'Take' : 'Build'} ${guns[id]?.name}`, 22: inks[id - 1]?.name, 23: 'Rescue line', 24: 'Carbide tins', 25: 'Winch up a net', 26: traps[id], 30: `Open ${sign?.name ?? doorNames[id]}`, 31: 'Drop the bulkhead', 40: hauled(id), 50: id === 13 && sign?.name ? `Take the ${sign.name}` : steps50[id] }[m.use_kind]
   const why = [null, `${m.use_cost - m.salvage} short`, 'no current', `needs the ${machines[id]?.part}`, 'needs a storm strike', 'no bare skin left', 'full', 'in slack water', 'at ebb tide', 'needs the tower key', 'raise the bell first', 'sign Tam off first', 'from round 12', 'wait for Edda'][m.use_why]
-  return what && [m.use_kind === 24 && m.use_why === 6 ? 'Tins' : what, m.use_kind === 26 && m.use_why === 6 ? 'running' : why, m.use_cost]
+  const timer = m.use_kind === 26 && m.use_why === 6
+  const reason = timer ? `${state.world.trap[id] === 2 ? 'cooling' : 'running'} ${Math.ceil(state.world.trap_t[id])}s` : m.use_kind === 12 && m.use_why === 6 ? 'refitted' : m.stance >= 2 ? 'stand up' : why
+  return what && [m.use_kind === 24 && m.use_why === 6 ? 'Tins' : what, reason, m.use_cost]
 }
-const sub = state => { const m = state.me, id = m.use_id; return m.use_kind === 22 ? inks[id - 1]?.short : m.use_kind === 21 ? machines[id]?.line : '' }
+const verbs = { 20: 'Buy', 22: 'Ink', 23: 'Buy', 24: 'Buy', 26: 'Start', 40: 'Take' }
+const sub = state => { const m = state.me, id = m.use_id; return m.use_kind === 50 && id === 6 ? '–  · –  – –   (' + state.world.spare[4] + '/5)' : m.use_kind === 22 ? inks[id - 1]?.short : m.use_kind === 21 ? machines[id]?.line : '' }
 const lessons = [['move', c => `<kbd>${c.move}</kbd>Move`], ['gaff', c => `<kbd>${c.gaff}</kbd>Boathook, up close`], ['fire', c => `<kbd>${c.aim}</kbd>Aim<kbd class="two">${c.fire}</kbd>Fire`], ['use', c => `Hold <kbd class="two">${c.use}</kbd>to buy, open and mend`], ['sprint', c => `<kbd>${c.sprint}</kbd>Run round them`]]
 export function createHud(root, { keep } = {}) {
   root.innerHTML = ''; const need = { cross: '<i class="dot"></i><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i>', block: '✕', tick: '<i></i><i></i><i></i><i></i>', round: '', tides: '', left: '', cash: '', gain: '', gun: '', other: '', belt: '', inks: '', luck: '', use: '', say: '', lesson: '', where: '', sense: '', chief: '<b></b><u><i></i><em></em></u>', task: '<b></b><u><i></i></u>', down: '<b></b><u><i></i></u>', streak: '', goal: '', words: '', deed: '', carry: '', fps: '' }, o = {}
@@ -27,6 +32,33 @@ export function createHud(root, { keep } = {}) {
   let mark = 0, call = 0, blows = [], told = '', sensed = '', queue = [], praise = 0, lag = 1, speech = 0, fired = 0
   const learnt = i => { if (keep && keep.taught === i) { keep.taught++; keep.save() } }, shout = (text, small = '', time = 3) => { o.say.innerHTML = text + (small ? `<small>${small}</small>` : ''); call = time }
   const pop = (text, cls = '') => { const d = document.createElement('div'); d.className = cls; d.textContent = text; o.gain.append(d); setTimeout(() => d.remove(), 1000); while (o.gain.children.length > 5) o.gain.firstChild.remove() }
+  // Project from the sign itself, never the player's aim. Keep the ticket
+  // below the reticle and clear of silhouettes in either camera.
+  function ticket(sign, camera, foes) {
+    const width = innerWidth, height = innerHeight, pad = Math.min(width * .5, 12 + was.ticketWidth / 2)
+    if (sign) v.set(sign.x, sign.y, sign.z).project(camera)
+    if (!sign || v.z >= 1 || v.z <= -1) v.set(0, 0, 0)
+    const x = Math.max(pad, Math.min(width - pad, width * (.5 + v.x * .5)))
+    let bottom = v.y
+    if (sign?.kind === 20 || sign?.kind === 30) {
+      const y = sign.kind === 20 ? sign.base + 1.22 : sign.y - .34
+      v.set(sign.x, y, sign.z).project(camera)
+      if (v.z < 1 && v.z > -1) bottom = v.y
+    }
+    const y = Math.round(height * Math.max(.60, Math.min(.74, .54 - bottom * .5)))
+    let place = x
+    for (const enemy of foes) {
+      if (enemy.state === 0) continue
+      v.set(enemy.x, enemy.y + 1.6 * enemy.size, enemy.z).project(camera)
+      if (v.z >= 1 || v.z <= -1 || Math.abs(v.x) > 1.2 || height * (.5 - v.y * .5) > y + 80) continue
+      const ex = width * (.5 + v.x * .5)
+      v.set(enemy.x, enemy.y, enemy.z).project(camera)
+      if (height * (.5 - v.y * .5) < y - 12 || Math.abs(ex - place) > pad + 32) continue
+      place = ex > width * .5 ? pad : width - pad
+    }
+    const offset = `translate3d(${Math.round(place)}px,${y}px,0) translateX(-50%)`
+    if (was.place !== offset) o.use.style.transform = was.place = offset
+  }
   return {
     shout, fps: o.fps,
     // A line from the wireless. Off by a setting; the voice is still heard.
@@ -63,7 +95,21 @@ export function createHud(root, { keep } = {}) {
       set('inks', [...now.ink].filter(Boolean).map(i => inkMarks[i - 1]).join('')); set('luck', leftMarks[left & 255] ? `${leftMarks[left & 255]}<b>${Math.ceil((left >>> 8) / 60)}</b>` : ''); set('carry', now.carry ? 'Hands full' : '')
       set('streak', now.streak > 2 ? `<b>${now.streak}</b>${[...Array(8)].map((_, i) => `<i class="${i < now.streak % 8 || now.streak % 8 === 0 ? 'on' : ''}"></i>`).join('')}` : ''); if (now.streak > 2) o.streak.style.opacity = Math.min(1, now.streak_t)
       // What is in reach.
-      const offer = offerOf(state); show('use', offer && !(now.down > 0)); if (offer) { const [what, why, cost] = offer, more = sub(state); set('use', `<kbd>${words.use}</kbd>${what}${why ? `<em>${why}</em>` : cost ? `<b>${cost}</b>` : ''}${more && !why ? `<small>${more}</small>` : ''}<u></u>`); o.use.className = why ? 'no' : ''; wide(o.use.lastChild, now.use_k) }
+      const sign = useOf(state), offer = offerOf(state, sign)
+      show('use', offer && !(now.down > 0))
+      if (offer && !(now.down > 0)) {
+        const [what, why, cost] = offer, more = sub(state), verb = verbs[now.use_kind]
+        const button = now.use_kind === 50 && now.use_id === 6 ? '' : '<span>Hold</span>'
+        const html = `${button}<kbd>${words.use}</kbd>${verb ? verb + ' ' : ''}${what}${cost ? `<b>${cost}</b>` : ''}${why ? `<em>${why}</em>` : more ? `<small>${more}</small>` : ''}<u></u>`
+        if (html !== was.use || was.window !== innerWidth) {
+          set('use', html)
+          o.use.className = why ? 'no' : ''
+          was.ticketWidth = o.use.offsetWidth
+          was.window = innerWidth
+        }
+        ticket(sign, camera, foes)
+        wide(o.use.lastChild, now.use_k)
+      }
       // The three bars: her, the job in hand, the last seconds.
       const boss = w.boss ? state.foes[w.boss - 1] : null; show('chief', boss); if (boss) { const k = boss.hp / boss.hp_max; lag = Math.max(k, lag - dt * .25); set('goal', ''); o.chief.firstChild.textContent = w.phase === 3 ? 'Edda' : 'The Diver'; wide(o.chief.querySelector('i'), k); wide(o.chief.querySelector('em'), lag) } else lag = 1
       const job = w.phase === 3 && w.quest_bits & 1 << 17 ? null : w.spare[5] === 1 ? ['Turbines', w.quest_t] : w.spare[5] === 2 ? [me.z > 17 && me.z < 28 ? 'The bell' : 'Get back to the reef', w.quest_t] : w.spare[5] === 3 ? [Math.hypot(me.x - 27, me.z - 3) < 17 ? 'The lamp' : 'Back to the light', w.quest_t / 180] : w.boat === 2 ? [Math.hypot(me.x + 33, me.z - 28.5) < 20 ? 'The boat' : 'Back to the landing', 1 - w.boat_t / 75] : w.haul_at && w.haul_t > 0 && !w.haul_a ? ['The net', 1 - w.haul_t / 6] : null
@@ -86,6 +132,11 @@ export function createHud(root, { keep } = {}) {
 export function goalOf(state, keep) {
   const m = state.me, w = state.world, r = w.round, s = m.salvage, part = [5, 6, 7, 8, 9, 10].find(id => m.parts & 1 << id - 5)
   if (w.quest === 5 && r >= 10) return 'Tam is waiting. Open the hut'; if (w.quest === 6 && r >= 11) return 'Light the lamp'; if (w.boat === 1) return `${boat}Leave, or stay`
-  if (r === 1 && !w.open) return s >= 750 ? 'Open a door' : 'Mend the shutter'; if (!w.power && r > 1) return w.open & 2 ? 'Start the turbines' : 'The hall has power'; if (part && s >= 1500) return `Build ${guns[part].name}`; if (w.tank >= 1 && s >= 4000) return 'Refit in the Ice Cellar'
+  if (r === 1 && !w.open) {
+    if (s >= 750) return 'Open the Boathouse'
+    if (s >= guns[13].price && !state.arms[1].id && state.arms[0].id === 1) return 'Signal .45 by the generator gate'
+    return 'Mend the shutter'
+  }
+  if (!w.power && r > 1) return w.open & 2 ? 'Start the turbines' : 'The hall has power'; if (part && s >= 1500) return `Build ${guns[part].name}`; if (w.tank >= 1 && s >= 4000) return 'Refit in the Ice Cellar'
   if (r > 8 && ![...m.ink].includes(1) && s >= 500 && !m.lifelines) return 'Buy a life in the yard'; if (![...m.ink].some(Boolean) && s >= 2000) return 'Get a tattoo'; if (w.quest === 3 && w.tide === 0) return 'The wreck is bare'; return ''
 }

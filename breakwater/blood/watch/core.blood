@@ -21,6 +21,7 @@ pub const GAFF: u32 = 256
 pub const BELT: u32 = 512
 pub const BELT_NEXT: u32 = 1024
 pub const CALL_TIDE: u32 = 2048
+pub const INSPECT: u32 = 8192
 /// The player's girth, and how high a step the legs take without thinking.
 pub const ME_R: f32 = 0.32
 pub const STEP_UP: f32 = 0.36
@@ -44,6 +45,7 @@ pub struct LegsMind {
     slide_z: f32, puff: f32, tired: u32, walked: f32
     crouch: u32, quiet: f32, mercy: f32, kick_vx: f32, kick_vy: f32
     push_x: f32, push_z: f32
+    shoulder_offset: V3
 }
 
 /// Everything the rules remember. The page only reads the first part.
@@ -118,8 +120,9 @@ pub fn hurt_me(mut w: Watch, amount: f32, from: V3, kind: u32) {
     if kind == 0 {
         w.legs.push_x -= dx/far*2.6
         w.legs.push_z -= dz/far*2.6
-        w.legs.kick_vy += 0.9
-        w.legs.kick_vx += if roll(mut w) < 0.5 { 0.7f32 } else { -0.7 }
+        let shake = camera_shake(w)
+        w.legs.kick_vy += 0.9*shake
+        w.legs.kick_vx += (if roll(mut w) < 0.5 { 0.7f32 } else { -0.7 })*shake
     }
     let e = said(50,NOBODY,kind,amount,w.s.me.x,w.s.me.y+1.2,w.s.me.z)
     e.nx = dx/far
@@ -146,6 +149,11 @@ pub fn over(mut w: Watch, how: u32) {
     if w.s.world.over > 0 { return }
     w.s.world.over = how
     emit(mut w,said(97,NOBODY,how,w.s.world.round.to_f32(),w.s.me.x,w.s.me.y,w.s.me.z))
+}
+
+/// Reduce incidental motion without changing the weapon's recoil or aim.
+@inline priv fn camera_shake(w: Watch) -> f32 {
+    1.0-clamp01(((w.s.input.flags>>8)&255).to_f32()*0.01)
 }
 
 @inline priv fn late(was: f32, now: bool) -> f32 { if now { 0.12 } else { std.f32.max(0.0,was-DT) } }
@@ -247,10 +255,13 @@ priv fn body_move(mut w: Watch) {
     let cy = std.f32.cos(i.yaw)
     let mx = std.f32.clamp(i.move_x,-1.0,1.0)
     let my = std.f32.clamp(i.move_y,-1.0,1.0)
-    let push = std.f32.min(1.0,hyp2(mx,my))
+    let length = hyp2(mx,my)
+    let push = std.f32.min(1.0,length)
+    // Clamp diagonal input once, including recordings and scripted players.
+    let scale = 1.0/std.f32.max(1.0,length)
     // Yaw 0 looks along -z, and turning left is positive.
-    let wx = cy*mx-sy*my
-    let wz = -sy*mx-cy*my
+    let wx = (cy*mx-sy*my)*scale
+    let wz = (-sy*mx-cy*my)*scale
 
     if w.s.me.down > 0.0 {
         w.s.me.down = w.s.me.down-DT
@@ -276,21 +287,20 @@ priv fn body_move(mut w: Watch) {
             let v = std.f32.max(3.2,hyp2(w.s.me.vx,w.s.me.vz))*push
             w.s.me.vx = wx*v
             w.s.me.vz = wz*v
-            w.s.me.dip = 0.05
+            w.s.me.dip = 0.05*camera_shake(w)
         }
         return
     }
 
-    let ground = ground_at(w,w.s.me.x,w.s.me.z,w.s.me.y)
     let grounded = w.s.me.air == 0
     let depth = std.f32.max(0.0,w.s.world.water-w.s.me.y)
     w.s.me.wade = depth
     let drag = if depth > 0.05 { mix(0.94,0.5,clamp01((depth-0.05)/0.75)) } else { 1.0f32 }
     let speed = hyp2(w.s.me.vx,w.s.me.vz)
-    let aiming = w.s.me.aim > 0.5
-
-    // Sprint: five seconds, back in three. It breaks for aim, for backing off and when spent.
-    let wants = on(w,SPRINT) && my > 0.35 && w.s.me.down <= 0.0 && !on(w,AIM) && w.s.me.act != 1
+    // The trigger and sights take priority over a held sprint. Stay ready
+    // throughout an automatic burst, then resume the run without a new press.
+    let shooting = on(w,FIRE) || w.legs.late_fire > 0.0 || (w.s.me.act == 1 && w.arms.since < 0.12)
+    let wants = on(w,SPRINT) && my > 0.25 && w.s.me.down <= 0.0 && !on(w,AIM) && !shooting
     if w.s.me.sprint <= 0.0 { w.legs.tired = 1 }
     if w.s.me.sprint > 0.35 { w.legs.tired = 0 }
     let sprinting = wants && w.legs.tired == 0 && w.s.me.stance != 2
@@ -301,7 +311,7 @@ priv fn body_move(mut w: Watch) {
     if w.legs.late_slide > 0.0 && w.s.me.stance != 2 && w.s.me.down <= 0.0 {
         if speed > 4.4 && grounded && depth < 0.5 && w.legs.puff <= 0.0 {
             w.s.me.stance = 2
-            w.s.me.slide = 0.55
+            w.s.me.slide = 0.47
             w.legs.slide_x = w.s.me.vx/speed
             w.legs.slide_z = w.s.me.vz/speed
             w.legs.puff = 0.95
@@ -312,11 +322,11 @@ priv fn body_move(mut w: Watch) {
     }
     w.legs.puff = std.f32.max(0.0,w.legs.puff-DT)
 
-    let pace = 4.6f32
-    if my < -0.2 { pace = mix(4.6,3.4,clamp01(-my)) } else { if std.f32.abs(mx) > 0.6 { pace = 4.3 } }
-    if sprinting { pace = 6.4 }
-    if w.s.me.aim > 0.0 { pace = mix(pace,2.9,w.s.me.aim) }
-    if w.legs.crouch > 0 { pace = 2.2 }
+    let pace = 5.15f32
+    if my < 0.0 { pace = mix(5.15,4.25,clamp01(-my)) } else { pace -= 0.2*std.f32.abs(mx) }
+    if sprinting { pace = 8.4 }
+    if w.s.me.aim > 0.0 { pace = mix(pace,3.55,w.s.me.aim) }
+    if w.legs.crouch > 0 { pace = 2.55 }
     if w.s.me.down > 0.0 { pace = 1.0 }
     // Held or netted: the dead say for how long.
     if w.dead.snare > 0.0 { pace = pace*0.16 }
@@ -328,28 +338,32 @@ priv fn body_move(mut w: Watch) {
 
     if w.s.me.stance == 2 {
         w.s.me.slide = w.s.me.slide-DT
-        let k = clamp01(w.s.me.slide/0.55)
-        let v = mix(4.9,8.2,k*(2.0-k))*drag
-        // A little steering, so a slide can be bent round a body.
-        w.legs.slide_x += wx*DT*1.6
-        w.legs.slide_z += wz*DT*1.6
+        let k = clamp01(w.s.me.slide/0.47)
+        let exit = if wants && w.legs.tired == 0 { 8.4f32 } else { 5.15 }
+        let v = mix(exit,10.3,k*k)*drag
+        // Commit to the first part of the slide, then steer into the exit.
+        let bend = DT*mix(12.0,3.8,k)
+        w.legs.slide_x += wx*bend
+        w.legs.slide_z += wz*bend
         let l = std.f32.max(0.01,hyp2(w.legs.slide_x,w.legs.slide_z))
         w.legs.slide_x = w.legs.slide_x/l
         w.legs.slide_z = w.legs.slide_z/l
         w.s.me.vx = w.legs.slide_x*v
         w.s.me.vz = w.legs.slide_z*v
-        if w.s.me.slide <= 0.0 || depth > 0.6 {
+        let reverse = wx*w.legs.slide_x+wz*w.legs.slide_z < -0.45
+        if w.s.me.slide <= 0.0 || depth > 0.6 || (k < 0.77 && (reverse || on(w,AIM))) {
             w.s.me.stance = 0
             w.s.me.slide = 0.0
         }
     } else {
-        // Off at once, and a beat longer to stop: that beat is the weight.
-        let slow = hyp2(tx,tz) < speed-0.05
-        let grip = if grounded { if slow { 26.0f32 } else { 44.0 } } else { 9.0 }
+        // A quick change of direction needs more traction than a launch.
+        // Limit the change as a vector so diagonals cannot accelerate faster.
+        let turn = tx*w.s.me.vx+tz*w.s.me.vz < speed*pace*0.72
+        let grip = if grounded { if turn { 144.0f32 } else { 112.0 } } else { 18.0 }
         let ex = tx-w.s.me.vx
         let ez = tz-w.s.me.vz
         let e = hyp2(ex,ez)
-        let step = std.f32.min(e,grip*DT)
+        let step = std.f32.min(e,std.f32.max(grip*DT,if grounded { e*0.43 } else { 0.0f32 }))
         if e > 0.0001 {
             w.s.me.vx += ex/e*step
             w.s.me.vz += ez/e*step
@@ -396,10 +410,17 @@ priv fn body_move(mut w: Watch) {
     let here = water_at(w,ox,oz)
     let there = water_at(w,fx,fz)
     if there > DEEP && there > here+0.0005 {
-        w.s.me.vx = w.s.me.vx*0.5
-        w.s.me.vz = w.s.me.vz*0.5
-        fx = ox
-        fz = oz
+        // Keep the tangent along the waterline, including a sideways
+        // escape from a flooded ramp. Never drop both components for one lip.
+        if water_at(w,fx,oz) <= here+0.0005 {
+            fz = oz
+        } else {
+            fx = ox
+            if water_at(w,ox,fz) > here+0.0005 { fz = oz }
+        }
+        let (dry_x,dry_z) = me_clear(w,fx,fz,w.s.me.y)
+        fx = dry_x
+        fz = dry_z
     }
     // What the wall took off the way is taken off the speed, so nobody runs on the spot.
     let gx = (fx-ox)/DT-px
@@ -417,7 +438,7 @@ priv fn body_move(mut w: Watch) {
         w.s.me.vy = w.s.me.vy-14.5*DT
         w.s.me.y = w.s.me.y+w.s.me.vy*DT
         if w.s.me.y <= under && w.s.me.vy <= 0.0 {
-            w.s.me.dip = std.f32.min(0.16,-w.s.me.vy*0.018)
+            w.s.me.dip = std.f32.min(0.16,-w.s.me.vy*0.018)*camera_shake(w)
             emit(mut w,said(55,NOBODY,0,-w.s.me.vy,fx,under,fz))
             w.s.me.y = under
             w.s.me.vy = 0.0
@@ -434,7 +455,7 @@ priv fn body_move(mut w: Watch) {
     let v = hyp2(w.s.me.vx,w.s.me.vz)
     if w.s.me.air == 0 && w.s.me.stance < 2 {
         let was = w.legs.walked
-        let stride = if v > 5.2 { 2.05f32 } else { 1.55 }
+        let stride = mix(1.6,1.96,clamp01((v-5.15)/3.25))
         w.legs.walked = was+v*DT/stride
         if std.f32.floor(w.legs.walked) > std.f32.floor(was) {
             let wet = w.s.me.wade > 0.04
@@ -444,8 +465,6 @@ priv fn body_move(mut w: Watch) {
     }
     let tall = if w.s.me.stance == 2 { 0.86f32 } else { if w.s.me.stance == 5 { 0.5 } else { if w.s.me.stance == 1 { 1.08 } else { 1.68 } } }
     w.s.me.eye = w.s.me.eye+(tall-w.s.me.eye)*0.24
-    let _ = ground
-    let _ = aiming
 }
 
 @export("watch_words")
@@ -502,6 +521,12 @@ pub fn tick(mut w: Watch) {
         return
     }
     w.s.world.clock += DT
+    // The camera sampled by JS has the current look direction but the
+    // feet are about to move. Carry the shoulder with them for the shot.
+    if w.s.input.view == 1 {
+        let me = w.s.me
+        w.legs.shoulder_offset = v3(w.s.input.cam_x-me.x,w.s.input.cam_y-me.y-me.eye+me.dip,w.s.input.cam_z-me.z)
+    }
     body_move(mut w)
     arms_step(mut w)
     things_step(mut w)
@@ -525,4 +550,12 @@ pub fn ask(mut w: Watch, what: u32) {
     if what == 2 { w.s.world.quest = n }
     if what == 3 { round_begin(mut w,std.num.max<u32>(1,n)) }
     if what == 4 { w.s.me.salvage += n }
+}
+/// For the checks: where a body of the player's girth with its boots at y would
+/// be moved to from x, z. n: 0 its x, 1 its z, 2 what it would stand on.
+@export("stand")
+pub fn stand(w: Watch, x: f32, z: f32, y: f32, n: u32) -> f32 {
+    if n == 2 { return ground_at(w,x,z,y) }
+    let (a,b) = me_clear(w,x,z,y)
+    if n == 0 { a } else { b }
 }

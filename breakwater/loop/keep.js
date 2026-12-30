@@ -3,16 +3,17 @@
 // anyone stronger.
 import { deeds, rankOf, steps } from '../data/lines.js'
 import { dayOf } from '../data/shop.js'
+import { layout } from './bindings.js'
 const slot = 'bloom.breakwater.v1'
-export const choices = { view: [0, 1], blood: ['full', 'less', 'brine'], help: [0, 25, 50, 75, 100], words: ['normal', 'large'], subs: [true, false], wind: [0, 1, 2], kit: [0, 1, 2, 3] }
-const settings = { view: 0, blood: 'full', help: 50, words: 'normal', subs: true, wind: 1, kit: 0 }, num = (v, d = 0) => Number.isFinite(v) && v >= 0 ? v : d
+export const choices = { shake: [0,25,50,75,100], bob: [0,25,50,75,100], surge: [0,50,100], view: [0, 1], blood: ['full', 'less', 'brine'], help: [0, 25, 50, 75, 100], words: ['normal', 'large'], subs: [true, false], wind: [0, 1, 2], kit: [0, 1, 2, 3] }
+const settings = { shake: 100, bob: 100, surge: 100, view: 0, blood: 'full', help: 50, words: 'normal', subs: true, wind: 1, kit: 0 }, num = (v, d = 0) => Number.isFinite(v) && v >= 0 ? v : d
 export function createKeep(storage) {
   let data = {}; try { data = JSON.parse(storage?.getItem(slot) || '{}') ?? {} } catch { }
   const own = { ...settings }; for (const k in choices) if (choices[k].includes(data.settings?.[k])) own[k] = data.settings[k]
   const k = {
-    settings: own, said: { ...data.said }, deeds: num(data.deeds) >>> 0, pages: num(data.pages) >>> 0, taught: num(data.taught), nights: num(data.nights), stuck: num(data.stuck), step: num(data.step), ended: num(data.ended), day: num(data.day), dayRound: num(data.dayRound),
+    layout: layout(data.layout), settings: own, said: { ...data.said }, deeds: num(data.deeds) >>> 0, pages: num(data.pages) >>> 0, taught: num(data.taught), nights: num(data.nights), stuck: num(data.stuck), step: num(data.step), ended: num(data.ended), day: num(data.day), dayRound: num(data.dayRound),
     best: [0, 1, 2].map(i => num(data.best?.[i])), arms: { ...data.arms }, runs: (Array.isArray(data.runs) ? data.runs : []).slice(0, 8),
-    save() { try { const { settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs } = k; storage.setItem(slot, JSON.stringify({ settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs })) } catch { } },
+    save() { try { const { layout, settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs } = k; storage.setItem(slot, JSON.stringify({ layout, settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs })) } catch { } },
     // Turn a setting to its next value, or the one before.
     turn(key, by = 1) { const list = choices[key]; own[key] = list[(list.indexOf(own[key]) + by + list.length) % list.length]; k.save(); return own[key] },
     deed(n) { if (n > 23 || k.deeds & 1 << n) return null; k.deeds = (k.deeds | 1 << n) >>> 0; k.save(); return deeds[n] },

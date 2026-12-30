@@ -13,13 +13,16 @@ export function createGore({ scene, spray, foundry }) {
   const quad = () => { const g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); return g }, put = (g, name, b, n, at) => g.setAttribute(name, new T.InterleavedBufferAttribute(b, n, at))
   // ---- in the air ----
   const g = quad(), here = new T.InstancedInterleavedBuffer(new Float32Array(half * 8), 8).setUsage(T.DynamicDrawUsage), going = new T.InstancedInterleavedBuffer(new Float32Array(half * 8), 8).setUsage(T.DynamicDrawUsage); put(g, 'spot', here, 4, 0); put(g, 'state', here, 4, 4); put(g, 'speed', going, 4, 0); g.instanceCount = 0
-  const flying = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, uniforms: { ...room },
-    vertexShader: `attribute vec4 spot,state,speed; varying vec2 p; flat varying float kind,life,tone,seed,long_; varying float away; void main(){ kind=state.z; life=state.y; tone=state.w; seed=fract(state.x*.159+spot.w*31.); p=position.xy;
+  const flying = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, uniforms: { ...room, comfort: { value: 0 } },
+    vertexShader: `uniform float comfort; attribute vec4 spot,state,speed; varying vec2 p; flat varying float kind,life,tone,seed,long_; varying float away; void main(){ kind=state.z; life=state.y; tone=state.w; seed=fract(state.x*.159+spot.w*31.); p=position.xy;
       if(life<=0.||kind==1.||kind==6.||kind==11.){ gl_Position=vec4(2.,2.,2.,1.); return; }
       vec4 at=viewMatrix*vec4(spot.xyz,1.); vec3 v=(viewMatrix*vec4(speed.xyz,0.)).xyz; float size=spot.w,fast=length(v.xy); away=-at.z; long_=1.; vec2 o=position.xy;
       if(kind==3.||kind==5.||kind==7.||kind==8.||kind==9.){ float c=cos(state.x),s=sin(state.x); o=mat2(c,s,-s,c)*o; if(kind==9.) size*=1.4; }
       else { vec2 d=fast>.05?v.xy/fast:vec2(0.,1.); float l=kind==2.||kind==10.?.030:.018; long_=1.+min(9.,fast*l/max(size,.004)); if(kind==4.) long_=min(long_,5.); size=max(size*(kind==0.?.80/sqrt(long_*.6+.4):1.),away*.0010); if(kind==0.||kind==4.) long_*=1.25; o=d*o.y*long_+vec2(d.y,-d.x)*o.x; }
-      at.xy+=o*size; gl_Position=projectionMatrix*at; }`,
+      // A blood drop crossing the near plane can cover the whole view for
+      // one frame. Shrink the particle before the divide by eye depth.
+      float nearFade=smoothstep(.10+.34*comfort,.34+1.04*comfort,away);
+      at.xy+=o*min(size*nearFade,max(0.,away)*mix(.23,.075,comfort)); gl_Position=projectionMatrix*at; }`,
     fragmentShader: air + `varying vec2 p; flat varying float kind,life,tone,seed,long_; varying float away; void main(){ float r=length(p); if(r>1.) discard; vec3 lamp=skyHue*2.2*(1.-inside)+moonHue*.22*(1.-inside)+lampHue*.32*inside+.012;
       if(kind==0.){ // A drop: dark in the middle, lit through at the rim, one hard glint.
         float g=sp(vec3(p.x*1.6+seed*40.,p.y*long_*1.3,seed*9.)); r+=(g-.5)*.75*smoothstep(1.5,4.,long_); if(r>1.) discard; vec3 n=normalize(vec3(p,sqrt(1.-min(1.,r*r))+.2)); vec3 c=mix(vec3(.075,.0022,.0016),vec3(.20,.007,.0045),r*.6+tone*.35)*lamp*3.1+moonHue*.55*pow(max(0.,dot(n,normalize(vec3(-.4,.7,.6)))),40.); gl_FragColor=vec4(c,1.)*smoothstep(1.,.72,r); }
@@ -62,13 +65,14 @@ export function createGore({ scene, spray, foundry }) {
   return {
     pack, run, motes, pools,
     clear() { pack.task = 1; run(); pack.task = 0; extra.length = 0; s.instanceCount = 0; spots.array.fill(0); spots.needsUpdate = true },
-    step({ dt, gore, events, state }) {
+    step({ dt, gore, events, state, camera, calm }) {
+      flying.uniforms.comfort.value = calm ? 1 : 0
       for (const e of events) { if (e.tag === 57) burst(4, e.x, state.world.water, e.z, 0, 1, 0, .35, 2.6); if (e.tag === 58 && e.who === 255) { burst(3, e.x, e.y, e.z, e.nx, e.ny, e.nz, .4, 2.6); burst(9, e.x, e.y, e.z, e.nx, e.ny, e.nz, Math.random(), 0) } }
       const list = [...gore, ...extra]; extra.length = 0; pack.dt = dt; pack.water = state.world.water; pack.wind[0] = state.world.wind_x; pack.wind[1] = state.world.wind_z; const n = pack.gore_n = Math.min(128, list.length)
       for (let i = 0; i < n; i++) { const e = list[i], r = pack.gore[i]; r.kind = e.kind; r.x = e.x; r.y = e.y; r.z = e.z; r.nx = e.nx; r.ny = e.ny; r.nz = e.nz; r.amount = e.amount; r.speed = e.speed; r.wet = e.wet ?? 0 } run()
       here.array.set(raw.subarray(0, half * 8)); going.array.set(raw.subarray(half * 8)); let most = 0, a = 0, b = 0, c = 0
       for (let i = 0; i < half; i++) { const o = i * 8; if (raw[o + 5] <= 0) continue; most = i + 1; const k = here.array[o + 6] = kinds[o + 6]; if (k !== 1 && k !== 6 && k !== 11) continue
-        const turn = raw[o + 4], z = raw[o + 3], end = Math.min(1, raw[o + 5] * 6), wild = i * 2.4; at.set(raw[o], raw[o + 1], raw[o + 2]); q.setFromEuler(e.set(turn, wild + turn * .7, turn * .4 + wild))
+        const turn = raw[o + 4], z = raw[o + 3], end = Math.min(1, raw[o + 5] * 6), wild = i * 2.4; at.set(raw[o], raw[o + 1], raw[o + 2]); if (camera && at.distanceToSquared(camera.position) < (calm ? .42 : .04)) continue; q.setFromEuler(e.set(turn, wild + turn * .7, turn * .4 + wild))
         if (k === 1 && a < 220) { size.set(z * (.8 + (i % 5) * .16), z * .8, z * (1 + (i % 3) * .3)).multiplyScalar(end * .8); bits.setMatrixAt(a, m4.compose(at, q, size)); bits.setColorAt(a++, tint.setRGB(.26 + .12 * raw[o + 7], .012, .010)) }
         else if (k === 11 && b < 96) { size.setScalar(z * end); chips.setMatrixAt(b, m4.compose(at, q, size)); chips.setColorAt(b++, tint.setRGB(.42, .36, .27)) }
         else if (k === 6 && c < 72) { const [r, l, hue] = brass[raw[o + 7] | 0]; if (raw[half * 8 + o + 3] === 0) { q.setFromEuler(e.set(Math.PI / 2, 0, wild)); at.y += r } cases.setMatrixAt(c, m4.compose(at, q, size.set(r, l, r))); cases.setColorAt(c++, tint.set(hue)) } }

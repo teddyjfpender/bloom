@@ -64,6 +64,8 @@ priv struct KinFoot { at: V3, from: V3, t: f32, yaw: f32 }
 priv struct KinLife {
     phase: f32, clock: f32, face: f32, spin: f32
     lean: V3, push: V3, vel: V3, pace: V3, slip: V3, last: V3
+    // World motion of the last displayed pose, including climbs and drops.
+    velocity: V3, height: f32, period: f32
     sink: f32, drop: f32, crawl: f32, key: f32, u: f32, gone: f32
     foot: [KinFoot; 4], robe: [f32; 4], tail: [f32; 4], hair: [f32; 12], ground: [f32; 4], miss: f32
     // The pose last shown, and what is left of the jump into this act.
@@ -73,7 +75,7 @@ priv struct KinLife {
 @derive(Copy)
 priv struct KinDoll {
     age: f32, build: f32, scale: f32, fate: f32, heat: f32, glow: f32, still: f32, bare: f32
-    stand: f32, seed: f32, flip: f32, spare: f32, kind: f32, sea: f32, wet: f32, lost: f32
+    seed: f32, flip: f32, spare: f32, kind: f32, sea: f32, wet: f32, lost: f32
     ground: [f32; 20]
     knot: [V3; 20], vel: [V3; 20], rest: [f32; 40], solid: [f32; 20]
     hint: [V3; 8], tie: [KinFrame; 11], plane: [f32; 88]

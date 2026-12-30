@@ -35,7 +35,7 @@ pub fn kind_begin(w: Watch, mut f: Foe, mut s: Soul) {
     let body = w.deck.kin[f.kind]
     f.hp_max = f.hp_max*body.hp
     s.pace = body.walk
-    s.cool = 3.0
+    s.cool = if f.kind == 3 || f.kind == 4 { 1.1 } else { 3.0 }
     if f.kind == 3 { f.plate = 1.0 }
     if f.kind == 5 { f.look = 1.6 }
     if f.kind == 6 && w.s.world.special == 1 { f.act = 9 }

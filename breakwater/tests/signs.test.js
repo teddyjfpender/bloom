@@ -1,0 +1,163 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { guns } from '../data/guns.js'
+import { heightAt, spots } from '../data/map.js'
+import { prices } from '../data/shop.js'
+import { uses, ways, useOf, createKnown, leverState, signLine, READY, SHORT, DARK, LACKS, OPEN, DONE, OFF } from '../data/uses.js'
+import { offerOf } from '../loop/hud.js'
+import { start } from './rig.js'
+import { createLog } from '../loop/log.js'
+import { createBacking } from '../place/backing.js'
+import { packs } from '../place/castings.js'
+import { displayGun } from '../place/racks.js'
+import { keyOf } from '../view/foundry.js'
+import { unpack } from '../../design/casts.js'
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+
+const by = (r, u) => {
+  const [x, z] = u.at
+  for (const [dx, dz] of [[0, 0], [u.nx, u.nz], [.6, 0], [-.6, 0], [0, .6], [0, -.6]]) {
+    const y = heightAt(x + dx, z + dz)
+    if (!Number.isFinite(y)) continue
+    Object.assign(r.me, { x: x + dx, y, z: z + dz, vx: 0, vy: 0, vz: 0 })
+    r.face(u.x, u.z)
+    r.tick()
+    if (useOf(r.s) === u) return
+  }
+  assert.fail('No matching prompt at ' + u.key + ', got ' + r.me.use_kind + '/' + r.me.use_id)
+}
+const make = money => {
+  const r = start(3)
+  r.world.phase_t = 100
+  r.world.water = r.world.water_to = -2.4
+  r.world.boards = 0
+  r.me.salvage = money
+  return r
+}
+test('each purchase, window and both faces of every door match the offer made by the watch', () => {
+  assert.equal(new Set(uses.map(u => u.key)).size, uses.length)
+  assert.equal(ways.length, 18)
+  for (const s of spots) if ([3, 10, 12, 14, 20, 21, 22, 23, 24, 25, 26].includes(s.kind)) assert.ok(uses.some(u => u.key === s.name), s.name)
+  for (const u of uses) {
+    if (u.kind === 50 || u.kind === 14) continue
+    const r = make(0), { me, s, world } = r
+    world.open = u.kind === 30 ? 0 : 511
+    world.power = u.kind === 10 ? 0 : 1
+    world.tank = 1
+    me.parts = 63
+    by(r, u)
+    const info = u.now(s)
+    assert.equal(info.look, u.price ? SHORT : READY, u.key)
+    assert.equal(me.use_cost, u.price, u.key)
+    assert.equal(me.use_why, u.price ? 1 : 0, u.key)
+    if (u.price) assert.equal(signLine(info), me.use_cost + ' SHORT', u.key)
+    me.salvage = u.price
+    by(r, u)
+    assert.equal(u.now(s).look, READY, u.key)
+    assert.equal(me.use_why, 0, u.key)
+    const [what, reason, cost] = offerOf(s)
+    assert.ok(what && !what.includes('undefined') && !reason, u.key)
+    assert.equal(cost, me.use_cost, u.key)
+    if (u.kind === 30) assert.equal(what, 'Open ' + u.name)
+  }
+})
+test('refusals, cooldowns, repeat purchases and opened passages have distinct, current signs', () => {
+  const r = make(5000), { s, world, me } = r, known = createKnown()
+  const sign = name => uses.find(u => u.key === name)
+  const trap = sign('trap glass'), rifle = sign('gun rifle'), bench = sign('bench capstan'), tattoo = sign('ink pig')
+  assert.equal(trap.now(s).look, DARK)
+  assert.equal(bench.now(s).look, LACKS)
+  assert.equal(bench.now(s).word, 'WINCH DRUM')
+  world.power = 1
+  world.trap[0] = 2
+  world.trap_t[0] = 6.2
+  assert.equal(signLine(trap.now(s)), 'COOLING 7S')
+  by(r, trap)
+  assert.equal(offerOf(s)[1], 'cooling 7s')
+  world.trap[0] = 0
+  me.ink[0] = 7
+  assert.equal(trap.now(s).price, prices.trap[0] / 2)
+  s.arms[1].id = 2
+  s.arms[1].reserve = guns[2].reserve
+  assert.equal(rifle.now(s).look, DONE)
+  s.arms[1].reserve = 0
+  assert.equal(rifle.now(s).price, guns[2].price / 2)
+  s.arms[1].refit = 1
+  assert.equal(rifle.now(s).price, 4500)
+  s.arms[1].id = 5
+  me.lifelines = 1
+  known.watch(s)
+  s.arms[1].id = 0
+  assert.equal(bench.now(s, known).price, 250)
+  assert.equal(tattoo.now(s, known).price, tattoo.price * 3)
+  world.phase = 1
+  world.open = 1
+  assert.equal(ways[0].now(s).look, DONE)
+  assert.equal(leverState(s, ways[0], known).price, prices.bulkhead)
+  world.shut = 1; world.shut_t = 8
+  assert.equal(ways[0].now(s).look, OPEN)
+  assert.equal(leverState(s, ways[0], known).look, OFF)
+})
+test('quest steps, the boat, haul choices and loose parts all have a physical anchor and a prompt', () => {
+  const { s, world, me } = make(500)
+  for (const u of uses.filter(u => u.kind === 50)) {
+    Object.assign(me, { use_kind: 50, use_id: u.id, x: u.at[0], z: u.at[1] })
+    assert.equal(useOf(s), u)
+    assert.ok(offerOf(s)[0])
+  }
+  for (const id of [6, 7, 9, 10]) {
+    me.use_id = id
+    assert.ok(useOf(s) && offerOf(s)[0])
+  }
+  world.haul_a = 2
+  for (const [id, slot, kind] of [[3, 84, 14], [11, 80, 13], [12, 87, 13], [13, 70, 13], [2, 88, 13]]) {
+    Object.assign(s.things[slot], { on: 1, x: 0, z: 0, kind })
+    Object.assign(me, { use_kind: slot === 88 ? 40 : 50, use_id: id, x: 0, z: .3 })
+    assert.equal(useOf(s)?.slot, slot)
+    assert.ok(offerOf(s)[0])
+  }
+})
+test('the map marks both sides, exact fares and the temporary bulkhead timer', () => {
+  const { s, world, me } = make(749), root = {}, log = createLog(root)
+  log.open(s)
+  assert.equal(root.innerHTML.match(/class="fare locked"/g)?.length, 9)
+  me.salvage = 750
+  log.open(s)
+  assert.equal(root.innerHTML.match(/class="fare">750/g)?.length, 3)
+  world.open = 1
+  log.open(s)
+  assert.equal(root.innerHTML.match(/class="fare">750/g)?.length, 2)
+  world.shut = 1; world.shut_t = 5.4
+  log.open(s)
+  assert.match(root.innerHTML, /class="fare locked">6s/)
+})
+
+test('pending or missing packs retain visible walls and working door leaves, then leave no extra draws', () => {
+  const backing = createBacking(), world = { open: 0, shut: 0 }
+  backing.step(world)
+  const walls = backing.root.children.find(o => o.isInstancedMesh), closed = walls.count
+  assert.ok(closed > 100)
+  world.open = 511
+  backing.step(world)
+  assert.equal(walls.count, closed - ways.length)
+  world.shut = 1
+  backing.step(world)
+  assert.equal(walls.count, closed - ways.length + 2)
+  for (const p of packs) if (p !== 'west') backing.ready(p)
+  backing.step(world)
+  assert.ok(backing.root.visible && walls.count > 0)
+  backing.ready('west')
+  backing.step(world)
+  assert.equal(backing.root.visible, false)
+})
+
+test('every gun on sale has a three-dimensional casting that fits its lit rack', () => {
+  const made = new Map(['hands', 'arms'].flatMap(pack => unpack(gunzipSync(readFileSync(new URL('../casts/' + pack + '.bin', import.meta.url)))).casts))
+  for (const u of uses.filter(u => u.kind === 20)) {
+    const mesh = displayGun(u.id, (...a) => made.get(keyOf(...a)))
+    assert.ok(mesh?.index.count > 500, u.name)
+    const extent = mesh.boundingBox.max
+    assert.ok(extent.x <= .63 && extent.y <= .30 && extent.z > .005, u.name)
+  }
+})

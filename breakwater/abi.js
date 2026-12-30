@@ -28,7 +28,7 @@ export const structs = {
 }
 export const packs = {
   State: [['input', 'Input', 1], ['me', 'Me', 1], ['arms', 'Arm', 2], ['foes', 'Foe', 32], ['things', 'Thing', 96], ['cables', 'Cable', 2], ['world', 'World', 1], ['event_count', 'u', 1], ['events', 'Event', 256]],
-  Deck: [['seed', 'u', 1], ['floors_n', 'u', 1], ['walls_n', 'u', 1], ['blocks_n', 'u', 1], ['spots_n', 'u', 1], ['links_n', 'u', 1], ['tide', 'f', 4], ['start', 'f', 3], ['floors', 'Floor', 32], ['walls', 'Wall', 160], ['blocks', 'Block', 48], ['spots', 'Spot', 96], ['links', 'Link', 16], ['guns', 'Gun', 16], ['kin', 'Kin', 8], ['tally', 'Tally', 32], ['doors', 'u', 12], ['inks', 'u', 8]],
+  Deck: [['seed', 'u', 1], ['floors_n', 'u', 1], ['walls_n', 'u', 1], ['blocks_n', 'u', 1], ['spots_n', 'u', 1], ['links_n', 'u', 1], ['tide', 'f', 4], ['start', 'f', 3], ['floors', 'Floor', 32], ['walls', 'Wall', 160], ['blocks', 'Block', 48], ['spots', 'Spot', 96], ['links', 'Link', 16], ['guns', 'Gun', 24], ['kin', 'Kin', 8], ['tally', 'Tally', 32], ['doors', 'u', 12], ['inks', 'u', 8]],
   DeadPack: [['count', 'u', 1], ['dt', 'f', 1], ['water', 'f', 1], ['calm', 'u', 1], ['eye', 'f', 4], ['foes', 'Foe', 32], ['hits_n', 'u', 1], ['hits', 'Event', 64], ['floors_n', 'u', 1], ['blocks_n', 'u', 1], ['floors', 'Floor', 32], ['blocks', 'Block', 48], ['first', 'u', 8], ['many', 'u', 8], ['gore_n', 'u', 1], ['gore', 'Gore', 64], ['marks', 'Mark', 32], ['rows', 'f', 26496]],
   HandsPack: [['dt', 'f', 1], ['third', 'u', 1], ['water', 'f', 1], ['ground', 'f', 1], ['me', 'Me', 1], ['arms', 'Arm', 2], ['cables', 'Cable', 2], ['eye', 'f', 6], ['bones', 'f', 960], ['parts', 'f', 256], ['muzzle', 'f', 8]],
   SprayPack: [['dt', 'f', 1], ['task', 'u', 1], ['water', 'f', 1], ['gore_n', 'u', 1], ['motes_n', 'u', 1], ['stains_n', 'u', 1], ['wind', 'f', 2], ['floors_n', 'u', 1], ['walls_n', 'u', 1], ['floors', 'Floor', 32], ['walls', 'Wall', 160], ['gore', 'Gore', 128], ['motes', 'Mote', 3072], ['stains', 'Stain', 512]],
@@ -37,7 +37,7 @@ export const packs = {
 export const wide = kind => structs[kind] ? structs[kind].reduce((n, f) => n + f[2], 0) : 1
 export const sizeOf = pack => packs[pack].reduce((n, [, kind, count]) => n + wide(kind) * count, 0)
 // Codes used by the page and by tests; the rules have the same numbers.
-export const held = Object.fromEntries('fire aim jump slide sprint reload swap use gaff belt change tide torch'.split(' ').map((n, i) => [n, 1 << i]))
+export const held = Object.fromEntries('fire aim jump slide sprint reload swap use gaff belt change tide torch inspect'.split(' ').map((n, i) => [n, 1 << i]))
 export const phases = ['slack', 'fighting', 'turn', 'ending', 'boat'], tides = ['ebb', 'half', 'flood', 'surge']
 
 // Reading and writing by name. One class a struct, its fields on the prototype,

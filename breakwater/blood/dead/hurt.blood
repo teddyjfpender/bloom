@@ -340,12 +340,8 @@ priv fn hurt_plane(lost: f32, bone: u32, beast: bool) -> [f32; 4] {
     if bone == 7 || bone == 9 { return [0.0,1.0,0.0,0.20] }
     [0.0,0.0,0.0,-1.0]
 }
-/// A corpse starts without what it had already lost, and one on the floor does
-/// not stand about first.
+/// A corpse starts without what it had already lost.
 priv fn hurt_strip(mut d: KinDoll, k: KinFoe) {
-    // Nor does one that was running or in the air: it goes on the way it was going.
-    let feet = std.f32.min(d.knot[11].y,d.knot[13].y)-k.y
-    if k.down > 0.0 || hurt_crawls(k) || feet > 0.22*k.scale || hyp2(k.fwd,k.side) > 2.2 { d.stand = 0.0 }
     if k.lost < 0.5 { return }
     for b in 3..16u32 {
         if d.plane[b*4+3] < -0.99 && d.plane[b*4+1] == 0.0 { continue }
@@ -383,7 +379,6 @@ priv fn hurt_limp(blank: KinDoll, k: KinFoe, l: KinLife, bones: [KinFrame; 22], 
     d.glow = 0.0
     d.still = 0.0
     d.bare = k.bare
-    d.stand = 0.0
     d.seed = 0.5
     d.flip = if bones[11].z.y < 0.0 { -1.0 } else { 1.0 }
     d.rest = [-1.0; 40]

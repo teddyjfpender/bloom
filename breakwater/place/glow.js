@@ -31,13 +31,14 @@ export const roofOver = (x, z) => { const i = Math.floor((x - plan.x) / plan.ste
 // Read by every material. hallOn is 0 until light.bin has come.
 const flat = v => { const t = new T.DataTexture(new Uint8Array(4).fill(v), 1, 1); t.needsUpdate = true; return t }
 export const hall = {
+  handLamp: { value: 0 },
   hallLight: { value: flat(0) }, hallOn: { value: 0 }, hallSpan: { value: rooms.spans }, hallRoof: { value: rooms.roofs }, fireAt: { value: Array.from({ length: FIRES }, () => new T.Vector4(0, -99, 0, 1)) }, fireHue: { value: Array.from({ length: FIRES }, () => new T.Color(0)) },
   treadAt: { value: new T.Vector4(0, 0, 1, 0) }, tread: { value: flat(255) }, skyHigh: { value: new T.Color(.05, .08, .1) }, skyLow: { value: new T.Color(.1, .12, .12) }, skyGlow: { value: new T.Color(.3, .15, .05) }, skyDir: { value: new T.Vector3(-.8, .2, .5).normalize() }, storm: { value: .3 }, now: { value: 0 }, tideAt: { value: -1.6 }, tideMark: { value: -.3 }
 }
 export const reach = `
 #ifndef HALL_READ
 #define HALL_READ
-uniform highp sampler2D hallLight,tread,hallSpan,hallRoof; uniform float hallOn,storm,now,tideAt,tideMark; uniform vec4 fireAt[${FIRES}],treadAt; uniform vec3 fireHue[${FIRES}],skyHigh,skyLow,skyGlow,skyDir;
+uniform highp sampler2D hallLight,tread,hallSpan,hallRoof; uniform float hallOn,handLamp,storm,now,tideAt,tideMark; uniform vec4 fireAt[${FIRES}],treadAt; uniform vec3 fireHue[${FIRES}],skyHigh,skyLow,skyGlow,skyDir;
 vec4 hallRow(vec2 q,float layer,float row){ return textureLod(hallLight,vec2((layer+q.x)/${ny}.,(row+q.y)/${ROWS}.),0.); }
 ivec2 planCell(vec2 p){ return clamp(ivec2(floor((p-vec2(${plan.x.toFixed(1)},${plan.z.toFixed(1)}))/${plan.step})),ivec2(0),ivec2(${plan.nx - 1},${plan.nz - 1})); }
 // Roof height (0 where there is none), 1 under the sky, floor height, highest layer to read.
@@ -67,11 +68,22 @@ function lay(s, own) {
         for(int i=0;i<${FIRES};i++){ vec3 to=fireAt[i].xyz-hereW; float d=length(to); if(d>fireAt[i].w||fireHue[i].r+fireHue[i].g+fireHue[i].b<.001) continue;
           float seen=air.seen[i]*trod[i]; directLight.direction=normalize((viewMatrix*vec4(to,0.)).xyz); directLight.color=fireHue[i]*fireFade(d,fireAt[i].w)*mix(1.,seen,smoothstep(.4,1.4,d)); directLight.visible=true;
           RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight); }
+        // The Keeper's torch is at the eye so its footprint and the
+        // visible surface share the same occlusion test.
+        if(handLamp>.005){
+          float cone=smoothstep(.885,.988,geometryViewDir.z);
+          float d=length(geometryPosition);
+          directLight.color=vec3(1.,.86,.64)*handLamp*cone*smoothstep(.45,1.15,d)*3.8/(1.+.058*d*d);
+          directLight.direction=geometryViewDir; directLight.visible=true;
+          RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+        }
         irradiance=vec3(0.); }`)
     .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-      if(hallOn>.5){ irradiance=airFrom(air,worldN)*${lift.toFixed(2)}; vec3 back=normalize((vec4(reflect(-geometryViewDir,normal),0.)*viewMatrix).xyz);
+      if(hallOn>.5){ // Cool skylight leaking into the timber keeps unpowered rooms legible.
+        vec3 fill=vec3(.22,.31,.36)*(.70+.30*worldN.y)*(1.-.96*clamp(air.open,0.,1.));
+        irradiance=(airFrom(air,worldN)+fill)*${lift.toFixed(2)}; vec3 back=normalize((vec4(reflect(-geometryViewDir,normal),0.)*viewMatrix).xyz);
         // A reflection sees sky only where the sky is open; elsewhere it sees lit walls.
-        float clear_=clamp(air.open*(.55+.6*back.y)+.06,0.,1.)*step(.02,air.open); radiance=skyThat(back)*clear_+airFrom(air,back)*(.50*(1.12-clear_)); }`)
+        float clear_=clamp(air.open*(.55+.6*back.y)+.06,0.,1.)*step(.02,air.open); radiance=skyThat(back)*clear_+airFrom(air,back)*(.50*(1.12-clear_))+fill*.086; }`)
 }
 // Every standard material, whoever made it and whatever it does to its own
 // shader first, goes through lay().

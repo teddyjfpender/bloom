@@ -5,9 +5,10 @@
 // sculpture's own space, so nothing needs a picture or a seam.
 import { hall } from '../place/glow.js'
 import * as T from 'three'
+import { preserveMotion } from '../../afterglow/shutter.js'
 import { floorAt, floors } from '../data/map.js'
 // Kinds of stuff. The first eight are the forge's own layers.
-export const kinds = { paint: 0, brass: 1, cord: 2, steel: 3, wood: 4, ember: 5, bright: 6, glass: 7, skin: 8, wool: 9, oilskin: 10, rubber: 11, leather: 12, nail: 13, copper: 14, paper: 15 }
+export const kinds = { paint: 0, brass: 1, cord: 2, steel: 3, wood: 4, ember: 5, bright: 6, glass: 7, skin: 8, wool: 9, oilskin: 10, rubber: 11, leather: 12, nail: 13, copper: 14, paper: 15, enamel: 16 }
 const size = 48, specks = (() => { const d = new Uint8Array(size ** 3); let q = 977; for (let i = 0; i < d.length; i++) d[i] = (q = q * 16807 % 2147483647) >> 9; const t = new T.Data3DTexture(d, size, size, size); t.format = T.RedFormat; t.minFilter = t.magFilter = T.LinearFilter; t.wrapS = t.wrapT = t.wrapR = T.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t })()
 // Old sailors' marks, drawn once: pig, two words, swallow, shark, anchor, star, rope.
 const inks = () => {
@@ -35,7 +36,7 @@ export function createRoom(scene) {
   } }
 }
 const bones = `
-  attribute vec4 rig; attribute vec2 wear; uniform highp sampler2D joints; uniform float held; varying vec3 rest,seen_; varying vec2 worn; flat varying float stuff; flat varying float carried; varying vec3 plain;
+  attribute vec4 rig; attribute vec2 wear; uniform highp sampler2D joints; uniform float held,focus; varying vec3 rest,seen_; varying vec2 worn; flat varying float stuff; flat varying float carried; varying vec3 plain;
   mat4 joint(float b){ int i=int(b+.5); vec4 x=texelFetch(joints,ivec2(0,i),0),y=texelFetch(joints,ivec2(1,i),0),z=texelFetch(joints,ivec2(2,i),0); return transpose(mat4(x,y,z,vec4(0.,0.,0.,1.))); }
   mat4 carry(){ float k=rig.z/255.; mat4 a=joint(rig.x); return k<=0.?a:a*(1.-k)+joint(rig.y)*k; }`
 // Noise, dents and what a shiny thing mirrors; for blood and water as well.
@@ -59,8 +60,11 @@ ${air}
 const paintIt = `
   int s=int(stuff+.5); vec4 h=hue[s],w_=way[s]; int k=int(w_.y+.5); vec3 q=rest; float shade=worn.x,bare=max(0.,worn.y*2.-1.),lift=0.,metal=w_.x,rough=h.w,sheen=0.,flesh=0.; vec3 tint=h.rgb,lit=vec3(0.);
   float a=fb(q*46.),b=sp(q*210.),c=sp(q*620.),edge=smoothstep(.10,.55,bare+(b-.5)*.35);
-  if(k==3){ // Blued steel: a brown and blue bloom, rubbed silver at the edges, fine file marks along it.
-    float file=sp(vec3(q.xy*1500.,q.z*46.)),bloom=fb(q*17.+5.); tint*=.94+.12*a; tint=mix(tint,tint*vec3(.82,.95,1.25),smoothstep(.45,.65,bloom)*.30); rough+=(b-.5)*.10+(file-.5)*.16; tint=mix(tint,vec3(.50,.49,.47),edge*.85); rough=mix(rough,.24,edge); lift=(file-.5)*.00004;
+  if(k==16){ // Inlaid ivory sight dots catch some light even in a dark room.
+    lit=tint*vec3(.46,.38,.20); rough=.27;
+  }
+  else if(k==3){ // Blued steel: a brown and blue bloom, rubbed silver at the edges, fine file marks along it.
+    float file=sp(vec3(q.xy*1500.,q.z*46.)),bloom=fb(q*17.+5.); tint*=.94+.12*a; tint=mix(tint,tint*vec3(.82,.95,1.25),smoothstep(.45,.65,bloom)*.30); rough+=(b-.5)*.10+(file-.5)*.16; tint=mix(tint,vec3(.42,.41,.39),edge*.72); rough=mix(rough,.24,edge); lift=(file-.5)*.00004;
     float scratch=smoothstep(.985,1.,sp(vec3(q.x*90.+q.z*420.,q.y*700.,q.z*60.))); tint=mix(tint,vec3(.62),scratch*.6); float rust=smoothstep(.66,.80,fb(q*31.+9.)+.10*(1.-shade))*(1.-edge)*smoothstep(1.,.55,shade); tint=mix(tint,vec3(.17,.065,.025)*(.5+b),rust*.8); metal=mix(metal,.15,rust*.8); rough=mix(rough,.85,rust*.8); }
   else if(k==6){ float file=sp(vec3(q.xy*1700.,q.z*70.)); tint*=.78+.34*a+.10*file; rough+=(b-.5)*.24+(file-.5)*.12; tint=mix(tint,tint*vec3(1.1,.86,.62),smoothstep(.58,.70,fb(q*27.))*.6); }
   else if(k==1||k==14){ float patina=smoothstep(.45,.68,a*.7+.35*(1.-shade)+.12*(b-.5)); tint*=.75+.45*fb(q*24.); tint=mix(tint,tint*vec3(.30,.33,.26),patina*(1.-edge)*.85); rough=mix(rough+(b-.5)*.2,.70,patina*(1.-edge)*.7); tint=mix(tint,tint*1.5+.04,edge*.6); rough=mix(rough,.20,edge*.7); }
@@ -73,7 +77,11 @@ const paintIt = `
   else if(k==11){ tint*=.7+.6*a; rough+=(b-.5)*.25; tint=mix(tint,vec3(.10,.085,.06)*(.6+a),smoothstep(.45,.65,fb(q*20.+2.))*.5); }
   else if(k==8){ // Skin that has been at sea for thirty years.
     flesh=1.; float blotch=fb(q*58.),spot=smoothstep(.72,.95,sp(q*330.+4.)); tint*=.82+.34*blotch; tint=mix(tint,tint*vec3(1.10,.74,.66),smoothstep(.35,.75,fb(q*30.+2.))*.55); tint=mix(tint,tint*vec3(.82,.86,.90),smoothstep(.5,.8,fb(q*22.+7.))*.4); tint*=1.-.22*spot; float crease=1.-shade; tint=mix(tint,tint*vec3(.60,.34,.26),clamp(crease*1.3-.15,0.,1.)*.8); tint=mix(tint,tint*vec3(1.12,.82,.74),edge*.6);
-    vec3 cell=q*1150.; float pores=sp(cell)*.6+sp(cell*2.1)*.4,lines=sp(vec3(q.x*420.,q.y*300.,q.z*1500.)); lift=(pores-.5)*.00011+(lines-.5)*.00010; rough+=(b-.5)*.16-.05*edge; float hair=0.;
+    vec3 cell=q*1150.; float pores=sp(cell)*.6+sp(cell*2.1)*.4,lines=sp(vec3(q.x*420.,q.y*300.,q.z*1500.)); lift=(pores-.5)*.000072+(lines-.5)*.000052; rough+=(b-.5)*.14-.04*edge;
+    // Capillaries around the joints and darkened valleys between tendons.
+    float knuckle=1.-smoothstep(.003,.020,abs(q.z+.092));
+    if(carried<2.5){ tint*=mix(vec3(1.),vec3(1.09,.84,.78),knuckle*.78); tint*=1.-.16*(1.-shade); }
+    else { float vein=1.-smoothstep(.0002,.0018,abs(q.x-.005*sin(q.z*55.)+.003*sin(q.z*108.))); tint=mix(tint,tint*vec3(.73,.91,.99),vein*.34*max(plain.y,0.)); }
     // Salt cracks and old nicks.
     float nick=smoothstep(.992,1.,sp(vec3(q.x*300.+q.z*200.,q.y*40.,q.z*70.))); tint=mix(tint,tint*vec3(1.2,.62,.52),nick*.7); float dirt=smoothstep(.52,.75,fb(q*80.+8.))*clamp(crease*2.,0.,1.); tint=mix(tint,vec3(.035,.026,.02),dirt*.55);
     { float side=carried>1.5&&carried<2.5||carried>3.5?-1.:1.; float m=0.; if(carried<2.5){ vec2 p=vec2(-(q.x-.002*side)*side,-(q.z+.052))/.052; m=mark(carried<1.5?ink[2]:ink[3],p)*smoothstep(.2,.6,plain.y); } else { float round_=(atan(-q.x*side,q.y)-.75)*.040; vec2 p=vec2((q.z-.125)*side,round_)/.080; m=mark(carried<3.5?ink[0]:ink[1],p); if(carried<3.5){ vec2 o=vec2(q.z-.062,round_)/.046; m=max(m,mark(ink[4],o)); } } m*=.62+.38*b; tint=mix(tint,vec3(.030,.050,.060),m*.80); } }
@@ -87,15 +95,27 @@ const paintIt = `
   // Blood: thrown across the back of the hands first, dark where it is thick, and it shines.
   { float g=flesh>.5||k==9||k==13?gore.x:gore.y; if(g>.01){ float n=fb(q*38.+1.)*.62+sp(q*150.)*.26+c*.12,cut=1.-g*.62,on=smoothstep(cut,cut+.045,n),thick=smoothstep(cut+.03,cut+.16,n); vec3 red=mix(vec3(.16,.008,.005),vec3(.045,.002,.002),thick); tint=mix(tint,red,on*.94); rough=mix(rough,.16+.22*c,on); metal*=1.-on*.9; lift+=on*.00016; lit*=1.-on*.8; } }
   // Rain stands on it in beads.
-  if(k!=9&&k!=2&&k!=5){ vec3 z=q*340.; float bead=smoothstep(.70,.78,sp(z))*smoothstep(.45,.6,fb(q*30.+4.))*wet; float near_=smoothstep(.0016,.0004,length(fwidth(q))); lift+=bead*.00012*near_; rough=mix(rough,.16,bead*.8*near_); }
+  if(k!=9&&k!=2&&k!=5&&k!=16){ vec3 z=q*340.; float bead=smoothstep(.70,.78,sp(z))*smoothstep(.45,.6,fb(q*30.+4.))*wet; float near_=smoothstep(.0016,.0004,length(fwidth(q))); lift+=bead*.00008*near_; rough=mix(rough,.23,bead*.65*near_); }
+  if(carried==8.&&k==3){ rough=.65; metal=.32; tint*=.10; }
   rough=clamp(rough,.12,1.);`
 // room: { hue: [[r,g,b,rough] x16], way: [[metal, kind] x16] }
 export function createSkin({ joints, table, glass = false }) {
-  const own = { joints: { value: joints }, held: { value: 0 }, hue: { value: Array.from({ length: 16 }, (_, i) => new T.Vector4(...table[i]?.hue ?? [.1, .1, .1], table[i]?.rough ?? .5)) }, way: { value: Array.from({ length: 16 }, (_, i) => new T.Vector4(table[i]?.metal ?? 0, table[i]?.kind ?? 0, 0, 0)) }, glow: { value: 0 }, glowHue: { value: new T.Color(1, .6, .2) }, etch: { value: 0 }, heat: { value: 0 } }
+  const own = { joints: { value: joints }, held: { value: 0 }, focus: { value: 0 }, hue: { value: Array.from({ length: 16 }, (_, i) => new T.Vector4(...table[i]?.hue ?? [.1, .1, .1], table[i]?.rough ?? .5)) }, way: { value: Array.from({ length: 16 }, (_, i) => new T.Vector4(table[i]?.metal ?? 0, table[i]?.kind ?? 0, 0, 0)) }, glow: { value: 0 }, glowHue: { value: new T.Color(1, .6, .2) }, etch: { value: 0 }, heat: { value: 0 } }
   const m = new T.MeshStandardMaterial({ roughness: .5, metalness: 0, transparent: glass, depthWrite: !glass, side: glass ? T.DoubleSide : T.FrontSide })
+  if (glass) preserveMotion(m)
   const rigged = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + bones).replace('#include <begin_vertex>', 'mat4 carried_=carry(); vec3 transformed=(carried_*vec4(position,1.)).xyz; rest=position; worn=wear; stuff=mod(rig.w,16.); carried=floor(rig.w/16.); plain=normal;') }
   m.onBeforeCompile = s => { Object.assign(s.uniforms, room, own); rigged(s)
-    s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal=mat3(carry())*normal;').replace('#include <project_vertex>', '#include <project_vertex>\n seen_=-mvPosition.xyz; if(held>.5) gl_Position.z=gl_Position.z*.1-gl_Position.w*.9;')
+    s.vertexShader = s.vertexShader.replace('mat4 carried_=carry();', 'mat4 carried_=skinMatrix_;').replace('#include <beginnormal_vertex>', 'mat4 skinMatrix_=carry(); vec3 objectNormal=mat3(skinMatrix_)*normal;').replace('#include <project_vertex>', `#include <project_vertex>
+      seen_=-mvPosition.xyz;
+      if(held>.5) {
+        // At eye relief the optics relay the objective to the eyepiece. Match
+        // angular size across the bore, with the glass at the image plane.
+        if(carried==8.&&focus>.72) {
+          float plane=-skinMatrix_[3].z-.044;
+          gl_Position.xy*=mix(1.,max(1.,gl_Position.w/max(.07,plane)),smoothstep(.72,1.,focus));
+        }
+        gl_Position.z=gl_Position.z*.1-gl_Position.w*.9;
+      }`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + looks).replace('#include <color_fragment>', paintIt + '\n diffuseColor.rgb=tint;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=rough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=metal;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n vec3 smooth_=normal; normal=dents(-seen_,normal,lift*1.5);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -103,7 +123,24 @@ export function createSkin({ joints, table, glass = false }) {
           if(flesh>.5){ vec3 n=(vec4(smooth_,0.)*viewMatrix).xyz; float l=dot(n,moonDir); totalEmissiveRadiance+=tint*vec3(.34,.10,.06)*moonHue*exp(-l*l*14.)*.12*(1.-inside); }
           if(sheen>0.) totalEmissiveRadiance+=tint*skyHue*sheen*pow(1.-abs(dot(smooth_,v)),3.)*3.;
           totalEmissiveRadiance+=heat*vec3(1.,.14,.02)*step(2.5,float(k))*step(float(k),3.5)*smoothstep(-.16,-.40,rest.z); }`)
-    if (glass) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'float edge_=1.-abs(dot(normal,normalize(seen_))); diffuseColor.a=clamp(.10+.75*pow(edge_,2.5)+.35*glow*edge_,0.,.95);\n#include <opaque_fragment>') }
+    // The motion pass preserves the keeper and sights in both views.
+    if (!glass) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = 2.0;')
+    if (glass) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `
+      float edge_=1.-abs(dot(normal,normalize(seen_)));
+      diffuseColor.a=clamp(.10+.75*pow(edge_,2.5)+.35*glow*edge_,0.,.95);
+      if(carried==9.){
+        vec2 lens=abs((rest.xy-vec2(0.,.081))/.0188);
+        float r=length(lens),a=max(fwidth(lens.x),fwidth(lens.y));
+        float axis=min(lens.x,lens.y),tick=abs(fract(r*6.+.5)-.5)/6.;
+        float post=1.-smoothstep(.003,.003+a,axis);
+        post=max(post,(1.-smoothstep(.004,.004+a,tick))*(1.-smoothstep(.045,.045+a,axis)));
+        post=max(post,(1.-smoothstep(.016,.016+a,axis))*smoothstep(.53,.55,r));
+        post*=smoothstep(.05,.065,r);
+        outgoingLight=mix(vec3(.06,.115,.12),vec3(.006,.004,.003),post);
+        diffuseColor.a=.025+.26*smoothstep(.72,1.,r)+.84*post;
+      }
+      #include <opaque_fragment>`)
+  }
   m.customProgramCacheKey = () => 'held' + glass; m.userData = own
   const shade = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }); shade.onBeforeCompile = s => { Object.assign(s.uniforms, { joints: own.joints, held: { value: 0 } }); rigged(s) }; shade.customProgramCacheKey = () => 'heldshade'
   return { face: m, shade, own }

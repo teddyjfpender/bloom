@@ -49,3 +49,28 @@ test('a machine: its part, its bench, and it waits there afterwards', () => {
   // Rows for the machines, whether or not the weapons' owner has written his yet.
   const was = guns.length; while (guns.length < 12) guns.push({ ...guns[1], name: 'trial', fuel: 1 }); try { const r = rich(); by(r, 'bench capstan'); assert.equal(r.me.use_why, 3); const t = r.s.things[70]; assert.equal(t.on, 1); put(r, t.x, t.z + .3); r.tick(); assert.equal(r.me.use_id, 13); hold(r, .5); assert.equal(r.me.parts, 1); by(r, 'bench capstan'); assert.equal(r.me.use_cost, prices.bench); hold(r); assert.equal(r.s.arms[1].id, 5); assert.equal(r.s.arms[1].charge, 1); assert.equal(r.me.parts, 0) } finally { guns.length = was }
 })
+
+test('each new rack sells its gun, reserve and a charged tank refit', () => {
+  const racks=spots.filter(s=>s.kind===20 && s.id>=13)
+  assert.equal(racks.length,8)
+  for (const rack of racks) {
+    const r=rich(), g=guns[rack.id]
+    by(r,rack.name)
+    const cash=r.me.salvage
+    hold(r)
+    const gun=r.s.arms[r.me.slot]
+    assert.equal(gun.id,rack.id,g.name)
+    assert.equal(r.me.salvage,cash-g.price)
+    assert.equal(gun.mag,g.mag)
+    gun.reserve=0
+    by(r,rack.name)
+    assert.equal(r.me.use_cost,g.price/2)
+    hold(r)
+    assert.equal(gun.reserve,g.reserve)
+    gun.reserve=1; gun.mag=1; r.world.tank=1
+    by(r,'tank'); hold(r)
+    assert.equal(gun.refit,1)
+    assert.equal(gun.mag,g.refit_mag)
+    assert.equal(gun.reserve,g.reserve)
+  }
+})

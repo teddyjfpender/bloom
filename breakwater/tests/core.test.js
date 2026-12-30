@@ -17,7 +17,15 @@ test('a round goes to the middle of the picture, first and third person, within 
   assert.equal(shots, 150); assert.ok(told < 25, `the cross said it could not reach ${told} times`); assert.ok(worst[0] < .02 && worst[1] < .02, `off by ${worst.map(v => (v * 100).toFixed(2))} cm`)
 })
 test('what is drawn as the head is what counts as the head', () => {
-  const r = start(4); r.run(60 * 14); const f = r.foes().find(f => f.state !== 0) ?? r.foes()[0]; assert.ok(f); for (let i = 0; i < 1200 && (f.state === 0 || Math.hypot(f.x - r.me.x, f.z - r.me.z) > 7); i++) r.tick()
+  const r = start(4)
+  // Catch the first runner on the approach. A fixed fourteen-second wait
+  // can put the player on the death screen before the shot.
+  let f
+  for (let i = 0; i < 1200 && !f; i++) {
+    r.tick()
+    f = r.foes().find(o => o.state === 1 && Math.hypot(o.x - r.me.x, o.z - r.me.z) <= 7)
+  }
+  assert.ok(f && !r.world.over, 'a live target comes into range')
   let ok = false; for (let i = 0; i < 90 && !ok; i++) { const [x, y, z] = r.head(f); r.face(x, z, y); r.tick(['aim']); ok = r.me.target === 3 } assert.ok(ok, 'the crosshair finds a head'); const hits = r.tick(['aim', 'fire']); assert.ok(hits.some(e => e.tag === 30 && e.kind === 1), 'and the shot counts as one')
 })
 test('nobody stands in anybody, in a wall or in the player, with 24 about', () => {

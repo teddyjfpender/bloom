@@ -74,7 +74,10 @@ export const map = {
   { id: 'ink pig', at: [9.2, 15.5] }, { id: 'ink swallow', at: [-29, 2] }, { id: 'ink shark', at: [-15, -19] }, { id: 'ink rope', at: [-7, -8] }, { id: 'ink star', at: [15, -10] }, { id: 'ink anchor', at: [34, 9] }, { id: 'ink holdfast', at: [15, 18.5] },
   { id: 'shop line', at: [-29, 13] }, { id: 'shop tins', at: [3, 15.8] },
   { id: 'haul west', at: [-28, 32] }, { id: 'haul boat', at: [-16, 14.2] }, { id: 'haul east', at: [30, 32] },
-  { id: 'trap glass', at: [3.2, 8.5] }, { id: 'trap stator', at: [0, -9.5] }, { id: 'trap cradle', at: [-18.2, 4.4] }, { id: 'trap ice', at: [17, 21.4] }, { id: 'trap crane', at: [1, 30] }, { id: 'trap wave', at: [6, 28] }
+  { id: 'trap glass', at: [3.2, 8.5] }, { id: 'trap stator', at: [0, -9.5] }, { id: 'trap cradle', at: [-18.2, 4.4] }, { id: 'trap ice', at: [17, 21.4] }, { id: 'trap crane', at: [1, 30] }, { id: 'trap wave', at: [6, 28] },
+  { id: 'gun signal', at: [-6.1, .8] }, { id: 'gun switchback', at: [-19, 1.8] }, { id: 'gun twins', at: [-26.3, -19.2] },
+  { id: 'gun lookout', at: [21, -21.2] }, { id: 'gun riveter', at: [34.2, 5.5] }, { id: 'gun kite', at: [6.2, .8] },
+  { id: 'gun line', at: [21, 21.7] }, { id: 'gun picket', at: [-4, -20.2] }
  ],
  rings: [[-9, 4, 5], [9, 1, 5], [0, 26, 5], [-30, 12, 4], [-16, 7, 4], [-22, -14, 4], [0, -14, 5], [17, -9.5, 7], [27, -10, 7], [19, 9, 5], [34, 5, 6], [22, 21, 3], [-1.5, 28.5, 7], [-22, 30, 5], [14, 30, 5], [-22, 18.5, 4], [-10.5, 22, 3]]
 }
@@ -86,7 +89,7 @@ const roofs = { boathouse: 5, mess: 3.4, generator: 5.5, cellar: 3, hallPassage:
 export const zones = map.floors.map(f => f.id)
 export const doors = Object.entries(map.doors).map(([id, price], i) => ({ id, price, bit: i, ramp: map.ramps.find(r => r.door === id) }))
 export const kinds = { climb: 1, hatch: 2, shutter: 3, drop: 4, water: 5 }
-const places = { power: 10, tideBoard: 11, tank: 12, hutDoor: 13, boat: 14 }, benches = ['capstan', 'lodestone', 'lamplighter', 'stormjar', 'foghorn', 'fathom'], guns = { rifle: 2, slam: 3, stitcher: 4 }
+const places = { power: 10, tideBoard: 11, tank: 12, hutDoor: 13, boat: 14 }, benches = ['capstan', 'lodestone', 'lamplighter', 'stormjar', 'foghorn', 'fathom'], guns = { rifle: 2, slam: 3, stitcher: 4, signal: 13, switchback: 14, twins: 15, lookout: 16, riveter: 17, kite: 18, line: 19, picket: 20 }
 const inks = ['pig', 'holdfast', 'swallow', 'shark', 'anchor', 'star', 'rope'], traps = ['glass', 'stator', 'cradle', 'ice', 'crane', 'wave'], hauls = ['west', 'boat', 'east']
 
 // Every floor and ramp as the rules see it: { id, box, h0, h1, axis, door, zone, roof }.

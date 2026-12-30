@@ -24,7 +24,7 @@ export function createImpact({ renderer, camera, lens, flash }) {
     // Called before the rules' next step; `slow` is main.js's.
     step(dt, slow, comfort, ring) {
       left = Math.max(0, left - dt); if (slow) slowed = slow; if (!blow) return; const b = blow; blow = null; if (left > 0) return; ring?.(b)
-      if (comfort || !flash.ask(b.power)) return; all = .13 + .09 * b.power; left = all; slowed?.(.10, all); u.seed.value = Math.random(); u.night.value = b.night; v.set(b.x, b.y, b.z).project(camera); const ok = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1; u.at.value.set(ok ? v.x * .5 + .5 : .5, ok ? v.y * .5 + .5 : .5)
+      if (comfort || !flash.ask(b.power)) return; all = .13 + .09 * b.power; left = all; slowed?.(.65, .05); u.seed.value = Math.random(); u.night.value = b.night; v.set(b.x, b.y, b.z).project(camera); const ok = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1; u.at.value.set(ok ? v.x * .5 + .5 : .5, ok ? v.y * .5 + .5 : .5)
     },
     active: () => left > 0,
     render(from, to) { u.from.value = from.texture; u.px.value.set(1 / from.width, 1 / from.height); u.wide.value = from.width / from.height; const k = left / all; u.beat.value = 1 - k; u.on.value = Math.min(1, k * 5); renderer.setRenderTarget(to); page.render(renderer) }, quad: page

@@ -11,5 +11,5 @@ test('everything the page asks for is on the public list', () => {
   assert.ok(seen.size > 30); for (const n of ['watch', 'dead', 'hands', 'spray', 'sea', 'forge']) assert.ok(breakwater.has(`/breakwater/wasm/${n}.wasm`)); for (const at of breakwater.keys()) assert.ok(!/tests|tools|\.blood|\.md/.test(at), at)
 })
 test('the flash purse gives at most one a second, and nothing in comfort mode', () => {
-  const f = createFlash(); let n = 0; for (let i = 0; i < 600; i++) { f.step(1 / 60); if (f.ask(1)) n++ } assert.ok(n >= 9 && n <= 10); const calm = createFlash({ calm: () => true }); calm.step(5); assert.equal(calm.ask(1), 0)
+  const f = createFlash(); let n = 0; for (let i = 0; i < 600; i++) { f.step(1 / 60); if (f.ask(1)) n++ } assert.equal(n, 8); assert.ok(f.given.every((t, i, list) => !i || t - list[i-1] >= 1.35)); const calm = createFlash({ calm: () => true }); calm.step(5); assert.equal(calm.ask(1), 0)
 })
