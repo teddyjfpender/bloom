@@ -113,7 +113,7 @@ One column is 0.5 m, one row 1 m, up is north (-Z), left is west (-X). `#` outer
 
 - **Low or thin.** Only the four blocks and the standing pillars are taller than 2.1 m. Tombs, screens, fallen pillars and the outer wall stay below the camera, which rides at about 2.8 m.
 - Outside the hall keep 6 m clear of anything taller than 2.1 m, so the camera can hang over the wall when your back is to it.
-- `design/lookout.js` places the camera from the plan, not the meshes. Walls stop it at once; a lone pillar draws it in gently. It looks half a second ahead along the fighter's path, brings the shoulder in where that side has no room, and climbs to look down when there is none behind.
+- `design/lookout.js` flies the camera from the plan, not the meshes. It tries places round the fighter for the next half second and glides to the one with the least stone and the best view of whoever is about to strike, never faster than 21.5 m/s on top of the player's own turn. Nothing makes it leap: a pillar or great block in the way thins to a haze above its foot, and so does a banner close to the lens. Low stone does not thin, so the camera stays out of it.
 - Over about 390,000 poses against the drawn scenery, pillars up and down, it never lost the fighter and ended inside something 9 times: the bell from right underneath, and one fallen drum. It comes in tight in 2.6 to 3.9% of them.
 - Braziers hang at 5.2 m and held censers at 2.45 m or higher to stay out of its way. The low rule above still holds for anything new.
 

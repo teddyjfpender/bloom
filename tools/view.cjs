@@ -1,6 +1,7 @@
 // How much of the picture near stone and the suit take up, over many minutes of
 // fights played by a bot, and how smoothly the camera keeps its distance.
 //   node tools/view.cjs [seconds a stage] [classes, comma separated] [stages]
+// DICE=7 plays other fights.
 // Nothing is waited for: the rules, the poses and the camera run as in play, and
 // eight times a second the scene is drawn small, for its depths alone. Stone
 // counts when it is nearer the lens than the suit is, less what has been thinned
@@ -13,13 +14,13 @@
 const { chromium } = require('playwright'), { spawn } = require('node:child_process'), path = require('node:path')
 const secs = Number(process.argv[2] ?? 20), names = (process.argv[3] ?? 'warden,sexton,vesper,stoker').split(','), stages = (process.argv[4] ?? '1,2,3,4,5,6,7').split(',').map(Number), out = process.env.OUT
 const inPage = () => {
-  let dice = 11; Math.random = () => { dice = dice + 0x6d2b79f5 | 0; let t = Math.imul(dice ^ dice >>> 15, 1 | dice); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
+  let dice = window.DICE ?? 11; Math.random = () => { dice = dice + 0x6d2b79f5 | 0; let t = Math.imul(dice ^ dice >>> 15, 1 | dice); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
   const pad = { id: 'Pad', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })) }, press = (i, on) => { pad.buttons[i] = { pressed: on, value: +on } }; navigator.getGamepads = () => [pad]
   const queue = [], real = requestAnimationFrame.bind(window), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)); let hand = false, now = 0; window.requestAnimationFrame = f => { if (hand) queue.push(f); else real(t => hand ? queue.push(f) : f(t)); return 1 }
   // Fights whoever is nearest, circles, turns the view the way a thumb does and walks to the goal when it is quiet.
   function play(s, t) {
     s.health = s.full; let n = null; for (const f of s.foes) if (!f.out) { const d = Math.hypot(f.x - s.x, f.z - s.z); if (!n || d < n.d) n = { f, d } }
-    const aim = Math.PI - stage.view.azimuth * Math.PI / 180, goal = s.tale?.phase !== 'fight' && s.goal?.x !== undefined ? s.goal : null, at = goal ?? n?.f, e = at ? wrap(Math.atan2(s.x - at.x, s.z - at.z) - aim) : 0, cue = s.cues.find(c => c.k > .5), swing = Math.floor(t / 200) % 3 - 1
+    const aim = stage.input.aim, goal = s.tale?.phase !== 'fight' && s.goal?.x !== undefined ? s.goal : null, at = goal ?? n?.f, e = at ? wrap(Math.atan2(s.x - at.x, s.z - at.z) - aim) : 0, cue = s.cues.find(c => c.k > .5), swing = Math.floor(t / 200) % 3 - 1
     const far = goal ? Math.hypot(goal.x - s.x, goal.z - s.z) : n?.d ?? 0; pad.axes = [far < 5 ? swing * .8 : 0, far > 2.6 ? -1 : 0, Math.abs(e) > .12 ? Math.max(-1, Math.min(1, -e * 1.6)) : 0, 0]
     press(2, s.prey ? t % 8 < 3 : t % 90 < 34 ? true : t % 11 < 3); press(4, !!cue && !cue.red && t % 4 < 2); press(0, !!cue?.red && t % 6 < 2); press(3, s.furnace >= 1 && n?.d < 4); press(7, n?.d > 6 && t % 120 < 60)
   }
@@ -62,7 +63,7 @@ const inPage = () => {
     if (process.env.TOPS) { for (const n of stages) { const l = rows.filter(r => r.stage === n); console.log('   stage', n, 'stone over a fifth', (l.filter(r => r.stone > .2).length / l.length * 100).toFixed(1) + '%') } for (const t of tops.sort((a, b) => b.own - a.own).slice(0, 12)) console.log('   ', JSON.stringify(t)) } }
   try {
     for (const name of names) {
-      const page = await browser.newPage({ viewport: { width: 1240, height: 800 } }); page.on('pageerror', e => console.log(String(e))); await page.addInitScript(`(${inPage})()`); await page.addInitScript(n => localStorage.setItem('bloom.vigil.class', n), name); if (out) await page.addInitScript(() => { window.SHOOT = true })
+      const page = await browser.newPage({ viewport: { width: 1240, height: 800 } }); page.on('pageerror', e => console.log(String(e))); await page.addInitScript(n => { window.DICE = n }, Number(process.env.DICE ?? 11)); await page.addInitScript(`(${inPage})()`); await page.addInitScript(n => localStorage.setItem('bloom.vigil.class', n), name); if (out) await page.addInitScript(() => { window.SHOOT = true })
       await page.route('**/design/game.js', async r => { const x = await r.fetch(); await r.fulfill({ response: x, body: (await x.text()).replace("stage.set({ subject: 'play'", "window.stage = stage; stage.set({ subject: 'play'") }) })
       await page.route('**/design/stage.js', async r => { const x = await r.fetch(); await r.fulfill({ response: x, body: (await x.text()).replace('  function aimCamera() {', '  window.GUTS = { scene, camera, renderer, get lens() { return lens }, get world() { return world }, get warden() { return warden } }\n  function aimCamera() {') }) })
       await page.goto(url + '/vigil'); await page.waitForFunction(() => document.body.dataset.view === 'intro' && !document.getElementById('start').disabled, null, { timeout: 90000 }); const own = blank()

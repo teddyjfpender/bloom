@@ -18,6 +18,7 @@ import { burn } from './flares.js'
 import { createClash } from './clash.js'
 import { openForge } from './cast.js'
 import { createLibrary } from './library.js'
+import { createHeading } from './lookout.js'
 import { createCarriage } from '../afterglow/studio/mount.js'
 import { casting, mapNames } from './casting.js'
 import { acts, builds, createHorde, fates, foeCastings } from './horde.js'
@@ -279,14 +280,15 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     const p = play.state, on = view.subject === 'play', f = !on || p.tale?.phase === 'dawn' || p.over === 'won' ? films[1] : films[p.tale?.phase === 'walk' ? Math.min(7, p.stage + 1) : p.stage] ?? films[1], out = on && p.stage === 7 && p.tale?.phase !== 'dawn' ? p.tale?.snuffed?.length ?? 0 : 0, k = eyeSet ? 1 - Math.exp(-dt * .6) : 1
     for (let i = 0; i < 3; i++) tone.cast[i] += (f[i] - tone.cast[i]) * k; tone.pale += (Math.min(.62, f[3] + .10 * out) - tone.pale) * k
   }
+  let shake = [0, 0, 0], swung = 0; const heading = createHeading()
   function aimCamera() {
     if (!inCast()) plinth.position.z = 0
     const c = focusPoint(), playing = view.subject === 'play', p = play.state, snap = !eyeSet; let gaze = c, ride = null
     // In play design/lookout.js flies the camera: behind the shoulder, out of the
     // stone and where whoever is about to strike can be seen.
     if (playing) {
-      eyeSet = true; ride = world.ride({ play: p, view, tall: doc.body.height, run: doc.gait.run, bulk: doc.body.bulk, aspect: width / height, dt: lastStep, snap, still: !view.playing || !!p.over || p.tale?.phase === 'dawn', clip: view.clip, kills: executions })
-      camera.position.set(...ride.eye); gaze = c.set(...ride.look)
+      eyeSet = true; ride = world.ride({ play: p, view, tall: doc.body.height, bulk: doc.body.bulk, aspect: width / height, dt: lastStep, snap, still: !view.playing || !!p.over || p.tale?.phase === 'dawn', clip: view.clip, kills: executions })
+      swung = ride.swing; camera.position.set(...ride.eye); gaze = c.set(...ride.look)
     } else {
       const az = view.azimuth * rad, el = view.elevation * rad, distance = view.distance
       camera.position.set(c.x + Math.sin(az) * Math.cos(el) * distance, Math.max(.12, c.y + Math.sin(el) * distance), c.z - Math.cos(az) * Math.cos(el) * distance)
@@ -303,7 +305,9 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     camera.fov += ((playing ? p.clip === 'charge' ? 62 : 54 + Math.max(0, p.speed - doc.gait.run) * 3 - 12 * p.aiming * (1 - ride.close) - (ride.rise ? 0 : 5) * ride.close + 10 * ride.near - (view.calm ? 0 : 5 * punch) : 34) - camera.fov) * (playing && !snap ? 1 - Math.exp(-lastStep * 9) : 1); camera.aspect = width / height; camera.updateProjectionMatrix(); camera.lookAt(gaze)
     if (playing) {
       const k = mount.step({ sprint: Math.min(1, Math.max(0, p.speed / doc.gait.run - 1) * 3), dash: p.clip === 'charge' ? Math.min(1, p.time / .3) : 0, vx: p.vx, vz: p.vz, crouch: 0, slide: 0 }, { aim: false, side: 1, yaw: input.aim }, lastStep, view.calm ? 0 : 1)
-      camera.translateX(k[0] - still[0]); camera.translateY(k[1] - still[1]); camera.translateZ(k[3] - still[3]); camera.rotateZ(k[4] * rad)
+      // A blow may shake the camera by what its own flight has left of the limit.
+      const to = [k[0] - still[0], k[1] - still[1], k[3] - still[3]], far = Math.hypot(...to.map((x, i) => x - shake[i])), most = snap ? Infinity : Math.max(.02, ride.spare); shake = shake.map((x, i) => x + (to[i] - x) * Math.min(1, most / (far || 1)))
+      camera.translateX(shake[0]); camera.translateY(shake[1]); camera.translateZ(shake[2]); camera.rotateZ(k[4] * rad)
     }
     ticks++; jog.value.set(ticks & 3, ticks >> 2 & 3); tint(lastStep)
     camera.updateMatrixWorld(); if (inWorld()) world.part(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null, ride?.posts, ride?.sides); if (horde.root.visible) { horde.clear(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null); horde.shade(ride?.hidden ?? [], p.foes) }
@@ -461,7 +465,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     tick(dt) {
       lastStep = dt; keepPace(dt); if (view.subject !== 'play') { clock += dt; if (view.playing) view.time = (view.time + dt * view.speed) % duration(); return }
       if (!view.playing) { clock += dt; return }
-      input.aim = Math.PI - view.azimuth * rad; const real = Math.min(.1, dt * view.speed)
+      input.aim = Math.PI - (view.azimuth + heading(swung, input.x, input.y, input.hold || input.fire, dt)) * rad; const real = Math.min(.1, dt * view.speed)
       let own = 0; for (let left = real; left > 1e-6;) { const h = Math.min(left, 1 / 60 + 1e-4); play.step(h, input, doc); own += play.state.own; input.charge = input.burst = input.parry = false; left -= h }
       input.slash = false; const now = play.state.events.splice(0); heard.push(...now); jolt(now); follow(real, own); if (now.length) onEvents?.(now, doc)
     } }
