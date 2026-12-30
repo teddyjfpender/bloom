@@ -126,7 +126,7 @@ if (process.argv[1]?.endsWith('duel.mjs')) {
   }
   const jobs = [], size = 4; for (const b of only === 'all' ? Object.keys(bots) : [only]) for (const c of klass === 'all' ? Object.keys(file.classes) : [klass]) for (let i = 0; i < +runs; i += size) jobs.push({ b, c, i, arg: [b, c, i, Math.min(+runs, i + size)].join() })
   let at = 0; const work = async () => { while (at < jobs.length) { const j = jobs[at++]; j.out = await new Promise(done => { let t = ''; const p = spawn(process.execPath, [process.argv[1], only, runs, klass, stage, watch, j.arg], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', d => { t += d }); p.on('close', () => done(JSON.parse(t))) }) } }
-  await Promise.all(Array.from({ length: Math.max(1, availableParallelism() - 4) }, work))
+  await Promise.all(Array.from({ length: Math.min(+(process.env.PROCS ?? 4), Math.max(1, availableParallelism() - 4)) }, work))
   console.log('bot      class    won   min  wounds exec parry  seconds in stages 1 to 7              fell in 1 to 7       ranks of wins   last blow'); const whys = {}; let nights = 0
   for (const b of new Set(jobs.map(j => j.b))) for (const c of new Set(jobs.map(j => j.c))) {
     const all = jobs.filter(j => j.b === b && j.c === c).flatMap(j => j.out), won = all.filter(r => r.won), tally = (list, k) => list.reduce((o, r) => (o[r[k]] = (o[r[k]] ?? 0) + 1, o), {}), fell = tally(all.filter(r => !r.won), 'stage')
