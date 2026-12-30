@@ -6,7 +6,8 @@ import { createSound } from './sound.js'
 import { clockText, createHud, guide } from './hud.js'
 import { takeControls } from './controls.js'
 import { resolve } from './schema.js'
-import { toNextRank } from './run.js'
+import { boons, toNextRank } from './run.js'
+import { addNight, nightLine, readNights } from './nights.js'
 import { deeds, defeatLine, endings, modifiers, secondWatch, secretLine, seedFor, steady, whyYouFell } from './campaign.js'
 import { compileStudio } from '../afterglow/studio/generate.js'
 import { profiles } from '../afterglow/preferences.js'
@@ -21,9 +22,12 @@ const list = key => (recall(key) ?? '').split(',').filter(Boolean), chalk = n =>
 const count = key => { const n = Math.floor(Number(recall(key))); return n > 0 ? Math.min(999, n) : 0 }
 // The best score on one day's shared night.
 const dayBest = day => { const [when, score] = (recall('tonight') ?? '').split(':'); return when === day && Number(score) > 0 ? Math.floor(Number(score)) : 0 }
-function tonight() { const on = recall('won') ? list('extras') : list('extras').filter(id => ['steady', 'slow'].includes(id)); return { watch: on.includes('watch') ? 2 : 1, mods: modifiers.map(m => m.id).filter(id => on.includes(id)), steady: on.includes('steady'), slow: on.includes('slow'), falls: count('falls'), nights: count('nights'), done: list('deeds'), seed: on.includes('tonight') ? seedFor(today()) : 0, dated: on.includes('tonight'), day: today() } }
+function tonight() { const on = recall('won') ? list('extras') : list('extras').filter(id => ['steady', 'slow'].includes(id)); return { watch: on.includes('watch') ? 2 : 1, mods: modifiers.map(m => m.id).filter(id => on.includes(id)), steady: on.includes('steady'), slow: on.includes('slow'), falls: count('falls'), nights: count('nights'), done: list('deeds'), seed: on.includes('tonight') ? seedFor(today()) : 0, dated: on.includes('tonight'), day: today(), vary: on.includes('tonight') || count('nights') > 0, owed: count('owed'), heard: heard(), gift: worn(chosen)?.gift ?? null, id: Date.now() } }
+// How many nights each lesson was given on, so that nobody is told the same thing for ever.
+function heard() { try { const o = JSON.parse(recall('heard') ?? '{}'); return o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).filter(([, n]) => Number.isInteger(n) && n > 0)) : {} } catch { return {} } }
+const worn = name => deeds[name]?.find(d => d.id === recall('trim.' + name) && list('deeds').includes(d.id)), named = id => boons.find(b => b.id === id)?.name ?? ''
 // The class in the edging the player earned and chose to wear.
-const dress = name => { const doc = resolve(file, name), d = deeds[name]?.find(d => d.id === recall('trim.' + name)); return d && list('deeds').includes(d.id) ? { ...doc, palette: { ...doc.palette, trim: d.trim } } : doc }
+const dress = name => { const doc = resolve(file, name), d = worn(name); return d ? { ...doc, palette: { ...doc.palette, trim: d.trim } } : doc }
 const about = {
   warden: 'A balanced fighter. Wide sweeping cleaver and a rotary gun.',
   sexton: 'The heaviest armour. Slow, brutal glaive thrusts and a mortar that clears groups.',
@@ -44,8 +48,9 @@ function setMode(name) {
   body.dataset.view = name; const p = stage?.play.state ?? {}; el('menu').hidden = name === 'play'; controls.clear()
   if (name === 'end') { best = Math.max(best, p.score); remember('best', best) }
   const night = stage?.view.night ?? {}, met = p.tale?.deeds.filter(d => d.done).map(d => d.id) ?? []
-  const won = name === 'end' && p.over === 'won', first = won && !recall('won'), took = name === 'intro' ? [] : hud.taken(p.boons ?? [])
-  if (name === 'end') { remember('deeds', [...new Set([...list('deeds'), ...met])].join()); if (won) remember('won', 1); else remember('falls', Math.min(999, count('falls') + 1)); if (night.dated && p.score > dayBest(night.day)) remember('tonight', `${night.day}:${p.score}`) }
+  const won = name === 'end' && p.over === 'won', first = won && !recall('won'), took = name === 'intro' ? [] : (p.boons ?? []).map(named).filter(Boolean)
+  if (name === 'end') { remember('deeds', [...new Set([...list('deeds'), ...met])].join()); if (won) { remember('won', 1); remember('owed', 0) } else { remember('falls', Math.min(999, count('falls') + 1)); remember('owed', Math.min(9, count('owed') + 1)) }
+    remember('log', JSON.stringify(addNight(readNights(recall('log')), { id: night.id, day: night.day ?? today(), name: chosen, won, rank: p.rank, stage: p.stage, work: p.work, clock: p.clock, falls: p.retries, mark: p.tale.event?.mark, watch: p.tale.watch }))); if (night.dated && p.score > dayBest(night.day)) remember('tonight', `${night.day}:${p.score}`) }
   if (won) { const quick = Number(recall('time')) || Infinity; if (p.clock < quick) remember('time', p.clock) }
   const falls = count('falls'), close = endings[p.tale?.watch] ?? endings[1], put = (id, text, hide) => { el(id).textContent = text; el(id).hidden = hide ?? !text }, lost = name === 'end' && !won
   // After a morning won on the first watch, the next night offered is the harder one.
@@ -54,7 +59,9 @@ function setMode(name) {
   el('description').textContent = { intro: about[chosen] + ' Seven lamps, one night, and something knocking.', pause: '', end: won ? `${close.line} ${p.tale.answered > 5 ? secretLine : ''}` : whyYouFell(p.last) }[name] ?? ''
   put('how', won ? toNextRank(p) : lost ? 'Standing up again keeps your upgrades and lowers your rank.' : '')
   put('stats', name === 'intro' || name === 'loading' ? '' : [tally(p), night.dated && `Tonight's best ${dayBest(night.day).toLocaleString('en-US')}`, lost && `Nights lost ${chalk(falls)}`, name === 'end' && ways.length && ways.join(', ')].filter(Boolean).join('  ·  '))
-  put('news', first ? `New: ${secondWatch.name}. More are still on the road. Five ways to change the night are in the menu too.` : '')
+  put('news', first ? `New: ${secondWatch.name}. More are still on the road. Five ways to change the night are in the menu too.` : lost && count('nights') === 1 && !p.retries ? 'From the next night on, the hunts move about the minster and you choose the way.' : '')
+  // The last few nights, for whoever wants to look back.
+  const past = readNights(recall('log')); el('past').hidden = name !== 'intro' || !past.length; if (name !== 'intro') looking(false); el('nights').replaceChildren(...past.slice(0, 6).map(o => { const row = document.createElement('div'); row.append(...nightLine(o).map(t => { const s = document.createElement('span'); s.textContent = t; return s })); return row }))
   el('goals').hidden = name !== 'intro' && !won; showGoals(); el('vows').hidden = name !== 'intro'; for (const b of el('vows').children) { b.hidden = b.dataset.open && !recall('won'); b.setAttribute('aria-pressed', String(list('extras').includes(b.dataset.id))); if (b.dataset.id === 'tonight') { const top = dayBest(today()); b.textContent = `Tonight's vigil${top ? `  ·  best ${top.toLocaleString('en-US')}` : ''}` } }
   put('boons', took.length ? 'Upgrades: ' + took.join(', ') : '')
   el('start').textContent = { intro: ready ? 'Play solo' : 'Loading', pause: 'Resume', end: won ? onward ? 'Stand the Second Watch' : close.again : 'Stand up again' }[name] ?? ''; el('lobby').textContent = won ? close.rest : 'Leave run'
@@ -66,13 +73,14 @@ function setMode(name) {
   el('record').textContent = best ? 'Best ' + best.toLocaleString('en-US') + (Number(recall('time')) ? `  ·  Fastest win ${clockText(Number(recall('time')))}` : '') : 'Seven stages'
   if (name !== 'play') { document.exitPointerLock?.(); if (!choices().includes(document.activeElement)) el('start').focus({ preventScroll: true }) }
 }
-function helping(on) { el('guide').hidden = !on; el('help').setAttribute('aria-expanded', String(on)); el('help').textContent = on ? 'Hide controls' : 'Controls' }
+function looking(on) { el('nights').hidden = !on; el('past').setAttribute('aria-expanded', String(on)); el('past').textContent = on ? 'Hide nights' : 'Past nights'; if (on) helping(false) }
+function helping(on) { if (on) looking(false); el('guide').hidden = !on; el('help').setAttribute('aria-expanded', String(on)); el('help').textContent = on ? 'Hide controls' : 'Controls' }
 // Each goal met gives a colour of edging for the armour. Press it to wear it.
 function showGoals() {
-  const wearing = recall('trim.' + chosen), title = document.createElement('b'); title.textContent = 'Goals for the ' + chosen[0].toUpperCase() + chosen.slice(1)
+  const wearing = recall('trim.' + chosen), title = document.createElement('b'); title.textContent = 'Goals for the ' + chosen[0].toUpperCase() + chosen.slice(1) + '. Each opens a way to start.'
   el('goals').replaceChildren(title, ...(deeds[chosen] ?? []).map(d => {
-    const ok = list('deeds').includes(d.id), o = document.createElement(ok ? 'button' : 'span'); o.textContent = d.line; if (!ok) return o
-    const on = wearing === d.id; o.type = 'button'; o.style.setProperty('--trim', d.trim); o.setAttribute('aria-pressed', String(on)); o.title = on ? 'Go back to the usual edging' : 'Wear this edging'
+    const ok = list('deeds').includes(d.id), o = document.createElement(ok ? 'button' : 'span'); o.textContent = ok ? `${d.line} Start with ${named(d.gift)}.` : d.line; if (!ok) { o.title = `Opens a start with ${named(d.gift)}`; return o }
+    const on = wearing === d.id; o.type = 'button'; o.style.setProperty('--trim', d.trim); o.setAttribute('aria-pressed', String(on)); const what = on ? 'Go back to the usual edging and start with nothing.' : `Wear this edging and start with ${named(d.gift)}. The first lamp then deals no card.`; o.title = what; if (mode() === 'intro') o.onfocus = o.onpointerenter = () => { el('description').textContent = what }
     o.onclick = () => { remember('trim.' + chosen, on ? '' : d.id); if (mode() === 'intro') choose(chosen); else showGoals() }; return o
   }))
 }
@@ -125,7 +133,7 @@ function frame(now) {
   if (ready || playing()) { stage.draw(); if (posed) unveil() }
 }
 for (const x of extras) { const b = document.createElement('button'); b.type = 'button'; b.dataset.id = x.id; if (x.open) b.dataset.open = 1; b.textContent = x.name; b.title = x.line; b.onfocus = b.onpointerenter = () => { el('description').textContent = x.line }; b.onclick = () => { const on = list('extras'); remember('extras', (on.includes(x.id) ? on.filter(id => id !== x.id) : [...on, x.id]).join()); b.setAttribute('aria-pressed', String(list('extras').includes(x.id))) }; el('vows').append(b) }
-el('start').onclick = go; el('restart').onclick = () => begin(true); el('lobby').onclick = lobby; el('help').onclick = () => helping(el('guide').hidden)
+el('start').onclick = go; el('restart').onclick = () => begin(true); el('lobby').onclick = lobby; el('help').onclick = () => helping(el('guide').hidden); el('past').onclick = () => looking(el('nights').hidden)
 el('ease').onclick = () => { remember('extras', [...new Set([...list('extras'), 'steady'])].join()); stage.view.night = { ...stage.view.night, steady: true, falls: count('falls') }; begin('again') }
 // The browser can take the graphics away at any time. Stop the fight, say so, and
 // carry on when it comes back; if it does not, a reload is the only way.
@@ -135,7 +143,7 @@ el('audio').onclick = () => { cfg.audio = !cfg.audio; book.save(); listen() }
 el('full').hidden = !document.fullscreenEnabled; el('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
 el('world').addEventListener('click', () => { if (playing() && !controls.aiming()) controls.grab() })
 addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat) pause() }); addEventListener('blur', pause); document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
-const shakes = { charged: [40, .1, .5], onbeat: [35, .15, .5], vented: [160, .8, .5], loaded: [40, .3, .2], knock: [60, .25, 0], lamp: [160, .3, .2], doorshut: [400, 1, .4], pound: [600, .9, .3], tombcrack: [200, .8, .4], crash: [300, 1, .5], toll: [350, .5, .3], breach: [200, .6, .3], turned: [260, .2, .5], swept: [120, .8, .4], maimed: [70, .4, .5], kneel: [200, .3, .1], slab: [900, .3, .1], landed: [70, .55, .3], parried: [90, .9, .9], execute: [120, .5, .5], severed: [160, 1, .6], rammed: [80, .8, .3], wallhit: [60, .5, .3], guard: [80, .7, .4], blocked: [50, .2, .6], evaded: [70, .1, .6], howl: [200, .15, .3], won: [500, .6, .6], wounded: [130, .8, .5], burst: [260, 1, .8], charge: [60, .3, .3], slam: [120, .5, .2], locked: [90, .1, .6] }
+const shakes = { charged: [40, .1, .5], onbeat: [35, .15, .5], vented: [160, .8, .5], loaded: [40, .3, .2], knock: [60, .25, 0], lamp: [160, .3, .2], elite: [260, .5, .3], thief: [120, .2, .6], letin: [500, .6, .2], woken: [160, .4, .4], doorshut: [400, 1, .4], pound: [600, .9, .3], tombcrack: [200, .8, .4], crash: [300, 1, .5], toll: [350, .5, .3], breach: [200, .6, .3], turned: [260, .2, .5], swept: [120, .8, .4], maimed: [70, .4, .5], kneel: [200, .3, .1], slab: [900, .3, .1], landed: [70, .55, .3], parried: [90, .9, .9], execute: [120, .5, .5], severed: [160, 1, .6], rammed: [80, .8, .3], wallhit: [60, .5, .3], guard: [80, .7, .4], blocked: [50, .2, .6], evaded: [70, .1, .6], howl: [200, .15, .3], won: [500, .6, .6], wounded: [130, .8, .5], burst: [260, 1, .8], charge: [60, .3, .3], slam: [120, .5, .2], locked: [90, .1, .6] }
 function feel(events, doc) { for (const e of events) { const s = e.type === 'landed' && e.heavy ? [130, 1, .6] : e.type === 'shot' ? [45, doc.combat.slug > 2 ? .7 : .12, .35] : shakes[e.type]; if (s) controls.rumble(...s) } }
 el('crest').setAttribute('d', vigil.emblem)
 for (const t of [...themes, vigil]) { const card = worldCard(t, () => { if (t === vigil) return; cfg.theme = t.id; book.save(); location.assign('/') }); card.setAttribute('aria-pressed', String(t === vigil)); el('themes').append(card) }
@@ -152,7 +160,7 @@ async function run() {
   words = controls.labels(); el('guide').innerHTML = guide(words); setMode('intro')
   foundry = await making; foundry.open([chosen]); const code = await compiled; let worn = chosen
   const built = await createStage(el('world'), code, dress(worn), foundry, { game: true }), size = () => built.resize(Math.max(1, innerWidth), Math.max(1, innerHeight)); size(); addEventListener('resize', size)
-  built.listen((events, doc) => { sound.hear(events, doc, { ...stage.play.state, aim: stage.input.aim }); hud.hear(events, stage.play.state); feel(events, doc) }); built.view.calm = cfg.steady
+  built.listen((events, doc) => { for (const e of events) if (e.type === 'lesson' && e.id) { const all = heard(), night = built.view.night ?? {}; if ((all[e.id] ?? 0) === (night.heard?.[e.id] ?? 0)) remember('heard', JSON.stringify({ ...all, [e.id]: Math.min(9, (all[e.id] ?? 0) + 1) })) } sound.hear(events, doc, { ...stage.play.state, aim: stage.input.aim }); hud.hear(events, stage.play.state); feel(events, doc) }); built.view.calm = cfg.steady
   while (worn !== chosen) { worn = chosen; await built.rebuild(dress(worn)) } // someone chose while it loaded
   stage = built; stage.set({ subject: 'play', playing: false }); pose(); last = performance.now(); requestAnimationFrame(frame)
   // The sound device opens while the shaders are built elsewhere; the score is written behind the menu.

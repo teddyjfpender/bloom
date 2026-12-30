@@ -335,7 +335,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   // and red is the last to leave. It turns over a few seconds, on the walk there.
   let ticks = 0; const tone = { cast: [1, 1, 1], pale: 0 }, films = [[1, 1, 1], [1, 1, 1, 0], [.95, 1.02, 1.0, .04], [.92, .985, 1.09, .06], [1.065, 1.0, .89, 0], [1.0, .985, .96, .30], [1.05, .985, .93, 0], [.985, .985, 1.02, .10]]
   function tint(dt) {
-    const p = play.state, on = view.subject === 'play', f = !on || p.tale?.phase === 'dawn' || p.over === 'won' ? films[1] : films[p.tale?.phase === 'walk' ? Math.min(7, p.stage + 1) : p.stage] ?? films[1], out = on && p.stage === 7 && p.tale?.phase !== 'dawn' ? p.tale?.snuffed?.length ?? 0 : 0, k = eyeSet ? 1 - Math.exp(-dt * .6) : 1
+    const p = play.state, on = view.subject === 'play', f = !on || p.tale?.phase === 'dawn' || p.over === 'won' ? films[1] : films[p.tale?.phase === 'walk' ? p.heading ?? Math.min(7, p.stage + 1) : p.land ?? p.stage] ?? films[1], out = on && p.stage === 7 && p.tale?.phase !== 'dawn' ? p.tale?.snuffed?.length ?? 0 : 0, k = eyeSet ? 1 - Math.exp(-dt * .6) : 1
     for (let i = 0; i < 3; i++) tone.cast[i] += (f[i] - tone.cast[i]) * k; tone.pale += (Math.min(.62, f[3] + .10 * out) - tone.pale) * k
   }
   function aimCamera() {
@@ -371,13 +371,6 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     camera.updateMatrixWorld(); if (inWorld()) world.part(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null, posts); if (horde.root.visible) { horde.clear(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null); horde.shade(playing ? shot.hidden : [], p.foes) }
     key.target.position.set(c.x, 0, c.z); key.position.copy(key.target.position).addScaledVector(sunward, view.subject === 'map' ? 55 : 26); surfaceClock.value = clock; hall.hallOn.value = inWorld() ? 1 : 0; if (inWorld()) { world.cull(camera, key.target.position); glow.render(world.hues, world.held); glow.tread(playing ? walkers() : [], c.x, c.z) } lens.render((inWorld() ? .5 : .28) * (view.calm ? .3 : 1), inWorld() ? world.veil : null, playing ? p.hurt * .8 : 0, playing && view.playing ? frame : null, { bodies: playing ? walkers() : [], keyDir: sunward, clock, ...tone })
     for (const o of retired.splice(0)) o.dispose()
-  }
-  // The line through the middle of the picture, for the gun to follow. Not while an
-  // execution has the camera: that view is not the player's.
-  function middle() {
-    if (!eyeSet || shot.close > .3) return null
-    const p = play.state, o = camera.position, d = camera.getWorldDirection(new V()), from = Math.max(0, (p.x - o.x) * d.x + (1.2 - o.y) * d.y + (p.z - o.z) * d.z), start = new V().copy(o).addScaledVector(d, from), floor = d.y < -1e-3 ? -start.y / d.y : 40
-    const far = Math.max(2.5, Math.min(40, floor)); return { x: o.x, y: o.y, z: o.z, dx: d.x, dy: d.y, dz: d.z, from, to: from + Math.max(2.5, inWorld() ? world.reach(start, d, far, true, .02) : far) }
   }
   const walkers = () => [{ id: 'you', x: play.state.x, z: play.state.z, r: .9, h: 2.3 }, ...play.state.foes.flatMap((f, i) => f.out ? [] : [{ id: i, x: f.x, z: f.z, r: kinds[f.kind].body, h: kinds[f.kind].tall * 1.6 }])]
   // Outdoors has a fixed budget of pixels, whatever the screen. Past that,
@@ -530,7 +523,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     tick(dt) {
       lastStep = dt; keepPace(dt); if (view.subject !== 'play') { clock += dt; if (view.playing) view.time = (view.time + dt * view.speed) % duration(); return }
       if (!view.playing) { clock += dt; return }
-      input.aim = Math.PI - view.azimuth * rad; input.look = middle(); const real = Math.min(.1, dt * view.speed)
+      input.aim = Math.PI - view.azimuth * rad; const real = Math.min(.1, dt * view.speed)
       let own = 0; for (let left = real; left > 1e-6;) { const h = Math.min(left, 1 / 60 + 1e-4); play.step(h, input, doc); own += play.state.own; input.charge = input.burst = input.parry = false; left -= h }
       input.slash = false; const now = play.state.events.splice(0); heard.push(...now); jolt(now); follow(real, own); if (now.length) onEvents?.(now, doc)
     } }

@@ -356,7 +356,7 @@ export function createWorld(doc, foundry) {
   function settle(state) {
     warn(state.rings)
     const kinds_ = { channel: 0 }; props.forEach((p, i) => { const s = state.props[i]; if (s) stand(p, s, p.kind === 'channel' ? kinds_.channel++ : i) })
-    const open = state.open?.length ?? 0; if (state.stage !== doors || open !== ajar) { doors = state.stage; ajar = open; for (const g of breaks) for (const [o, after] of g.parts) o.off = after !== (state.open?.includes(g.id) || g.stage <= state.stage) }
+    const open = state.open?.length ?? 0; if (state.stage !== doors || open !== ajar) { doors = state.stage; ajar = open; for (const g of breaks) for (const [o, after] of g.parts) o.off = after !== (state.open?.includes(g.id) || (state.seen ? g.stage < 2 || state.seen.includes(g.stage) : g.stage <= state.stage)) }
     story.step(now - last, now, state, told); const { burn, flare } = story.now, day = smooth(0, 1, story.now.dawn)
     for (const { o, p, k, i } of hung) { const a = .035 * Math.sin(now * .7 + i * 1.9) + .012 * Math.sin(now * 1.9 + i), b = .025 * Math.cos(now * .6 + i * 2.3), d = k * 2.72; put(o, p.x + Math.sin(a) * d, p.y - d * Math.cos(a), p.z - Math.sin(b) * d, [b, 0, a], 1.35) }
     // The arena eases its own light; here it only has to be applied.
@@ -382,7 +382,7 @@ export function createWorld(doc, foundry) {
   return { root, sunDir, sky, veil, mood, hues, held, sources, airs: airs_,
     // The camera asks these where it may hang; see design/lookout.js. reach is how
     // far a line from `from` along unit `way` runs before stone, up to `far`.
-    reach: (from, way, far, shafts = true, pad) => lookout.cast(standing(), from, way, far, pad, shafts), seat: more => lookout.seat(standing(), more),
+    reach: (from, way, far, shafts = true) => lookout.cast(standing(), from, way, far, undefined, shafts), seat: more => lookout.seat(standing(), more),
     // Thins whatever hides the fighter, who stands at `at`; null puts it all back.
     part(camera, at, posts = []) { const h = parting.hero.value; parting.posts.value.forEach((v, i) => { const p = at && posts[i]; p ? v.set(...p) : v.set(0, 0, 0) }); if (!at) return h.set(0, 0, 0); h.copy(at).applyMatrix4(camera.matrixWorldInverse); const d = -h.z; h.set(h.x / d, h.y / d, d) }, freshEyes: () => lookout.reset(),
     // Every copy of a piece, for checks against the plan.
