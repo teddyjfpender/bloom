@@ -1,0 +1,104 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+import { unpack } from '../../design/casts.js'
+import { assemble, build, fittings, keeper, kits } from '../arms/weapons.js'
+import { acceptsMod, EXTENDED, RAPID, RELOAD, STOCK, BRAKE } from '../data/guns.js'
+import { load, rooms } from '../abi.js'
+
+const read = name => readFileSync(new URL('../' + name, import.meta.url))
+const casts = name => unpack(gunzipSync(read('casts/' + name + '.bin'))).casts
+const hands = casts('hands'), arms = casts('arms')
+const pieces = new Map([...hands, ...arms])
+const get = (form, layer) => pieces.get([form, layer, 0, 0, 0].join(':'))
+
+test('the streamed castings carry baked visibility and signed curvature in both wear bytes', () => {
+  for (const pack of [hands, arms, casts('dead')]) {
+    let total = 0, dark = 0, light = 0, ridge = 0, recess = 0
+    for (const [, mesh] of pack) if (mesh) {
+      const { wear } = mesh
+      for (let i = 0; i < wear.length; i += 2) {
+        const a = wear[i], b = wear[i + 1]
+        assert.ok((a === 255 || !(a % 4)) && (b === 255 || !(b % 8)))
+        dark += a < 72
+        light += a > 228
+        ridge += b > 164
+        recess += b < 92
+        total++
+      }
+    }
+    assert.ok(dark > total * .05 && light > total * .20)
+    assert.ok(recess > total * .02 && ridge > total * .10)
+  }
+})
+
+test('thin fingertips transmit more light than the palm and the material receives it', () => {
+  const { position, normal } = get(350, 2), { arms } = keeper(get)
+  const wear = build([arms[0]]).attributes.wear
+  let tips = 0, n = 0, palm = 0, m = 0
+  for (let i = 0; i < wear.count; i++) {
+    const x = position[i * 3], z = position[i * 3 + 2]
+    const light = wear.getZ(i)
+    assert.equal(light, 2 * normal[4 * i + 3] / 255)
+    if (z < -.14) { tips += light; n++ }
+    if (z < -.03 && z > -.065 && Math.abs(x) < .02) { palm += light; m++ }
+  }
+  assert.ok(tips / n > 2 * palm / m && palm > 0)
+  assert.ok(arms.some(o => o.bone === 79 && o.tag === 6 && o.mesh.index.length), 'wrist compass face')
+})
+
+test('the thumb web stays continuous when the keeper closes a fist around a grip', async () => {
+  const e = await load(new WebAssembly.Module(read('wasm/hands.wasm')))
+  const [p] = rooms(e, ['HandsPack']), hand = keeper(get).arms[0]
+  Object.assign(p.me, { hp: 100, hp_max: 100, eye: 1.62, slot: 0 })
+  p.third = 0; p.water = -3; p.dt = 1 / 60; p.eye.set([0, 0, 9, 9, 9, 0])
+  const { position, index } = hand.mesh
+  const weights = Array.from({ length: position.length / 3 }, (_, i) => hand.rig(...position.subarray(i * 3, i * 3 + 3)))
+  const posed = new Float32Array(position.length)
+  const length = (points, i, j) => Math.hypot(points[i] - points[j], points[i + 1] - points[j + 1], points[i + 2] - points[j + 2])
+  for (const id of [1, 13, 20]) {
+    Object.assign(p.arms[0], { id, mag: 5, reserve: 50 })
+    for (let i = 0; i < 40; i++) e.hands(p.ptr)
+    for (let i = 0; i < weights.length; i++) {
+      const [a, b, t] = weights[i], k = 3 * i
+      const at = offset => p.bones[offset] * position[k] + p.bones[offset + 1] * position[k + 1] + p.bones[offset + 2] * position[k + 2] + p.bones[offset + 3]
+      for (let j = 0; j < 3; j++) posed[k + j] = at(12 * a + 4 * j) * (1 - t) + at(12 * b + 4 * j) * t
+    }
+    let worst = 0
+    for (let k = 0; k < index.length; k++) {
+      const i = index[k] * 3, j = index[k + (k % 3 === 2 ? -2 : 1)] * 3
+      worst = Math.max(worst, length(posed, i, j) - length(position, i, j))
+    }
+    assert.ok(worst < .012, 'edge on gun ' + id + ' stretched by ' + worst * 1000 + ' mm')
+  }
+})
+
+test('every combination of carried fittings draws exactly the selected geometry', () => {
+  const flags = [EXTENDED, RAPID, BRAKE, STOCK, RELOAD]
+  for (const id of [1, 2, 3, 4, 13, 14, 15, 16, 17, 18, 19, 20]) {
+    const stock = assemble(kits[id], get, true)
+    assert.ok(stock.solid.every(piece => piece.bone < 69))
+    const { solid, table } = assemble(kits[id], get, true, true)
+    assert.ok(table.length <= 16)
+    const g = build(solid), fit = fittings(g, solid), index = g.index, original = index.array.slice()
+    const prefix = stock.solid.reduce((sum, piece) => sum + piece.mesh.index.length, 0)
+    const counts = flags.map((flag, i) => {
+      const n = solid.filter(p => p.bone === i + 69).reduce((sum, p) => sum + p.mesh.index.length, 0)
+      assert.equal(n > 0, acceptsMod(id, flag))
+      return n
+    })
+    for (let mask = 31; mask >= 0; mask--) {
+      const mods = flags.reduce((bits, flag, i) => bits | (mask & (1 << i) ? flag : 0), 0)
+      fit(mods)
+      const version = index.version
+      fit(mods)
+      assert.equal(index.version, version, 'static fittings unexpectedly uploaded')
+      const actual = flags.map(() => 0)
+      for (let i = prefix; i < g.drawRange.count; i++) actual[g.attributes.rig.getX(index.array[i]) - 69]++
+      assert.deepEqual(actual, counts.map((n, i) => mods & flags[i] ? n : 0))
+    }
+    assert.deepEqual(index.array.subarray(0, prefix), original.subarray(0, prefix))
+    assert.equal(g.drawRange.count, prefix)
+  }
+})

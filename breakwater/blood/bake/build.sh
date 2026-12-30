@@ -1,6 +1,6 @@
 #!/bin/sh
-# Compile the station's light tracer: Bloodshot's ray tree plus our paths. Only
-# breakwater/tools/light.mjs runs it, ahead of time; players never download it.
+# Compile the offline station and object tracers using Bloodshot’s ray tree.
+# tools/light.mjs and tools/cast.mjs run this. Players never download it.
 set -eu
 cd "$(dirname "$0")/../../.."
 pin=c5612c0df46951f28f5bdbe543177db1345400e1
@@ -8,7 +8,7 @@ repo=${BLOODSHOT_ROOT:-"$PWD/.toolchain/bloodshot"}
 git -C "$repo" cat-file -e "$pin^{commit}" 2>/dev/null || { echo "Run npm run build:studio first; it fetches Bloodshot." >&2; exit 1; }
 out=$(mktemp -d "$PWD/.toolchain/bake.XXXXXX")
 trap 'rm -rf "$out"' EXIT
-cp breakwater/blood/bake/rays.blood breakwater/blood/bake/package.blood "$out"
+cp breakwater/blood/bake/*.blood "$out"
 take() { git -C "$repo" show "$pin:src/$1.blood" > "$out/source"; sed -n "$2" "$out/source"; echo; }
 {
   take geometry/mesh/transform3d '1,48p;64,184p'

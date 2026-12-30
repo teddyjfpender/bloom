@@ -7,7 +7,8 @@ import { patches } from './patches.js'
 import { createSight } from './sight.js'
 import { ways } from '../data/uses.js'
 import { layout, moving, panes, pieces } from './kit.js'
-import { nameOf, packs } from './castings.js'
+import { ensurePack } from '../view/foundry.js'
+import { castings, nameOf, packs } from './castings.js'
 import { floorMesh, groundMaterial, rockMesh } from './land.js'
 import { layGrain, sculpted } from './surface.js'
 import { open } from './open.js'
@@ -73,7 +74,7 @@ export function createWorld(ctx) {
   }
   const grainy = open('../../design/casts/grain.bin').then(layGrain).catch(e => console.warn('No grain sheets', e))
   async function room(pack) {
-    const count = await foundry.pack(pack).catch(() => 0)
+    const count = await ensurePack(foundry, pack, castings)
     if (pack === 'yard') await grainy
     else await new Promise(resolve => setTimeout(resolve, 30))
     const fixed = layout.filter(o => o.pack === pack), mobile = moving.filter(o => o.pack === pack)
@@ -85,7 +86,6 @@ export function createWorld(ctx) {
   const rest = started.then(async () => {
     for (const p of packs) if (p !== 'yard') await room(p)
     await signs.load
-    foundry.rest?.()
   })
   const signs = createSigns(ctx); root.add(signs.root)
   const m4 = new T.Matrix4(); let boards = -1, count = 0

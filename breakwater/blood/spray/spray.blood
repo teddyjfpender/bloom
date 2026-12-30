@@ -48,7 +48,7 @@ priv fn stain(mut p: SprayPack, kind: u32, x: f32, y: f32, z: f32, nx: f32, ny: 
             let dy = s.y-y
             let dz = s.z-z
             if dx*dx+dy*dy+dz*dz < s.size*s.size*(if size > 0.30 { 0.05f32 } else { 0.09 }) && s.nx*nx+s.ny*ny+s.nz*nz > 0.9 {
-                let most = if kind == 0 { 1.7f32 } else { 0.75 }
+                let most = if kind == 0 { 0.39f32 } else { 0.16 }
                 p.stains[i].size = std.f32.max(s.size,std.f32.min(most,std.f32.sqrt(s.size*s.size+size*size*0.30)))
                 p.stains[i].wet = 1.0
                 p.stains[i].age = std.f32.min(s.age,8.0)
@@ -72,7 +72,7 @@ priv fn nature(kind: u32) -> (f32,f32,f32) {
         2 => (7.0,1.6,0.42)
         3 => (0.35,3.4,1.1)
         4 => (9.8,0.5,1.1)
-        5 => (0.9,4.2,0.62)
+        5 => (0.9,4.2,0.19)
         6 => (11.5,0.2,14.0)
         7 => (-2.6,3.0,0.55)
         8 => (-0.45,2.3,1.9)
@@ -183,11 +183,6 @@ pub fn spray(mut p: SprayPack) {
                 break
             }
         }
-        // A piece still bleeds as it flies.
-        if m.kind == 1 && v.size > 2.0 && (i+beat)%3 == 0 {
-            let n2 = (i+beat*97)%HALF
-            let _ = birth(mut p,mut n2,0,beat*61+i,x,y,z,v.x*0.4,v.y*0.3,v.z*0.4,0.012,chance(beat+i),0.7)
-        }
         m.x = x
         m.y = y
         m.z = z
@@ -214,40 +209,28 @@ priv fn burst(mut p: SprayPack, mut next: u32, e: Gore, seed: u32) {
     let sp = e.speed
     match e.kind {
         0 => {
-            // Three things at once: a fan of drops, ropes that hold together, and a
-            // little that comes back at whoever did it.
-            let n = (9.0+e.amount*34.0).to_u32()
+            // A tight forward spray. Several pellets and the exit wound may
+            // arrive together, so keep an individual impact small.
+            let hit = std.f32.clamp(e.amount,0.0,1.0)
+            let n = (2.0+hit*12.0).to_u32()
             for j in 0..n {
                 let r = seed+j*17
-                let back = j%7 == 6
-                let v = sp*(0.35+1.05*chance(r))*(if back { -0.35f32 } else { 1.0 })
-                let w = sp*(if back { 0.5f32 } else { 0.42 })
-                let _ = birth(mut p,mut next,0,r,e.x,e.y,e.z,e.nx*v+off(r+3)*w,e.ny*v+(off(r+4)+0.45)*w,e.nz*v+off(r+5)*w,0.007+0.026*chance(r+1)*chance(r+6),chance(r+2),1.0)
+                let v = sp*(0.37+0.69*chance(r))
+                let w = sp*(0.12+0.15*chance(r+1))
+                let size = 0.002+0.006*chance(r+1)*chance(r+6)
+                let _ = birth(mut p,mut next,0,r,e.x,e.y,e.z,e.nx*v+off(r+3)*w,e.ny*v+off(r+4)*w,e.nz*v+off(r+5)*w,size,chance(r+2),0.81)
             }
-            let ropes = 1+(e.amount*3.0).to_u32()
-            for q in 0..ropes {
-                let r = seed+q*733
-                let wx = off(r)*0.42
-                let wy = off(r+1)*0.30+0.30
-                let wz = off(r+2)*0.42
-                for j in 0..9u32 {
-                    let v = sp*(1.35-0.10*j.to_f32())
-                    let t = j.to_f32()*0.9
-                    let _ = birth(mut p,mut next,0,r+j*29,e.x,e.y,e.z,(e.nx+wx+0.05*std.f32.sin(t))*v,(e.ny+wy+0.05*std.f32.cos(t))*v,(e.nz+wz)*v,0.011+0.012*chance(r+j),0.3,1.1)
-                }
-            }
-            for j in 0..(1.0+e.amount*3.0).to_u32() { mist(mut p,mut next,e,seed+j*51,sp*0.35,0.10+0.14*e.amount) }
+            if hit > 0.34 { mist(mut p,mut next,e,seed,sp*0.19,0.052+0.048*hit) }
         }
         1 => {
-            let n = (3.0+e.amount*11.0).to_u32()
+            let n = (1.0+std.f32.clamp(e.amount,0.0,1.0)*2.0).to_u32()
             for j in 0..n {
                 let r = seed+j*23
-                let v = sp*(0.4+0.9*chance(r))
-                let _ = birth(mut p,mut next,if j%3 == 2 { 11 } else { 1 },r,e.x,e.y,e.z,e.nx*v+off(r+3)*sp*0.5,e.ny*v+(chance(r+4)*1.1)*sp*0.5,e.nz*v+off(r+5)*sp*0.5,if j%3 == 2 { 0.016+0.018*chance(r+1) } else { 0.026+0.052*chance(r+1)*chance(r+7) },chance(r+2),1.0)
+                let v = sp*(0.28+0.50*chance(r))
+                let _ = birth(mut p,mut next,1,r,e.x,e.y,e.z,e.nx*v+off(r+3)*sp*0.23,e.ny*v+off(r+4)*sp*0.19,e.nz*v+off(r+5)*sp*0.23,0.006+0.009*chance(r+1),chance(r+2),0.5)
             }
-            for j in 0..3u32 { mist(mut p,mut next,e,seed+j*51,sp*0.3,0.22) }
         }
-        2 => stain(mut p,0,e.x,floor_under(p,e.x,e.z)+0.011,e.z,0.0,1.0,0.0,0.50+0.45*chance(seed),1.0,chance(seed+9)*6.28)
+        2 => stain(mut p,0,e.x,floor_under(p,e.x,e.z)+0.011,e.z,0.0,1.0,0.0,(0.18+0.12*chance(seed))*std.f32.sqrt(std.f32.clamp(e.amount,0.0,1.0)),1.2,chance(seed+9)*6.28)
         3 => {
             let n = (5.0+e.amount*16.0).to_u32()
             for j in 0..n {
@@ -270,7 +253,7 @@ priv fn burst(mut p: SprayPack, mut next: u32, e: Gore, seed: u32) {
             for j in 0..2u32 { let r = seed+j*91
                 let _ = birth(mut p,mut next,3,r,e.x,e.y+0.1,e.z,off(r)*0.5,sp*0.35,off(r+1)*0.5,0.14+0.16*e.amount,1.6,0.6) }
         }
-        5 => for j in 0..(2.0+e.amount*6.0).to_u32() { mist(mut p,mut next,e,seed+j*51,sp,0.12+0.20*e.amount) }
+        5 => mist(mut p,mut next,e,seed,sp*0.31,0.062+0.04*std.f32.clamp(e.amount,0.0,1.0))
         6 => { let _ = birth(mut p,mut next,6,seed,e.x,e.y,e.z,e.nx+off(seed+1)*0.35,e.ny+off(seed+2)*0.35,e.nz+off(seed+3)*0.35,1.0,e.amount,1.0) }
         7 => {
             let n = (3.0+e.amount*14.0).to_u32()
@@ -287,9 +270,9 @@ priv fn burst(mut p: SprayPack, mut next: u32, e: Gore, seed: u32) {
             let _ = birth(mut p,mut next,9,r,e.x+off(r+7)*0.2,e.y+off(r+8)*0.2,e.z+off(r+9)*0.2,e.nx*sp*chance(r)+off(r+3)*sp*0.5,e.ny*sp*chance(r)+off(r+4)*sp*0.5+0.3,e.nz*sp*chance(r)+off(r+5)*sp*0.5,0.006+0.006*chance(r+1),e.wet,1.0) }
         12 => for j in 0..(3.0+e.amount*14.0).to_u32() { let r = seed+j*47
             let _ = birth(mut p,mut next,10,r,e.x,e.y,e.z,e.nx*sp+off(r+3)*sp,e.ny*sp+off(r+4)*sp+0.6,e.nz*sp+off(r+5)*sp,0.0050,chance(r+2),1.0) }
-        _ => for j in 0..5u32 { let r = seed+j*53
+        _ => for j in 0..2u32 { let r = seed+j*53
             let v = sp*(0.85+0.3*chance(seed))
-            let _ = birth(mut p,mut next,0,r,e.x,e.y,e.z,e.nx*v+off(r+3)*0.25,e.ny*v+off(r+4)*0.25,e.nz*v+off(r+5)*0.25,0.009+0.012*chance(r+1),0.4,1.0) }
+            let _ = birth(mut p,mut next,0,r,e.x,e.y,e.z,e.nx*v+off(r+3)*0.25,e.ny*v+off(r+4)*0.25,e.nz*v+off(r+5)*0.25,0.003+0.003*chance(r+1),0.4,0.78) }
     }
 }
 priv fn mist(mut p: SprayPack, mut next: u32, e: Gore, r: u32, v: f32, size: f32) {

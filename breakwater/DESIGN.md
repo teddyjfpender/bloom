@@ -130,7 +130,7 @@ Hits pay nothing, so feeding bullets into a crowd is never a job. *Checked*: at 
 | Nine doors | 750 to 1,500 each, 9,250 in all |
 | Shutting an open door for 12 s (**bulkhead**; one at a time, needs power, one use a slack) | 150 |
 | Wall guns | Prices on each rack. Ammunition half price, 4,500 once refitted |
-| Gunsmith | 500 for Extended Mags, 750 for Rapid Fire. Fitted to the held weapon. |
+| Gunsmith | Five choices each at Handling and Firepower. Pay 400 to 900 per fitting for the held weapon. |
 | The Haul (winch a net from the sea, 6 s, noisy; it brings **two** things, keep one) | 800 |
 | Building a machine, with its core part in hand | 1,500 |
 | Refit in the plating tank | 4,000 and one lightning charge |
@@ -549,6 +549,8 @@ Block (7 words)
   x0:f@0 z0:f@1 x1:f@2 z1:f@3 base:f@4 top:f@5 round:u@6
 Spot (6 words)
   kind:u@0 id:u@1 x:f@2 z:f@3 zone:u@4 price:u@5
+Fitting (5 words)
+  bit:u@0 station:u@1 next:u@2 price:u@3 fits:u@4
 Link (6 words)
   kind:u@0 needs:u@1 ax:f@2 az:f@3 bx:f@4 bz:f@5
 Gun (20 words)
@@ -580,7 +582,7 @@ State (6266 words)
   @3129 world: World
   @3193 event_count: u32
   @3194 events: [Event; 256]
-Deck (4113 words)
+Deck (4163 words)
   @0 seed: u32
   @1 floors_n: u32
   @2 walls_n: u32
@@ -599,6 +601,7 @@ Deck (4113 words)
   @3581 tally: [Tally; 32]
   @4093 doors: [u32; 12]
   @4105 inks: [u32; 8]
+  @4113 mods: [Fitting; 10]
 DeadPack (30380 words)
   @0 count: u32
   @1 dt: f32
@@ -664,6 +667,7 @@ SeaPack (67080 words)
 - `held`, `pressed` bits: 0 fire, 1 aim, 2 jump, 3 slide, 4 sprint, 5 reload, 6 swap, 7 use, 8 gaff, 9 belt, 10 change belt, 11 call the tide, 12 torch. `view`: 0 first, 1 third. `flags`: 1 pad, 2 comfort.
 - `Me.stance` 0 stand, 1 crouch, 2 slide, 3 mantle, 4 on the line, 5 down. `act` 0 none, 1 fire, 2 reload, 3 swap, 4 gaff, 5 belt, 6 use, 7 ink, 8 crank, 9 grabbed. `target` 0 none, 1 place, 2 body, 3 head or weak spot. `belt` 0 none, 1 line, 2 tins. `parts` bits by machine id minus 5.
 - `Foe.kind` 0 to 7 as in section 4. `state` 0 entering, 1 moving, 2 winding up, 3 recovering, 4 reeling, 5 held, 6 crawling, 7 down but whole, 8 dead. `act` 0 roam, 1 swipe, 2 lunge, 3 grab, 4 leap, 5 call, 6 charge, 7 net, 8 burst, 9 lure, 10 fist, 11 stamp, 12 sweep, 13 throw, 14 gasp, 15 climb, 16 batter. `u` runs 0 to 1 up to the blow, 1 to 2 after. `role` 0 chaser, 1 cutter, 2 keeper. `lost` bits 1 right arm, 2 left arm, 4 right leg, 8 left leg, 16 head, 32 plate. `fate` 0 alive, 1 fall, 2 part, 3 burst, 4 behead, 5 taken by the sea, 6 shattered.
+- `Foe.look` carries the Buoy's height. For standing bipeds other than the Diver it controls the point-blank brace, from 0 at 1.38 m to 1 at 0.74 m. The movement pass measures the gap after resolving contact. Both head targets and the animated spine use this weight.
 - `Arm.charge` 0 to 1 is what a machine runs on (light, lightning, breath, leads, pins, pieces); `state` 0 idle, 1 working, 2 held, 3 full. `a` to `d` by machine: Capstan cable out, loop closed 0 to 1, bodies in it, anchor thing; Lodestone pieces, pull; Lamplighter width, target foe; Storm Jar stakes out, span is good; Foghorn hold 0 to 1; Fathom fuse. Unused ones are 0.
 - `Me.use_why` 0 allowed, 1 too poor, 2 no power, 3 needs a part, 4 no charge, 5 no place left on your skin, 6 busy. `carry` 0 none, 1 to 3 prism. `ink` holds up to five of 1 pig, 2 holdfast, 3 swallow, 4 shark, 5 anchor, 6 star, 7 rope.
 - `Thing.kind` 1 cable anchor, 2 stake, 3 lead, 4 water ball, 5 tin, 6 gas, 7 flare, 8 net, 9 brine, 10 echo, 11 scrap, 12 mooring block, 13 drop, 14 prism, 15 standing note, 16 light line.
@@ -679,9 +683,20 @@ SeaPack (67080 words)
 | 30 hit (who, kind part, value damage, at, n), 31 felled (kind how, value fate), 32 severed (value limb), 33 windup (who, kind act), 34 call, 35 leap, 36 charge_wall, 37 net, 38 burst, 39 lured, 40 enter (kind way in), 41 batter, 42 board_off, 43 hose_cut, 44 boss_phase, 45 learned (kind loop) | dead | |
 | 50 hurt_me (value, from n), 51 down, 52 up, 53 step (kind ground), 54 jump, 55 land, 56 slide, 57 splash, 58 hit_place (kind material, at, n) | core | |
 | 60 tide (kind), 61 wave_warn, 62 wave, 63 lightning (at), 64 trap_on, 65 trap_off, 66 power, 67 break (kind which piece of the map) | place | |
-| 80 round (value), 81 cleared, 82 turn, 83 special, 84 paid (value, kind how), 85 poor, 86 bought (kind spot kind, value id), 87 door, 88 bulkhead, 89 inked, 90 haul, 91 built, 92 refitted, 93 page, 94 quest (value step), 95 line (value index in `lines.js`), 96 boat, 97 over, 98 deed, 99 fitted (kind mod bit, value gun id) | loop | |
+| 80 round (value), 81 cleared, 82 turn, 83 special, 84 paid (value, kind how), 85 poor, 86 bought (kind spot kind, value id), 87 door, 88 bulkhead, 89 inked, 90 haul, 91 built, 92 refitted, 93 page, 94 quest (value step), 95 line (value index in `lines.js`), 96 boat, 97 over, 98 deed, 99 fitted (kind mod bit, value gun id), 100 selected (kind mod bit) | loop | |
 
-**Gunsmith**. Spot kind 28 uses id 1 for Extended Mags and id 2 for Rapid Fire. The same bits in `Arm.mods` select `Gun.extra` capacity and `Gun.boost` rate for that gun. Reason 23 means incompatible. On the Picket, Rapid Fire also enables holding the trigger through the burst pauses.
+### Gunsmith
+
+The two benches have spot kind 28 and start at Extended mags and Rapid
+fire. Each remembers its own selection in `Me.spare[0..2]` for that run.
+The change-tool button cycles the focused bench. Releasing Use is required
+after a change of fitting or weapon. The deck supplies each choice’s bit,
+station, next choice, price and compatible weapon mask. The current offer
+is in `Me.use_id`, with reason 23 for incompatible and 6 for fitted.
+`Arm.mods` stores purchased bits. Refitting and swapping preserve them.
+Replacing a weapon clears them. The [gunsmith table](README.md#fit-out-a-picket)
+lists prices, effects and controls.
+
 
 **Sculpture numbers** (`forge`): 100 to 159 place, 200 to 239 the dead, 300 to 399 weapons and hands, 1 switch file each, layers as in `design/cast.js`.
 

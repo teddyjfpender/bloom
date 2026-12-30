@@ -142,18 +142,23 @@ priv fn kin_roam(k: KinFoe, l: KinLife) -> KinPose {
             if sprint > 0.0 {
                 // Drive the opposite elbow back as each knee comes up. The
                 // damaged side still trails, especially on a twisted Hand.
-                let drive = std.f32.cos(a+0.20)*sprint
+                // The blend below already weights the reach by speed. Let
+                // the wrist trail the elbow by part of a beat on reversal.
+                let drive = std.f32.cos(a+0.20)
+                let trail = std.f32.cos(a-0.24)
                 let weak = if manner == 6 { 0.48f32 } else { 0.81+0.15*d4 }
                 let left = sprint*(if bad > 0.0 { weak } else { 0.97 })
                 let right = sprint*(if bad < 0.0 { weak } else { 0.97 })
                 let open_ = 0.235+0.055*d3
                 pose.ha = pose.ha.lerp(v3(open_+0.058*drive,0.12-0.19*drive,0.19-0.29*drive),left)
                 pose.hb = pose.hb.lerp(v3(-open_+0.058*drive,0.12+0.19*drive,0.19+0.29*drive),right)
-                pose.wa.x = std.f32.lerp(pose.wa.x,0.13+0.34*drive,left)
-                pose.wb.x = std.f32.lerp(pose.wb.x,0.13-0.34*drive,right)
-                pose.hipr.y -= 0.07*drive
-                pose.spine.y += 0.16*drive
-                pose.neck.y -= 0.08*drive
+                pose.wa.x = std.f32.lerp(pose.wa.x,0.13+0.34*trail,left)
+                pose.wb.x = std.f32.lerp(pose.wb.x,0.13-0.34*trail,right)
+                pose.wa.z += left*(0.12-0.18*trail)
+                pose.wb.z -= right*(0.12+0.18*trail)
+                pose.hipr.y -= 0.07*drive*sprint
+                pose.spine.y += 0.16*drive*sprint
+                pose.neck.y -= 0.08*drive*sprint
             }
         }
         3 => {

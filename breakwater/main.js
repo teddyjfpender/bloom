@@ -129,6 +129,9 @@ async function open() {
     Promise.all([lens.compile(), lens.glaze()]).then(() => performance.mark('island-compiled')),
     Promise.all([parts.world.ready, parts.horde.ready, parts.hands.ready, parts.light.ready]).then(() => performance.mark('island-yard'))
   ])
+  // The island, cast and arsenal share forge workers. Any of the three may
+  // finish last on a slow connection. Let both background streams finish.
+  Promise.allSettled([parts.world.rest, parts.hands.rest]).then(() => foundry.rest())
   // Draw a few frames behind the menu, so that nothing is made for the first time in a fight.
   for (let i = 0; i < 3; i++) { draw(1 / 60); await new Promise(r => setTimeout(r)) }
   performance.mark('island-drawn')

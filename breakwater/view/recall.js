@@ -1,7 +1,7 @@
 // The state between two ticks. The rules run at 60 a second whatever the screen
 // does; the picture shows where things are between the last two ticks.
 import { sizeOf, structs, view, wide } from '../abi.js'
-const smooth = { me: ['stride', 'wade'], foe: ['x', 'y', 'z', 'fwd', 'side', 'reel', 'k', 'nh'] }
+const smooth = { me: ['stride', 'wade'], foe: ['x', 'y', 'z', 'fwd', 'side', 'reel', 'k', 'nh', 'look'] }
 const at = (kind, names) => { const list = []; let o = 0; for (const [n, , c] of structs[kind]) { if (names.includes(n === 'u' && kind === 'Foe' ? 'k' : n)) list.push(o); o += c } return list }
 const slot = (kind, name) => { let o = 0; for (const [n, , c] of structs[kind]) { if (n === name) return o; o += c } }
 export function createRecall(state, stand) {

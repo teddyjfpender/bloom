@@ -4,7 +4,8 @@
 import { hall } from '../place/glow.js'
 import * as T from 'three'
 import { layMap } from './morgue.js'
-import { bit, grainOf, groups, layerNames, wears } from './castings.js'
+import { bit, castings, grainOf, groups, layerNames, wears } from './castings.js'
+import { ensurePack } from '../view/foundry.js'
 import { lookOf } from './looks.js'
 import { createSkin, WIDE } from './skin.js'
 import { createTackle } from './tackle.js'
@@ -19,11 +20,12 @@ function indices(g, level, form, bone, layer, choice) {
     if (trim || layer === 5 || form < 213 && (layer === 3 || layer === 4 || form === 202 || form === 204 || form === 206 || choice && bone < 12)) return null
   }
   if (level === 2 && trim) return null
+  const lean = g.lean?.length ? g.lean : g.index
   if (level >= 2 || level === 1 && (trim || form === 206 || choice)) {
     // A few narrow limb castings lose whole sections at the coarsest level.
-    return (g.far?.length < 42 ? g.lean : g.far) ?? g.index
+    return g.far?.length >= 42 ? g.far : lean
   }
-  return level === 1 || trim || choice ? g.lean ?? g.index : g.index
+  return level === 1 || trim || choice ? lean : g.index
 }
 // One suit: three lists of triangles over one set of points.
 function sew(foundry, pieces) { // the last list, for shadows, leaves out what is small
@@ -37,9 +39,9 @@ function sew(foundry, pieces) { // the last list, for shadows, leaves out what i
   }
   return { count: v, shared: { position: new T.BufferAttribute(position, 3), normal: new T.BufferAttribute(normal, 4, true), wear: new T.BufferAttribute(wear, 2, true), made: new T.BufferAttribute(made, 4) }, order: order.map(l => new T.BufferAttribute(v < 65536 ? Uint16Array.from(l) : Uint32Array.from(l), 1)) }
 }
-export function createHorde({ scene, dead, foundry, deck, lens }) {
+export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'full' }) {
   const { pack, run } = dead, page = ROWS * WIDE * 4, sheet = new Float32Array(2 * page), bones = new T.DataTexture(sheet, WIDE, 2 * ROWS, T.RGBAFormat, T.FloatType), rows = pack.rows, root = new T.Group(); bones.needsUpdate = true; root.name = 'dead'; scene.add(root)
-  const light = { clock: { value: 0 }, airTop: { value: new T.Color(.30, .38, .42) }, airLow: { value: new T.Color(.05, .055, .05) }, moonDir: { value: new T.Vector3(0, 1, 0) }, moonTone: { value: new T.Color(1, 1, 1) } }, { m, d } = createSkin(bones, light, lens?.motion), tackle = createTackle({ scene, light })
+  const light = { bloodLevel: { value: 1 }, clock: { value: 0 }, airTop: { value: new T.Color(.30, .38, .42) }, airLow: { value: new T.Color(.05, .055, .05) }, moonDir: { value: new T.Vector3(0, 1, 0) }, moonTone: { value: new T.Color(1, 1, 1) } }, { m, d } = createSkin(bones, light, lens?.motion), tackle = createTackle({ scene, light })
   // Every mesh is there from the start with a triangle nobody sees, so that all
   // the shaders are made while the game loads.
   const stub = () => { const g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(9).fill(-90), 3)); g.setAttribute('normal', new T.BufferAttribute(new Int8Array(12), 4, true)); g.setAttribute('wear', new T.BufferAttribute(new Uint8Array(6), 2, true)); g.setAttribute('made', new T.BufferAttribute(new Uint8Array(12), 4)); g.setIndex([0, 1, 2]); return g }
@@ -49,8 +51,36 @@ export function createHorde({ scene, dead, foundry, deck, lens }) {
     // The last is only for shadows: the camera is told there are none of it.
     if (level === 3) { mesh.castShadow = true; mesh.onBeforeShadow = () => { g.instanceCount = part.n }; mesh.onBeforeRender = () => { g.instanceCount = 0 } } root.add(mesh); return part
   }) })))
-  const ready = foundry.pack('dead').then(() => { const about = {}; kinds.forEach((list, i) => { about[names[i]] = list.map(({ on, pieces, levels }) => { const s = sew(foundry, pieces); levels.forEach(({ mesh }, level) => { for (const k in s.shared) mesh.geometry.setAttribute(k, s.shared[k]); mesh.geometry.setIndex(s.order[level]) }); return [on, s.count, ...s.order.map(o => o.count / 3)].join('/') }) }); horde.about = about })
+  const ready = ensurePack(foundry, 'dead', castings).then(() => {
+    const about = {}
+    kinds.forEach((list, i) => {
+      about[names[i]] = list.map(({ on, pieces, levels }) => {
+        const s = sew(foundry, pieces)
+        if (on === null && !s.order[0].count) throw Error('No body for ' + names[i])
+        levels.forEach(({ mesh }, level) => {
+          for (const k in s.shared) mesh.geometry.setAttribute(k, s.shared[k])
+          mesh.geometry.setIndex(s.order[level])
+        })
+        return [on, s.count, ...s.order.map(o => o.count / 3)].join('/')
+      })
+    })
+    horde.about = about
+  })
   const looks = new Map(), wounds = new Map(), eye = new T.Frustum(), view = new T.Matrix4(), ball = new T.Sphere(), at = new T.Vector3()
+  // A fast test at the hips usually covers the whole pose. A reaching
+  // hand, the Diver's helmet, or a detached part can remain on screen
+  // after the hips have gone. Test their actual joint origins then.
+  function inView(o, scale) {
+    ball.center.copy(at); ball.radius = 1.55 * scale
+    if (eye.intersectsSphere(ball)) return true
+    ball.radius = .86 * scale
+    for (let j = o; j < o + 352; j += 16) {
+      if (rows[j + 15] < -.5) continue
+      ball.center.set(rows[j + 3], rows[j + 7], rows[j + 11])
+      if (eye.intersectsSphere(ball)) return true
+    }
+    return false
+  }
   // Which bone was hit, and where on it, so that the hole stays where it was made.
   function mark(e) {
     if (e.who > 31) return; const o = e.who * ROW; if (!(rows[o + 354] > 0)) return; let best = 9, bone = 0; const p = [0, 0, 0]
@@ -59,7 +89,9 @@ export function createHorde({ scene, dead, foundry, deck, lens }) {
   }
   // The map, so that whoever falls lies on stairs, blocks and slipway, and not in walls.
   let laid = false; const lay = () => { laid = deck.floors_n > 0; layMap(pack, deck) }
-  let near = nearest, mid = middle; const offs = []
+  let near = nearest, mid = middle
+  const offs = [], visibleRows = new Uint8Array(ROWS), distance = new Float32Array(ROWS)
+  const suits = wears.map(name => kinds[names.indexOf(name)])
   let sun = null; scene.traverse(o => { if (o.isDirectionalLight) sun ??= o }); 
   const horde = {
     marks: pack.marks, mesh: root, ready, tackle,
@@ -69,22 +101,25 @@ export function createHorde({ scene, dead, foundry, deck, lens }) {
       pack.u.fill(0)
       sheet.fill(0)
       wounds.clear()
+      tackle.reset()
       for (const mesh of root.children) mesh.visible = false
       near = nearest; mid = middle; offs.length = 0
       lay()
     },
     step({ dt, water, foes, hits, events = hits, camera, calm, state }) {
       if (!laid) lay(); pack.foes[0].u.set(foes.u, pack.foes[0].at); pack.dt = dt; pack.water = water; pack.calm = calm ? 1 : 0; camera.position.toArray(pack.eye); pack.hits_n = Math.min(64, hits.length); let n = 0; for (const e of hits) { if (n > 63) break; const h = pack.hits[n++]; for (const k in e) h[k] = e[k]; if (e.tag === 30) mark(e) } run()
+      const mode = blood()
+      light.bloodLevel.value = mode === 'brine' ? 0 : mode === 'less' ? .25 : 1
+      camera.updateMatrixWorld()
       if (!sun) scene.traverse(o => { if (o.isDirectionalLight && o.castShadow) sun = o }); light.clock.value = (light.clock.value + dt) % 1000
       if (sun) { light.moonDir.value.copy(sun.position).sub(sun.target.position).normalize().transformDirection(camera.matrixWorldInverse); light.moonTone.value.copy(sun.color).multiplyScalar(sun.intensity) } light.airTop.value.copy(hall.skyLow.value).multiplyScalar(3.4); light.airLow.value.copy(hall.skyLow.value).multiplyScalar(.9)
-      camera.updateMatrixWorld(); eye.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); const zoom = 1.84 / camera.projectionMatrix.elements[5]; for (const k of kinds) for (const { levels } of k) for (const l of levels) l.n = 0
+      eye.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); const zoom = 1.84 / camera.projectionMatrix.elements[5]; for (const k of kinds) for (const { levels } of k) for (const l of levels) l.n = 0
       for (const list of wounds.values()) for (const w of list) w.age += dt
       const wearing = (b, lo, hi) => b === null || (b < 24 ? lo >> b : hi >> b - 24) & 1, put = (suit, level, row, fade) => { const q = row * WIDE * 4 + ROW; for (const { on, levels } of suit) if (wearing(on, sheet[q], sheet[q + 1])) { const l = levels[level]; l.pick.array[l.n * 2] = row; l.pick.array[l.n++ * 2 + 1] = fade } }
-      // In a crowd spend detail on the two closest faces, and the next six
-      // bodies. Move the boundaries gradually to keep a turn from popping.
-      offs.sort((a, b) => a - b)
-      const budget = (now, limit, count) => now + Math.max(-dt * 8, Math.min(dt * 3, Math.min(limit, (offs[count] ?? Infinity) - band) - now))
-      near = budget(near, nearest, 2); mid = Math.max(near + band, budget(mid, middle, 8)); offs.length = 0
+      // Size the crowd from this frame. Turning into a crowd should never
+      // draw a full wardrobe on every body while the distance limits catch up.
+      const entering = !offs.length
+      offs.length = 0
       sheet.copyWithin(page, 0, page)
       for (let i = 0; i < ROWS; i++) {
         const o = i * ROW, s = o + 352
@@ -94,8 +129,32 @@ export function createHorde({ scene, dead, foundry, deck, lens }) {
         // A Plater loses his iron piece by piece.
         if (rows[s + 8] & 32) sheet[to + ROW + 1] = look[1] & ~(3 << bit.ironR - 24)
         const list = wounds.get(seed); sheet[to + 363] = list?.length ?? 0; for (let k = 0; k < 4; k++) { const w = list?.[k], q = to + 384 + k * 4; if (w) { sheet[q] = w.p[0]; sheet[q + 1] = w.p[1]; sheet[q + 2] = w.p[2]; sheet[q + 3] = 1 + w.bone + Math.min(.95, w.age * .1 + .02) } else sheet[q + 3] = 0 }
-        const suit = kinds[names.indexOf(wears[kind])], size = (rows[s + 14] || 1.1) / 1.1; at.set(rows[o + 3], rows[o + 7], rows[o + 11]); ball.center.copy(at); ball.radius = 1.7 * size; const far = at.distanceTo(camera.position); if (far < 18) put(suit, 3, i, 0); if (!eye.intersectsSphere(ball)) continue
-        const off = far * zoom / size + (i > 31 ? 1.5 : 0), a = (offs.push(off), off - near) / band, c = (off - mid) / band; if (a < 1) put(suit, 0, i, Math.max(0, a)); if (a > 0 && c < 1) put(suit, 1, i, a < 1 ? -a : Math.max(0, c)); if (c > 0) put(suit, 2, i, c < 1 ? -c : 0)
+        const suit = suits[kind], scale = rows[s + 14] || 1.1, size = scale / 1.1
+        at.set(rows[o + 3], rows[o + 7], rows[o + 11])
+        const far = at.distanceTo(camera.position)
+        if (far < 18) put(suit, 3, i, 0)
+        if (!inView(o, scale)) continue
+        visibleRows[offs.length] = i
+        distance[i] = far * zoom / size + (i > 31 ? 1.5 : 0)
+        offs.push(distance[i])
+      }
+      // Two closest faces and six more bodies get the finest detail.
+      // Ease changes while a body is already visible.
+      offs.sort((a, b) => a - b)
+      const budget = (now, limit, count) => {
+        const target = Math.min(limit, (offs[count] ?? Infinity) - band)
+        return entering ? target : now + Math.max(-dt * 8, Math.min(dt * 3, target - now))
+      }
+      near = budget(near, nearest, 2)
+      mid = Math.max(near + band, budget(mid, middle, 8))
+      for (let j = 0; j < offs.length; j++) {
+        const i = visibleRows[j], suit = suits[rows[i * ROW + 352]]
+        const a = (distance[i] - near) / band, c = (distance[i] - mid) / band
+        // order4 in the skin shader covers [1/32, 31/32]. A level
+        // outside those limits cannot contribute even a single pixel.
+        if (a <= 31 / 32) put(suit, 0, i, Math.max(0, a))
+        if (a > 1 / 32 && c <= 31 / 32) put(suit, 1, i, a < 1 ? -a : Math.max(0, c))
+        if (c > 1 / 32) put(suit, 2, i, c < 1 ? -c : 0)
       }
       for (const k of kinds) for (const { levels } of k) for (const { mesh, pick, n } of levels) { mesh.geometry.instanceCount = n; mesh.visible = n > 0 && mesh.geometry.index.count > 0; if (mesh.visible) pick.needsUpdate = true }
       bones.needsUpdate = true; if (looks.size > 400) looks.clear(); if (wounds.size > 160) for (const k of [...wounds.keys()].slice(0, 80)) wounds.delete(k); tackle.step({ dt, state, hits: events })

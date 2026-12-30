@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import * as T from 'three'
+import { createGore } from '../arms/gore.js'
 import { load, rooms } from '../abi.js'
 const code = new WebAssembly.Module(readFileSync(new URL('../wasm/spray.wasm', import.meta.url)))
 // One floor at height nought, and one wall at x = 2 that faces -x.
@@ -19,3 +21,41 @@ test('however much is thrown, the lists stay full of real numbers and never over
   const left = Array.from({ length: 1536 }, (_, i) => a.p.motes[i]).filter(m => m.life > 0 && ![1, 6, 11].includes(m.kind)).length; assert.ok(left < 20, `${left} still in the air`)
 })
 test('a new night is clean', async () => { const a = await air(); a.throw_(9); a.run(120); assert.ok(a.marks().length); a.p.task = 1; a.run(1); a.p.task = 0; a.run(1); assert.equal(a.marks().length, 0) })
+
+test('a full impact has a short mist, bounded droplets and a local pool', async () => {
+  const a=await air()
+  const active=()=>a.p.motes.slice(0,1536).filter(m=>m.life>0)
+  a.throw_(1); a.run(1)
+  const motes=active()
+  assert.ok(motes.length<=15 && motes.length>3)
+  assert.ok(motes.every(m=>m.size<=(m.kind===5?.135:.008)))
+  a.run(16)
+  assert.ok(!active().some(m=>m.kind===5))
+  a.throw_(8,{kind:2}); a.run(1)
+  assert.ok(a.marks().every(s=>s.size<=.391))
+})
+
+test('only active particles are uploaded and the blood preference changes live', async () => {
+  const e=await load(code), [pack]=rooms(e,['SprayPack'])
+  let preference='full'
+  const view=createGore({ scene:new T.Scene(), blood:()=>preference, spray:{pack,run:()=>e.spray(pack.ptr)} })
+  const shot={kind:0,x:0,y:1.4,z:0,nx:1,ny:.2,nz:0,amount:1,speed:5}
+  const paint=(...gore)=>view.step({dt:1/60,state:{world:{water:-3,wind_x:0,wind_z:0}},events:[],gore})
+  paint(shot)
+  const g=view.motes.geometry, impact=view.motes.material.uniforms.impact
+  assert.equal(g.instanceCount,15)
+  assert.equal(g.attributes.spot.data.updateRanges[0].count,15*8)
+  preference='brine'
+  paint()
+  assert.equal(impact.value.x,1)
+  view.clear()
+  preference='less'
+  paint(shot)
+  assert.equal(impact.value.x,0)
+  assert.ok(impact.value.y<1)
+  assert.ok(g.instanceCount>0 && g.instanceCount<6)
+  view.clear()
+  paint()
+  assert.equal(g.instanceCount,0)
+  assert.equal(view.pools.geometry.instanceCount,0)
+})

@@ -7,7 +7,10 @@ const wet = (m, body, uniforms = {}) => { m.onBeforeCompile = s => { Object.assi
   float h31(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); } float soft(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z); }\n` + s.fragmentShader.replace('#include <roughnessmap_fragment>', `float roughnessFactor=roughness; ${body}`) }; m.customProgramCacheKey = () => body; return m }
 export function createTackle({ scene }) {
   const root = new T.Group(); root.name = 'tackle'; scene.add(root); const add = (g, m, shadow = true) => { const o = new T.Mesh(g, m); o.frustumCulled = false; o.castShadow = shadow; o.receiveShadow = true; o.raycast = () => {}; root.add(o); return o }
-  const far = o => { o.position.y = -500 }
+  // One hidden warm-up draw precompiles the depth and colour materials.
+  // After that, inactive props need neither a colour nor a shadow pass.
+  let warming = true
+  const far = o => { o.position.y = -500; o.visible = warming }
   // Nets: a round sheet of knotted cord with leads round the hem.
   const cord = () => wet(new T.MeshStandardMaterial({ color: 0x8a7a58, roughness: .6, side: T.DoubleSide }), `
     vec2 c=vAt*2.-1.; float r=length(c); vec2 q=vec2(c.x+c.y,c.x-c.y)*6.5,g=abs(fract(q)-.5),w=fwidth(q); float thin=.055,line=min((.5-g.x-thin)/max(w.x,.001),(.5-g.y-thin)/max(w.y,.001)); float knot=length(.5-g)-.13; float hem=abs(r-.96)-.035,lead=length(vec2(fract(atan(c.y,c.x)*4.456)-.5,(r-.96)*9.))-.30;
@@ -24,7 +27,7 @@ export function createTackle({ scene }) {
         const out = r < .3 ? r * .75 : .22 + .42 * Math.min(1, (r - .3) * 1.4) + .05 * Math.sin(w * 7), down = r < .3 ? r * .25 : .08 + (r - .3) * 1.55, k = 1 - fall; p[i] = Math.cos(w) * out * (1 + k); p[i + 1] = .98 - Math.min(1.8, down) + k * .5 + .02 * Math.sin(w * 9 + n.age * 14); p[i + 2] = Math.sin(w) * out * (1 + k) }
       else { const lump = .05 + .10 * Math.max(0, Math.sin(a * 5.1 + n.spin) * Math.cos(b * 4.3)) * (1.2 - r * .7); p[i] = a * (.92 + .1 * Math.sin(w * 3)); p[i + 1] = lump * fall + (1 - fall) * .4 * (1 - r); p[i + 2] = b * (.92 + .1 * Math.cos(w * 4)) }
     }
-    n.at.needsUpdate = true; n.g.computeVertexNormals(); n.o.position.set(t.x, t.y, t.z)
+    n.at.needsUpdate = true; n.g.computeVertexNormals(); n.o.visible = true; n.o.position.set(t.x, t.y, t.z)
   }
   // Mooring blocks: a lump of concrete, an iron ring, a tail of chain.
   const stone = new T.BoxGeometry(.72, .56, .62, 5, 5, 5); { const p = stone.attributes.position; for (let i = 0; i < p.count; i++) { const v = new T.Vector3().fromBufferAttribute(p, i), n = v.clone().normalize().multiplyScalar(.46); v.lerp(n, .28); v.multiplyScalar(1 + .035 * Math.sin(v.x * 23 + v.y * 17) * Math.cos(v.z * 19)); p.setXYZ(i, v.x, v.y, v.z) } stone.computeVertexNormals() }
@@ -49,13 +52,24 @@ export function createTackle({ scene }) {
   function splash(x, y, z, n, v) { for (let k = 0; k < n; k++) { const f = fly[next = (next + 1) % DROPS], a = Math.random() * 6.283, u = Math.random() * 1.5 - .5, s = v * (.4 + .8 * Math.random()), w = Math.sqrt(Math.max(0, 1 - u * u * .8)); Object.assign(f, { t: .5 + .6 * Math.random(), x, y, z, vx: Math.cos(a) * w * s, vy: u * s + 1.5, vz: Math.sin(a) * w * s, r: .012 + .045 * Math.random() ** 3 }) } alive = 1.2 }
   return {
     owns: o => o === root, root,
+    reset() {
+      for (const net of nets) { far(net.o); net.link = null }
+      for (const block of blocks) far(block)
+      far(hose)
+      for (const f of fly) f.t = 0
+      next = alive = 0
+      drop.visible = warming
+    },
     step({ dt, state, hits = [] }) {
       if (!state) return; let n = 0, b = 0; worn.clock.value = (worn.clock.value + dt) % 100
-      for (let i = 88; i < 96; i++) { const t = state.things[i]; if (!t.on) continue; if (t.kind === 8 && n < NETS) { const net = nets[n++]; if (net.link !== i || net.state !== t.state) { net.age = 0; net.link = i; net.state = t.state } drape(net, t, state.me, dt) } else if (t.kind === 12 && b < 3) { const o = blocks[b++]; if (t.state) o.position.set(t.x, t.y + .22, t.z); else { o.position.set(t.x, t.y, t.z); o.rotation.set(t.a * 6, t.a * 2.3, t.a * 3.1) } } }
-      for (; n < NETS; n++) if (nets[n].o.position.y > -400) { far(nets[n].o); nets[n].link = null } for (; b < 3; b++) far(blocks[b])
-      const c = state.cables[1]; if (c.on && c.kind === 2) { hose.position.y = 0; worn.worn.value = c.state ? .1 : 1 - c.tension; lay(c) } else far(hose)
+      for (let i = 88; i < 96; i++) { const t = state.things[i]; if (!t.on) continue; if (t.kind === 8 && n < NETS) { const net = nets[n++]; if (net.link !== i || net.state !== t.state) { net.age = 0; net.link = i; net.state = t.state } drape(net, t, state.me, dt) } else if (t.kind === 12 && b < 3) { const o = blocks[b++]; o.visible = true; if (t.state) o.position.set(t.x, t.y + .22, t.z); else { o.position.set(t.x, t.y, t.z); o.rotation.set(t.a * 6, t.a * 2.3, t.a * 3.1) } } }
+      for (; n < NETS; n++) { far(nets[n].o); nets[n].link = null }
+      for (; b < 3; b++) far(blocks[b])
+      const c = state.cables[1]; if (c.on && c.kind === 2) { hose.visible = true; hose.position.y = 0; worn.worn.value = c.state ? .1 : 1 - c.tension; lay(c) } else far(hose)
       for (const e of hits) { if (e.tag === 38) splash(e.x, e.y, e.z, 150, 6.5); if (e.tag === 43) splash(e.x, e.y, e.z, 50, 3.5); if (e.tag === 30 && e.kind === 4) splash(e.x, e.y, e.z, 5, 2.2) }
-      if (alive > 0) { alive -= dt; let k = 0; for (const f of fly) { if (f.t <= 0) continue; f.t -= dt; f.vy -= 9.8 * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; const v = Math.hypot(f.vx, f.vy, f.vz) || 1, r = f.r * Math.min(1, f.t * 5); Q.setFromUnitVectors(Y, V.set(f.vx / v, f.vy / v, f.vz / v)); drop.setMatrixAt(k++, M.compose(V.set(f.x, f.y, f.z), Q, S.set(r, r * (1 + v * .28), r))) } drop.count = Math.max(1, k); if (!k) drop.setMatrixAt(0, M.makeTranslation(0, -500, 0)); drop.instanceMatrix.needsUpdate = true }
+      if (alive > 0) { alive -= dt; let k = 0; for (const f of fly) { if (f.t <= 0) continue; f.t -= dt; f.vy -= 9.8 * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; const v = Math.hypot(f.vx, f.vy, f.vz) || 1, r = f.r * Math.min(1, f.t * 5); Q.setFromUnitVectors(Y, V.set(f.vx / v, f.vy / v, f.vz / v)); drop.setMatrixAt(k++, M.compose(V.set(f.x, f.y, f.z), Q, S.set(r, r * (1 + v * .28), r))) } drop.count = k; if (k) drop.instanceMatrix.needsUpdate = true }
+      drop.visible = warming || alive > 0 && drop.count > 0
+      warming = false
     }
   }
 }

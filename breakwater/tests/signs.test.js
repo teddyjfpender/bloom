@@ -1,16 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { acceptsMod, guns, EXTENDED, RAPID } from '../data/guns.js'
+import { acceptsMod, guns, EXTENDED, RAPID, BANDOLIER, modRows, modStation, reserveCapacity } from '../data/guns.js'
 import { heightAt, spots } from '../data/map.js'
-import { modEffect, prices } from '../data/shop.js'
+import { mods, modEffect, prices } from '../data/shop.js'
 import { uses, ways, useOf, createKnown, leverState, signLine, READY, SHORT, DARK, LACKS, OPEN, DONE, OFF } from '../data/uses.js'
-import { offerOf } from '../loop/hud.js'
+import { createVitals, fittedBadge, offerOf } from '../loop/hud.js'
 import { start } from './rig.js'
 import { createLog } from '../loop/log.js'
 import { createVoice } from '../loop/voice.js'
 import { createBacking } from '../place/backing.js'
 import { packs } from '../place/castings.js'
-import { displayGun } from '../place/racks.js'
+import { displayGun, mountGun, restsFor } from '../place/racks.js'
 import { keyOf } from '../view/foundry.js'
 import { unpack } from '../../design/casts.js'
 import { readFileSync } from 'node:fs'
@@ -127,6 +127,55 @@ test('each upgrade plate matches the rules on every base gun and refit', () => {
     }
   }
 })
+test('cycling keeps the prompt, plate and log on the same station and fitting', () => {
+  const r = make(10000), { me, s } = r, arm = s.arms[me.slot]
+  const root = {}, log = createLog(root)
+  arm.id = 20
+  r.run(30)
+  for (const u of uses.filter(u => u.kind === 28)) {
+    by(r, u)
+    const row = modRows[u.id - 1]
+    for (const bit of row) {
+      assert.equal(modStation(bit), u.id)
+      assert.equal(me.use_id, bit)
+      assert.equal(useOf(s), u)
+      assert.deepEqual(u.now(s), { mod: bit, look: READY, price: prices.mod[bit] })
+      assert.deepEqual(offerOf(s), [mods[bit].name, null, prices.mod[bit], 'Picket'])
+      assert.ok(modEffect(arm, bit))
+      arm.mods |= bit
+      assert.equal(u.now(s).look, DONE)
+      assert.equal(offerOf(s)[1], 'Fitted')
+      r.tick(['change'])
+      r.tick()
+    }
+    assert.equal(me.use_id, row[0])
+    r.tick(['change'])
+    assert.equal(u.now(s).mod, row[1])
+  }
+  assert.equal(fittedBadge(EXTENDED | RAPID), 'MAG / FAST')
+  assert.equal(fittedBadge(arm.mods), '10 FITTED')
+  me.use_kind = 0
+  for (const u of uses.filter(u => u.kind === 28)) assert.equal(u.now(s).mod, modRows[u.id - 1][1])
+  log.open(s, { change: '→', use: 'R1' })
+  log.turn(2)
+  assert.match(root.innerHTML, /<kbd>→<\/kbd>Cycle/)
+  for (const mod of Object.values(mods)) assert.ok(root.innerHTML.includes('✓ ' + mod.name))
+})
+test('health follows damage immediately, trails briefly and resets on recovery and max changes', () => {
+  const vitals = createVitals()
+  const hp = (hp, time = 1 / 60, steady = false) => vitals({ hp, hp_max: 100 }, time, steady)
+  assert.equal(hp(100).value, 1)
+  assert.equal(hp(99.8).note, '')
+  assert.equal(hp(100).mode, '')
+  assert.deepEqual(hp(66), { hp: 66, max: 100, value: .66, trail: 1, mode: 'hit', note: '−34' })
+  assert.equal(hp(66, 1).trail, .66)
+  assert.equal(hp(30).mode, 'critical')
+  assert.equal(hp(30, 1).note, 'Low')
+  assert.equal(hp(75).trail, .75)
+  assert.equal(hp(45, 1 / 60, true).trail, .45)
+  assert.equal(vitals({ hp: 0, hp_max: 100, down: 12 }, .01).mode, 'down')
+  assert.deepEqual(vitals({ hp: 160, hp_max: 160 }, .01), { hp: 160, max: 160, value: 1, trail: 1, mode: '', note: '' })
+})
 test('the keeper only calls out a shortfall when short of salvage', () => {
   const r = make(0), voice = createVoice()
   const offer = value => voice.step({ dt: 1 / 60, state: r.s, me: r.me, foes: [], events: [{ tag: 85, kind: 28, value }] })
@@ -154,6 +203,10 @@ test('refusals, cooldowns, repeat purchases and opened passages have distinct, c
   assert.equal(trap.now(s).price, prices.trap[0] / 2)
   s.arms[1].id = 2
   s.arms[1].reserve = guns[2].reserve
+  assert.equal(rifle.now(s).look, DONE)
+  s.arms[1].mods = BANDOLIER
+  assert.equal(rifle.now(s).look, READY)
+  s.arms[1].reserve = reserveCapacity(s.arms[1])
   assert.equal(rifle.now(s).look, DONE)
   s.arms[1].reserve = 0
   assert.equal(rifle.now(s).price, guns[2].price / 2)
@@ -233,5 +286,16 @@ test('every gun on sale has a three-dimensional casting that fits its lit rack',
     assert.ok(mesh?.index.count > 500, u.name)
     const extent = mesh.boundingBox.max
     assert.ok(extent.x <= .63 && extent.y <= .30 && extent.z > .005, u.name)
+    for (const { x, y, front } of restsFor(mesh)) {
+      assert.ok(Math.abs(x) < extent.x && Math.abs(y) <= extent.y && Math.abs(front) <= extent.z, u.name)
+    }
+    const rack = mountGun(mesh, u.post), { near, start, far } = rack.userData.ranges
+    rack.computeBoundingBox()
+    assert.ok(rack.boundingBox.min.z > 0 && rack.boundingBox.max.z < .36, u.name)
+    assert.ok(rack.attributes.normal.array.every(Number.isFinite), u.name)
+    assert.equal(start, mesh.index.count)
+    assert.ok(start < near && far < near && far > near - start, u.name)
+    assert.equal(start + far, rack.index.count)
+    assert.ok(rack.index.array.every(i => i < rack.attributes.position.count), u.name)
   }
 })

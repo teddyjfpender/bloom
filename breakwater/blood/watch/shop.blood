@@ -109,7 +109,8 @@ priv fn left_behind(mut w: Watch, x: f32, z: f32) {
         if w.s.things[k].on > 0 && w.s.things[k].kind != 11 { continue }
         // Never the same one twice running, and cartridges when they are short.
         let what = 1+(w.shop.hauls+w.shop.given+(roll(mut w)*3.0).to_u32())%4
-        let short = w.s.arms[w.s.me.slot].reserve < w.deck.guns[w.s.arms[w.s.me.slot].id].reserve/4
+        let arm = w.s.arms[w.s.me.slot]
+        let short = arm.reserve < full_reserve(w.deck.guns[arm.id],arm)/4
         if short && roll(mut w) < 0.7 { what = 1 }
         if what == w.s.world.spare[LEFT]&255 { what = 1+what%4 }
         lay(mut w,k,13,what,x,z,22.0)
@@ -193,6 +194,19 @@ priv fn offer(mut w: Watch, kind: u32, id: u32, cost: u32, why: u32) {
 /// A weapon is only in the game once its row in data/guns.js has been written.
 @inline priv fn wall_arm(id: u32) -> bool { (id > 0 && id <= 4) || id >= 13 }
 @inline pub fn made(w: Watch, id: u32) -> bool { id < 24 && id != 12 && w.deck.guns[id].rate > 0.0 }
+/// The two selected fittings belong to their benches. Ownership and
+/// compatibility always refer to the gun currently in hand.
+priv fn fitting_offer(mut w: Watch, bit: u32) -> bool {
+    let a = w.s.arms[w.s.me.slot]
+    for k in 0..10u32 {
+        let m = w.deck.mods[k]
+        if m.bit != bit { continue }
+        let why = if m.fits&(1u32<<a.id) == 0 { 23u32 } else { if a.mods&bit != 0 { 6 } else { 0 } }
+        offer(mut w,28,bit,m.price,why)
+        return true
+    }
+    false
+}
 /// What a spot has to say to somebody standing at it. False when it has nothing.
 priv fn spot_says(mut w: Watch, i: u32) -> bool {
     let p = w.deck.spots[i]
@@ -211,16 +225,12 @@ priv fn spot_says(mut w: Watch, i: u32) -> bool {
             return true
         }
         // Rounds for one that has been through the tank cost more: they do more.
-        offer(mut w,20,p.id,if w.s.arms[k].refit > 0 { 4500 } else { p.price/2 },if w.s.arms[k].reserve >= w.deck.guns[p.id].reserve { 6 } else { 0 })
+        offer(mut w,20,p.id,if w.s.arms[k].refit > 0 { 4500 } else { p.price/2 },if w.s.arms[k].reserve >= full_reserve(w.deck.guns[p.id],w.s.arms[k]) { 6 } else { 0 })
         return true
     }
     if p.kind == 28 {
-        let a = w.s.arms[me.slot]
-        let g = w.deck.guns[a.id]
-        let fits = (p.id == 1 && g.extra > 0) || (p.id == 2 && g.boost > 1.0)
-        let why = if !fits { 23u32 } else { if a.mods&p.id != 0 { 6 } else { 0 } }
-        offer(mut w,28,p.id,p.price,why)
-        return true
+        let selection = me.spare[p.id-1]
+        return fitting_offer(mut w,if selection > 0 { selection } else { p.id })
     }
     if p.kind == 21 {
         if !made(w,p.id) || carries(w,p.id) != NONE { return false }
@@ -483,6 +493,7 @@ priv fn buy(mut w: Watch, kind: u32, id: u32, cost: u32) {
     if kind == 28 {
         let a = w.s.arms[me.slot]
         a.mods = a.mods|id
+        if id == BANDOLIER { a.reserve = full_reserve(w.deck.guns[a.id],a) }
         if id == 1 {
             // The extension comes loaded. A reload can be in progress.
             // Stop that action so it cannot take more out of reserve.
@@ -537,6 +548,20 @@ pub fn shop_step(mut w: Watch) {
         }
     }
     shop_look(mut w)
+    if hit_now(w,BELT_NEXT) {
+        if w.s.me.use_kind == 28 {
+            // A button held over a selection change must never spend salvage.
+            if on(w,USE) { w.shop.spent = 1 }
+            for k in 0..10u32 {
+                let m = w.deck.mods[k]
+                if m.bit != w.s.me.use_id { continue }
+                w.s.me.spare[m.station-1] = m.next
+                let _ = fitting_offer(mut w,m.next)
+                emit(mut w,said(100,NOBODY,m.next,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
+                break
+            }
+        } else { if w.s.me.belts == 3 { w.s.me.belt = 3-w.s.me.belt } }
+    }
     let me = w.s.me
     // A hold begun on a rifle must not buy a fitting for a sidearm,
     // even if the button stays down for the entire draw.

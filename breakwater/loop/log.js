@@ -2,10 +2,10 @@
 // map, with what is worth walking to; her pages and the Long Call; the deeds;
 // and what is on you.
 import { blocks, floors, map, spots } from '../data/map.js'
-import { acceptsMod, capacity, EXTENDED, RAPID, guns } from '../data/guns.js'
+import { acceptsMod, capacity, EXTENDED, RAPID, guns, modRows, modPrices, reserveCapacity } from '../data/guns.js'
 import { uses, ways, READY, DONE, signLine } from '../data/uses.js'
 import { inks } from '../data/ink.js'
-import { machines, modEffect, oaths, refits } from '../data/shop.js'
+import { machines, modEffect, mods, oaths, refits } from '../data/shop.js'
 import { deeds, pages, steps } from '../data/lines.js'
 import { inkMarks } from './signs.js'
 const stations = uses.filter(u => u.kind === 28)
@@ -22,8 +22,8 @@ export function createLog(root, { keep, sound } = {}) {
     const marks = spots.map(s => { const [x, z] = s.at; return s.kind === 20 ? dot(x, z, '#ffbf5e', guns[s.id].name, s.id === 20 || s.id === 15 ? 1.65 : -1) : s.kind === 21 ? dot(x, z, me.parts & 1 << s.id - 5 ? '#ff7a5c' : has(s.id) ? '#efe9da' : '#8fa6a3', guns[s.id].name, s.id === 5 ? -1 : 1.6) : s.kind === 22 && !inked.has(s.id) ? dot(x, z, '#7fd4c4', inks[s.id - 1].name, x > 0 && z < 0 || s.id === 4 || s.id === 1 ? 1.6 : -1) : s.kind === 12 ? dot(x, z, w.tank >= 1 ? '#ff7a5c' : '#8fa6a3', 'Refit') : s.kind === 10 && !w.power ? dot(x, z, '#ff7a5c', 'Turbines', 1.7) : s.kind === 14 && w.boat ? dot(x, z, '#ff7a5c', 'Boat') : s.kind === 25 ? dot(x, z, '#8fa6a3', 'Net', 1.6) : '' }).join('')
     const fittings = stations.map(u => {
       const [x, z] = u.at, status = u.now(state)
-      const label = u.name + (status.look === DONE ? ' ✓' : ' ' + u.price)
-      return `<g class="upgrade"><title>${u.name} · ${signLine(status)}</title><path d="M${x} ${z - .67}l.67 .67-.67 .67-.67-.67Z"/><line x1="${x - 3.62}" x2="${x - .65}" y1="${z}" y2="${z}" stroke="#a8d1ff" stroke-width=".1"/><text class="s" x="${x - 4}" y="${z + .39}">${label}</text></g>`
+      const label = mods[status.mod].name + (status.look === DONE ? ' ✓' : ' ' + modPrices[status.mod])
+      return `<g class="upgrade"><title>${u.category} · ${label} · ${signLine(status)}</title><path d="M${x} ${z - .67}l.67 .67-.67 .67-.67-.67Z"/><line x1="${x - 3.62}" x2="${x - .65}" y1="${z}" y2="${z}" stroke="#a8d1ff" stroke-width=".1"/><text class="s" x="${x - 4}" y="${z + .39}">${label}</text></g>`
     }).join('')
     const routes = ways.map(u => {
       const status = u.now(state)
@@ -43,19 +43,30 @@ export function createLog(root, { keep, sound } = {}) {
   }
   function body() {
     const m = state.me, w = state.world, arms = [m.slot, 1 - m.slot].map(k => state.arms[k]).filter(a => a.id), sworn = oaths.filter((_, i) => w.spare[3] >> i & 1)
-    const inventory = arms.map(a => {
-      const mode = a.id === 20 && !(a.mods & RAPID) ? a.refit ? 'Hold fire to chain bursts' : 'Three-round burst' : ''
-      const ammo = machines[a.id]?.line ?? `${a.mag} / ${capacity(a)} loaded · ${a.reserve} spare`
-      const options = stations.map(u => {
-        if (!acceptsMod(a.id, u.id)) return ''
-        const fitted = !!(a.mods & u.id)
-        const effect = fitted && u.id === EXTENDED ? '+' + guns[a.id].extra + ' rounds' : modEffect(a, u.id)
-        return `<p class="upgrade${fitted ? ' fitted' : ''}">${fitted ? '✓ ' : ''}${u.name} · ${effect}${fitted ? '' : ` <b>${u.price}</b>`}</p>`
+    function fittings(a) {
+      return stations.map(station => {
+        const shown = station.now(state).mod
+        const rows = modRows[station.id - 1].map(bit => {
+          const fits = acceptsMod(a.id, bit), fitted = !!(a.mods & bit)
+          const effect = !fits ? 'Incompatible' : fitted && bit === EXTENDED ? '+' + guns[a.id].extra + ' rounds' : modEffect(a, bit)
+          const price = !fitted && fits ? `<b>${modPrices[bit]}</b>` : ''
+          const cls = !fits ? 'off' : fitted ? 'fitted' : ''
+          return `<div class="upgrade ${cls}${shown === bit ? ' selected' : ''}">${price}${fitted ? '✓ ' : ''}${mods[bit].name}<small>${effect}</small></div>`
+        }).join('')
+        return `<div><h2>${station.category}</h2>${rows}</div>`
       }).join('')
-      return `<article><h3>${a.refit && refits[a.id] ? refits[a.id] + ' · ' : ''}${guns[a.id].name}</h3><p>${ammo}${mode ? ' · ' + mode : ''}</p>${options}</article>`
+    }
+    const inventory = arms.map((a, i) => {
+      const mode = a.id === 20 ? a.refit || a.mods & RAPID ? 'Hold fire to chain bursts' : 'Three-round burst' : ''
+      const ammo = machines[a.id]?.line ?? `${a.mag} / ${capacity(a)} loaded · ${a.reserve} / ${reserveCapacity(a)} spare`
+      const equipped = i && a.mods ? '<p class="fitted">✓ ' + modRows.flat().filter(bit => a.mods & bit).map(bit => mods[bit].name).join(' · ') + '</p>' : ''
+      return `<article><h3>${a.refit && refits[a.id] ? refits[a.id] + ' · ' : ''}${guns[a.id].name}</h3><p>${ammo}${mode ? ' · ' + mode : ''}</p>${equipped}</article>`
     })
-    return `<div><h2>In hand</h2>${inventory[0] ?? ''}${inventory[1] ? '<h2>On your back</h2>' + inventory[1] : ''}
-      <article class="yard"><h3>Gunsmith</h3><p>Hold <kbd>${words.use ?? 'F'}</kbd> at the east wall of Signal Yard to upgrade the gun in hand. Prices are in salvage.</p></article>${Object.entries(machines).filter(([id]) => m.parts & 1 << id - 5).map(([id, k]) => `<article class="part"><h3>${k.part}</h3><p>For ${k.name}. Bench in the ${k.room}</p></article>`).join('')}</div><div><h2>On your skin</h2>${[...m.ink].filter(Boolean).map(i => `<article class="tat">${inkMarks[i - 1]}<h3>${inks[i - 1].name}</h3><p>${inks[i - 1].line}</p></article>`).join('') || '<p>Nothing yet. Seven to choose from, four places to put them.</p>'}</div>${sworn.length ? `<div><h2>Sworn</h2>${sworn.map(k => `<article><h3>${k.name}</h3><p>${k.line}</p></article>`).join('')}</div>` : ''}`
+    return `<div><h2>In hand</h2>${inventory[0] ?? ''}
+      <article class="yard"><h3>Gunsmith · Signal Yard, east wall</h3><p><kbd>${words.change ?? 'G'}</kbd>Cycle <span>Hold <kbd>${words.use ?? 'F'}</kbd>Fit to this gun</span></p></article>
+      <div class="catalogue">${arms.length ? fittings(arms[0]) : ''}</div></div>
+      <div>${inventory[1] ? '<h2>On your back</h2>' + inventory[1] : ''}
+${Object.entries(machines).filter(([id]) => m.parts & 1 << id - 5).map(([id, k]) => `<article class="part"><h3>${k.part}</h3><p>For ${k.name}. Bench in the ${k.room}</p></article>`).join('')}<h2>On your skin</h2>${[...m.ink].filter(Boolean).map(i => `<article class="tat">${inkMarks[i - 1]}<h3>${inks[i - 1].name}</h3><p>${inks[i - 1].line}</p></article>`).join('') || '<p>Nothing yet. Seven to choose from, four places to put them.</p>'}</div>${sworn.length ? `<div><h2>Sworn</h2>${sworn.map(k => `<article><h3>${k.name}</h3><p>${k.line}</p></article>`).join('')}</div>` : ''}`
   }
   function done() { return deeds.map((d, i) => `<article class="${keep.deeds >>> i & 1 ? 'done' : ''}"><h3>${d.name}</h3><p>${d.how}</p></article>`).join('') }
   const api = {

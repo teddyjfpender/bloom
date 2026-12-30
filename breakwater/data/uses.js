@@ -4,7 +4,7 @@
 // say something else. The rules (blood/watch/shop.blood) still decide; the tests
 // stand at every one of these and compare.
 import { edges, floorAt, floors, heightAt, map, shutters, spots } from './map.js'
-import { acceptsMod, guns } from './guns.js'
+import { acceptsMod, guns, modStation, reserveCapacity } from './guns.js'
 import { inks } from './ink.js'
 import { machines, mods, prices, traps } from './shop.js'
 // How a thing can stand. Each is a shape and a colour on its lamp, never a colour alone:
@@ -65,19 +65,21 @@ for (const s of spots) {
       now(q) {
         const a = carried(q, s.id)
         if (!a) return pay(q, gun.price)
-        if (a.reserve >= gun.reserve) return { look: DONE, word: 'ROUNDS FULL' }
+        if (a.reserve >= reserveCapacity(a)) return { look: DONE, word: 'ROUNDS FULL' }
         return { ...pay(q, a.refit ? 4500 : gun.price / 2), word: 'ROUNDS' }
       }
     })
   }
   if (s.kind === 28) {
-    const mod = s.id, price = prices.mod[mod]
-    add({ ...base, sort: 'mod', up: 2.25, off: .17, name: mods[mod].name, verb: 'Fit', price,
+    const station = s.id
+    add({ ...base, sort: 'mod', up: 2.25, off: .17, name: mods[station].name, verb: 'Fit', price: prices.mod[station],
+      category: station === 1 ? 'Handling' : 'Firepower',
       now(q) {
-        const arm = q.arms[q.me.slot]
-        if (arm.mods & mod) return { look: DONE, word: 'FITTED' }
-        if (!acceptsMod(arm.id, mod)) return lack('SWITCH GUNS')
-        return pay(q, price)
+        const arm = q.arms[q.me.slot], m = q.me
+        const mod = m.use_kind === 28 && modStation(m.use_id) === station ? m.use_id : m.spare[station - 1] || station
+        if (arm.mods & mod) return { mod, look: DONE, word: 'FITTED' }
+        if (!acceptsMod(arm.id, mod)) return { mod, look: LACKS, word: 'SWITCH GUNS' }
+        return { mod, ...pay(q, prices.mod[mod]) }
       }
     })
   }
@@ -177,7 +179,7 @@ export function useOf(s) {
   if (m.use_kind === 40) return pickup(s, [88, 89])
   if (m.use_kind === 50 && loose[id]) return pickup(s, loose[id])
   const kind = m.use_kind === 31 ? 30 : m.use_kind === 50 && (id === 9 || id === 10) ? 14 : m.use_kind
-  const match = kind === 50 && id === 7 ? 4 : kind === 50 && id === 6 ? 5 : id
+  const match = kind === 28 ? modStation(id) : kind === 50 && id === 7 ? 4 : kind === 50 && id === 6 ? 5 : id
   let near, best = Infinity
   for (const u of uses) {
     if (u.kind !== kind || kind !== 12 && kind !== 14 && match !== u.id) continue

@@ -2,6 +2,8 @@
 // lightning, balls of water, cable, stakes, leads, tins, gas, flares and scrap.
 // Two small shaders draw all the light, a third all the metal.
 import * as T from 'three'
+import { ensurePack } from '../view/foundry.js'
+import { castings } from '../arms/castings.js'
 import { air, createSkin, room, still } from './skin.js'
 import { build, kits } from './weapons.js'
 const RIBBONS = 72, ORBS = 24
@@ -49,7 +51,7 @@ export function createGear({ scene, foundry }) {
   }
   // ---- metal that has left the hand: up to six of each, on bones of their own ----
   const most = 8, sorts = { 2: ['stake', 1], 3: ['lead', .9], 5: ['tin', 1], anchor: ['anchor', 1] }, forms = { stake: [331, 8], lead: [340, 10], tin: [346, 'tin'], anchor: [320, 'hook'] }, racks = {}, raw = new Float32Array(3 * 80 * 4), joints = new T.DataTexture(raw, 3, 80, T.RGBAFormat, T.FloatType), place = new T.Matrix4(), quat = new T.Quaternion(), euler = new T.Euler(), size = new T.Vector3()
-  const ready = foundry.pack('arms').then(() => { let base = 0; for (const [name, [form, kit]] of Object.entries(forms)) { const names = ['plate', 'trim', 'under', 'steel', 'bone', 'ember', 'edge', 'glass'], table = [], solid = [], clear = [], k = kits[kit]; names.forEach((l, i) => { const mesh = foundry.get(form, i); if (!mesh) return; const s = k.tint?.[l] ?? kits.usual[l]; table.push(s); for (let n = 0; n < (name === 'anchor' ? 2 : most); n++) (l === 'glass' ? clear : solid).push({ mesh, bone: base + n, stuff: table.length - 1, tag: 1 }) })
+  const ready = ensurePack(foundry, 'arms', castings).then(() => { let base = 0; for (const [name, [form, kit]] of Object.entries(forms)) { const names = ['plate', 'trim', 'under', 'steel', 'bone', 'ember', 'edge', 'glass'], table = [], solid = [], clear = [], k = kits[kit]; names.forEach((l, i) => { const mesh = foundry.get(form, i); if (!mesh) return; const s = k.tint?.[l] ?? kits.usual[l]; table.push(s); for (let n = 0; n < (name === 'anchor' ? 2 : most); n++) (l === 'glass' ? clear : solid).push({ mesh, bone: base + n, stuff: table.length - 1, tag: 1 }) })
     const skin = createSkin({ joints, table }), m = new T.Mesh(build(solid), skin.face); m.customDepthMaterial = skin.shade; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.visible = false; scene.add(m); racks[name] = { base, meshes: [m], skin }; if (k.glow) skin.own.glowHue.value.setRGB(...k.glow); if (clear.length) { const s2 = createSkin({ joints, table, glass: true }), g2 = new T.Mesh(build(clear), s2.face); g2.frustumCulled = false; g2.visible = false; g2.renderOrder = 4; scene.add(g2); racks[name].meshes.push(g2); racks[name].glass = s2; s2.own.glowHue.value.setRGB(...(k.glow ?? [1, 1, 1])) } base += name === 'anchor' ? 2 : most } })
   const used = {}, stand = (name, x, y, z, rx, ry, rz, k = 1) => { const r = racks[name]; if (!r) return; const i = used[name] = (used[name] ?? 0) + 1; if (i > (name === 'anchor' ? 2 : most)) return; place.compose(p0.set(x, y, z), quat.setFromEuler(euler.set(rx, ry, rz, 'YXZ')), size.setScalar(k)); const e = place.elements, q = (r.base + i - 1) * 12; for (let a = 0; a < 3; a++) for (let b = 0; b < 4; b++) raw[q + a * 4 + b] = e[b * 4 + a] }
   // Scrap: nails, buckles, blades, and now and then a plate.

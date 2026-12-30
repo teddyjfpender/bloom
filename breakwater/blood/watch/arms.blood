@@ -35,6 +35,14 @@ pub const RIVETER: u32 = 17
 pub const RED_KITE: u32 = 18
 pub const LINE_GUN: u32 = 19
 pub const PICKET: u32 = 20
+pub const FAST_LOAD: u32 = 4
+pub const BRAKE: u32 = 8
+pub const BANDOLIER: u32 = 16
+pub const MATCH_BARREL: u32 = 32
+pub const QUICKDRAW: u32 = 64
+pub const PENETRATOR: u32 = 128
+pub const LIGHT_STOCK: u32 = 256
+pub const HOLLOW: u32 = 512
 /// Tattoos: 1 pig, 2 holdfast, 3 swallow, 4 shark, 5 anchor, 6 star, 7 rope.
 pub fn arms_ink(w: Watch, n: u32) -> bool {
     for k in 0..5u32 { if w.s.me.ink[k] == n { return true } }
@@ -69,7 +77,7 @@ pub fn arms_load(mut w: Watch, k: u32) {
     let a = w.s.arms[k]
     if a.id == 0 { return }
     let g = w.deck.guns[a.id]
-    w.s.arms[k].reserve = std.num.max<u32>(a.reserve,g.reserve)
+    w.s.arms[k].reserve = std.num.max<u32>(a.reserve,full_reserve(g,a))
     if a.id < CAPSTAN || a.id > FATHOM { return }
     // A machine has no box of rounds: it is simply made whole again.
     w.s.arms[k].mag = if a.id == STORMJAR { a.mag } else { std.num.max<u32>(a.mag,full(g,a)) }
@@ -169,6 +177,8 @@ priv fn arms_fire(mut w: Watch) {
     let refit = arm.refit > 0
     // How far a round carries on: through three for the rifle, through everybody once refitted.
     let pierce = if refit && arm.id == 2 { FOES } else { g.pierce }
+    if arm.mods&PENETRATOR != 0 && pierce < FOES { pierce += 1 }
+    let head = g.head*(if arm.mods&HOLLOW != 0 { 1.30f32 } else { 1.0 })
     let star = arms_ink(w,6)
     let returned = false
     arms_do(mut w,1,interval)
@@ -214,7 +224,7 @@ priv fn arms_fire(mut w: Watch) {
             }
             let weak = mix(1.0,0.45,clamp01((h.t-g.fall)/std.f32.max(1.0,g.range-g.fall)))
             let near = if g.pellets > 1 && h.t < 5.0 { 1.0f32 } else { 0.0 }
-            let _ = dead_hurt(mut w,h.foe,Blow { how: 1, part: h.part, damage: force*weak*(if h.part == 1 { g.head } else { 1.0f32 }), at: h.at, dir: d, push: if near > 0.0 { if refit { 2.6 } else { if arm.id == TWINS { 1.6 } else { 1.1 } } } else { if arm.id == LOOKOUT || arm.id == SIGNAL { 1.65*weak } else { 0.9*weak } }, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+            let _ = dead_hurt(mut w,h.foe,Blow { how: 1, part: h.part, damage: force*weak*(if h.part == 1 { head } else { 1.0f32 }), at: h.at, dir: d, push: if near > 0.0 { if refit { 2.6 } else { if arm.id == TWINS { 1.6 } else { 1.1 } } } else { if arm.id == LOOKOUT || arm.id == SIGNAL { 1.65*weak } else { 0.9*weak } }, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
             if met >= last { end = h.t }
             arms_after(mut w,arm,h.foe)
         }
@@ -269,6 +279,7 @@ priv fn arms_fire(mut w: Watch) {
     }
     // Up and a touch to the side, less with both hands and an eye behind it.
     let k = g.kick*(if w.s.me.aim > 0.5 { 30.0f32 } else { 38.0 })*(if w.s.me.stance == 1 { 0.75f32 } else { 1.0 })
+    if arm.mods&BRAKE != 0 { k *= 0.60 }
     // Hold Fast: nothing moves a hand that means to stay.
     if arms_ink(w,2) && hyp2(w.s.me.vx,w.s.me.vz) < 0.4 { k = 0.0 }
     w.legs.kick_vy += k
@@ -416,7 +427,9 @@ pub fn arms_step(mut w: Watch) {
     let sights = arm.id < CAPSTAN || arm.id == LAMPLIGHTER || arm.id == FOGHORN || arm.id >= WRECK
     let sight = on(w,AIM) && up && sights
     let goal = if sight { 1.0f32 } else { 0.0 }
-    w.s.me.aim = toward(w.s.me.aim,goal,1.0/sight_ticks(arm.id,sight)+0.000001)
+    let draw = sight_ticks(arm.id,sight)
+    if sight && arm.mods&QUICKDRAW != 0 { draw -= 2.0 }
+    w.s.me.aim = toward(w.s.me.aim,goal,1.0/draw+0.000001)
 
     // How wide a round may stray. The crosshair is drawn exactly this wide.
     let loose = g.cone
@@ -429,6 +442,7 @@ pub fn arms_step(mut w: Watch) {
         if arm.id == RIVETER { loose += clamp01(arm.heat)*0.022 }
         if arm.id == LOOKOUT { loose += (1.0-w.s.me.aim)*0.038 }
     }
+    if arm.mods&MATCH_BARREL != 0 { loose *= 0.60 }
     w.s.me.spread += (loose-w.s.me.spread)*0.35
     if sight && w.s.me.aim >= 1.0 { w.s.me.spread = loose }
     if loose == 0.0 && w.s.me.spread < 0.0006 { w.s.me.spread = 0.0 }
@@ -531,6 +545,9 @@ pub fn arms_step(mut w: Watch) {
     w.s.me.target_far = std.f32.min(h.t,wall.t)
     w.s.me.target_foe = if h.foe == NONE { NOBODY } else { h.foe }
 }
+pub fn full_reserve(g: Gun, a: Arm) -> u32 {
+    if a.mods&BANDOLIER != 0 { g.reserve+g.reserve/2 } else { g.reserve }
+}
 pub fn full(g: Gun, a: Arm) -> u32 {
     let size = if a.refit > 0 { g.refit_mag } else { g.mag }
     if a.mods&1 != 0 { size+g.extra } else { size }
@@ -568,7 +585,10 @@ priv fn arms_reload(mut w: Watch) {
     w.s.me.act_len = g.reload*arms_quick(w)
 }
 /// Hold Fast loads a third faster.
-@inline priv fn arms_quick(w: Watch) -> f32 { if arms_ink(w,2) { 0.67 } else { 1.0 } }
+@inline priv fn arms_quick(w: Watch) -> f32 {
+    let duration = if arms_ink(w,2) { 0.67f32 } else { 1.0 }
+    if w.s.arms[w.s.me.slot].mods&FAST_LOAD != 0 { duration*0.70 } else { duration }
+}
 
 /// Bodies that something of ours still has hold of. Written every tick, so the
 /// dead's own rules need know nothing about it.

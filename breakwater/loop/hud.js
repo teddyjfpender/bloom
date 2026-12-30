@@ -1,8 +1,7 @@
-// What the player is told while playing: at most eight words at once, and
-// nothing that the place itself already shows. The lines of the crosshair stand
-// exactly as far out as a round can stray.
+// During play the centre stays precise. Four extra marks show the edge of
+// a wide spread. The armorer's detailed catalogue stays in the log.
 import * as T from 'three'
-import { acceptsMod, capacity, EXTENDED, RAPID, guns } from '../data/guns.js'
+import { acceptsMod, capacity, EXTENDED, RAPID, guns, modStation, modRows } from '../data/guns.js'
 import { inks } from '../data/ink.js'
 import { doorNames, useOf } from '../data/uses.js'
 import { left as leavings, machines, modEffect, mods, oaths, prices, refits, traps } from '../data/shop.js'
@@ -13,7 +12,14 @@ export { doorNames }
 const steps50 = { 1: 'Swing the crane over', 2: 'Break the shackle', 3: 'Lift the prism', 4: 'Set the prism', 5: 'Open the hut', 6: 'Tap his sign', 7: 'Light the lamp', 8: 'Ring the bell', 9: 'Fire the flare', 10: 'Get aboard', 11: 'Take the page', 12: 'Take the key', 13: 'Take the part' }
 export const hauled = id => id === 20 ? 'Everything loaded' : id === 21 ? 'Carbide tins' : guns[id]?.name ?? ''
 const armName = a => a.refit ? refits[a.id] ?? guns[a.id].name : guns[a.id].name
-const badges = ['', mods[EXTENDED].mark, mods[RAPID].mark, mods[EXTENDED].mark + ' / ' + mods[RAPID].mark]
+const bits = Object.keys(mods).map(Number), badges = ['']
+export function fittedBadge(mask) {
+  if (badges[mask] === undefined) {
+    const on = bits.filter(bit => mask & bit)
+    badges[mask] = on.length > 2 ? on.length + ' FITTED' : on.map(bit => mods[bit].mark).join(' / ')
+  }
+  return badges[mask]
+}
 // What the use button would do here, and why not. [what, reason, cost, target?]
 export function offerOf(state, sign = useOf(state)) {
   if (!state.me.use_kind) return
@@ -31,11 +37,17 @@ export function offerOf(state, sign = useOf(state)) {
   return what && [m.use_kind === 24 && m.use_why === 6 ? 'Tins' : what, reason, m.use_cost]
 }
 const verbs = { 20: 'Buy', 22: 'Ink', 23: 'Buy', 24: 'Buy', 26: 'Start', 40: 'Take' }
-function fitting(arm, id, [what, why, cost, name], key) {
-  if (why === 'Fitted') return `${what}<small>Fitted to ${name} · ${modEffect(arm, id)}</small><u></u>`
-  const action = why ? '' : `<span>Hold</span><kbd>${key}</kbd>Fit `
+function fitting(arm, id, [what, why, cost, name], words, station) {
+  const row = modRows[modStation(id) - 1]
+  const track = row.map(bit => {
+    const status = arm.mods & bit ? 'owned' : acceptsMod(arm.id, bit) ? '' : 'off'
+    return `<i class="${status}${bit === id ? ' current' : ''}"></i>`
+  }).join('')
+  const cycle = `<div class="cycle">${station.category}<div aria-hidden="true">${track}</div>${row.indexOf(id) + 1} / ${row.length}<samp>${words.change}</samp>Next</div>`
   const stats = acceptsMod(arm.id, id) ? ' · ' + modEffect(arm, id) : ''
-  return `${action}${why ? what : what.toLowerCase()}<b>${cost}</b><small>${name}${stats}${why ? `<em>${why}</em>` : ''}</small><u></u>`
+  if (why === 'Fitted') return `${what}<small>Fitted to ${name}${stats}</small>${cycle}<u></u>`
+  const action = why ? '' : `<span>Hold</span><kbd>${words.use}</kbd>Fit `
+  return `${action}${why ? what : what.toLowerCase()}<b>${cost}</b><small>${name}${stats}${why ? `<em>${why}</em>` : ''}</small>${cycle}<u></u>`
 }
 const sub = state => {
   const m = state.me, id = m.use_id
@@ -43,11 +55,51 @@ const sub = state => {
   return m.use_kind === 50 && id === 6 ? '–  · –  – –   (' + state.world.spare[4] + '/5)' : m.use_kind === 22 ? inks[id - 1]?.short : m.use_kind === 21 ? machines[id]?.line : ''
 }
 const lessons = [['move', c => `<kbd>${c.move}</kbd>Move`], ['gaff', c => `<kbd>${c.gaff}</kbd>Boathook, up close`], ['fire', c => `<kbd>${c.aim}</kbd>Aim<kbd class="two">${c.fire}</kbd>Fire`], ['use', c => `Hold <kbd class="two">${c.use}</kbd>to buy, open and mend`], ['sprint', c => `<kbd>${c.sprint}</kbd>Run round them`]]
+// The front edge always follows live health. Leave a short, contrasting
+// trail behind a hit, then close it. Health pickups and respawns reset it.
+export function createVitals() {
+  let last = 0, ceiling = 0, life = 0, delay = 0
+  const status = { hp: 0, max: 0, value: 1, trail: 1, note: '', mode: '' }
+  return (me, dt, steady = false) => {
+    const max = Math.max(1, me.hp_max), hp = Math.max(0, Math.min(max, me.hp)), value = hp / max
+    if (max !== ceiling || hp > last || hp === 0) {
+      status.trail = value
+      life = delay = 0
+    } else if (hp < last) {
+      status.trail = Math.max(last / max, status.trail)
+      const loss = Math.ceil(last) - Math.ceil(hp)
+      if (loss > 0) status.note = '−' + loss
+      life = .92
+      delay = .24
+    }
+    life = Math.max(0, life - dt)
+    delay = Math.max(0, delay - dt)
+    if (!delay) status.trail = Math.max(value, status.trail - dt * 1.15)
+    if (steady) status.trail = value
+    status.hp = Math.ceil(hp)
+    status.max = Math.ceil(max)
+    status.value = value
+    status.mode = me.down > 0 ? 'down' : value <= .34 ? 'critical' : life ? 'hit' : ''
+    if (!life) status.note = me.down > 0 ? 'Down' : value <= .34 ? 'Low' : ''
+    last = hp
+    ceiling = max
+    return status
+  }
+}
+const strokes = 'M-10 -10L-2 -2M10 -10L2 -2M-10 10L-2 2M2 2L10 10'
+const reticle = `<svg viewBox="-13 -13 26 26" aria-hidden="true"><path d="${strokes}" stroke="#081015" stroke-width="4.3"/><path d="${strokes}" stroke="currentColor" stroke-width="2.3"/><circle r="1.1" fill="currentColor"/></svg><i></i><i></i><i></i><i></i>`
+const health = '<i aria-hidden="true"></i><b></b><span></span><strong></strong><u><em></em><i></i></u>'
 export function createHud(root, { keep } = {}) {
-  root.innerHTML = ''; const need = { cross: '<i class="dot"></i><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i>', block: '✕', tick: '<i></i><i></i><i></i><i></i>', round: '', tides: '', left: '', cash: '', gain: '', gun: '', other: '', belt: '', inks: '', luck: '', use: '', say: '', lesson: '', where: '', sense: '', chief: '<b></b><u><i></i><em></em></u>', task: '<b></b><u><i></i></u>', down: '<b></b><u><i></i></u>', streak: '', goal: '', words: '', deed: '', carry: '', fps: '' }, o = {}
-  for (const k in need) root.append(o[k] = el(k, need[k])); const [, up, dn, lt, rt] = o.cross.children, was = {}, v = new T.Vector3(); o.fps.hidden = true
+  root.innerHTML = ''; const need = { cross: reticle, block: '⊘', tick: '<i></i><i></i><i></i><i></i>', round: '', health, tides: '', left: '', cash: '', gain: '', gun: '', other: '', belt: '', inks: '', luck: '', use: '', say: '', lesson: '', where: '', sense: '', chief: '<b></b><u><i></i><em></em></u>', task: '<b></b><u><i></i></u>', down: '<b></b><u><i></i></u>', streak: '', goal: '', words: '', deed: '', carry: '', fps: '' }, o = {}
+  for (const k in need) root.append(o[k] = el(k, need[k]))
+  const was = {}, v = new T.Vector3(), [, hp, cap, change, bar] = o.health.children
+  let vital = createVitals()
+  o.health.setAttribute('role', 'meter')
+  o.health.setAttribute('aria-label', 'Health')
+  o.health.setAttribute('aria-valuemin', 0)
+  o.fps.hidden = true
   const set = (k, text) => { if (was[k] !== text) o[k].innerHTML = was[k] = text }, show = (k, on) => { if (o[k].hidden === !!on) o[k].hidden = !on }, wide = (node, k) => { const s = (Math.max(0, Math.min(1, k)) * 100).toFixed(1) + '%'; if (node.style.width !== s) node.style.width = s }
-  let mark = 0, call = 0, blows = [], told = '', sensed = '', queue = [], praise = 0, lag = 1, speech = 0, fired = 0
+  let mark = 0, call = 0, blows = [], told = '', sensed = '', queue = [], praise = 0, lag = 1, speech = 0
   const learnt = i => { if (keep && keep.taught === i) { keep.taught++; keep.save() } }, shout = (text, small = '', time = 3) => { o.say.innerHTML = text + (small ? `<small>${small}</small>` : ''); call = time }
   const pop = (text, cls = '') => { const d = document.createElement('div'); d.className = cls; d.textContent = text; o.gain.append(d); setTimeout(() => d.remove(), 1000); while (o.gain.children.length > 5) o.gain.firstChild.remove() }
   // Project from the sign itself, never the player's aim. Keep the ticket
@@ -63,12 +115,16 @@ export function createHud(root, { keep } = {}) {
       v.set(sign.x, y, sign.z).project(camera)
       if (v.z < 1 && v.z > -1) bottom = v.y
     }
-    const y = Math.round(height * Math.max(.60, Math.min(.74, .54 - bottom * .5)))
+    // Reserve the bottom strip for vitals, ammunition and subtitles. Long
+    // fittings and large text need more clearance than a simple buy prompt.
+    const preferred = height * Math.max(.60, Math.min(.74, .54 - bottom * .5))
+    const limit = height - was.ticketHeight - 128
+    const y = Math.round(Math.min(preferred, Math.max(height / 2 + 25, limit)))
     let place = x
     for (const enemy of foes) {
       if (enemy.state === 0) continue
       v.set(enemy.x, enemy.y + 1.6 * enemy.size, enemy.z).project(camera)
-      if (v.z >= 1 || v.z <= -1 || Math.abs(v.x) > 1.2 || height * (.5 - v.y * .5) > y + 80) continue
+      if (v.z >= 1 || v.z <= -1 || Math.abs(v.x) > 1.2 || height * (.5 - v.y * .5) > y + was.ticketHeight) continue
       const ex = width * (.5 + v.x * .5)
       v.set(enemy.x, enemy.y, enemy.z).project(camera)
       if (height * (.5 - v.y * .5) < y - 12 || Math.abs(ex - place) > pad + 32) continue
@@ -81,12 +137,12 @@ export function createHud(root, { keep } = {}) {
     shout, fps: o.fps,
     // A line from the wireless. Off by a setting; the voice is still heard.
     subtitle(name, text, time) { if (keep && !keep.settings.subs) return; o.words.innerHTML = `<b>${name}</b>${text}`; speech = time },
-    reset() { blows = []; queue = []; mark = call = praise = speech = fired = 0; lag = 1; for (const k of ['say', 'deed', 'words', 'gain']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
-    step({ dt, state, me, events, look, camera, view, words, foes, fine }) {
+    reset() { vital = createVitals(); blows = []; queue = []; mark = call = praise = speech = 0; lag = 1; for (const k of ['say', 'deed', 'words', 'gain']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
+    step({ dt, state, me, events, look, camera, view, words, foes, calm }) {
       const { me: now, world: w } = state, over = w.over > 0, arm = state.arms[now.slot], g = guns[arm.id] ?? guns[1], other = state.arms[1 - now.slot], left = w.spare[0]
       for (const e of events) {
         if (e.tag === 99) pop('✓ ' + mods[e.kind].name, 'upgrade')
-        if (e.tag === 1) fired = .1; if (e.tag === 30 && e.a >= 0 && (mark < .16 || e.kind === 1)) { mark = .16; o.tick.className = e.kind === 1 ? 'head' : '' }
+        if (e.tag === 30 && e.a >= 0 && (mark < .16 || e.kind === 1)) { mark = .16; o.tick.className = e.kind === 1 ? 'head' : '' }
         if (e.tag === 31) { mark = .28; o.tick.className = 'kill' + (state.foes[e.who]?.lost & 16 ? ' head' : '') } if (e.tag === 50) blows.push({ x: e.nx, z: e.nz, t: 1.4 })
         if (e.tag === 80) { const s = { 1: ['Blackout', 'Every lamp is out. Trust none you see'], 2: ['Big Water', 'Get above it'], 3: ['The Hush', 'They cannot see. Walk'], 4: ['The Diver', 'Cut her hose'] }[w.special]; shout(`<i>${e.value}</i>${s?.[0] ?? ''}`, s?.[1] ?? ['The sea is out', '', 'The water is coming up', 'Get above the water'][e.kind], 3.6) }
         if (e.tag === 81) shout('Slack water', e.value < 4 ? 'Mend, buy, open the way' : '', 2.6); if (e.tag === 84 && e.value > 9) pop('+' + e.value, e.kind === 10 ? 'big' : ''); if (e.tag === 61) shout('Wave!', 'Off the mole', 2)
@@ -100,16 +156,41 @@ export function createHud(root, { keep } = {}) {
       }
       if (Math.hypot(me.vx, me.vz) > 3) learnt(0); if (Math.hypot(me.vx, me.vz) > 5.6) learnt(4)
       if (was.over !== over) root.classList.toggle('over', was.over = over)
-      // The cross.
-      const px = innerHeight / 2 / Math.tan(camera.fov * Math.PI / 360), gap = Math.max(3, Math.tan(now.spread) * px + 2), put = (n, x, y) => { n.style.transform = `translate(${x}px,${y}px)` }; put(up, 0, -gap - 9); put(dn, 0, gap); put(lt, -gap - 9, 0); put(rt, gap, 0)
-      const cls = (now.target === 3 ? 'head on' : now.target === 2 ? 'on' : '') + (me.aim > .6 && !view.body ? ' aim' : ''); if (o.cross.className !== cls) o.cross.className = cls; const stopped = view.third > .5 && now.muzzle_blocked; show('cross', !stopped); show('block', stopped)
-      mark = Math.max(0, mark - dt); o.tick.style.opacity = Math.min(1, mark * 9); o.tick.style.setProperty('--out', (9 + (mark > .2 ? (mark - .2) * 60 : 0)).toFixed(1) + 'px')
+      const health = vital(now, dt, calm)
+      if (was.hp !== health.hp) {
+        hp.textContent = was.hp = health.hp
+        o.health.setAttribute('aria-valuenow', health.hp)
+      }
+      if (was.max !== health.max) {
+        cap.textContent = '/ ' + (was.max = health.max)
+        o.health.setAttribute('aria-valuemax', health.max)
+      }
+      if (was.note !== health.note) change.textContent = was.note = health.note
+      if (was.mode !== health.mode) o.health.className = was.mode = health.mode
+      if (was.trail !== health.trail) bar.firstChild.style.transform = `scaleX(${was.trail = health.trail})`
+      if (was.hpBar !== health.value) bar.lastChild.style.transform = `scaleX(${was.hpBar = health.value})`
+      const radius = Math.round(Math.tan(now.spread) * innerHeight / (2 * Math.tan(camera.fov * Math.PI / 360)))
+      if (was.radius !== radius) o.cross.style.setProperty('--radius', (was.radius = radius) + 'px')
+      const cls = (now.target === 3 ? 'head on' : now.target === 2 ? 'on' : '') +
+        (me.aim > .6 && !view.body ? ' aim' : '') + (radius >= 17 ? ' wide' : '')
+      if (o.cross.className !== cls) o.cross.className = cls
+      const stopped = view.third > .5 && now.muzzle_blocked
+      // The Lookout has a physical etched reticle when fully shouldered.
+      const scoped = arm.id === 16 && !view.body && me.aim > .96
+      show('cross', !stopped && !scoped); show('block', stopped)
+      mark = Math.max(0, mark - dt)
+      if (was.mark !== mark) {
+        was.mark = mark
+        o.tick.style.opacity = Math.min(1, mark * 9)
+        o.tick.style.setProperty('--out', (21 + Math.max(0, mark - .2) * 60).toFixed(1) + 'px')
+      }
       // Where the night has got to.
+      o.round.classList.toggle('long', w.round >= 100)
       set('round', w.phase === 3 ? '' : w.round ? String(w.round) : ''); set('tides', tideMark(w.tide, true) + [...w.next].map(t => tideMark(t)).join('') + `<span>${tideNames[w.tide]}</span>`)
       const slack = w.phase === 0; set('left', w.phase === 1 ? (w.left + w.alive > 5 ? `${w.left + w.alive}` : `${w.left + w.alive} left`) : slack && w.round ? `<b>${Math.max(0, Math.ceil(w.phase_t))}</b> hold <kbd>${words.tide}</kbd>` : slack ? 'They are coming' : '')
       set('cash', String(now.salvage)); o.cash.classList.toggle('double', (left & 255) === 4)
       // In the hand, on the back, on the belt.
-      const name = armName(arm), machine = g.machine, badge = badges[arm.mods & 3]
+      const name = armName(arm), machine = g.machine, badge = fittedBadge(arm.mods)
       const reload = now.act !== 2 && !arm.mag && arm.reserve ? ` <kbd>${words.reload}</kbd>` : ''
       const fitted = badge ? `<i>+ ${badge}</i>` : ''
       set('gun', !arm.id ? '' : machine ? `<b>${Math.floor(arm.mag)}</b><small>${name}</small><u><i style="width:${Math.round(Math.min(1, arm.charge) * 40) * 2.5}%"></i></u>` : `<b>${arm.mag}</b><span>${arm.reserve}</span><small>${name}${fitted}${reload}</small>`)
@@ -124,13 +205,16 @@ export function createHud(root, { keep } = {}) {
       if (offer && !(now.down > 0)) {
         const [what, why, cost] = offer, more = sub(state), verb = verbs[now.use_kind]
         const button = now.use_kind === 50 && now.use_id === 6 ? '' : '<span>Hold</span>'
-        const html = now.use_kind === 28 ? fitting(arm, now.use_id, offer, words.use) :
+        const html = now.use_kind === 28 ? fitting(arm, now.use_id, offer, words, sign) :
           `${button}<kbd>${words.use}</kbd>${verb ? verb + ' ' : ''}${what}${cost ? `<b>${cost}</b>` : ''}${why ? `<em>${why}</em>` : more ? `<small>${more}</small>` : ''}<u></u>`
-        if (html !== was.use || was.window !== innerWidth) {
+        if (html !== was.use || was.window !== innerWidth || was.height !== innerHeight || was.text !== document.body.dataset.words) {
           set('use', html)
           o.use.className = why === 'Fitted' ? 'fitted' : why ? 'no' : ''
           was.ticketWidth = o.use.offsetWidth
+          was.ticketHeight = o.use.offsetHeight
           was.window = innerWidth
+          was.height = innerHeight
+          was.text = document.body.dataset.words
         }
         ticket(sign, camera, foes)
         wide(o.use.lastChild, now.use_k)

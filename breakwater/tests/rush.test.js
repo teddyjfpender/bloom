@@ -140,6 +140,55 @@ function flat() {
   return rig
 }
 
+test('loaded boots settle both heel and ball on a ramp in either direction', () => {
+  for (const kind of [0, 2, 3, 4, 6, 7]) for (const slope of [-.22, .22]) {
+    const { p, run } = flat(), f = p.foes[0], a = p.rows
+    const speed = kind === 0 ? 5 : 2.6, contact = [0, 0]
+    Object.assign(p.floors[0], { axis: 2, h0: -100 * slope, h1: 100 * slope })
+    Object.assign(f, { state: 1, on: 1, size: 1, kind, seed: 15, fwd: speed, vz: speed })
+    for (let i = 0; i < 180; i++) {
+      f.z += speed / 60
+      f.y = slope * f.z
+      p.eye[2] = f.z
+      run()
+      if (i < 24) continue
+      for (let foot = 0; foot < 2; foot++) {
+        const j = (12 + foot) * 16
+        // Signed height of a point on the actual sole over the ground at
+        // that point. A level boot on this grade misses by about 4 cm.
+        const gap = z => a[j + 7] - .075 * a[j + 5] + z * a[j + 6]
+          - slope * (a[j + 11] - .075 * a[j + 9] + z * a[j + 10])
+        if (Math.abs(gap(-.05)) < .008 && Math.abs(gap(.14)) < .008) contact[foot]++
+      }
+    }
+    assert.ok(contact.every(n => n > 10), `kind ${kind} on ${slope} had ${contact} contacts`)
+  }
+})
+
+test('the shoulders travel with a runner’s reach without stretching the arms', () => {
+  const { p, run } = flat(), f = p.foes[0], a = p.rows
+  Object.assign(f, { state: 1, on: 1, size: 1, kind: 0, seed: 15, fwd: 5 })
+  const reach = [[], []]
+  for (let i = 0; i < 180; i++) {
+    f.yaw = 1.1 * i / 60
+    f.vx = 5 * Math.sin(f.yaw)
+    f.vz = 5 * Math.cos(f.yaw)
+    f.x += f.vx / 60
+    f.z += f.vz / 60
+    run()
+    const scale = Math.hypot(a[4], a[5], a[6])
+    for (let side = 0; side < 2; side++) {
+      const j = (3 + 2 * side) * 16
+      const length = Math.hypot(a[j+3] - a[j+19], a[j+7] - a[j+23], a[j+11] - a[j+27])
+      assert.ok(Math.abs(length / scale - .30) < .001)
+      // Project the socket into the chest frame to exclude torso twist.
+      const z = (a[j+3] - a[19]) * a[18] + (a[j+7] - a[23]) * a[22] + (a[j+11] - a[27]) * a[26]
+      reach[side].push(z / (scale * scale))
+    }
+  }
+  for (const travel of reach) assert.ok(Math.max(...travel) - Math.min(...travel) > .012)
+})
+
 test('all eight kinds keep falling on the killing frame and settle on the actual floor', () => {
   for (let kind = 0; kind < 8; kind++) {
     const { p, run } = flat(), f = p.foes[0], corpse = 32 * 368
@@ -191,4 +240,27 @@ test('sprint cycles drive both arms, plant each sole and carry momentum into a f
   assert.ok(p.rows[corpse + 7] < .4, 'the pelvis settles')
   for (let i = 166; i < 1200; i++) run()
   assert.ok(p.rows[corpse + 354] > 0, 'the body lasts twenty seconds')
+})
+
+test('a point-blank lunge stops the face at the keeper while the arms can land a blow', () => {
+  for (const seed of [11, 17, 44]) {
+    const r = start(seed)
+    r.world.open = 511
+    r.world.power = 1
+    r.ask(3, 9)
+    let close = 0, hits = 0, nearest = Infinity
+    for (let i = 0; i < 1600; i++) {
+      r.me.hp = r.me.hp_max
+      if (r.tick().some(e => e.tag === 50)) hits++
+      for (const f of r.foes()) {
+        if (f.state === 0 || f.state === 7 || f.kind === 5 || f.kind === 1 || f.lost & 12) continue
+        if (Math.hypot(f.x - r.me.x, f.z - r.me.z) > 1.42) continue
+        const [x, y, z] = r.head(f)
+        nearest = Math.min(nearest, Math.hypot(x - r.me.x, y - r.me.y - r.me.eye, z - r.me.z))
+        close++
+      }
+    }
+    assert.ok(close > 100 && hits, `seed ${seed} had ${close} approaches and ${hits} hits`)
+    assert.ok(nearest > .44, `seed ${seed} reached ${nearest} m from the eye`)
+  }
 })

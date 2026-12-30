@@ -33,8 +33,35 @@ export const guns = [
 }))
 
 // These rows also feed the Blood shop, shooting and reload rules.
-export const EXTENDED = 1, RAPID = 2
-export const acceptsMod = (id, mod) => mod === EXTENDED ? guns[id]?.extra > 0 : mod === RAPID && guns[id]?.boost > 1
+export const EXTENDED = 1, RAPID = 2, RELOAD = 4, BRAKE = 8, BANDOLIER = 16
+export const MATCH = 32, QUICKDRAW = 64, PENETRATOR = 128, STOCK = 256, HOLLOW = 512
+export const modRows = [
+  [EXTENDED, RELOAD, BANDOLIER, QUICKDRAW, STOCK],
+  [RAPID, BRAKE, MATCH, PENETRATOR, HOLLOW]
+]
+export const modPrices = {
+  [EXTENDED]: 500, [RAPID]: 750, [RELOAD]: 500, [BRAKE]: 500, [BANDOLIER]: 450,
+  [MATCH]: 650, [QUICKDRAW]: 400, [PENETRATOR]: 900, [STOCK]: 550, [HOLLOW]: 900
+}
+export const modStation = bit => modRows.findIndex(row => row.includes(bit)) + 1
+export function acceptsMod(id, mod) {
+  const g = guns[id]
+  if (!g?.damage || !g.reserve || !modPrices[mod]) return false
+  if (mod === EXTENDED) return g.extra > 0
+  if (mod === RAPID) return g.boost > 1
+  if (mod === MATCH) return g.cone > 0
+  if (mod === PENETRATOR) return g.pellets === 1
+  return true
+}
+// The rules and signs share the order, cost and compatibility of each fitting.
+export const modDeck = modRows.flatMap((row, i) => row.map((bit, k) => ({
+  bit, station: i + 1, next: row[(k + 1) % row.length], price: modPrices[bit],
+  fits: guns.reduce((mask, gun, id) => acceptsMod(id, bit) ? mask | (1 << id) : mask, 0)
+})))
+export function reserveCapacity({ id, mods }) {
+  const n = guns[id]?.reserve ?? 0
+  return n + (mods & BANDOLIER ? Math.floor(n / 2) : 0)
+}
 export function capacity({ id, refit, mods }) {
   const g = guns[id]
   return g ? (refit ? g.refit_mag : g.mag) + (mods & EXTENDED ? g.extra : 0) : 0

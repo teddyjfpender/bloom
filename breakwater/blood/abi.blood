@@ -306,6 +306,16 @@ pub struct Spot {
 
 @repr(C)
 @derive(Copy)
+pub struct Fitting {
+    bit: u32
+    station: u32
+    next: u32
+    price: u32
+    fits: u32
+}
+
+@repr(C)
+@derive(Copy)
 pub struct Link {
     kind: u32
     needs: u32
@@ -473,6 +483,7 @@ pub struct Deck {
     tally: [Tally; 32]
     doors: [u32; 12]
     inks: [u32; 8]
+    mods: [Fitting; 10]
 }
 
 @repr(C)

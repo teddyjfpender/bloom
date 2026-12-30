@@ -1,7 +1,7 @@
 // Packs every table into the Deck that watch.boot reads once.
 import { sizeOf, view } from '../abi.js'
 import { blocks, doors, edges, floors, map, spots } from './map.js'
-import { guns } from './guns.js'
+import { guns, modDeck } from './guns.js'
 import { kin } from './kin.js'
 import { tally } from './tally.js'
 import { arrange } from './shop.js'
@@ -16,6 +16,7 @@ export function packDeck(deck, seed = 1, night) {
   deck.spots_n = spots.length; fill(deck.spots, spots.map(s => ({ ...s, x: s.at[0], z: s.at[1], price: s.kind === 20 ? guns[s.id].price : s.price })), 'spots')
   const kinds = { lift: 1, drop: 2 }; deck.links_n = map.links.length; fill(deck.links, map.links.map(l => ({ kind: kinds[l.kind], needs: l.power ? 1 : 0, ax: l.from[0], az: l.from[1], bx: l.to[0], bz: l.to[1] })), 'links')
   fill(deck.guns, guns, 'guns'); fill(deck.kin, kin, 'kinds'); fill(deck.tally, tally, 'rounds')
+  fill(deck.mods, modDeck, 'modifications')
   deck.tide.set([map.tide.ebb, map.tide.half, map.tide.flood, map.tide.surge]); deck.start.set(map.start); doors.forEach((d, i) => { deck.doors[i] = d.price })
   return arrange(deck, night)
 }

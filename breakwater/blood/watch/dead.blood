@@ -680,7 +680,6 @@ priv fn dead_think(mut w: Watch, i: u32) {
     f.slow = std.f32.max(0.0,f.slow-DT)
     f.reel = std.f32.max(0.0,f.reel-DT)
     f.shock = std.f32.max(0.0,f.shock-DT)
-    if f.kind != 5 { f.look = std.f32.clamp(off,-1.1,1.1) }
     let pace = s.pace
     let few = w.s.world.left+w.s.world.alive <= 2
     if few && !crawls && f.kind == 0 { pace = std.f32.max(pace,body.run) }
@@ -1103,6 +1102,14 @@ pub fn dead_step(mut w: Watch) {
             f.vx = f.vx*0.86
             f.vz = f.vz*0.86
         } else { f.y = if f.y-h > 0.3 { std.f32.max(h,f.y-5.0*DT) } else { toward(f.y,h,3.5*DT) } }
+        // At contact the shoulders stop driving forwards but the hands
+        // can still reach. Measure after wall and neighbour corrections.
+        // The Buoy uses look for its height. The Diver is restrained by
+        // her hose and has a separate stance when the hose is cut.
+        if f.kind != 5 && f.kind != 7 {
+            let gap = hyp2(f.x-w.s.me.x,f.z-w.s.me.z)
+            f.look = frame_soft((1.38-gap)/0.64)
+        }
         w.s.foes[i] = f
     }
     missile_step(mut w)

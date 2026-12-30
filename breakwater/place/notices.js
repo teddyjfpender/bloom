@@ -2,7 +2,11 @@
 // lamps, individual type and worn ironwork. Only the UVs of changed plates move.
 // No DOM markers, additional lights, per-frame canvas painting or texture uploads.
 import * as T from 'three'
+import { ensurePack } from '../view/foundry.js'
+import { castings } from '../arms/castings.js'
 import { uses, jamb, createKnown, leverState, signLine, OFF, READY, SHORT, DARK, LACKS, OPEN, DONE } from '../data/uses.js'
+import { modRows } from '../data/guns.js'
+import { mods } from '../data/shop.js'
 import { fittings, hangGun, paintFittings } from './racks.js'
 const SIZE = 2048, W = 336, H = 132
 const family = '"Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", sans-serif'
@@ -34,7 +38,7 @@ function paint() {
     shade(101, 77, 216, 39, '#101919')
     c.font = '800 17px ' + family
     c.fillStyle = '#daba7c'
-    c.fillText(heading[u.sort], 209, 24)
+    c.fillText(u.category ?? heading[u.sort], 209, 24)
     c.font = '700 32px ' + family
     c.fillStyle = '#fff2d3'
     c.fillText(word, 209, 55, 215)
@@ -123,9 +127,15 @@ export function notices({ foundry, flares }) {
     const face = tile(u, 0, 0, 0, w, h)
     const light = tile(u, -.34 * w, 0, .004, .27 * w, .27 * w)
     const type = Array.from({ length: 18 }, () => tile(u, 0, -.232 * h, .005, 0, h * .245))
-    const board = { u, parent, face, light, type, w, area: title(u), line: null, look: -1 }
-    if (u.kind === 28) fittings(u, tile, metal)
-    if (u.post) board.post = tile(u, 0, (u.base - u.y) / 2, -.046, .092, u.y - u.base)
+    const board = { u, parent, face, light, type, w, line: null, look: -1 }
+    if (u.kind === 28) {
+      const row = modRows[u.id - 1]
+      board.areas = Object.fromEntries(row.map((bit, i) => [bit, title({
+        sort: u.sort, name: mods[bit].name, category: u.category.toUpperCase() + '   ' + (i + 1) + ' / ' + row.length
+      })]))
+      fittings(u, tile, metal)
+    } else board.area = title(u)
+    if (u.post && u.kind !== 20) board.post = tile(u, 0, (u.base - u.y) / 2, -.046, .092, u.y - u.base)
     if (u.sort === 'door') {
       const high = u.base - u.y
       tile(u, 0, high + 3.02, .013, u.wide + .16, .17, rail)
@@ -156,7 +166,9 @@ export function notices({ foundry, flares }) {
   const dim = [.001, 1, .92, .51, .81, .85, .29]
   function write(b, status) {
     const { face, light, post, type, u, w } = b, line = signLine(status), look = status.look
-    if (b.look === look && b.line === line) return false
+    if (b.look === look && b.line === line && b.mod === status.mod) return false
+    b.mod = status.mod
+    if (b.areas) b.area = b.areas[b.mod]
     b.look = look
     b.line = line
     const visible = look && !(u.kind === 30 && look === DONE)
@@ -179,9 +191,8 @@ export function notices({ foundry, flares }) {
     return true
   }
   // The hands' pack request is shared. Do not delay entering the yard.
-  const load = foundry.pack('hands').then(() => foundry.pack('arms')).then(async () => {
-    // Trace nearby weapons first. Spread the remaining work over paint
-    // intervals instead of building eleven dense contour paths in one frame.
+  const load = ensurePack(foundry, 'hands', castings).then(() => ensurePack(foundry, 'arms', castings)).then(async () => {
+    // Hang the nearby weapons first and spread setup over paint intervals.
     const near = u => u.x * u.x + u.z * u.z
     const guns = uses.filter(u => u.kind === 20).sort((a, b) => near(a) - near(b))
     for (const u of guns) {
@@ -190,16 +201,28 @@ export function notices({ foundry, flares }) {
       if (rack) racks.push(rack)
     }
   }).catch(e => console.warn('Could not hang wall guns', e))
-  let next = -1, last = -1
+  let next = -1, last = -1, lastMod = 0
   return { root, boards, racks, load, step({ state, camera, events, calm }) {
     const w = state.world
     if (last > w.clock) next = -1
     last = w.clock
     known.watch(state)
-    for (const rack of racks) rack.visible = rack.position.distanceToSquared(camera.position) < 18 ** 2
+    for (const rack of racks) {
+      const { nx, nz } = rack.userData.mount, eye = camera.position
+      const distance = rack.position.distanceToSquared(eye)
+      rack.visible = distance < 28 ** 2 && (eye.x - rack.position.x) * nx + (eye.z - rack.position.z) * nz > .02
+      const close = distance < (rack.userData.close ? 4.2 : 3.7) ** 2
+      if (close !== rack.userData.close) {
+        rack.userData.close = close
+        const { start, near, far } = rack.geometry.userData.ranges
+        rack.geometry.setDrawRange(close ? 0 : start, close ? near : far)
+      }
+    }
     const paid = events.find(e => e.tag === 87 || e.tag === 86 || e.tag === 89 || e.tag === 91 || e.tag === 92)
     if (paid && !calm) flares.add({ x: state.me.x - Math.sin(state.me.yaw) * .72, y: state.me.y + 1.65, z: state.me.z - Math.cos(state.me.yaw) * .72, hue: 0xffc782, power: 9, life: .38, far: 4.5 })
-    if (w.clock < next && !paid && !events.some(e => e.tag === 88 || e.tag === 66)) return
+    const selection = state.me.use_kind === 28 ? state.me.use_id : 0
+    if (w.clock < next && !paid && selection === lastMod && !events.some(e => e.tag === 88 || e.tag === 66)) return
+    lastMod = selection
     next = w.clock + .08
     let changed = false
     for (const board of boards) {

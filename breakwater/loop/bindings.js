@@ -7,7 +7,7 @@ export const commands = [
   ['sprint','Sprint','ShiftLeft',10], ['jump','Jump','Space',0], ['slide','Slide or crouch','KeyC',1],
   ['fire','Fire','mouse0',7], ['aim','Aim','mouse2',6], ['reload','Reload','KeyR',2], ['gaff','Boathook','KeyV',11],
   ['first','First weapon','Digit1'], ['second','Second weapon','Digit2'], ['swap','Switch weapons','KeyY',3],
-  ['use','Use or buy','KeyF',5], ['tide','Call tide','KeyX'], ['belt','Belt tool','KeyQ',4], ['change','Change tool','KeyG',15],
+  ['use','Use or buy','KeyF',5], ['tide','Call tide','KeyX'], ['belt','Belt tool','KeyQ',4], ['change','Cycle tool or mod','KeyG',15],
   ['torch','Torch','KeyL',14], ['view','Switch view','KeyT',12], ['log','Log and map','Tab',13], ['inspect','Inspect weapon','KeyI',8]
 ]
 export const initial = Object.fromEntries(commands.filter(a => a[2]).map(([id,,code]) => [id,code]))

@@ -250,7 +250,7 @@ pub fn dead(mut m: Morgue) {
         let mark = frame_of(f)
         let aim = v3(mark.hx,mark.hy,mark.hz)
         if k.fate > 0.5 { k.down = 0.0 }
-        let (bones,drift) = kin_live(k,mut l,mut h,dt,aim,m.p)
+        let (bones,drift) = kin_live(k,mut l,mut h,dt,aim,f,m.p)
         if k.lost > h.lost {
             for c in 0..4u32 {
                 if !hurt_has(k.lost,1u32 << c) || hurt_has(h.lost,1u32 << c) { continue }

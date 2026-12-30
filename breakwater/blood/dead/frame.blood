@@ -178,6 +178,14 @@ pub fn frame_blow(act: u32, build: f32, p: Post) -> (Post, Post) {
 
 /// How the trunk of this body is held this instant.
 pub fn frame_stand(f: Foe) -> Post {
+    let p = frame_stance(f)
+    if f.kind == 1 || f.kind == 5 || f.lost&12 != 0 || f.state == 0 || f.state == 7 || f.state == 8 || f.look <= 0.0 { return p }
+    // Bring the brow back over the planted feet. A full lunge would put
+    // the face inside the keeper's eye. Both hit volumes and bones use this.
+    let brace = post_of(p.y,std.f32.min(-0.065,p.z),0.0,std.f32.min(0.09,p.b),p.r*0.5,p.n)
+    post_mix(p,brace,clamp01(f.look))
+}
+priv fn frame_stance(f: Foe) -> Post {
     let build = frame_build(f.kind)
     let seed = frame_seed(f.seed)
     let s = f.size*stature(f.kind)

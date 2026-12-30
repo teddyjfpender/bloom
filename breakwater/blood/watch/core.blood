@@ -325,7 +325,10 @@ priv fn body_move(mut w: Watch) {
     let pace = 5.15f32
     if my < 0.0 { pace = mix(5.15,4.25,clamp01(-my)) } else { pace -= 0.2*std.f32.abs(mx) }
     if sprinting { pace = 8.4 }
-    if w.s.me.aim > 0.0 { pace = mix(pace,3.55,w.s.me.aim) }
+    if w.s.me.aim > 0.0 {
+        let stock = w.s.arms[w.s.me.slot].mods&LIGHT_STOCK != 0
+        pace = mix(pace,if stock { 4.4375f32 } else { 3.55 },w.s.me.aim)
+    }
     if w.legs.crouch > 0 { pace = 2.55 }
     if w.s.me.down > 0.0 { pace = 1.0 }
     // Held or netted: the dead say for how long.
@@ -491,6 +494,7 @@ pub fn boot(mut w: Watch, deck: Deck) {
     w.deck.tally = deck.tally
     w.deck.doors = deck.doors
     w.deck.inks = deck.inks
+    w.deck.mods = deck.mods
     w.seed = deck.seed
     w.s.me.x = deck.start[0]
     w.s.me.z = deck.start[1]

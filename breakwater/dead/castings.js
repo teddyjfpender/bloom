@@ -33,18 +33,32 @@ export const wears = ['man', 'slip', 'tall', 'plater', 'netter', 'buoy', 'lanter
 // Grain in metres by form and material. Faces and hands need a fine one; broad
 // flesh and whatever lies under cloth does not.
 const grain = {
-  200: { under: .0078, bone: .0062, ember: .0080, trim: .0080, glass: .0080 }, 201: { under: .0088, bone: .0066 }, 202: { plate: .0098, trim: .0100, glass: .0095 },
+  200: { under: .0064, bone: .0055, ember: .0066, trim: .0080, glass: .0080 }, 201: { under: .0072, bone: .0056 }, 202: { plate: .0098, trim: .0100, glass: .0095 },
   203: { under: .0170, bone: .0110, glass: .0100, ember: .018 }, 204: { plate: .0130, steel: .0085, bone: .0140, trim: .0105 }, 205: { plate: .0170, steel: .0105 }, 206: { plate: .0145 },
   207: { under: .0145, plate: .0140 }, 208: { under: .0125, plate: .0130, bone: .0070 }, 209: { under: .0190, plate: .0165 }, 210: { under: .0135, plate: .0135, trim: .0130, bone: .0080 },
   211: { trim: .0150, bone: .0108 }, 212: { trim: .0105, glass: .0100, bone: .0120 }, 213: { steel: .0145, trim: .0150, under: .0150, bone: .0120, ember: .0130, glass: .0230 },
   214: { under: .0125, glass: .0090, plate: .0130, bone: .0058, ember: .0095 }, 215: { under: .0210, trim: .0210, bone: .0180, ember: .0090 }, 216: { plate: .0190, trim: .0150, steel: .0135, bone: .0130, ember: .0200 }
 }
-const fine = { '208:1': { under: .0100 }, '208:3': { under: .0110 }, '210:1': { under: .0110 }, '213:5': { bone: .0085, under: .0100 }, '214:2': { under: .0100 }, '215:2': { under: .0105 }, '216:0': { trim: .0120, steel: .0110 }, '216:5': { plate: .0140 }, '202:4': { plate: .0120 } }
+const fine = { '208:1': { under: .0090 }, '208:3': { under: .0110 }, '210:1': { under: .0110 }, '213:5': { bone: .0085, under: .0100 }, '214:2': { under: .0085 }, '215:2': { under: .0090 }, '216:0': { trim: .0120, steel: .0110 }, '216:5': { plate: .0140 }, '202:4': { plate: .0120 } }
 export const grainOf = (form, size) => ({ ...grain[form], ...fine[form + ':' + (form === 208 || form === 210 ? size[1] ?? 0 : size[0])] })
 const of = ([form, size]) => Object.entries(grainOf(form, size)).map(([name, voxel]) => ({ pack: 'dead', form, layer: layerNames.indexOf(name), size: [0, 1, 2].map(i => size[i] ?? 0), voxel }))
 // Pieces with a bit in `apart` are meshes of their own, drawn only for those who
 // have them on; the rest of the wardrobe is hidden point by point in the shader.
-const apart = new Set(['head0', 'head1', 'head2', 'head3', 'knit', 'hat', 'hair', 'weedcap', 'hood', 'coat', 'jersey', 'oilskin', 'cork', 'shirt', 'shoulder', 'locks', 'scrap', 'weed'].map(w => bit[w])), with_ = { [bit.tails]: bit.coat }
+const apart = new Set(['head0', 'head1', 'head2', 'head3', 'knit', 'hat', 'hair', 'weedcap', 'hood', 'coat', 'jersey', 'oilskin', 'cork', 'shirt', 'skirts', 'shortR', 'shortL', 'sleeveR', 'sleeveL', 'shoulder', 'locks', 'scrap', 'weed'].map(w => bit[w])), with_ = { [bit.tails]: bit.coat }
+// Keep the original tessellation when moving sleeves and coat panels
+// out of the common mesh. Their shared flag now also gates the draw call.
+const preserve = new Set([bit.skirts, bit.shortR, bit.shortL, bit.sleeveR, bit.sleeveL])
 // { suit: [{ on: bit or null, pieces }] }, what never changes first.
-export const groups = Object.fromEntries(Object.entries(suits).map(([name, list]) => { const g = new Map([[null, []]]); for (const p of list) { const b = with_[p[3]] ?? p[3], k = apart.has(b) ? b : null; if (!g.has(k)) g.set(k, []); g.get(k).push(k === null ? p : [p[0], p[1], p[2], null, p[4]]) } return [name, [...g].map(([on, pieces]) => ({ on, pieces }))] }))
+export const groups = Object.fromEntries(Object.entries(suits).map(([name, list]) => {
+  const g = new Map([[null, []]])
+  for (const p of list) {
+    const b = with_[p[3]] ?? p[3]
+    // Netters and Lanterns always have both sleeves on. Keep one draw.
+    const uniform = (name === 'netter' || name === 'lantern') && (b === bit.sleeveR || b === bit.sleeveL)
+    const k = apart.has(b) && !uniform ? b : null
+    if (!g.has(k)) g.set(k, [])
+    g.get(k).push(k === null || preserve.has(k) ? p : [p[0], p[1], p[2], null, p[4]])
+  }
+  return [name, [...g].map(([on, pieces]) => ({ on, pieces }))]
+}))
 export const castings = [...new Map(Object.values(suits).flat().flatMap(of).map(c => [[c.form, c.layer, ...c.size].join(':'), c])).values()]

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { acceptsMod, capacity, EXTENDED, RAPID, guns } from '../data/guns.js'
+import { acceptsMod, capacity, EXTENDED, RAPID, guns, modDeck, modRows, modPrices, QUICKDRAW, MATCH, STOCK, BRAKE, RELOAD, PENETRATOR, HOLLOW } from '../data/guns.js'
 import { spots } from '../data/map.js'
 import { yard } from './yard.js'
 
@@ -160,4 +160,107 @@ test('rapid fire gives a sustained Stitcher a quarter more shots in four seconds
   }
   assert.equal(fired(0),44)
   assert.equal(fired(RAPID),55)
+})
+
+test('the five choices at each bench wrap independently, spend once and stay with the current weapon', () => {
+  const r=yard(20)
+  Object.assign(r.me,{salvage:10000,belts:3,belt:1})
+  for(const [index,row] of modRows.entries()) {
+    at(r,index?'mod rapid':'mod extended')
+    for(const bit of row) {
+      const cash=r.me.salvage
+      assert.deepEqual([r.me.use_kind,r.me.use_id,r.me.use_cost],[28,bit,modPrices[bit]])
+      assert.deepEqual(r.run(38,['use']).filter(e=>e.tag===99).map(e=>e.kind),[bit])
+      assert.equal(r.me.salvage,cash-modPrices[bit])
+      assert.equal(r.me.use_why,6)
+      r.tick()
+      assert.equal(r.tick(['change']).find(e=>e.tag===100)?.kind,modDeck.find(m=>m.bit===bit).next)
+      r.tick()
+    }
+    assert.equal(r.me.use_id,row[0])
+  }
+  assert.equal(r.me.belt,1)
+  assert.equal(primary(r).mods,1023)
+  assert.equal(primary(r).reserve,270)
+  assert.equal(primary(r).mag,45)
+  assert.equal(r.s.arms[1].mods,0)
+  Object.assign(r.me,{x:0,z:14})
+  r.run(3)
+  r.tick(['change'])
+  assert.equal(r.me.belt,2)
+})
+
+test('changing options with the buy button held never spends, and each station remembers its selection', () => {
+  const r=yard(20)
+  r.me.salvage=2000
+  at(r,'mod extended')
+  r.run(12,['use'])
+  r.tick(['change','use'])
+  r.run(55,['use'])
+  assert.equal(r.me.use_id,RELOAD)
+  assert.equal(r.me.salvage,2000)
+  at(r,'mod rapid')
+  r.tick(['change'])
+  assert.equal(r.me.use_id,BRAKE)
+  at(r,'mod extended')
+  assert.equal(r.me.use_id,RELOAD)
+  r.run(16,['use'])
+  assert.equal(primary(r).mods,RELOAD)
+  assert.equal(r.me.salvage,1500)
+})
+
+test('every fitting shown as compatible can be applied, and incompatible ones leave salvage untouched', () => {
+  for(const [id,g] of guns.entries()) if (g?.name) {
+    const r=yard(id)
+    r.me.salvage=10000
+    for(const [index,row] of modRows.entries()) {
+      at(r,index?'mod rapid':'mod extended')
+      for(const bit of row) {
+        const fits=acceptsMod(id,bit), cash=r.me.salvage
+        assert.equal(r.me.use_id,bit)
+        assert.equal(r.me.use_why,fits?0:23,g.name)
+        r.run(18,['use'])
+        assert.equal(r.me.salvage,cash-(fits?modPrices[bit]:0))
+        assert.equal(!!(primary(r).mods&bit),fits,g.name)
+        r.tick(); r.tick(['change']); r.tick()
+      }
+    }
+  }
+})
+
+test('a lighter stock, brake, match barrel, draw and loader each change their advertised quantity', () => {
+  const sample=mods=>{
+    const r=yard(20,{x:3,z:15})
+    primary(r).mods=mods
+    let ticks=0
+    while(r.me.aim<1&&ticks<15) {r.tick(['aim']); ticks++}
+    r.run(20,['aim'],[0,1])
+    const speed=-r.me.vz, spread=r.me.spread
+    r.tick(['aim','fire']); r.tick(['aim'])
+    const kick=r.me.kick_y
+    r.run(11);r.tick(['reload'])
+    return {ticks,speed,spread,kick,reload:r.me.act_len}
+  }
+  const base=sample(0)
+  assert.equal(sample(QUICKDRAW).ticks,base.ticks-2)
+  for(const [bit,key,factor] of [[MATCH,'spread',.6],[BRAKE,'kick',.6],[STOCK,'speed',1.25],[RELOAD,'reload',.7]]) {
+    const got=sample(bit)
+    for(const k in got) assert.ok(Math.abs(got[k]-base[k]*(key===k?factor:1))<.00001,bit+' '+k)
+  }
+})
+
+test('penetration adds one target, headshot rounds spare body damage', () => {
+  const hit=(mods,head)=>{
+    const r=yard(20,{x:3,z:15})
+    primary(r).mods=mods
+    r.run(12,['aim'])
+    const f=r.foe(3,9,{hp:550,hp_max:550})
+    for(const z of [7,5]) r.foe(3,z,{hp:550,hp_max:550})
+    const [x,h,z]=r.head(f)
+    r.face(x,z,head?h:1.18)
+    return r.tick(['aim','fire']).filter(e=>e.tag===30).map(e=>e.value)
+  }
+  assert.deepEqual(hit(0,false),[76])
+  assert.deepEqual(hit(PENETRATOR|HOLLOW,false),[76,76])
+  assert.ok(Math.abs(hit(HOLLOW,true)[0]/hit(0,true)[0]-1.3)<.00001)
 })

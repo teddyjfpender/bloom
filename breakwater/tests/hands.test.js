@@ -273,6 +273,144 @@ test('case ports follow the opening chambers, sliding action and separate Wreck 
   }
 })
 
+test('support wrist and fingers stay on the moving feed through extraction and seating', async () => {
+  for (const [id, bone] of [[4,57],[13,58],[17,59],[20,57]]) for (const third of [0,1]) {
+    const k = await keeper(id,third), {p,step,at,far} = k
+    p.arms[0].mods = 1023
+    p.arms[0].mag = 0
+    step(30)
+    Object.assign(p.me,{act:2,act_len:1})
+    // Track three non-collinear points on the feed against the wrist, the
+    // index and thumb. A rotation or a translation would change distances.
+    const contacts = () => [[0,0,0],[.1,0,0],[0,.1,.1]].flatMap(xyz => {
+      const pt = transform(p,bone,...xyz)
+      return [20,23,35].map(j => far(pt,at(j)))
+    })
+    let rest,travel = 0
+    for (let i=17; i<=57; i++) {
+      p.me.act_t=i/100
+      step()
+      const now = contacts()
+      rest ??= now
+      assert.ok(now.every((x,j)=>Math.abs(x-rest[j])<.0001), `${guns[id].name} slipped at ${i}% in view ${third}`)
+      travel=Math.max(travel,far(at(56),at(bone)))
+      assert.deepEqual(p.bones.slice(73*12,74*12),p.bones.slice(bone*12,bone*12+12))
+    }
+    assert.ok(travel>.18,guns[id].name)
+  }
+})
+
+test('the Picket and Stitcher only need charging on an empty reload', async () => {
+  for (const id of [4,20]) for (const mag of [0,1]) {
+    const {p,step,at,far}=await keeper(id)
+    p.arms[0].mag=mag
+    step(30)
+    Object.assign(p.me,{act:2,act_len:1,act_t:.83})
+    step()
+    const seated=transform(p,56,...(id===20?[0,0,0]:[.016,.026,-.04]))
+    assert.equal(far(seated,at(58))>.045,mag===0)
+  }
+})
+
+test('cancelling mid-reload keeps the support hand in motion and returns it before full aim', async () => {
+  for (const id of [4,13,17,20]) {
+    const {p,step,instant,at,far}=await keeper(id)
+    p.arms[0].mods=1023
+    step(20)
+    Object.assign(p.me,{act:2,act_t:.38,act_len:1})
+    step()
+    const old=[2,20,23,35].map(at)
+    p.eye[2]=p.me.act=p.me.act_t=0
+    instant()
+    assert.ok(far(old[0],at(2))<.12,guns[id].name)
+    for(const [j,b] of [20,23,35].entries()) assert.ok(far(old[j+1],at(b))<.0001)
+    p.me.aim=1
+    step(8)
+    const pose=at(20)
+    step(25)
+    assert.ok(far(pose,at(20))<.01,guns[id].name)
+  }
+})
+
+test('lowered muzzles clear a wall, then aim and fire keep their original deadlines', async () => {
+  for (const id of sights.keys()) for (const third of [0,1]) {
+    const {p,step,instant,at,far}=await keeper(id,third)
+    p.arms[0].mods=1023
+    p.parts[25]=1
+    p.parts[101]=1.55
+    for(const distance of [1,.85,.75,.6,.45,.325]) {
+      p.parts[100]=distance
+      step(35)
+      assert.ok(distance+p.muzzle[2]>.035, guns[id].name+' at '+distance+' m, camera '+third)
+    }
+    p.me.aim=1
+    step()
+    assert.ok(third || Math.abs(at(56)[0])<.00001)
+    p.me.aim=0
+    step(30)
+    p.dt=0
+    p.eye[2]=0
+    instant()
+    const muzzle = [...p.muzzle]
+    p.parts[100]=0
+    instant()
+    assert.ok(far(muzzle,p.muzzle)<.0001,'a shot has no residual wall motion')
+  }
+})
+
+test('the Riveter feed clears the supporting forearm through inspect, reload and aim', async () => {
+  for (const third of [0,1]) {
+    const {p,step,at}=await keeper(17,third)
+    Object.assign(p.arms[0],{mods:1023,mag:1})
+    const m=p.me
+    for(let i=0;i<340;i++) {
+      m.act=i<106?6:i>=220?2:0
+      m.act_len=m.act===6?1.75:2
+      m.act_t=m.act===6?i/60:(i-220)/60
+      m.vz=i>120&&i<164?-8.4:0
+      m.aim=i>164&&i<202?Math.min(1,(i-164)/7,(202-i)/6):0
+      step()
+      for(let k=0;k<=16;k++) {
+        // Measure a tapered arm in the box's local coordinates, including
+        // the lid end of the reload when the support hand travels around it.
+        const t=.25*k/16, origin=at(69)
+        const d=transform(p,19,0,0,t).map((x,j)=>x-origin[j])
+        const gap=[-.153,-.044,-.145].map((x,j)=>{
+          const q=d.reduce((s,v,r)=>s+v*p.bones[69*12+r*4+j],0)
+          return Math.max(0,Math.abs(q-x)-[.035,.061,.038][j])
+        })
+        assert.ok(Math.hypot(...gap)>.032+.09*t,'forearm at frame '+i+' camera '+third)
+      }
+    }
+  }
+})
+
+test('each boot stays planted in world space during loaded stance, heel to ball', async () => {
+  for(const hz of [30,60,120]) for(const speed of [3.55,5.15,8.4]) {
+    const {p,instant}=await keeper(20,1)
+    const m=p.me, stride=1.6+.36*Math.max(0,(speed-5.15)/3.25)
+    m.vz=-speed
+    p.dt=1/hz
+    for(const i of [0,1]) {
+      let previous, count=0
+      for(let j=0;j<2*hz;j++) {
+        m.stride=j*speed/hz/stride
+        m.z=-j*speed/hz
+        instant()
+        const k=(m.stride*.5+.5*i)%1
+        const q=k*stride*2/(.56+.19*p.parts[110])
+        if(q<.31||q>.7) {previous=null; continue}
+        const [x,y,z]=transform(p,43+3*i,(i?-1:1)*.103,0,.016)
+        assert.ok(Math.abs(y)<.001)
+        if(previous) assert.ok(Math.hypot(x-previous[0],m.z+z-previous[1])<.0015)
+        previous=[x,m.z+z]
+        count++
+      }
+      assert.ok(count>1, [hz,speed,i].join(' '))
+    }
+  }
+})
+
 test('upgrades ride their own mechanisms in both views and come off on the same tick', async () => {
   for (const id of sights.keys()) for (const third of [0, 1]) {
     const { p, step, at, far } = await keeper(id, third)
@@ -281,7 +419,7 @@ test('upgrades ride their own mechanisms in both views and come off on the same 
     const barrel = [1, 13, 15, 18, 19].includes(id) ? 57 : 56
     step(30)
     const selector = transform(p, 59, -.023, .011, .042)
-    p.arms[0].mods = RAPID | (acceptsMod(id, EXTENDED) ? EXTENDED : 0)
+    p.arms[0].mods = RAPID | 4 | 8 | 256 | (acceptsMod(id, EXTENDED) ? EXTENDED : 0)
     step()
     if (id === 20) assert.ok(far(selector, transform(p, 59, -.023, .011, .042)) > .02)
     Object.assign(p.me, { act: 2, act_len: 1.45 })
@@ -290,10 +428,13 @@ test('upgrades ride their own mechanisms in both views and come off on the same 
       step()
       if (p.arms[0].mods & EXTENDED) assert.deepEqual(matrix(69), matrix(box), guns[id].name)
       assert.deepEqual(matrix(70), matrix(barrel), guns[id].name)
+      assert.deepEqual(matrix(71), matrix(barrel), guns[id].name)
+      assert.deepEqual(matrix(72), matrix(56), guns[id].name)
+      assert.deepEqual(matrix(73), matrix(box), guns[id].name)
       if (id === 20 && i === 31) assert.ok(far(at(69), at(56)) > .2)
     }
     p.arms[0].mods = 0
     step()
-    for (const bone of [69, 70]) assert.ok(matrix(bone).every(x => !x), guns[id].name)
+    for (const bone of [69, 70, 71, 72, 73]) assert.ok(matrix(bone).every(x => !x), guns[id].name)
   }
 })

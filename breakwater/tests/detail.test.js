@@ -24,6 +24,31 @@ test('head bob on a detail boundary retains the previous shape in either directi
   assert.equal(at(12), 1)
 })
 
+test('a large object just outside the view cannot flip the skyline on every small turn', () => {
+  const eye = new T.PerspectiveCamera(65, 1.5, .05, 200)
+  eye.updateMatrixWorld()
+  const make = (z, n) => detailOf({ name:'hall', far:1, s:[1,1,1] },
+    { start:0, count:n }, [1,.60,.30,.20,.10].map(scale=>({ start:0, count:n * scale })),
+    new T.Sphere(new T.Vector3(0,0,-z),1))
+  const wall=make(22,650000), edge=make(2,300000)
+  const select=createDetailView(eye,createSight())
+  const batches=[{b:{getVisibleAt:()=>true},kept:[wall,edge].map((detail,id)=>({id,detail}))}]
+  const frame=inside=>{
+    edge.center.x=inside?0:10
+    select(batches)
+    assert.equal(edge.visible,inside)
+    return wall.draw
+  }
+  const wanted=frame(false), reduced=frame(true)
+  assert.ok(reduced>wanted)
+  for(let i=0;i<80;i++) assert.equal(frame(i%2===1),reduced)
+  for(let i=0;i<24;i++) frame(false)
+  assert.equal(wall.draw,wanted)
+  frame(true)
+  wall.center.z=-2
+  assert.equal(frame(true),0,'close walls recover on the approach')
+})
+
 test('a closed shutter blocks the view until opened, including when resealed', () => {
   const sight = createSight(), eye = new T.Vector3(0, 1.65, 3)
   const box = new T.Box3().setFromCenterAndSize(new T.Vector3(0, 1.3, -2), new T.Vector3(.4, .5, .5))

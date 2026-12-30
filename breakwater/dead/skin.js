@@ -3,29 +3,67 @@
 // point is comes with the point; whose body it is comes from the row it is drawn from.
 import * as T from 'three'
 import { trackBody } from '../view/motion.js'
-import { fast, grain } from '../../design/surface.js'
+import { fast, grain } from '../place/surface.js'
+import { reach } from '../place/glow.js'
 export const WIDE = 104
-const vertex = `attribute vec4 made; attribute vec2 wear; attribute vec2 pick; uniform highp sampler2D bones; varying float vCut,vFade,vPart,vBlend,vCav,vEdge,vLit; varying vec3 vOwn,vAt,vUp,vWorld,vBare; flat varying ivec3 vWho; flat varying vec3 vEye,vFace; flat varying vec4 vPlane;
+// Keep the actor, shadows and motion vectors within the WebGL 2 minimum
+// varying budget. The cut plane and its eye ray are only needed on a stump.
+const vary = 'varying float vCut; flat varying float vFade,vPart,vBlend; varying float vCav,vEdge,vLit,vUp; varying vec3 vOwn,vAt,vBare; flat varying ivec3 vWho;'
+const vertex = `attribute vec4 made; attribute vec2 wear; attribute vec2 pick; uniform highp sampler2D bones; ${vary}
   int row; vec4 texel(int x){ return texelFetch(bones,ivec2(x,row),0); }
-  bool worn(int b){ vec4 l=texel(92); int half_=b<24?int(l.x+.5):int(l.y+.5); return ((half_>>(b<24?b:b-24))&1)==1; }
+  bool worn(int b){ vec4 l=texel(92); int half_=int(b<24?l.x:l.y); return ((half_>>(b<24?b:b-24))&1)==1; }
   // No two are cut alike: thickness of limb, hang of cloth, breadth of back.
-  vec3 shaped(vec3 p,int bone,float kind){ vec4 l=texel(92); float a=l.w-.5,b=l.z-.5,c=texel(93).w-.5; if(texel(88).x>.5&&texel(88).x<6.5) a*=.4;
-    if(bone>2&&bone<11) p.xz*=1.+.26*a; else if(bone==1&&kind<.5){ float fall=max(0.,.34-p.y); p.y-=fall*(.34*b+.04); p.y+=.08*c*p.x; p.xz*=1.+.10*a; } else if(bone==0) p.xz*=1.+.10*a; else if(bone>16&&bone<19){ p.y*=1.+.38*c; p.x*=1.+.16*b; }
+  vec3 shaped(vec3 p,int bone,float layer){ vec4 l=texel(92); float actor=texel(88).x,a=l.w-.5,b=l.z-.5,c=texel(93).w-.5; if(actor>.5&&actor<6.5) a*=.4;
+    if(bone>2&&bone<11) p.xz*=1.+.26*a;
+    else if(bone==1) {
+      // Give the garment and the shoulders inside it the same girth.
+      // A narrow jersey used to intersect the chest in broad patches.
+      bool dressed=actor<.5&&(int(l.x)&(31<<9))!=0 || actor==4. || actor==6.;
+      if(layer<.5) {
+        float fall=max(0.,.34-p.y);
+        p.y-=fall*(.34*b+.04); p.y+=.08*c*p.x;
+        p.xz*=1.+.10*a;
+      } else if(dressed && layer==2.) {
+        p.xz*=.935+.10*a;
+        p.y-=.014*smoothstep(.26,.46,p.y);
+      }
+    } else if(bone==0) p.xz*=1.+.10*a; else if(bone>16&&bone<19){ p.y*=1.+.38*c; p.x*=1.+.16*b; }
     else if((bone==11||bone==20||bone==19||bone==21)&&texel(88).x<2.5) p.y*=1.+.6*c;
     float swell=texel(91).x; if(swell>0.&&bone<3) p*=1.+swell*(bone==1?.30:.16); return p; }\n`
 const place = `row=int(pick.x+.5); int bone=int(made.x+.5),k=bone*4; vec4 rx=texel(k),ry=texel(k+1),rz=texel(k+2),plane=texel(k+3),state=texel(88); vec4 own=vec4(shaped(transformed,bone,made.y),1.); vOwn=own.xyz;
+    // Bring the cloth and skin on both sides of an elbow or knee towards
+    // the plane bisecting the bend. Leave rigid gear and cut ends alone.
+    if(bone>=3 && bone<=10 && state.x!=1. && (made.y==0. || made.y==2.) && plane.w==1.){
+      bool upper=(bone&1)==1;
+      float seam=own.y+(upper?(bone<7?.30:.42):0.);
+      int other=k+(upper?4:-4);
+      if(abs(seam)<.11 && texel(other+3).w==1.){
+        vec3 axis=vec3(texel(other).y,texel(other+1).y,texel(other+2).y);
+        vec3 adj=(rx.xyz*axis.x+ry.xyz*axis.y+rz.xyz*axis.z)/max(1e-6,dot(rx.xyz,rx.xyz));
+        float fold=1.-smoothstep(.012,.11,abs(seam));
+        own.y-=fold*clamp(.67*dot(adj.xz,own.xz)/max(.85,1.+adj.y),-.036,.036);
+        own.xz*=1.+.045*fold*clamp(1.-adj.y,0.,1.);
+      }
+    }
     vCut=dot(plane,own); vPart=dot(plane.xyz,plane.xyz)>0.?1.:0.; vFade=state.z; vBlend=pick.y; transformed=vec3(dot(rx,own),dot(ry,own),dot(rz,own)); if(plane.w<-.5&&vPart<.5||made.z>.5&&!worn(int(made.z)-1)) transformed=vec3(0.,-90.,0.);\n`
 const dots = 'float order4(){ vec2 c=floor(mod(gl_FragCoord.xy,4.)),d=floor(c*.5),e=mod(c,2.); return (4.*mod(2.*e.x+3.*e.y,4.)+mod(2.*d.x+3.*d.y,4.)+.5)/16.; }\n'
 const gone = 'if(vCut<0.) discard; if(vBlend!=0.||vFade<.3){ float o=order4(); if(vBlend>0.?o<vBlend:vBlend<0.&&o>=-vBlend) discard; if(o>vFade*3.4) discard; }\n'
-const head = `varying float vCut,vFade,vPart,vBlend,vCav,vEdge,vLit; varying vec3 vOwn,vAt,vUp,vWorld,vBare; flat varying ivec3 vWho; flat varying vec3 vEye,vFace; flat varying vec4 vPlane; uniform highp sampler2D bones; uniform float clock; uniform vec3 airTop,airLow,moonDir,moonTone;
-  vec4 texel(int x){ return texelFetch(bones,ivec2(x,vWho.x),0); }\n` + dots
+const head = `${vary} uniform highp sampler2D bones; uniform float clock,bloodLevel; uniform vec3 airTop,airLow,moonDir,moonTone;
+  vec4 texel(int x){ return texelFetch(bones,ivec2(x,vWho.x),0); }
+  vec3 stain(vec3 c){
+    if(bloodLevel>0.) return c;
+    float wet=dot(c,vec3(1.));
+    return vec3(.006,.015,.017)+vec3(.018,.143,.166)*wet;
+  }\n` + dots
 // q: where on the body, in metres, moved about so that no two bodies match. Every
 // kind of matter sets colour, roughness, metal, a height and how wet it looks.
 const recipe = `
   int bone=vWho.y; float layer=float(vWho.z); vec4 state=texel(88),state2=texel(89),state3=texel(90),l0=texel(92),l1=texel(93),l2=texel(94),l3=texel(95); float kind=state.x,seed=state.y;
-  vec3 q=vAt,bare=normalize(vBare),colour=vec3(.2); float cavity=vCav,edge=vEdge,rough=.8,metal=0.,height=0.,wetness=.5,up=normalize(vUp).y,px=length(fwidth(q)),far_=smoothstep(.0012,.0065,px),tone=n31(q*7.)*.62+n31(q*17.+3.)*.38,mid=n31(q*43.),fine=px<.005?mix(.5,n31(q*150.),1.-far_):.5; glowing=vec3(0.); thinness=0.;
+  vec3 q=vAt,bare=normalize(vBare),colour=vec3(.2); float cavity=.18+.82*vCav,edge=vEdge,rough=.8,metal=0.,height=0.,wetness=.5,up=vUp,px=length(fwidth(q)),far_=smoothstep(.0012,.0065,px),tone=n31(q*7.)*.62+n31(q*17.+3.)*.38,mid=n31(q*43.),fine=px<.005?mix(.5,n31(q*150.),1.-far_):.5; glowing=vec3(0.); thinness=0.;
   float rot=l0.z,grime=.5+.8*l3.w,soaked=clamp(.45+.55*state.w,0.,1.);
   bool canvas=kind>6.5;
+  float strength=bloodLevel>0.?bloodLevel:1.;
+  grainSlope=vec3(0.);
   if(layer<.5){
     // Cloth that has been under for weeks: dark where it holds water, slimed
     // green in the folds, salt along the ridges, threads up close.
@@ -35,7 +73,19 @@ const recipe = `
     colour=mix(colour,colour*vec3(.42,.50,.36)+vec3(.006,.011,.005),smoothstep(.42,.72,stain*grime+.16*(1.-cavity)));
     colour=mix(colour,vec3(.30,.31,.29),smoothstep(.30,.85,edge*.8+(mid-.5)*.8+.15*up)*(.25+.25*rot)*(1.-.5*soaked));
     colour*=1.-.24*soaked; colour*=1.+.06*thread; rough=slick?.34+.25*mid:mix(.93,.50,soaked*(.5+.5*crease)); height=crease*crease*.0032+tone*.003+thread*.00007+(slick?0.:mid*.0008); wetness=slick?.75:.32*soaked;
-    if((bone==12||bone==13||(bone==8||bone==10)&&edge>-2.&&dye.r<.0)) rough=.4;
+    // Water gathers at the lower stitch of a cuff. Keep the seam in the
+    // moving limb's space and filter the stitches away at distance.
+    if(bone>=3 && bone<=10 && !canvas) {
+      float cuff=vOwn.y+(bone>6?.33:.235)+.012*(tone-.5);
+      float seam=1.-smoothstep(.006,.010+px,abs(cuff));
+      float hem=1.-smoothstep(.001,.003+px,abs(abs(cuff)-.007));
+      float stitch=step(.15,sin((vOwn.x+vOwn.z)*530.))*(1.-far_)*hem;
+      colour*=1.-.38*seam+.21*hem;
+      colour+=vec3(.11,.093,.072)*stitch;
+      height+=.0015*seam+.0008*stitch;
+      wetness+=.19*seam;
+    }
+    if(bone==12||bone==13) rough=.4;
   } else if(layer<1.5){
     // Weed, rope and net: olive to near black, translucent at the edge, slippery.
     float strand=n31(vec3(q.x*90.,q.y*9.,q.z*90.)),rib=.5+.5*sin(q.y*70.+6.*tone); vec3 weed=mix(vec3(.030,.034,.010),vec3(.115,.088,.022),tone); weed=mix(weed,vec3(.040,.075,.024),smoothstep(.45,.7,n31(q*4.+rot*9.)));
@@ -44,16 +94,29 @@ const recipe = `
   } else if(layer<2.5){
     // Skin: bloodless and swollen, blotched where what blood there was has
     // settled, marbled with veins, wrinkled by water, sloughing in patches.
-    vec3 pale=l3.rgb; bool slip=kind>.5&&kind<1.5; float settled=clamp(.5-bare.y*.35-(bone==2?q.y*0.:.0),0.,1.),blotch=n31(q*vec3(6.,4.,6.)+4.)*.65+n31(q*15.+1.)*.35;
+    vec3 pale=l3.rgb; bool slip=kind>.5&&kind<1.5; float settled=clamp(.5-bare.y*.35,0.,1.),blotch=n31(q*vec3(6.,4.,6.)+4.)*.65+n31(q*15.+1.)*.35;
     float vein=abs(n31(q*9.+vec3(0.,tone*2.,0.))-.5)+.35*abs(n31(q*21.)-.5),net=smoothstep(.075,.012,vein)*smoothstep(.38,.62,n31(q*3.3+7.)+.2*rot);
     colour=pale*(.62+.55*tone)*(.92+.16*fine); colour=mix(colour,colour*vec3(.70,.60,.72)+vec3(.012,.0,.010),smoothstep(.45,.75,blotch*.8+.3*settled)*.85); colour=mix(colour,vec3(.050,.066,.070),net*.62);
     colour=mix(colour,vec3(.155,.185,.095),smoothstep(.60,.80,n31(q*3.1+11.)+.18*(1.-cavity))*(.35+.5*rot));
-    float slough=smoothstep(.66,.74,n31(q*7.3+17.+tone)*.52+n31(q*23.)*.26+mid*.22+.10*rot); vec3 raw=mix(vec3(.21,.045,.040),vec3(.32,.17,.13),mid); colour=mix(colour,raw*(.6+.6*tone),slough*.85);
+    float slough=smoothstep(.66,.74,n31(q*7.3+17.+tone)*.52+n31(q*23.)*.26+mid*.22+.10*rot); vec3 raw=stain(mix(vec3(.21,.045,.040),vec3(.32,.17,.13),mid)); slough*=strength; colour=mix(colour,raw*(.6+.6*tone),slough*.85);
     if(bone==2||bone==16){ // Bruised lids and lips, blue-black round the mouth.
       vec3 f=vOwn-vec3(0.,bone==2?.135:.0,bone==2?.055:.0); if(bone==2){ float lid=smoothstep(.036,.016,length((f-vec3(sign(f.x)*.032,-.004,.082))*vec3(1.,1.3,.8))),mouth=smoothstep(.040,.018,length((f-vec3(0.,-.066,.092))*vec3(.8,1.3,.8))); colour=mix(colour,vec3(.105,.050,.066),lid*.72); colour=mix(colour,vec3(.120,.055,.062),mouth*.70); } else { float mouth=smoothstep(.034,.016,length((f-vec3(0.,-.040,.076))*vec3(.8,1.3,.8))); colour=mix(colour,vec3(.110,.050,.058),mouth*.7); colour=mix(colour,vec3(.070,.012,.012),smoothstep(.055,.035,f.z)*smoothstep(-.056,-.040,f.y)); } }
     if(bone==14||bone==15||bone==4||bone==6){ float down=smoothstep(-.02,-.14,vOwn.y)*(bone>13?1.:0.); colour=mix(colour,vec3(.075,.060,.068),down*.55*smoothstep(.3,.6,mid+.2)); }
     float wrinkle=1.-abs(2.*n31(q*vec3(75.,34.,75.)+tone*2.)-1.),pore=n31(q*230.); colour*=.80+.40*n31(q*88.); height=wrinkle*wrinkle*.0014*(1.-.7*far_)+pore*.0004*(1.-far_)+n31(q*88.)*.0008+slough*-.0022+blotch*.0016+fine*.00018; rough=mix(.56,.40,soaked)-.10*slough+.30*(n31(q*31.+5.)-.5); wetness=.85; thinness=.35;
     { float close_=1.-smoothstep(.00025,.0011,px); if(close_>0.){ float pits=n31(q*980.),lines=1.-abs(2.*n31(q*vec3(390.,150.,390.)+mid*3.)-1.),mottle=n31(q*210.+4.); height+=close_*(-.00009*smoothstep(.55,.85,pits)+.00016*lines*lines); colour*=1.+close_*(.34*(mottle-.5)-.22*smoothstep(.6,.85,pits)); colour=mix(colour,colour*vec3(1.35,.62,.60),close_*.5*smoothstep(.055,.0,abs(n31(q*vec3(120.,90.,120.)+8.)-.5))*smoothstep(.4,.7,blotch)); rough=clamp(rough+close_*.22*(pits-.45),.12,1.); } }
+    // The ridges of the face are pale and taut, its creases dark and
+    // warm. Mottle and small broken vessels stay attached to the skin.
+    if(bone==2||bone==16) {
+      float ridge=smoothstep(.25,.90,edge)*cavity;
+      float furrow=1.-smoothstep(-.7,.2,edge);
+      float capillary=1.-smoothstep(.015,.08,abs(mid+.25*(fine-.5)-.5));
+      float broken=capillary*smoothstep(.4,.72,blotch+.20*rot)*(1.-far_);
+      colour*=vec3(1.05,1.01,.97)+.24*ridge;
+      colour=mix(colour,stain(vec3(.105,.020,.029)),min(.75,.40*furrow+.40*broken)*strength);
+      colour*=1.+(.34*fine-.17)*(1.-far_);
+      rough=clamp(rough-.09*ridge+.06*furrow,.24,.76);
+      height+=.00055*broken+.00038*wrinkle;
+    }
     if(slip){ // Eel: dark above, a sick pale belly, slime over both.
       float belly=smoothstep(-.35,.45,bare.z*(bone<3?1.:.55)); vec3 back=mix(vec3(.020,.028,.026),vec3(.065,.078,.052),tone); back=mix(back,vec3(.120,.118,.066),smoothstep(.58,.66,n31(q*vec3(16.,9.,16.)))*.55); colour=mix(back,pale*vec3(.74,.72,.60)*(.6+.5*tone),belly*.8); colour=mix(colour,raw,slough*.4*belly); colour=mix(colour,vec3(.06,.05,.055),net*belly*.5); rough=.17+.18*mid; height=mid*.0008+tone*.002; wetness=1.; }
     if(kind>4.5&&kind<5.5){ float ply=smoothstep(.2,.9,1.-cavity*0.)*smoothstep(-.4,.7,up); colour=mix(colour*vec3(1.05,.96,.82),vec3(.235,.205,.120),.35*ply); colour=mix(colour,vec3(.16,.045,.060),net*.55); rough=.24; thinness=.9; float tight=texel(91).x; glowing+=vec3(.20,.26,.06)*tight*tight*.35; }
@@ -70,14 +133,46 @@ const recipe = `
     // Eyes that have gone over to milk, and whatever light is kept in there.
     if(canvas){ float glass=smoothstep(.0,.6,dot(normalize(vNormal),normalize(vViewPosition))),drift_=n31(vec3(q.xy*7.,clock*.25)); colour=vec3(.020,.035,.030); rough=.10; wetness=1.; float breath=.75+.25*sin(clock*1.9); glowing=vec3(1.,.62,.22)*(.10+1.35*drift_*drift_)*glass*breath*(1.+2.*texel(91).y); }
     else if(kind>5.5&&bone==11){ float flicker=.86+.14*sin(clock*9.+seed)*sin(clock*5.3); colour=vec3(.4,.3,.15); glowing=mix(vec3(1.,.50,.14),vec3(1.,.86,.55),pow(max(0.,dot(normalize(vNormal),normalize(vViewPosition))),2.))*5.5*flicker*state2.z; rough=.2; }
-    else { vec3 c=vec3(0.,.133,.128); float iris=1.; if(bone==2){ vec3 e=vOwn-vec3(sign(vOwn.x)*.032,.133,.128); if(kind>.5&&kind<1.5) e=vOwn-vec3(sign(vOwn.x)*.040,.089,.094); if(kind>4.5&&kind<5.5) e=vOwn-vec3(sign(vOwn.x)*.034,.114,.135); vec3 d=normalize(e); float look=length(d.xy-vec2(.10*sin(seed*7.),-.05+.08*sin(seed*3.))); iris=smoothstep(.36,.30,look); colour=mix(vec3(.55,.54,.47),vec3(.42,.47,.48),iris); colour=mix(colour,vec3(.25,.07,.06),smoothstep(.60,.95,look)*.7*smoothstep(.35,.65,n31(q*70.))); colour=mix(colour,vec3(.12,.14,.15),smoothstep(.15,.09,look)*.55); }
-      rough=.07; wetness=1.; glowing=(kind>.5&&kind<1.5?vec3(.55,.75,.30):vec3(.50,.66,.62))*(.075+.30*iris*(.25+state2.w))*(texel(91).w>.5?.12:1.); }
+    else {
+      float iris=1.,glint=0.;
+      if(bone==2){
+        float width=kind>1.5&&kind<2.5||kind>5.5?.90:kind>3.5&&kind<4.5||kind<.5&&(int(l0.x)&2)!=0?1.13:1.;
+        vec3 e=vOwn-vec3(sign(vOwn.x)*.032*width,.133,.128);
+        if(kind>.5&&kind<1.5) e=vOwn-vec3(sign(vOwn.x)*.040,.089,.094);
+        if(kind>4.5&&kind<5.5) e=vOwn-vec3(sign(vOwn.x)*.034,.114,.135);
+        vec3 d=normalize(e);
+        vec2 gaze=d.xy-vec2(.08*sin(seed*7.),-.04+.05*sin(seed*3.));
+        float look=length(gaze);
+        iris=1.-smoothstep(.35,.44,look);
+        float pupil=1.-smoothstep(.105,.17,look);
+        float ring=smoothstep(.27,.36,look)*iris;
+        colour=mix(vec3(.51,.54,.47),vec3(.16,.32,.31)*(.7+.65*fine),iris);
+        colour=mix(colour,vec3(.29,.098,.08),smoothstep(.54,.95,look)*smoothstep(.35,.65,mid));
+        colour=mix(colour,vec3(.014,.032,.031),max(ring,pupil));
+        vec3 cornea=normalize(vNormal),viewEye=normalize(vViewPosition);
+        glint=pow(max(0.,dot(cornea,normalize(viewEye+vec3(-.18,.32,0.)))),110.);
+        iris=iris*(1.-pupil)*(1.-ring);
+      }
+      rough=.095; wetness=1.;
+      vec3 milk=kind>.5&&kind<1.5?vec3(.63,.90,.36):vec3(.52,.91,.84);
+      glowing=(milk*(.055+(.50+.60*state2.w)*iris+.29*far_)+vec3(2.2)*glint)*(texel(91).w>.5?.08:1.);
+    }
   } else {
     // Hair, or skin between bones with the light coming through it.
     bool hair=kind<.5||kind>1.5&&kind<2.5&&bone!=1; float strand=n31(vec3(q.x*150.,q.y*11.,q.z*150.)),net=smoothstep(.05,.0,abs(n31(q*15.)-.5));
     if(hair){ vec3 tone_=rot<.3?vec3(.030,.024,.018):rot<.6?vec3(.075,.050,.028):rot<.85?vec3(.17,.155,.13):vec3(.105,.045,.020); colour=tone_*(.45+1.1*strand); rough=.36; height=strand*.0022; wetness=.8; }
     else if(kind>3.5&&kind<4.5){ colour=mix(vec3(.050,.085,.070),vec3(.23,.15,.07),step(.5,n31(q*7.))); rough=.12; wetness=1.; }
     else { colour=mix(vec3(.17,.125,.095),vec3(.055,.060,.045),tone); colour=mix(colour,vec3(.20,.030,.032),net*.7); rough=.22; height=mid*.0010; wetness=1.; thinness=1.; }
+  }
+  // Reuse the yard's Blood grain sheets. Cloth fibres, pitted iron and
+  // crazed shells follow each limb, with mipmapped slopes at grazing angles.
+  if(px<.010 && (layer<.5 || layer>2.5&&layer<4.5)){
+    bool cloth=layer<.5, iron=layer<3.5;
+    Leaf grain=leaf(q,bare,cloth?5.:iron?4.:7.,cloth?.12:iron?.36:.20);
+    float detail=1.-smoothstep(.003,.010,px), high=grain.tone-.5;
+    grainSlope=grain.slope*detail*(cloth?.92:iron?1.24:.54);
+    colour*=1.+high*detail*(cloth?.75:.58);
+    rough+=high*detail*.32;
   }
   // Water runs off whoever has just come out of it; and those that stand in it
   // are dark to the line it reached.
@@ -87,42 +182,63 @@ const recipe = `
   // Then every hole you have put in it, where you put it, running down.
   if(state3.w>.5){ vec3 o=vOwn; for(int i=0;i<4;i++){ vec4 w=texel(96+i); if(w.w<=0.||int(w.w)-1!=bone) continue; vec3 d=o-w.xyz; float age=fract(w.w)*10.,big=.55+.45*float(i%2),r=length(d)+.010*(mid-.5)+.008*(tone-.5);
       float side=length(d.xz)+.012*(n31(vec3(q.y*26.,q.x*8.,seed))-.5),run=smoothstep(.026,.012,side*(1.+2.2*max(0.,-d.y)))*step(d.y,0.)*smoothstep(-.34*min(1.,age*.5)-.02,-.34*min(1.,age*.5)+.05,d.y);
-      gore=max(gore,max(smoothstep(.085,.050,r)*.92,run)); clot=max(clot,smoothstep(.05,.03,r)); float hole=smoothstep(.027,.017,r); if(hole>0.){ colour=mix(colour,mix(vec3(.24,.025,.020),vec3(.030,.004,.004),smoothstep(.018,.008,r)),hole); height-=hole*.010; cavity*=1.-.6*hole; } height+=smoothstep(.040,.030,r)*(1.-hole)*.0022; } }
-  { vec3 fresh=mix(vec3(.230,.010,.008),vec3(.075,.004,.005),clamp(clot+.5*(1.-mid),0.,1.)); colour=mix(colour,fresh,gore*.93); rough=mix(rough,.13+.16*mid,gore); metal*=1.-gore; wetness=mix(wetness,1.,gore); glowing*=1.-.8*gore; }
+      gore=max(gore,max(smoothstep(.085,.050,r)*.92,run)); clot=max(clot,smoothstep(.05,.03,r)); float hole=smoothstep(.027,.017,r); if(hole>0.){ hole*=strength; colour=mix(colour,stain(mix(vec3(.24,.025,.020),vec3(.030,.004,.004),smoothstep(.018,.008,r))),hole); height-=hole*.010; cavity*=1.-.6*hole; } height+=smoothstep(.040,.030,r)*(1.-hole)*.0022; } }
+  { vec3 fresh=mix(vec3(.230,.010,.008),vec3(.075,.004,.005),clamp(clot+.5*(1.-mid),0.,1.)); gore*=strength; colour=mix(colour,stain(fresh),gore*.93); rough=mix(rough,.13+.16*mid,gore); metal*=1.-gore; wetness=mix(wetness,1.,gore); glowing*=1.-.8*gore; }
   // Burnt, and frozen where they stood.
   if(state2.x>0.){ float k=clamp(state2.x,0.,1.),crust=smoothstep(.75-.6*k,.95-.5*k,tone+.3*mid); colour=mix(colour,vec3(.016,.013,.011),crust*.95); rough=mix(rough,.92,crust); wetness*=1.-crust; glowing+=vec3(1.,.30,.05)*smoothstep(.10,.0,abs(n31(q*13.+vec3(0.,-clock*.35,0.))-.5))*crust*k*1.4; }
-  float dirt=smoothstep(.85,.35,cavity+(mid-.5)*.3); colour=mix(colour,colour*.30,dirt*.8); colour=max(colour,vec3(0.)); diffuseColor.rgb=colour; rough_=clamp(rough,.06,1.); metal_=clamp(metal,0.,1.); height_=height; wet_=wetness*(1.-.6*dirt); cav_=cavity; thin_=thinness;`
+  float dirt=1.-smoothstep(.27,.73,cavity+(mid-.5)*.23); colour*=1.-.36*dirt; colour=max(colour,vec3(0.)); diffuseColor.rgb=colour; rough_=clamp(rough,.06,1.); metal_=clamp(metal,0.,1.); height_=height; wet_=wetness*(1.-.6*dirt); cav_=cavity; thin_=thinness;`
 // What a cut shows: the picture is worked out on the cutting plane itself, not on
 // the far wall of the skin, so a stump is solid.
-const inside = `if(vPart>.5&&!gl_FrontFacing){ vec3 way=vOwn-vEye,P=vEye-way*(dot(vPlane.xyz,vEye)+vPlane.w)/dot(vPlane.xyz,way),m=P+vAt-vOwn; int bone=vWho.y; float layer=float(vWho.z); bool limb=bone>2&&bone<16; float r=length(P.xz),grit=fbm(m*46.),strand=n31(m*85.);
+const inside = `if(vPart>.5&&!gl_FrontFacing){
+    int k=vWho.y*4;
+    vec4 rx=texel(k),ry=texel(k+1),rz=texel(k+2),plane=texel(k+3);
+    vec3 toEye=cameraPosition-vec3(rx.w,ry.w,rz.w);
+    vec3 vEye=(rx.xyz*toEye.x+ry.xyz*toEye.y+rz.xyz*toEye.z)/max(1e-6,dot(rx.xyz,rx.xyz));
+    vec3 vFace=-(viewMatrix*vec4(dot(rx.xyz,plane.xyz),dot(ry.xyz,plane.xyz),dot(rz.xyz,plane.xyz),0.)).xyz;
+    vec3 way=vOwn-vEye,P=vEye-way*(dot(plane.xyz,vEye)+plane.w)/dot(plane.xyz,way),m=P+vAt-vOwn; int bone=vWho.y; float layer=float(vWho.z); bool limb=bone>2&&bone<16; float r=length(P.xz),grit=fbm(m*46.),strand=n31(m*85.);
     vec3 meat=mix(vec3(.260,.022,.020),vec3(.090,.008,.010),smoothstep(.35,.65,n31(m*24.)))*(.55+.8*strand),fat=vec3(.52,.40,.24); float seam=smoothstep(.040,.0,abs(n31(m*15.+3.)-.5)); meat=mix(meat,fat*.6,seam*.55); float bony=0.,marrow=0.;
     if(layer>3.5&&layer<4.5) bony=1.; else if(layer>2.5&&layer<3.5) meat=vec3(.24,.20,.17)*(.6+.6*grit); else if(layer<1.5) meat=vec3(.030,.030,.028)*(.5+grit);
     else if(limb){ bony=smoothstep(.0225,.0195,r+.005*(grit-.5)); marrow=smoothstep(.0110,.0075,r); }
     else if(bone==2){ vec2 c=P.xz-vec2(0.,.015); float d=length(c); bony=smoothstep(.0215,.018,length(c+vec2(0.,.012))); marrow=smoothstep(.0105,.007,length(c-vec2(0.,.026))); meat=mix(meat,vec3(.02,.002,.003),marrow); }
     else { vec2 c=P.xz-vec2(0.,bone<1?-.01:.02+.13*clamp((P.y-.02)*1.7,0.,1.)); float d=length(c*vec2(.8,1.)),a=atan(c.x,c.y); bony=max(smoothstep(.032,.027,length(c+vec2(0.,.092))),smoothstep(.0135,.0100,length(vec2(d-.128,(fract(a*1.9)-.5)*.066)))); float gut=1.-abs(2.*n31(m*30.)-1.); meat=mix(meat,mix(vec3(.30,.12,.11),vec3(.36,.24,.20),gut)*(.4+.9*gut),smoothstep(.105,.085,d)*.8); }
     vec3 c=mix(meat,vec3(.66,.60,.47)*(.6+.5*grit),bony); c=mix(c,vec3(.24,.03,.025),marrow*.9); c=mix(c,vec3(.14,.006,.006),smoothstep(.55,.75,n31(m*8.+2.))*.5);
-    vec3 n=normalize(vFace+.5*(vec3(n31(m*60.),n31(m*60.+5.),n31(m*60.+9.))-.5)),V=normalize(vViewPosition); vec3 light=ambientLightColor+(airTop*3.7)*(.35+.25*n.y)*.32; light+=directionalLights[0].color*max(0.,dot(n,directionalLights[0].direction))*.30; for(int i=0;i<NUM_POINT_LIGHTS;i++){ vec3 to=pointLights[i].position+vViewPosition; float d=length(to); light+=pointLights[i].color*max(0.,dot(n,to/d))*getDistanceAttenuation(d,pointLights[i].distance,pointLights[i].decay)*.3; }
-    float gloss=pow(max(0.,dot(n,normalize(directionalLights[0].direction+V))),50.)+.25*pow(1.-max(0.,dot(n,V)),4.); gl_FragColor=vec4(c*light+(directionalLights[0].color*.10+(airTop*3.7)*.05)*gloss*(1.-.6*bony),1.); }`
+    if(bloodLevel<1.) c=bloodLevel==0.?stain(c):mix(vec3(.041,.031,.027),c,bloodLevel);
+    vec3 n=normalize(vFace+.5*(vec3(n31(m*60.),n31(m*60.+5.),n31(m*60.+9.))-.5)),V=normalize(vViewPosition);
+    vec3 light=ambientLightColor+(airTop*3.7)*(.35+.25*n.y)*.32+moonTone*max(0.,dot(n,moonDir))*.30;
+    #if NUM_POINT_LIGHTS > 0
+      for(int i=0;i<NUM_POINT_LIGHTS;i++){
+        vec3 to=pointLights[i].position+vViewPosition;
+        float d=max(.001,length(to));
+        light+=pointLights[i].color*max(0.,dot(n,to/d))*getDistanceAttenuation(d,pointLights[i].distance,pointLights[i].decay)*.3;
+      }
+    #endif
+    float gloss=pow(max(0.,dot(n,normalize(moonDir+V))),50.)+.25*pow(1.-clamp(dot(n,V),0.,1.),4.);
+    gl_FragColor=vec4(c*light+(moonTone*.10+(airTop*3.7)*.05)*gloss*(1.-.6*bony),1.); }`
 export function createSkin(bones, light, motion) {
   const own = { bones: { value: bones }, ...light, ...grain }
   const m = new T.MeshStandardMaterial({ side: T.DoubleSide })
+  m.userData.lift = 1.22
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, own)
     s.vertexShader = vertex + s.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-      row=int(pick.x+.5); vBare=objectNormal; { int j=int(made.x+.5)*4; objectNormal=normalize(vec3(dot(texel(j).xyz,objectNormal),dot(texel(j+1).xyz,objectNormal),dot(texel(j+2).xyz,objectNormal))); } vUp=objectNormal;`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + place + `vWho=ivec3(row,bone,int(made.y+.5)); vLit=made.w/127.; vCav=wear.x; vEdge=wear.y*2.-1.; vPlane=plane; { float s=state.y; vAt=vOwn+vec3(fract(s*7.31),fract(s*3.17),fract(s*5.93))*7.+float(bone)*vec3(.37,.0,.19); } vWorld=transformed;
-        { vec3 far=cameraPosition-vec3(rx.w,ry.w,rz.w); vEye=(rx.xyz*far.x+ry.xyz*far.y+rz.xyz*far.z)/max(1e-6,dot(rx.xyz,rx.xyz)); vFace=-(viewMatrix*vec4(dot(rx.xyz,plane.xyz),dot(ry.xyz,plane.xyz),dot(rz.xyz,plane.xyz),0.)).xyz; }`)
-    // Keep a falling body or a swinging arm from filling the lens. Fade
-    // only the part near the eye, and leave its shadow on the ground.
-    const clearEye = 'float eyeDist = dot(vViewPosition,vViewPosition); if (eyeDist < .49 && smoothstep(.018, vWho.x >= 32 ? .49 : .084, eyeDist) < order4()) discard;\n'
-    s.fragmentShader = head + 'float rough_,metal_,height_,wet_,cav_,thin_,thinness; vec3 glowing;\n' + fast + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + gone + clearEye)
+      row=int(pick.x+.5); vBare=objectNormal; { int j=int(made.x+.5)*4; objectNormal=normalize(vec3(dot(texel(j).xyz,objectNormal),dot(texel(j+1).xyz,objectNormal),dot(texel(j+2).xyz,objectNormal))); } vUp=objectNormal.y;`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + place + `vWho=ivec3(row,bone,int(made.y+.5)); vLit=made.w/127.; vCav=wear.x; vEdge=wear.y*2.-1.; { float s=state.y; vAt=vOwn+vec3(fract(s*7.31),fract(s*3.17),fract(s*5.93))*7.+float(bone)*vec3(.37,.0,.19); }`)
+    // Clear a swinging arm or lamp before it crosses the lens. Keep a
+    // charging face or chest solid until it reaches the near clip.
+    const clearEye = `float eyeDist=dot(vViewPosition,vViewPosition);
+      if(eyeDist<.49) {
+        bool reach=(vWho.y>=3&&vWho.y<=6)||vWho.y==11||vWho.y==14||vWho.y==15;
+        float end=vWho.x>=32?.49:reach?.064:.017;
+        if(eyeDist<end && smoothstep(end>.02?.012:.003,end,eyeDist)<order4()) discard;
+      }\n`
+    s.fragmentShader = head + 'float rough_,metal_,height_,wet_,cav_,thin_,thinness; vec3 glowing,grainSlope;\n' + reach + fast + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + gone + clearEye)
       .replace('#include <color_fragment>', '#include <color_fragment>\n{ ' + recipe + ' }')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=rough_;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=metal_;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=bump(-vViewPosition,normal,height_,1.,faceDirection);')
-      .replace('#include <emissivemap_fragment>', `{ vec3 V=normalize(vViewPosition),N=normalize(normal); float face=max(0.,dot(N,V)),fres=pow(1.-face,5.);
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=bump(-vViewPosition,normal,height_,1.,faceDirection); normal=dent(-vViewPosition,normal,vAt,grainSlope,faceDirection);')
+      .replace('#include <emissivemap_fragment>', `{ vec3 V=normalize(vViewPosition),N=normalize(normal); float face=clamp(dot(N,V),0.,1.),fres=pow(1.-face,5.);
         // The sky and the wet ground, mirrored: this is most of what says wet.
         vec3 R=reflect(-V,N),W=normalize((vec4(R,0.)*viewMatrix).xyz); float gloss=1.-rough_; vec3 air=mix(airLow,airTop,smoothstep(-.25,.75,W.y))*(1.+1.5*smoothstep(.65,1.,W.y)); vec3 F=mix(vec3(.035),diffuseColor.rgb,metal_); F+=(1.-F)*fres*gloss; totalEmissiveRadiance+=air*F*(.25+.75*gloss*gloss)*mix(.35,1.,wet_)*cav_;
-        totalEmissiveRadiance+=(airTop+vec3(.032,.068,.078))*pow(1.-face,3.)*.72*(.4+.6*cav_)*(1.-.6*gloss)+diffuseColor.rgb*mix(airLow,airTop,.5+.5*W.y)*.34*cav_*(1.-metal_);
+        totalEmissiveRadiance+=(airTop+vec3(.032,.068,.078))*pow(1.-face,2.4)*.94*(.32+.68*cav_)*(1.-.6*gloss)+diffuseColor.rgb*mix(airLow,airTop,.5+.5*W.y)*.34*cav_*(1.-metal_);
         // Thin parts let the light behind them through, reddened.
         if(thin_>0.){ float back=max(0.,dot(-N,moonDir))*.6+.4*pow(max(0.,dot(-V,moonDir)),3.); totalEmissiveRadiance+=diffuseColor.rgb*mix(vec3(1.),vec3(1.5,.55,.42),.6)*moonTone*back*thin_*.22; }
         totalEmissiveRadiance+=glowing; float lamp=vLit*texel(89).z; if(lamp>0.) totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.55,.2)*lamp*lamp*3.;
@@ -133,7 +249,7 @@ export function createSkin(bones, light, motion) {
   }
   m.customProgramCacheKey = () => 'breakwater-dead'
   const d = new T.MeshDepthMaterial({ side: T.DoubleSide })
-  d.onBeforeCompile = s => { Object.assign(s.uniforms, own); s.vertexShader = vertex + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + place); s.fragmentShader = 'varying float vCut,vFade,vPart,vBlend;\n' + dots + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(vCut<0.||vFade<.12) discard;') }
+  d.onBeforeCompile = s => { Object.assign(s.uniforms, own); s.vertexShader = vertex + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + place); s.fragmentShader = 'varying float vCut; flat varying float vFade,vPart,vBlend;\n' + dots + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(vCut<0.||vFade<.12) discard;') }
   d.customProgramCacheKey = () => 'breakwater-dead-depth'
   return { m, d, own }
 }

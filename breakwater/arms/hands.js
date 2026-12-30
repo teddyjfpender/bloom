@@ -2,9 +2,88 @@
 // (blood/hands/hands.blood); this keeps one mesh for each weapon, one for the
 // arms and one for the body, and hands them the bones as a small picture.
 import * as T from 'three'
+import { ensurePack } from '../view/foundry.js'
+import { castings } from '../arms/castings.js'
 import { createRoom, createSkin, room } from './skin.js'
-import { assemble, build, keeper, kits } from './weapons.js'
-export function createHands({ scene, camera, hands, foundry }) {
+import { assemble, build, fittings, handContacts, keeper, kits } from './weapons.js'
+import { blocks, edges } from '../data/map.js'
+import { panes } from '../place/kit.js'
+
+// Short feelers for the carried weapon. Build each 4 m cell's list once,
+// including surfaces in neighbouring rooms within reach of either hand.
+// Door and shutter states are read fresh even when the player stands still.
+const reach = 1.55, margin = reach + .2, cells = new Map(), cell = n => Math.floor(n / 4)
+for (const shape of [...edges, ...blocks]) {
+  const [x0, z0, x1, z1] = shape.box
+  const part = {
+    x0, z0, x1, z1, bottom: shape.base - (shape.floor === undefined ? 0 : .5), top: shape.top,
+    bit: shape.door ? 1 << (shape.door - 1) : 0, round: shape.round, windows: panes.filter(p => p.e === shape)
+  }
+  for (let i = cell(x0 - margin); i <= cell(x1 + margin); i++) for (let j = cell(z0 - margin); j <= cell(z1 + margin); j++) {
+    const key = i + 64 * j
+    if (!cells.has(key)) cells.set(key, [])
+    cells.get(key).push(part)
+  }
+}
+function distance(list, open, boards, x, y, z, dx, dy, dz) {
+  let best = reach
+  solids: for (let k = 0; k < list.length; k++) {
+    const b = list[k]
+    if (open & b.bit) continue
+    // Clip the short segment against all three slabs. Zero-width walls
+    // work from either side, including when the player crosses a jamb.
+    let from = 0, to = best
+    if (Math.abs(dy) < 1e-8) {
+      if (y < b.bottom || y > b.top) continue
+    } else {
+      from = Math.max(from, ((dy > 0 ? b.bottom : b.top) - y) / dy)
+      to = Math.min(to, ((dy > 0 ? b.top : b.bottom) - y) / dy)
+      if (from > to) continue
+    }
+    if (b.round) {
+      const rx = x - (b.x0 + b.x1) / 2, rz = z - (b.z0 + b.z1) / 2, r = (b.x1 - b.x0) / 2
+      const a = dx * dx + dz * dz, dot = rx * dx + rz * dz, gap = rx * rx + rz * rz - r * r
+      const disc = dot * dot - a * gap
+      if (disc < 0) continue
+      const root = Math.sqrt(disc)
+      from = Math.max(from, (-dot - root) / a)
+      to = Math.min(to, (-dot + root) / a)
+    } else {
+      if (Math.abs(dx) < 1e-8) {
+        if (x < b.x0 || x > b.x1) continue
+      } else {
+        from = Math.max(from, ((dx > 0 ? b.x0 : b.x1) - x) / dx)
+        to = Math.min(to, ((dx > 0 ? b.x1 : b.x0) - x) / dx)
+      }
+      if (Math.abs(dz) < 1e-8) {
+        if (z < b.z0 || z > b.z1) continue
+      } else {
+        from = Math.max(from, ((dz > 0 ? b.z0 : b.z1) - z) / dz)
+        to = Math.min(to, ((dz > 0 ? b.z1 : b.z0) - z) / dz)
+      }
+    }
+    if (from > to) continue
+    for (let i = 0; i < b.windows.length; i++) {
+      const w = b.windows[i], h = y + dy * from - w.h, boardsHere = boards >>> (3 * w.n) & 7
+      const offset = w.e.nx ? z + dz * from - w.z : x + dx * from - w.x
+      if (Math.abs(offset) < .62 && h > .75 + .272 * boardsHere && h < 2.1) continue solids
+    }
+    best = from
+  }
+  return Math.max(.001, best) // zero means no measurement to the pose solver
+}
+export function probeClearance(parts, me, world, yaw, pitch) {
+  const x = me.x, z = me.z, list = cells.get(cell(x) + 64 * cell(z))
+  if (!list) { parts[100] = parts[101] = reach; return }
+  const open = world.open & ~world.shut, boards = world.boards
+  const c = Math.cos(yaw), s = Math.sin(yaw), tilt = Math.max(-1.54, Math.min(1.54, pitch))
+  const f = Math.cos(tilt), dx = -s * f, dy = Math.sin(tilt), dz = -c * f
+  const hip = 1 - me.aim, side = .13 * hip, y = me.y + me.eye - me.dip - .06 - .13 * hip
+  parts[100] = distance(list, open, boards, x + c * side, y, z - s * side, dx, dy, dz)
+  parts[101] = distance(list, open, boards, x - c * .04, y - .07, z + s * .04, dx, dy, dz)
+}
+
+export function createHands({ scene, camera, hands, foundry, blood = () => 'full' }) {
   const { pack, run } = hands, raw = new Float32Array(3 * 80 * 4), joints = new T.DataTexture(raw, 3, 80, T.RGBAFormat, T.FloatType), about = createRoom(scene), near = new T.Group(), visible = [], sets = new Map(), muzzle = new T.Vector3(), port = new T.Vector3(), ports = Array.from({ length: 6 }, () => new T.Vector3())
   joints.needsUpdate = true; scene.add(near); near.matrixAutoUpdate = false
   let since = 9, snapped = 9, thrown = 9, yaw = 0, pitch = 0, arms, body, lastId, lastClock, hot = 0, bloody = 0, messy = 0, wash = 0
@@ -13,16 +92,6 @@ export function createHands({ scene, camera, hands, foundry }) {
   function make(id, refit) {
     const kit = kits[id], { table, solid, glass } = assemble(kit, get, refit, true), o = { all: [] }
     if (!solid.length) return null
-    // Bracket the base mesh with the two options. All four configurations
-    // now take one draw and submit only their own triangles to the GPU.
-    if (kit.hardware) {
-      const order = x => x.bone === 69 ? -1 : x.bone === 70 ? 1 : 0
-      solid.sort((a, b) => order(a) - order(b))
-      const limits = [0, 0, 0]
-      for (const piece of solid) limits[order(piece) + 1] += piece.mesh.index.length
-      const [box, base, collar] = limits
-      o.ranges = [[box, base], [0, box + base], [box, base + collar], [0, box + base + collar]]
-    }
     const add = (list, clear) => {
       if (!list.length) return
       const skin = createSkin({ joints, table, glass: clear }), m = mesh(list, skin)
@@ -31,11 +100,12 @@ export function createHands({ scene, camera, hands, foundry }) {
       o.all.push(m)
     }
     add(solid, false); add(glass, true)
+    if (kit.hardware) o.fit = fittings(o.all[0].geometry, solid)
     return o
   }
   // The revolver, the gaff and the hands come first; the rest follows without holding up the start.
-  const ready = foundry.pack('hands').then(() => { const { table, arms: a, body: b } = keeper(get), skin = createSkin({ joints, table }); arms = mesh(a, skin); body = mesh(b, skin); for (const id of [1, 'gaff']) sets.set(id + ':0', make(id, false)) })
-  const rest = ready.then(() => foundry.pack('arms')).then(async () => {
+  const ready = ensurePack(foundry, 'hands', castings).then(() => { const { table, arms: a, body: b } = keeper(get), skin = createSkin({ joints, table }); arms = mesh(a, skin); body = mesh(b, skin); for (const id of [1, 'gaff']) sets.set(id + ':0', make(id, false)) })
+  const rest = ready.then(() => ensurePack(foundry, 'arms', castings)).then(async () => {
     // Prepare all base kits before their refits. Yield between meshes so the
     // first room can open while the rest of the arsenal is being assembled.
     for (const r of [0, 1]) for (const id of Object.keys(kits)) {
@@ -78,23 +148,29 @@ export function createHands({ scene, camera, hands, foundry }) {
         if (e.tag === 1 && !e.a || [6, 13, 14, 18].includes(e.tag) && e.kind !== 9 || e.tag === 9 && [2, 3, 11, 12].includes(e.kind)) { since = 0; hot = Math.min(1, hot + (gun.id === 4 ? .035 : gun.id === 11 ? .02 : .05)) } if (e.tag === 3 && e.kind === 5) snapped = 0; if (e.tag === 9 && e.kind === 5) thrown = 0
         if (e.tag >= 30 && e.tag <= 35) { const f = state.foes[e.who], d = f ? Math.hypot(f.x - me.x, f.z - me.z) : 9; if (d < 3) { bloody = Math.min(1, bloody + .10 * (1 - d / 3.4)); messy = Math.min(.8, messy + .05 * (1 - d / 3.4)) } } if (e.tag === 50) bloody = Math.min(1, bloody + .12) }
       // The rain and the sea take it off again.
-      wash = me.wade > .7 ? .25 : .010; bloody = Math.max(0, bloody - dt * wash); messy = Math.max(0, messy - dt * wash); hot = Math.max(0, hot - dt * .16); room.gore.value.set(bloody, messy); for (let i = 0; i < 5; i++) room.ink.value[i] = state.me.ink[i]
-      const m = pack.me; m.copy(state.me); for (const k of ['stride', 'kick_x', 'kick_y', 'dip', 'vx', 'vz']) m[k] = me[k]; m.pitch = look.pitch + me.kick_y; m.yaw = look.yaw; pack.arms[0].copy(state.arms[0]); pack.arms[1].copy(state.arms[1]); pack.cables[0].copy(state.cables[0]); pack.cables[1].copy(state.cables[1]); pack.dt = dt; pack.third = view.body ? 1 : 0; pack.water = water
+      wash = me.wade > .7 ? .25 : .010; bloody = Math.max(0, bloody - dt * wash); messy = Math.max(0, messy - dt * wash); hot = Math.max(0, hot - dt * .16)
+      const level = blood(), stains = level === 'brine' ? 0 : level === 'less' ? .23 : .65; room.gore.value.set(bloody * stains, messy * stains); for (let i = 0; i < 5; i++) room.ink.value[i] = state.me.ink[i]
+      const m = pack.me; m.copy(state.me); for (const k of ['x', 'z', 'stride', 'kick_x', 'kick_y', 'dip', 'vx', 'vz']) m[k] = me[k]; m.pitch = look.pitch + me.kick_y; m.yaw = look.yaw + me.kick_x; pack.arms[0].copy(state.arms[0]); pack.arms[1].copy(state.arms[1]); pack.cables[0].copy(state.cables[0]); pack.cables[1].copy(state.cables[1]); pack.dt = dt; pack.third = view.body ? 1 : 0; pack.water = water
+      probeClearance(pack.parts, me, state.world, look.yaw + me.kick_x, m.pitch)
       const k = Math.max(dt, .004), e = pack.eye; e[0] = Math.atan2(Math.sin(look.yaw - yaw), Math.cos(look.yaw - yaw)) / k; e[1] = (look.pitch - pitch) / k; e[2] = since; e[3] = snapped; e[4] = thrown; e[5] = clock; yaw = look.yaw; pitch = look.pitch; run(); raw.set(pack.bones.subarray ? pack.bones.subarray(0, 960) : pack.bones); joints.needsUpdate = true
       about.step({ me, state, dt, clock }); for (const o of visible) o.visible = false
+      handContacts(raw, room.contacts.value)
       visible.length = 0
       const third = view.body, id = gun.id, hidden = state.world.over === 1 && !third
       // One set of meshes: on the camera in first person, on his feet in third.
       if (third) { near.matrix.makeRotationY(look.yaw + me.kick_x).setPosition(me.x, me.y, me.z) } else near.matrix.copy(camera.matrixWorld); near.matrixWorldNeedsUpdate = true
       if (!hidden && arms) { reveal(arms); if (third) reveal(body); const o = show(id, gun.refit), glow = id === 7 ? .25 + gun.charge * .9 + clampPour(gun.b) * 5 : id === 8 ? gun.charge * 2.2 * (.7 + .3 * Math.sin(clock * 31) * Math.sin(clock * 17)) : id === 6 ? .3 + gun.mag / 8 : id === 9 ? gun.a * 2 : id === 10 ? .6 + .3 * Math.sin(clock * 1.3) : gun.mag ? .8 : .15
-        if (o?.ranges && o.mods !== gun.mods) {
-          o.mods = gun.mods
-          const range = o.ranges[o.mods & 3]
-          o.all[0].geometry.setDrawRange(range[0], range[1])
-        }
-        if (o) for (const g of o.all) { const w = g.skin.own; w.focus.value = id === 16 ? state.me.aim : 0; w.glow.value = glow; w.etch.value = gun.refit ? 1.6 : 0; w.heat.value = (id === 4 || id === 11 || id === 17 || id === 20) ? Math.max(0, hot - .45) * 2.2 : 0 }
+        o?.fit?.(gun.mods)
+        arms.skin.own.fitted.value = gun.mods
+        if (o) for (const g of o.all) { const w = g.skin.own; w.fitted.value = gun.mods; w.focus.value = id === 16 ? state.me.aim : 0; w.glow.value = glow; w.etch.value = gun.refit ? 1.6 : 0; w.heat.value = (id === 4 || id === 11 || id === 17 || id === 20) ? Math.max(0, hot - .45) * 2.2 : 0 }
         if (pack.bones[76 * 12 + 11] || pack.bones[76 * 12]) show('gaff'); if (pack.bones[77 * 12 + 11]) show('tin'); if (pack.bones[78 * 12 + 11]) show('hook') }
       for (const o of visible) { o.castShadow = third; if (o.skin) o.skin.own.held.value = third ? 0 : 1 }
+      // Project world north (-Z) onto the wrist compass, including roll
+      // and pitch. Keep the last heading when the dial stands on edge.
+      const a = near.matrix.elements, b = 79 * 12
+      const nx = -(a[2] * raw[b] + a[6] * raw[b + 4] + a[10] * raw[b + 8])
+      const nz = -(a[2] * raw[b + 2] + a[6] * raw[b + 6] + a[10] * raw[b + 10])
+      if (nx * nx + nz * nz > .0001) room.north.value.set(nx, nz).normalize()
       near.updateMatrixWorld(true)
       muzzle.fromArray(pack.muzzle).applyMatrix4(near.matrixWorld)
       port.fromArray(pack.muzzle, 3).applyMatrix4(near.matrixWorld)

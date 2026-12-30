@@ -11,6 +11,14 @@ priv fn kin_limb(from: V3, to: V3, upper: f32, lower: f32, pole: V3) -> (V3, V3)
     (from.add(axis.mul(h.along)).add(side.mul(h.height)),from.add(axis.mul(h.extent)))
 }
 
+/// Slide the shoulder around the rib cage as the hand reaches. Move
+/// the socket before solving the elbow so the arm keeps its length.
+priv fn kin_socket(width: f32, hand: V3, free: f32) -> V3 {
+    let reach = std.f32.clamp((hand.z-0.045)*1.8,-0.6,1.0)*free
+    let lift = kin_soft(hand.y,-0.04,0.40)*free
+    v3(width*(1.0-0.045*reach*reach),0.395+0.023*lift,0.045+0.040*reach)
+}
+
 /// Shoulder and hip half widths, then upper arm, forearm, thigh and shin.
 @inline priv fn kin_wide(build: f32) -> (f32, f32) { if build > 5.5 { (0.125,0.080) } else if build > 3.5 { (0.310,0.135) } else if build > 0.5 && build < 1.5 { (0.345,0.095) } else { (0.190,0.092) } }
 @inline priv fn kin_long(build: f32) -> (f32, f32, f32, f32) { if build > 5.5 { (0.30,0.285,0.37,0.35) } else { (0.30,0.275,0.42,0.405) } }
@@ -47,8 +55,9 @@ priv fn kin_solve(k: KinFoe, p: KinPose, l: KinLife, floor: f32, mut knot: [V3; 
     let hips = kin_child(root,p.hip,p.hipr)
     let chest = kin_child(hips,v3(0.0,0.09,0.0),p.spine)
     let head = kin_child(chest,v3(0.0,0.455,0.075),p.neck)
-    let sa = kin_put(chest,v3(sw,0.395,0.045))
-    let sb = kin_put(chest,v3(-sw,0.395,0.045))
+    let free = if beast || k.build == 1.0 { 0.0f32 } else { (1.0-p.four)*(1.0-p.two) }
+    let sa = kin_put(chest,kin_socket(sw,p.ha,free))
+    let sb = kin_put(chest,kin_socket(-sw,p.hb,free))
     let ta = kin_put(chest,p.ha).lerp(kin_way(root,p.ga),p.four)
     let tb = kin_put(chest,p.hb).lerp(kin_way(root,p.gb),p.four)
     let ua = v3(0.0,1.0,0.0)

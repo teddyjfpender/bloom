@@ -387,7 +387,7 @@ pub fn belt_step(mut w: Watch) {
     w.s.me.line_cool = std.f32.max(0.0,w.s.me.line_cool-DT)
     let me = w.s.me
     if me.belt == 0 && me.belts > 0 { w.s.me.belt = if me.belts&1 != 0 { 1 } else { 2 } }
-    if hit_now(w,BELT_NEXT) && me.belts == 3 { w.s.me.belt = 3-me.belt }
+    // BELT_NEXT is routed after finding the bench under the crosshair.
     if !hit_now(w,BELT) || me.stance == 3 || me.down > 0.0 || me.act == 4 { return }
     if me.belt == 1 && me.belts&1 != 0 { line_throw(mut w) }
     if me.belt == 2 && me.tins > 0 {

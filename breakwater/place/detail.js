@@ -64,11 +64,12 @@ export function detailOf(o, near, far, bounds) {
     ranges: [near, ...far], architecture, arm, center: bounds.center.clone(),
     reach: Math.min(1.5, o.far), r, high: detailed.has(o.name),
     near: o.name === 'tower' ? 42 : detailed.has(o.name) ? 24 : landmarks.has(o.name) ? 13 : 6.6,
-    level: -1, visible: true, draw: 0, priority: 0
+    level: -1, visible: false, draw: 0, priority: 0, saving: 0, cap: 0, limited: 0, last: -1
   }
 }
 
 const farFirst = (a, b) => b.priority - a.priority
+const savesMost = (a, b) => b.saving - a.saving
 const bands = [3.4, 6.6, 11, 18, 31]
 function boundary(p, i) {
   return i === 1 ? p.near : i === 2 ? Math.max(11, p.near + 2) : bands[i]
@@ -86,38 +87,71 @@ function choose(p, d) {
 // On the long views across the station, reduce the farthest background
 // detail first. Every solid keeps a drawn silhouette at every distance.
 export function createDetailView(camera, sight) {
-  const frustum = new T.Frustum(), matrix = new T.Matrix4(), sphere = new T.Sphere(), far = []
+  const frustum = new T.Frustum(), matrix = new T.Matrix4(), sphere = new T.Sphere(), far = [], reduced = []
+  const budget = 135000 * 3
+  let frame = 0, spare = 0
   return batches => {
+    frame++
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-    far.length = 0
+    far.length = reduced.length = 0
     let count = 0
     for (const { kept, b } of batches) for (const entry of kept) {
       const p = entry.detail
+      p.visible = false
       if (!b.getVisibleAt(entry.id)) continue
       sphere.center.copy(p.center)
-      sphere.radius = p.r + .08
+      sphere.radius = p.r + .24
       if (!frustum.intersectsSphere(sphere)) continue
       const d = p.center.distanceTo(camera.position)
-      p.visible = !p.box || d < 3 || !sight.hidden(camera.position, p.box)
-      if (!p.visible) continue
-      p.draw = p.level = choose(p, d / p.reach)
-      count += p.ranges[p.draw].count
-      if (d > Math.max(10, p.near) && p.draw < 5) {
-        p.priority = d / (p.reach * (p.high ? 2 : 1))
+      if (p.box && d >= 3 && sight.hidden(camera.position, p.box)) continue
+      p.visible = true
+      p.level = choose(p, d / p.reach)
+      p.priority = d / (p.reach * (p.high ? 2 : 1))
+      // Keep the budget decision through a turn at the frustum edge. Only
+      // restore a close surface immediately when it comes into reach.
+      if (frame - p.last > 24) p.limited = 0
+      p.last = frame
+      const close = d < Math.max(10, p.near) * (p.cap ? .96 : 1.04)
+      p.cap = close ? 0 : p.high ? 2 : p.priority < (p.cap === 5 ? 17.3 : 18.7) ? 3 : 5
+      p.limited = Math.min(p.limited, p.cap)
+      p.draw = Math.max(p.level, p.limited)
+      if (p.draw > p.level) reduced.push(p)
+      if (p.draw < p.cap) {
+        const cost = p.ranges[p.draw].count - p.ranges[p.draw + 1].count
+        p.saving = p.priority * Math.sqrt(cost) * (p.architecture ? .65 : 1)
         far.push(p)
       }
+      count += p.ranges[p.draw].count
     }
-    const budget = 135000 * 3
+    // One newly visible prop can push the total over budget on alternate
+    // frames. Preserve the selected meshes until there is sustained room
+    // to improve them. Spend that room on the nearest surfaces first.
     if (count > budget) {
-      far.sort(farFirst)
-      // Take one step at a time across the background. Keep architectural
-      // detail until the skyline is small, even in a busy view.
-      for (let pass = 0; pass < 3 && count > budget; pass++) for (const p of far) {
-        const cap = p.high ? 2 : p.priority < 18 ? 3 : 5
-        if (p.draw >= cap) continue
-        count -= p.ranges[p.draw].count - p.ranges[p.draw + 1].count
-        p.draw++
-        if (count <= budget) break
+      spare = 0
+      // Prefer a distant high-cost piece to dozens of small changes.
+      // Spread small corrections out over adjacent frames on a slow pan.
+      far.sort(savesMost)
+      let changes = 0
+      reduce: for (let pass = 0; pass < 3; pass++) for (const p of far) {
+        if (p.draw >= p.cap) continue
+        const saved = p.ranges[p.draw].count - p.ranges[p.draw + 1].count
+        count -= saved
+        p.limited = ++p.draw
+        if (saved > 0) changes++
+        if (count <= budget || (changes >= 4 && count < budget * 1.045)) break reduce
+      }
+    } else if (!reduced.length || count > budget * .86) {
+      spare = 0
+    } else if (++spare >= 20) {
+      reduced.sort(farFirst)
+      let changes = 0
+      for (let i = reduced.length - 1; i >= 0 && changes < 2; i--) {
+        const p = reduced[i]
+        const cost = p.ranges[p.draw - 1].count - p.ranges[p.draw].count
+        if (count + cost > budget * .94) continue
+        count += cost
+        p.limited = --p.draw
+        changes++
       }
     }
   }

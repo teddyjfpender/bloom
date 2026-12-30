@@ -4,15 +4,31 @@
 // 1 how hard, 2 the day's own, 3 the second book), doors[11] oaths, inks[0] what
 // is in the pocket, spots[0].price the bulkhead.
 import { inks } from './ink.js'
-import { EXTENDED, RAPID, capacity, guns } from './guns.js'
-export const prices = { bench: 1500, tank: 4000, line: 750, tins: 200, haul: 800, bulkhead: 150, trap: [1000, 1000, 1250, 750, 1250, 750], mod: [0, 500, 750] }
+import { EXTENDED, RAPID, RELOAD, BRAKE, BANDOLIER, MATCH, QUICKDRAW, PENETRATOR, STOCK, HOLLOW, capacity, reserveCapacity, modPrices, guns } from './guns.js'
+export const prices = { bench: 1500, tank: 4000, line: 750, tins: 200, haul: 800, bulkhead: 150, trap: [1000, 1000, 1250, 750, 1250, 750], mod: modPrices }
 export const mods = {
   [EXTENDED]: { name: 'Extended mags', mark: 'MAG' },
-  [RAPID]: { name: 'Rapid fire', mark: 'FAST' }
+  [RAPID]: { name: 'Rapid fire', mark: 'FAST' },
+  [RELOAD]: { name: 'Fast reload', mark: 'LOAD', effect: '30% less reload time' },
+  [BRAKE]: { name: 'Muzzle brake', mark: 'BRAKE', effect: '40% less recoil' },
+  [BANDOLIER]: { name: 'Bandolier', mark: 'AMMO' },
+  [MATCH]: { name: 'Match barrel', mark: 'MATCH', effect: '40% less spread' },
+  [QUICKDRAW]: { name: 'Quickdraw', mark: 'DRAW', effect: 'Aim 33 ms sooner' },
+  [PENETRATOR]: { name: 'Penetrator', mark: 'PIERCE', effect: 'Pierce one more body' },
+  [STOCK]: { name: 'Light stock', mark: 'STOCK', effect: 'Move 25% faster while aiming' },
+  [HOLLOW]: { name: 'Hollow points', mark: 'HEAD', effect: '+30% headshot damage' }
 }
 export function modEffect(arm, mod) {
   const gun = guns[arm.id]
-  if (mod === RAPID) return '+' + Math.round((gun.boost - 1) * 100) + '% fire rate' + (arm.id === 20 ? ' · Hold fire to chain bursts' : '')
+  if (mod === RAPID) {
+    const chain = arm.id === 20 && !arm.refit && !(arm.mods & RAPID)
+    return '+' + Math.round((gun.boost - 1) * 100) + '% fire rate' + (chain ? ' · Hold fire to chain bursts' : '')
+  }
+  if (mod === BANDOLIER) {
+    const total = reserveCapacity({ id: arm.id, mods: BANDOLIER })
+    return arm.mods & mod ? total + ' reserve capacity' : 'Refill reserve to ' + total + ' (+50%)'
+  }
+  if (mod !== EXTENDED) return mods[mod].effect
   const extended = capacity({ id: arm.id, refit: arm.refit, mods: EXTENDED })
   return (arm.mods & EXTENDED ? '' : capacity(arm) + ' → ') + extended + ' rounds'
 }

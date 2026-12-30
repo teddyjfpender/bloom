@@ -3,7 +3,7 @@
 // Samples WebGL content, not browser chrome or the CSS overlays.
 //   node breakwater/tools/flash.cjs [seconds] [round]      CALM=1 for comfort mode
 //   SEED=77 or GUN=11 to change the night or test the faster Wreck Gun
-//   GUN=20 MODS=3 for continuous bursts with both Picket fittings
+//   GUN=20 MODS=1023 for continuous bursts with all ten Picket fittings
 const { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'); let chromium; for (const from of ['playwright', process.env.PLAYWRIGHT].filter(Boolean)) try { chromium = require(from).chromium; break } catch { } if (!chromium) throw Error('Set PLAYWRIGHT to the folder of the playwright package')
 const secs = +(process.argv[2] ?? 40), round = +(process.argv[3] ?? 9), root = path.join(__dirname, '../..'), calm = !!process.env.CALM
 // Runs in the page: 24 by 16 squares of the finished picture, each frame.

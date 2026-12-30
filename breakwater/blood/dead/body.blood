@@ -66,6 +66,9 @@ priv struct KinLife {
     lean: V3, push: V3, vel: V3, pace: V3, slip: V3, last: V3
     // World motion of the last displayed pose, including climbs and drops.
     velocity: V3, height: f32, period: f32
+    // Filtered ground pitch under each sole, and lateral load through the
+    // shoulders and wrists. These belong to the pose, never to the rules.
+    grade: [f32; 2], balance: f32, carry: f32
     sink: f32, drop: f32, crawl: f32, key: f32, u: f32, gone: f32
     foot: [KinFoot; 4], robe: [f32; 4], tail: [f32; 4], hair: [f32; 12], ground: [f32; 4], miss: f32
     // The pose last shown, and what is left of the jump into this act.

@@ -122,6 +122,24 @@ module.exports = async function upgrades({ page, shot }) {
   }), [33, 1])
   assert.ok(await enemyVisible())
   await shot('fallen')
+  await page.evaluate(() => { bw.state.me.salvage = 10000 })
+  // Cycle the other four entries on each bench through the actual bindings.
+  for (const [station, bits, next, buy] of [
+    ['mod extended', [4,16,64,256], () => key('KeyG',1), () => key('KeyF',18)],
+    ['mod rapid', [8,32,128,512], () => pad(15,1), () => pad(5,18)]
+  ]) {
+    await visit(station)
+    for (const bit of bits) {
+      await next()
+      assert.equal(await page.evaluate(() => bw.state.me.use_id), bit)
+      assert.ok(await page.locator('#use .cycle samp').innerText())
+      if (bit === 8 || bit === 4) await shot('choose-' + bit)
+      await buy()
+      assert.match(await prompt(), /Fitted to Picket/)
+    }
+  }
+  assert.equal(await page.evaluate(() => bw.state.arms[bw.state.me.slot].mods), 1023)
+  await shot('all-fitted')
   await page.keyboard.press('Escape')
   await page.evaluate(() => bw.hold(false))
   await page.locator('#again').click()
@@ -131,5 +149,5 @@ module.exports = async function upgrades({ page, shot }) {
   assert.deepEqual(await page.evaluate(() => bw.state.arms.map(a => a.mods)), [0, 0])
   assert.equal(await enemyVisible(), false)
   assert.equal(await page.locator('#gain .upgrade').count(), 0)
-  console.log('Picket, both upgrades, F and R1, log, weapon swaps and fresh night passed')
+  console.log('Picket, all ten upgrades, keyboard and controller, log, weapon swaps and fresh night passed')
 }
