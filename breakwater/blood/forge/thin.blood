@@ -1,0 +1,153 @@
+/// Takes away triangles nobody would miss. A point is only ever moved onto a
+/// neighbour, so every point that is left still lies on the true surface with
+/// its own normal and wear, and leaner versions share one set of vertices.
+namespace bloodshot
+
+/// What a point must keep: how rubbed and how enclosed it is, and how far the
+/// surface it speaks for already turns away from its normal.
+@derive(Copy)
+priv struct Skin { bare: f32, shade: f32, drift: f32 }
+/// off: metres the surface may move. turn: radians a normal may be out. tone:
+/// how much wear may differ. long: the longest edge allowed, in metres. fold:
+/// how far triangles may tip and narrow, from 1 (hardly) to 0.
+@derive(Copy)
+priv struct Limit { off: f32, turn: f32, tone: f32, long: f32, fold: f32, passes: u32 }
+/// The planes a point has stood for (Garland and Heckbert), and how many. Asked
+/// about a place, it answers with the mean squared distance to them.
+@derive(Copy)
+priv struct Quad { xx: f64, xy: f64, xz: f64, xw: f64, yy: f64, yz: f64, yw: f64, zz: f64, zw: f64, ww: f64, many: f64 }
+priv fn quad_plane(n: V3, p: V3) -> Quad {
+    let x = n.x.to_f64()
+    let y = n.y.to_f64()
+    let z = n.z.to_f64()
+    let w = -(x*p.x.to_f64()+y*p.y.to_f64()+z*p.z.to_f64())
+    Quad { xx: x*x, xy: x*y, xz: x*z, xw: x*w, yy: y*y, yz: y*z, yw: y*w, zz: z*z, zw: z*w, ww: w*w, many: 1.0 }
+}
+priv fn quad_add(a: Quad, b: Quad) -> Quad {
+    Quad { xx: a.xx+b.xx, xy: a.xy+b.xy, xz: a.xz+b.xz, xw: a.xw+b.xw, yy: a.yy+b.yy, yz: a.yz+b.yz, yw: a.yw+b.yw, zz: a.zz+b.zz, zw: a.zw+b.zw, ww: a.ww+b.ww, many: a.many+b.many }
+}
+priv fn quad_at(q: Quad, p: V3) -> f64 {
+    let x = p.x.to_f64()
+    let y = p.y.to_f64()
+    let z = p.z.to_f64()
+    (q.xx*x*x+q.yy*y*y+q.zz*z*z+2.0*(q.xy*x*y+q.xz*x*z+q.yz*y*z+q.xw*x+q.yw*y+q.zw*z)+q.ww)/q.many
+}
+
+priv fn thin(mut tri: Vec<u32>, at: Vec<V3>, up: Vec<V3>, mut skin: Vec<Skin>, k: Limit) {
+    let n = at.len()
+    let quad = Vec.with_capacity<Quad>(n)
+    let first = Vec.with_capacity<u32>(n+1)
+    let held = Vec.with_capacity<u8>(n)
+    for i in 0..n { quad.push(quad_plane(v3(0.0,0.0,0.0),v3(0.0,0.0,0.0))); first.push(0); held.push(0) }
+    first.push(0)
+    for t in 0..tri.len()/3 {
+        let a = at[tri[3*t]]
+        let q = quad_plane(at[tri[3*t+1]].sub(a).cross(at[tri[3*t+2]].sub(a)).unit(),a)
+        for j in 0..3u64 { let v = tri[3*t+j]; quad[v] = quad_add(quad[v],q) }
+    }
+    let of = Vec.with_capacity<u32>(tri.len())
+    for i in 0..tri.len() { of.push(0) }
+    for pass in 0..k.passes {
+        let size = tri.len()
+        // Which triangles meet at each point.
+        for i in 0..n+1 { first[i] = 0 }
+        for i in 0..size { first[tri[i]+1] += 1 }
+        for i in 0..n { first[i+1] += first[i]; held[i] = 0 }
+        for i in 0..size { let v = tri[i]; of[first[v]] = (i/3).to_u32(); first[v] += 1 }
+        for i in 0..n { let j = n-i; first[j] = first[j-1] }
+        first[0] = 0
+        // The cheapest go first: each pass allows a little more.
+        let reach = k.off*sdf_min(1.0,(pass.to_f32()+1.0)/4.0)
+        let most = (reach*reach).to_f64()
+        let gone = 0u32
+        for v in 0..n {
+            let from = first[v]
+            let till = first[v+1]
+            let many = till-from
+            if many < 3 || many > 14 || held[v] != 0 { continue }
+            // The ring round this point, in no order; near[i] and far[i] close triangle i.
+            let near = [0u32; 14]
+            let far = [0u32; 14]
+            let shut = true
+            for i in 0..many {
+                let t = 3*of[from+i]
+                let j = if tri[t] == v.to_u32() { 0u32 } else if tri[t+1] == v.to_u32() { 1 } else { 2 }
+                near[i] = tri[t+(j+1)%3]
+                far[i] = tri[t+(j+2)%3]
+            }
+            for i in 0..many {
+                let met = 0u32
+                for j in 0..many { if far[j] == near[i] { met += 1 } }
+                if met != 1 { shut = false }
+            }
+            if !shut { continue }
+            let p = at[v]
+            let own = skin[v]
+            let best = 0xffffffffu32
+            let price = most
+            let turn = 0.0f32
+            for i in 0..many {
+                let u = near[i]
+                if held[u] != 0 { continue }
+                let q = at[u]
+                let other = skin[u]
+                if ab(own.bare-other.bare) > k.tone || ab(own.shade-other.shade) > k.tone { continue }
+                let bent = up[v].sub(up[u]).length()+own.drift
+                if bent > k.turn { continue }
+                let cost = quad_at(quad_add(quad[v],quad[u]),q)
+                if cost >= price { continue }
+                // No triangle may fold over, stretch too far or shrink to a sliver.
+                let fine = true
+                for j in 0..many {
+                    if near[j] == u || far[j] == u { continue }
+                    let a = at[near[j]]
+                    let b = at[far[j]]
+                    let was = a.sub(p).cross(b.sub(p))
+                    let now = a.sub(q).cross(b.sub(q))
+                    let size_now = now.length()
+                    let edge = sdf_max(a.sub(q).length(),sdf_max(b.sub(q).length(),a.sub(b).length()))
+                    if edge > k.long || size_now < 0.05*k.fold*edge*edge || now.dot(was) < 0.55*k.fold*size_now*was.length() || now.dot(up[near[j]]) < (k.fold-0.75)*size_now { fine = false; break }
+                }
+                if !fine { continue }
+                // Two points of the ring, no more, may touch both ends.
+                let shared = 0u32
+                for t in first[u]..first[u+1] {
+                    let c = 3*of[t]
+                    for j in 0..3u32 {
+                        let w = tri[c+j]
+                        if w == u { continue }
+                        for r in 0..many { if near[r] == w { shared += 1 } }
+                    }
+                }
+                if shared != 4 { continue }
+                best = u
+                price = cost
+                turn = bent
+            }
+            if best == 0xffffffff { continue }
+            for i in 0..many {
+                let t = 3*of[from+i]
+                for j in 0..3u32 { if tri[t+j] == v.to_u32() { tri[t+j] = best } }
+                held[near[i]] = 1
+            }
+            held[v] = 1
+            quad[best] = quad_add(quad[best],quad[v])
+            if turn > skin[best].drift { skin[best].drift = turn }
+            gone += 1
+        }
+        // Triangles that closed up have the same point twice.
+        let keep = 0u64
+        for t in 0..size/3 {
+            let a = tri[3*t]
+            let b = tri[3*t+1]
+            let c = tri[3*t+2]
+            if a == b || b == c || a == c { continue }
+            tri[keep] = a
+            tri[keep+1] = b
+            tri[keep+2] = c
+            keep += 3
+        }
+        tri.truncate(keep)
+        if gone.to_u64()*300 < size { break }
+    }
+}

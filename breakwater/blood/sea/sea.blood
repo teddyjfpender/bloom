@@ -1,0 +1,102 @@
+/// The water on a grid of 144 by 116 half-metre squares over the whole place:
+/// the swell, tamed where it is shallow or walled in; foam where it meets
+/// something; and blood, which spreads, drifts with the wind and thins.
+/// place/water.js draws it and holds the same table of waves for the open sea.
+/// A poke is x, z, how hard (0 to 1) and what: 0 a splash, 1 blood.
+namespace breakwater
+
+priv const WIDE: u32 = 144
+priv const DEEP_: u32 = 116
+/// Each wave: how it lies along x and z (radians a metre), its height, its pace.
+priv fn wave(i: u32) -> (f32, f32, f32, f32) {
+    match i {
+        0 => (0.196,0.092,0.210,1.46)
+        1 => (0.300,-0.120,0.120,1.78)
+        2 => (0.410,0.330,0.085,2.27)
+        3 => (0.735,0.080,0.050,2.69)
+        4 => (0.620,-0.690,0.040,3.02)
+        5 => (1.310,0.520,0.022,3.72)
+        6 => (1.050,-1.600,0.016,4.33)
+        _ => (2.350,0.900,0.010,4.97)
+    }
+}
+priv fn swell(x: f32, z: f32, t: f32) -> f32 {
+    let h = 0.0f32
+    for i in 0..8u32 {
+        let w = wave(i)
+        let s = std.f32.sin(x*w.0+z*w.1-t*w.3)
+        // Sharper on top than below, as deep water is.
+        h += w.2*(s+0.28*(s*s-0.5))
+    }
+    h
+}
+
+@export("sea")
+pub fn sea(mut p: SeaPack) {
+    let dt = std.f32.min(p.dt,0.1)
+    let fade = 1.0-0.42*dt
+    let thin_ = 1.0-0.050*dt
+    for j in 0..DEEP_ { for i in 0..WIDE {
+        let c = j*WIDE+i
+        let x = i.to_f32()*0.5-35.75
+        let z = j.to_f32()*0.5-23.75
+        let ground = p.ground[c]
+        let depth = p.water-ground
+        // Inside walls (the ground there is not the bed of the open sea) it only stirs.
+        let deep = std.f32.clamp(depth*0.34,0.0,1.0)
+        let h = p.water+swell(x,z,p.clock)*(0.045+deep*(0.35+0.85*p.storm))
+        let was = p.height[c]
+        p.height[c] = h
+        // Foam: where a crest runs up on something, and in a thin line along every edge.
+        let edge = 9.0f32
+        if i > 0 { edge = std.f32.min(edge,h-p.ground[c-1]) }
+        if i+1 < WIDE { edge = std.f32.min(edge,h-p.ground[c+1]) }
+        if j > 0 { edge = std.f32.min(edge,h-p.ground[c-WIDE]) }
+        if j+1 < DEEP_ { edge = std.f32.min(edge,h-p.ground[c+WIDE]) }
+        let rush = std.f32.clamp((h-was)/std.f32.max(dt,0.001)*0.9,0.0,1.0)
+        let f = p.foam[c]*fade
+        if h > ground-0.05 {
+            if edge < 0.10 { f = std.f32.max(f,0.22+0.75*rush*(0.4+p.storm)) } else if edge < 0.7 { f = std.f32.max(f,0.55*rush*(0.3+p.storm)*(1.0-edge)) }
+            let crest = (h-p.water)-0.50
+            if crest > 0.0 { f = std.f32.max(f,std.f32.min(1.0,crest*1.6)) }
+        } else { f = 0.0 }
+        p.foam[c] = f
+        p.blood[c] = p.blood[c]*thin_
+    } }
+    let many = if p.pokes_n > 64 { 64u32 } else { p.pokes_n }
+    for k in 0..many {
+        let x = p.pokes[k*4]
+        let z = p.pokes[k*4+1]
+        let hard = p.pokes[k*4+2]
+        let blood = p.pokes[k*4+3] > 0.5
+        let ci = (x+35.75)*2.0
+        let cj = (z+23.75)*2.0
+        let r = 1.2+2.4*hard
+        for j in 0..DEEP_ {
+            let dj = j.to_f32()-cj
+            if std.f32.abs(dj) > r { continue }
+            for i in 0..WIDE {
+                let di = i.to_f32()-ci
+                let d = std.f32.sqrt(di*di+dj*dj)/r
+                if d > 1.0 { continue }
+                let c = j*WIDE+i
+                if blood { p.blood[c] = std.f32.min(1.0,p.blood[c]+0.6*hard*(1.0-d)) } else { p.foam[c] = std.f32.min(1.0,p.foam[c]+hard*(1.0-d)) }
+            }
+        }
+    }
+    p.pokes_n = 0
+    // Blood spreads a little and goes with the wind.
+    let k = std.f32.min(0.22,1.1*dt)
+    let dx = p.wind[0]*0.35*dt
+    let dz = p.wind[1]*0.35*dt
+    for j in 1..DEEP_-1 { for i in 1..WIDE-1 {
+        let c = j*WIDE+i
+        let b = p.blood[c]
+        let l = p.blood[c-1]
+        let r = p.blood[c+1]
+        let u = p.blood[c-WIDE]
+        let d = p.blood[c+WIDE]
+        if b+l+r+u+d < 0.002 { continue }
+        p.blood[c] = std.f32.clamp(b+k*0.5*(l+r+u+d-4.0*b)*0.5-dx*(r-l)-dz*(d-u),0.0,1.0)
+    } }
+}

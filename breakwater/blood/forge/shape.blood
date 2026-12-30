@@ -1,0 +1,111 @@
+/// Small vocabulary shared by every sculpture.
+namespace bloodshot
+
+priv const NONE: f32 = 9.0
+priv const PLATE: u32 = 0
+priv const TRIM: u32 = 1
+priv const UNDER: u32 = 2
+priv const STEEL: u32 = 3
+priv const BONE: u32 = 4
+priv const EMBER: u32 = 5
+priv const EDGE: u32 = 6
+priv const GLASS: u32 = 7
+
+priv fn clamp01(x: f32) -> f32 { std.f32.clamp(x,0.0,1.0) }
+priv fn ab(x: f32) -> f32 { std.f32.abs(x) }
+priv fn join(a: f32, b: f32) -> f32 { sdf_min(a,b) }
+priv fn meld(a: f32, b: f32, k: f32) -> f32 { sdf_smin_cubic(a,b,k) }
+priv fn both(a: f32, b: f32, k: f32) -> f32 { sdf_smax_cubic(a,b,k) }
+priv fn carve(a: f32, b: f32, k: f32) -> f32 { sdf_smax_cubic(a,-b,k) }
+priv fn mir(p: V3) -> V3 { v3(ab(p.x),p.y,p.z) }
+priv fn block(p: V3, c: V3, h: V3, r: f32) -> f32 { sdf_round_box(p.sub(c),h,r) }
+priv fn hyp(a: f32, b: f32) -> f32 { std.f32.sqrt(a*a+b*b) }
+priv fn tilt(p: V3, a: f32) -> V3 { let c = std.f32.cos(a); let s = std.f32.sin(a); v3(p.x,c*p.y-s*p.z,s*p.y+c*p.z) }
+priv fn swing(p: V3, a: f32) -> V3 { let c = std.f32.cos(a); let s = std.f32.sin(a); v3(c*p.x+s*p.z,p.y,c*p.z-s*p.x) }
+priv fn lean(p: V3, a: f32) -> V3 { let c = std.f32.cos(a); let s = std.f32.sin(a); v3(c*p.x-s*p.y,s*p.x+c*p.y,p.z) }
+priv fn along_z(p: V3) -> V3 { v3(p.x,-p.z,p.y) }
+priv fn along_x(p: V3) -> V3 { v3(p.y,p.x,p.z) }
+priv fn egg(p: V3, c: V3, r: V3) -> f32 {
+    let q = p.sub(c)
+    let a = v3(q.x/r.x,q.y/r.y,q.z/r.z)
+    let b = v3(a.x/r.x,a.y/r.y,a.z/r.z)
+    let m = a.length()
+    m*(m-1.0)/sdf_max(b.length(),0.001)
+}
+/// A forged dome: rounded, but with flats hammered into its sides and crown.
+priv fn forged(p: V3, c: V3, r: V3, flat: V3, e: f32) -> f32 {
+    let q = p.sub(c)
+    both(egg(p,c,r),sdf_round_box(q,flat,0.35*sdf_min(flat.x,flat.y)),e)
+}
+/// Turned solid about Y whose radius runs from r0 at y0 to r1 at y1.
+priv fn turned(p: V3, y0: f32, r0: f32, y1: f32, r1: f32, e: f32) -> f32 {
+    let t = clamp01((p.y-y0)/(y1-y0))
+    let slope = (r1-r0)/(y1-y0)
+    let side = (hyp(p.x,p.z)-r0-(r1-r0)*t)/std.f32.sqrt(1.0+slope*slope)
+    both(side,ab(p.y-0.5*(y0+y1))-0.5*ab(y1-y0),e)
+}
+priv fn hoop(p: V3, y: f32, r: f32, w: f32, t: f32) -> f32 {
+    sdf_round_box(v3(hyp(p.x,p.z)-r,p.y-y,0.0),v3(t,w,1.0),0.4*sdf_min(t,w))
+}
+priv fn tube(p: V3, a: V3, b: V3, r: f32) -> f32 { sdf_capsule(p,a,b,r) }
+/// A corrugated hose sagging between two sockets.
+priv fn hose(p: V3, a: V3, m: V3, b: V3, r: f32) -> f32 {
+    let d = NONE
+    let last = a
+    for i in 1..7u32 {
+        let t = i.to_f32()/6.0
+        let q = a.mul((1.0-t)*(1.0-t)).add(m.mul(2.0*t*(1.0-t))).add(b.mul(t*t))
+        d = sdf_min(d,sdf_capsule(p,last,q,r))
+        last = q
+    }
+    let run = p.sub(a).dot(b.sub(a).unit())
+    d+0.10*r*std.f32.sin(run*2.1/r)
+}
+/// Armour of thickness t lying on surface b wherever the mask is negative.
+priv fn skin(b: f32, mask: f32, t: f32) -> f32 { both(ab(b)-t,mask,0.012) }
+/// Raised border w wide, just inside that mask.
+priv fn border(b: f32, mask: f32, t: f32, w: f32) -> f32 { both(ab(b)-t-0.009,ab(mask+w)-w,0.016) }
+/// Domed studs where two surfaces cross, spaced along a third coordinate.
+priv fn studs(u: f32, v: f32, run: f32, gap: f32, r: f32) -> f32 {
+    let w = run-gap*std.f32.floor(run/gap+0.5)
+    std.f32.sqrt(u*u+v*v+w*w)-r
+}
+/// A pointed arch, w to each side, springing at h above its foot.
+priv fn arch(u: f32, v: f32, w: f32, h: f32) -> f32 {
+    let x = ab(u)
+    let d = if v < h { x-w } else { hyp(x+w,v-h)-2.0*w }
+    sdf_max(d,-v)
+}
+priv fn slab(d: f32, z: f32, t: f32, e: f32) -> f32 { both(d,ab(z)-t,e) }
+priv fn groove(d: f32, line: f32, w: f32, deep: f32) -> f32 {
+    let x = ab(line)-1.35*w
+    let t = clamp01(0.5-x*95.0)
+    d+1.1*deep*t*t*(3.0-2.0*t)
+}
+priv fn spin(p: V3, n: f32) -> V3 {
+    let step = std.f32.TAU/n
+    let a = std.f32.atan2(p.x,p.z)
+    swing(p,-step*std.f32.floor(a/step+0.5))
+}
+/// House marks: 0 lantern, 1 open grave, 2 evening star, 3 three flames.
+priv fn mark(kind: f32, u: f32, v: f32) -> f32 {
+    let x = ab(u)
+    if kind < 0.5 {
+        let glass = arch(u,v+0.06,0.045,0.045)
+        let lamp = sdf_max(glass,-arch(u,v+0.043,0.028,0.036))
+        let bail = ab(hyp(u,v-0.075)-0.024)-0.007
+        join(join(lamp,sdf_max(x-0.058,ab(v+0.066)-0.010)),sdf_max(bail,0.066-v))
+    } else if kind < 1.5 {
+        let loz = 0.80*x+0.55*ab(v+0.012)
+        join(sdf_max(loz-0.052,0.026-loz),sdf_max(x-0.062,ab(v-0.092)-0.010))
+    } else if kind < 2.5 {
+        let y = ab(v)
+        let s = 0.055
+        std.f32.sqrt(x*0.8+0.0008)+std.f32.sqrt(y*0.55+0.0008)-std.f32.sqrt(s)-0.045
+    } else {
+        let i = std.f32.clamp(std.f32.floor(u/0.040+0.5),-1.0,1.0)
+        let tall = if ab(i) < 0.5 { 0.105 } else { 0.070 }
+        let w = u-0.040*i-0.006*std.f32.sin(v*42.0)
+        join(sdf_max(ab(w)-0.017*(1.0-clamp01((v+0.045)/tall)),sdf_max(-v-0.045,v+0.051-tall)),sdf_max(x-0.064,ab(v+0.066)-0.010))
+    }
+}
