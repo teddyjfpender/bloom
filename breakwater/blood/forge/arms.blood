@@ -228,7 +228,10 @@ priv fn ar_bolt(l: u32, p: V3) -> f32 {
 priv fn ar_slam(l: u32, p: V3) -> f32 {
     if l == STEEL {
         let box = block(p,v3(0.0,0.004,-0.045),v3(0.0172,0.0315,0.098),0.006)
-        box = both(box,p.y-0.033-0.10*(-p.z-0.02)*0.0,0.003)
+        // A serrated rib along the top, a stepped shoulder, and a plate let into the left side.
+        box = groove(box,ab(p.y-0.0135)-0.0004,0.0008,0.0007)
+        box = groove(box,sdf_max(ab(p.z+0.045)-0.060,ab(p.y+0.008)-0.0135),0.0007,0.0007)
+        box = join(box,block(p,v3(0.0,0.0370,-0.045),v3(0.0052,0.0036+0.0007*std.f32.sin(p.z*2600.0),0.092),0.0008))
         // The port on the right, the gate below.
         box = carve(box,block(p,v3(0.018,0.019,-0.056),v3(0.010,0.0100,0.034),0.003),0.001)
         box = carve(box,block(p,v3(0.0,-0.032,-0.060),v3(0.0115,0.014,0.044),0.006),0.0015)
@@ -944,7 +947,7 @@ priv fn ar_body(l: u32, p: V3) -> f32 {
         // Storm flap down the front, a turned-up collar, a cape over the shoulders.
         let flap = sdf_max(ab(d)-0.0090,sdf_max(ab(p.x+0.020)-0.044,p.z))
         d = join(d,sdf_max(flap,p.y-1.44))
-        let cape = sdf_max(ab(meld(chest,yoke,0.09)-0.014)-0.0085,1.315+0.02*std.f32.sin(a*7.0)-p.y)
+        let cape = sdf_max(ab(meld(chest,yoke,0.09)-0.014)-0.0085,1.300+0.006*std.f32.sin(a*5.0)-p.y)
         d = meld(d,cape,0.003)
         let collar = both(ab(hyp(p.x,(p.z-0.012)*1.05)-0.082-0.10*(p.y-1.46))-0.0095,ab(p.y-1.500)-0.045,0.004)
         d = join(meld(d,collar,0.008),NONE)

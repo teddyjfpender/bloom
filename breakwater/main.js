@@ -74,7 +74,7 @@ function draw(raw) {
   // The view goes with a body only as fast as it crosses the picture.
   const t = state.me.target_foe < 32 && state.me.target > 1 ? state.foes[state.me.target_foe] : null, d = t ? Math.max(1, state.me.target_far) : 1; target = { on: !!t, slip: t ? -((t.vx - me.vx) * Math.cos(f.look.yaw) - (t.vz - me.vz) * Math.sin(f.look.yaw)) / d : 0 }
   const p = parts, marks = performance.now(); if (step || frames < 4) { p.horde.step({ ...f, foes: { u: shown.u.subarray(shown.at.foes, shown.at.foes + 32 * (shown.at.things - shown.at.foes) / 32) }, hits }) }
-  p.hands.step({ ...f, dt: step || .001 }); p.sparks.step({ ...f, muzzle: p.hands.muzzle }); if (step) p.gore.step({ ...f, gore: p.horde.gore() }); p.world.step(f); p.water.step(f); p.weather.step(f); p.light.step(f); p.impact.hear(events); p.impact.step(dt); p.flares.step(dt)
+  p.hands.step({ ...f, dt: step || .001 }); p.sparks.step({ ...f, muzzle: p.hands.muzzle, port: p.hands.port, impact: p.impact }); if (step) p.gore.step({ ...f, gore: p.horde.gore() }); p.world.step(f); p.water.step(f); p.weather.step(f); p.light.step(f); p.flares.step(dt)
   const thought = performance.now(); const hurt = Math.min(1, Math.max(0, 1 - state.me.hp / state.me.hp_max) * .75 + (w.over ? .5 : 0))
   lens.render({ hurt, clock: performance.now() / 1000, keyDir: p.light.key, bodies: foes.map(o => ({ id: o.at, x: o.x, z: o.z, r: .4 })) })
   if (on) { hud.step(f); sound.step(f); p.voice.step(f); p.tale.step(f); for (const e of events) { const b = buzz[e.tag]; if (b && !e.a) controls.rumble(...b) } if (w.over) { gone += dt; if (gone > 2.4) finish() } }

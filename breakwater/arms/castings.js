@@ -8,7 +8,7 @@ const fine = new Set([302, 324, 325, 348, 349, 306, 335])
 const list = [
   // The keeper: hand, forearm, sleeve, strap, body.
   ...row('hands', 350, .0011, 'under', 'edge'), ...row('hands', 351, .003, 'under'), ...row('hands', 352, .0026, 'under'), ...row('hands', 353, .0009, 'under', 'trim', 'glass', 'edge'),
-  ...row('hands', 354, .0085, 'plate', 'steel'), ...row('hands', 354, .010, 'under', 'bone', 'edge'), ...row('hands', 354, .006, 'trim'),
+  ...row('hands', 354, .0085, 'plate'), ...row('hands', 354, .0062, 'steel'), ...row('hands', 354, .010, 'under', 'bone', 'edge'), ...row('hands', 354, .006, 'trim'),
   // The gaff, the revolver and its rounds: everything the first minute needs.
   ...row('hands', 344, .0034, 'bone', 'under'), ...row('hands', 344, .0026, 'steel', 'edge'),
   ...row('hands', 300, .00105, 'steel', 'bone', 'trim', 'edge'), ...row('hands', 301, .0010, 'steel', 'trim', 'edge'), ...row('hands', 302, .0007, 'steel', 'edge'), ...row('hands', 303, .0006, 'edge'), ...row('hands', 347, .0004, 'trim', 'edge'),

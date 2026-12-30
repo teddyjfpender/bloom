@@ -37,22 +37,29 @@ const bones = `
   attribute vec4 rig; attribute vec2 wear; uniform highp sampler2D joints; uniform float held; varying vec3 rest,seen_; varying vec2 worn; flat varying float stuff; flat varying float carried; varying vec3 plain;
   mat4 joint(float b){ int i=int(b+.5); vec4 x=texelFetch(joints,ivec2(0,i),0),y=texelFetch(joints,ivec2(1,i),0),z=texelFetch(joints,ivec2(2,i),0); return transpose(mat4(x,y,z,vec4(0.,0.,0.,1.))); }
   mat4 carry(){ float k=rig.z/255.; mat4 a=joint(rig.x); return k<=0.?a:a*(1.-k)+joint(rig.y)*k; }`
-const looks = `
-  uniform highp sampler3D specks; uniform vec4 hue[16]; uniform vec4 way[16]; uniform vec3 skyHue,landHue,lampHue,moonHue,moonDir,glowHue; uniform float inside,now,wet,glow,etch,heat; uniform vec2 gore; uniform float ink[5]; uniform sampler2D inkMap;
-  varying vec3 rest,seen_; varying vec2 worn; flat varying float stuff; flat varying float carried; varying vec3 plain;
+// Noise, dents and what a shiny thing mirrors; for blood and water as well.
+const dents_ = `
+  vec3 dents(vec3 at,vec3 n,float h){ vec3 dx=dFdx(at),dy=dFdy(at),r1=cross(dy,n),r2=cross(n,dx); float det=dot(dx,r1); vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2); return normalize(abs(det)*n-g); }
+`
+export const still = `uniform highp sampler3D specks; uniform vec3 skyHue,landHue,lampHue,moonHue,moonDir; uniform float inside,now;
   float sp(vec3 p){ vec3 i=floor(p),f=p-i; f=f*f*(3.-2.*f); return texture(specks,(i+f+.5)/${size}.).r; }
   float fb(vec3 p){ return sp(p)*.55+sp(p*2.13+3.1)*.28+sp(p*4.3+1.7)*.17; }
-  vec3 dents(vec3 at,vec3 n,float h){ vec3 dx=dFdx(at),dy=dFdy(at),r1=cross(dy,n),r2=cross(n,dx); float det=dot(dx,r1); vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2); return normalize(abs(det)*n-g); }
   // The sky, the sea's line, wet ground; or a room with one lamp in it. Rougher metal sees it blurred.
   vec3 around(vec3 d,float r){ float up=d.y,soft=.05+r*.9; vec3 open=mix(landHue,skyHue*(1.15-.5*clamp(up,0.,1.)),smoothstep(-soft,soft,up+.02)); open+=skyHue*1.3*exp(-abs(up-.04)/(.05+r*.5))*(.6+.8*sp(vec3(d.xz*5.,1.)))/(1.+3.*r);
     float tight=mix(900.,5.,sqrt(r)); open+=moonHue*pow(max(0.,dot(d,moonDir)),tight)*mix(3.,.12,sqrt(r));
     vec3 shut=lampHue*(.05+.10*smoothstep(-.2,.9,up)+pow(max(0.,dot(d,normalize(vec3(.25,.92,.3)))),mix(260.,3.,sqrt(r)))*mix(5.,.35,sqrt(r)))+vec3(.012,.014,.016); return mix(open,shut,inside); }
+`
+export const air = still + dents_
+const looks = `
+  uniform vec4 hue[16]; uniform vec4 way[16]; uniform vec3 glowHue; uniform float wet,glow,etch,heat; uniform vec2 gore; uniform float ink[5]; uniform sampler2D inkMap;
+  varying vec3 rest,seen_; varying vec2 worn; flat varying float stuff; flat varying float carried; varying vec3 plain;
+${air}
   float mark(float n,vec2 p){ if(n<.5||abs(p.x)>.5||abs(p.y)>.5) return 0.; return texture2D(inkMap,vec2((n+p.x+.5)/8.,p.y+.5)).r; }`
 const paintIt = `
   int s=int(stuff+.5); vec4 h=hue[s],w_=way[s]; int k=int(w_.y+.5); vec3 q=rest; float shade=worn.x,bare=max(0.,worn.y*2.-1.),lift=0.,metal=w_.x,rough=h.w,sheen=0.,flesh=0.; vec3 tint=h.rgb,lit=vec3(0.);
   float a=fb(q*46.),b=sp(q*210.),c=sp(q*620.),edge=smoothstep(.10,.55,bare+(b-.5)*.35);
   if(k==3){ // Blued steel: a brown and blue bloom, rubbed silver at the edges, fine file marks along it.
-    float file=sp(vec3(q.xy*1500.,q.z*46.)),bloom=fb(q*17.+5.); tint*=.84+.30*a; tint=mix(tint,tint*vec3(.82,.95,1.25),smoothstep(.45,.65,bloom)*.6); rough+=(b-.5)*.22+(file-.5)*.16; tint=mix(tint,vec3(.50,.49,.47),edge*.85); rough=mix(rough,.24,edge); lift=(file-.5)*.00004;
+    float file=sp(vec3(q.xy*1500.,q.z*46.)),bloom=fb(q*17.+5.); tint*=.94+.12*a; tint=mix(tint,tint*vec3(.82,.95,1.25),smoothstep(.45,.65,bloom)*.30); rough+=(b-.5)*.10+(file-.5)*.16; tint=mix(tint,vec3(.50,.49,.47),edge*.85); rough=mix(rough,.24,edge); lift=(file-.5)*.00004;
     float scratch=smoothstep(.985,1.,sp(vec3(q.x*90.+q.z*420.,q.y*700.,q.z*60.))); tint=mix(tint,vec3(.62),scratch*.6); float rust=smoothstep(.66,.80,fb(q*31.+9.)+.10*(1.-shade))*(1.-edge)*smoothstep(1.,.55,shade); tint=mix(tint,vec3(.17,.065,.025)*(.5+b),rust*.8); metal=mix(metal,.15,rust*.8); rough=mix(rough,.85,rust*.8); }
   else if(k==6){ float file=sp(vec3(q.xy*1700.,q.z*70.)); tint*=.78+.34*a+.10*file; rough+=(b-.5)*.24+(file-.5)*.12; tint=mix(tint,tint*vec3(1.1,.86,.62),smoothstep(.58,.70,fb(q*27.))*.6); }
   else if(k==1||k==14){ float patina=smoothstep(.45,.68,a*.7+.35*(1.-shade)+.12*(b-.5)); tint*=.75+.45*fb(q*24.); tint=mix(tint,tint*vec3(.30,.33,.26),patina*(1.-edge)*.85); rough=mix(rough+(b-.5)*.2,.70,patina*(1.-edge)*.7); tint=mix(tint,tint*1.5+.04,edge*.6); rough=mix(rough,.20,edge*.7); }
@@ -79,8 +86,8 @@ const paintIt = `
   // Blood: thrown across the back of the hands first, dark where it is thick, and it shines.
   { float g=flesh>.5||k==9||k==13?gore.x:gore.y; if(g>.01){ float n=fb(q*38.+1.)*.62+sp(q*150.)*.26+c*.12,cut=1.-g*.62,on=smoothstep(cut,cut+.045,n),thick=smoothstep(cut+.03,cut+.16,n); vec3 red=mix(vec3(.16,.008,.005),vec3(.045,.002,.002),thick); tint=mix(tint,red,on*.94); rough=mix(rough,.16+.22*c,on); metal*=1.-on*.9; lift+=on*.00016; lit*=1.-on*.8; } }
   // Rain stands on it in beads.
-  if(k!=9&&k!=2&&k!=5){ vec3 z=q*340.; float bead=smoothstep(.70,.78,sp(z))*smoothstep(.45,.6,fb(q*30.+4.))*wet; lift+=bead*.00022; rough=mix(rough,.05,bead*.85); }
-  rough=clamp(rough,.05,1.);`
+  if(k!=9&&k!=2&&k!=5){ vec3 z=q*340.; float bead=smoothstep(.70,.78,sp(z))*smoothstep(.45,.6,fb(q*30.+4.))*wet; float near_=smoothstep(.0016,.0004,length(fwidth(q))); lift+=bead*.00012*near_; rough=mix(rough,.16,bead*.8*near_); }
+  rough=clamp(rough,.12,1.);`
 // room: { hue: [[r,g,b,rough] x16], way: [[metal, kind] x16] }
 export function createSkin({ joints, table, glass = false }) {
   const own = { joints: { value: joints }, held: { value: 0 }, hue: { value: Array.from({ length: 16 }, (_, i) => new T.Vector4(...table[i]?.hue ?? [.1, .1, .1], table[i]?.rough ?? .5)) }, way: { value: Array.from({ length: 16 }, (_, i) => new T.Vector4(table[i]?.metal ?? 0, table[i]?.kind ?? 0, 0, 0)) }, glow: { value: 0 }, glowHue: { value: new T.Color(1, .6, .2) }, etch: { value: 0 }, heat: { value: 0 } }
@@ -92,7 +99,7 @@ export function createSkin({ joints, table, glass = false }) {
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n vec3 smooth_=normal; normal=dents(-seen_,normal,lift*1.5);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { vec3 v=normalize(seen_),r=reflect(-v,normal); r=(vec4(r,0.)*viewMatrix).xyz; float f=pow(1.-clamp(dot(normal,v),0.,1.),5.); vec3 f0=mix(vec3(.04),tint,metal); float gl=1.-rough; vec3 fr=f0+(max(vec3(gl*gl),f0)-f0)*f; totalEmissiveRadiance+=around(r,rough)*fr*mix(.35,1.,worn.x)*(1.-.45*rough); totalEmissiveRadiance+=lit;
-          if(flesh>.5){ vec3 n=(vec4(smooth_,0.)*viewMatrix).xyz; float l=dot(n,moonDir); totalEmissiveRadiance+=tint*vec3(.55,.13,.07)*moonHue*exp(-l*l*14.)*.16*(1.-inside); }
+          if(flesh>.5){ vec3 n=(vec4(smooth_,0.)*viewMatrix).xyz; float l=dot(n,moonDir); totalEmissiveRadiance+=tint*vec3(.34,.10,.06)*moonHue*exp(-l*l*14.)*.12*(1.-inside); }
           if(sheen>0.) totalEmissiveRadiance+=tint*skyHue*sheen*pow(1.-abs(dot(smooth_,v)),3.)*3.;
           totalEmissiveRadiance+=heat*vec3(1.,.14,.02)*step(2.5,float(k))*step(float(k),3.5)*smoothstep(-.16,-.40,rest.z); }`)
     if (glass) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'float edge_=1.-abs(dot(normal,normalize(seen_))); diffuseColor.a=clamp(.10+.75*pow(edge_,2.5)+.35*glow*edge_,0.,.95);\n#include <opaque_fragment>') }

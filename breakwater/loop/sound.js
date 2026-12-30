@@ -1,9 +1,10 @@
+import { lend } from '../arms/noise.js'
 // Sound. BLOCKOUT: short made-up noises placed left and right, so that nobody is
 // struck without hearing it come. The systems' owner replaces them.
 export function createSound() {
   let ctx, out, hiss, level = .7; const lately = new Map()
   // Opening the sound device can take a quarter of a second, so it is done while loading and only woken by the first press.
-  const prepare = () => { if (!ctx) try { ctx = new AudioContext(); out = ctx.createDynamicsCompressor(); const g = ctx.createGain(); g.gain.value = level; out.connect(g).connect(ctx.destination); out.gain_ = g; hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = hiss.getChannelData(0); let q = 7; for (let i = 0; i < d.length; i++) d[i] = (q = q * 16807 % 2147483647) / 1073741823.5 - 1 } catch { } }, wake = () => { prepare(); ctx?.resume?.() }
+  const prepare = () => { if (!ctx) try { ctx = new AudioContext(); out = ctx.createDynamicsCompressor(); const g = ctx.createGain(); g.gain.value = level; out.connect(g).connect(ctx.destination); out.gain_ = g; lend(ctx, out); hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = hiss.getChannelData(0); let q = 7; for (let i = 0; i < d.length; i++) d[i] = (q = q * 16807 % 2147483647) / 1073741823.5 - 1 } catch { } }, wake = () => { prepare(); ctx?.resume?.() }
   const env = (g, t, gain, time, rise = .002) => { g.gain.setValueAtTime(1e-4, t); g.gain.linearRampToValueAtTime(gain, t + rise); g.gain.exponentialRampToValueAtTime(1e-4, t + time) }
   const at = pan => { const p = ctx.createStereoPanner(); p.pan.value = pan; p.connect(out); return p }
   const air = (to, f, f2, q, time, gain, type = 'bandpass', rise) => { const t = ctx.currentTime, s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = hiss; s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); b.frequency.exponentialRampToValueAtTime(f2, t + time); env(g, t, gain, time, rise); s.connect(b).connect(g).connect(to); s.start(t, Math.random() * .9); s.stop(t + time) }
@@ -16,6 +17,7 @@ export function createSound() {
         // The same sound no more than once in 35 ms.
         if (now - (lately.get(e.tag) ?? -1) < .035) continue; lately.set(e.tag, now)
         const dx = e.x - me.x, dz = e.z - me.z, d = Math.hypot(dx, dz), pan = d < .5 ? 0 : (dx * Math.cos(look.yaw) - dz * Math.sin(look.yaw)) / Math.max(d, 1) * .8, k = 1 / (1 + d * d / 60), to = at(pan), r = .94 + Math.random() * .12
+        if (e.tag <= 20) continue // the weapons' own sounds are in arms/noise.js
         if (e.tag === 1 && !e.a) { const big = e.kind === 2 || e.kind === 3; air(to, big ? 2600 : 3400, 300, .5, big ? .32 : .2, .9, 'lowpass'); tone(to, (big ? 120 : 165) * r, 42, big ? .26 : .16, .8); air(to, 700, 220, .8, big ? .8 : .5, .12, 'bandpass', .02) }
         else if (e.tag === 2) tone(to, 1900, 1500, .03, .16, 'square'); else if (e.tag === 3) { tone(to, 1300 * r, 900, .035, .12, 'square'); air(to, 4200, 2400, 2, .05, .22) }
         else if (e.tag === 5) air(to, 500, 1900, 1.2, .16, .3, 'bandpass', .05); else if (e.tag === 30) { air(to, 900 * r, 240, .8, .11, .55 * k, 'lowpass'); if (e.kind === 1) tone(to, 1450 * r, 700, .07, .22 * k, 'triangle') }

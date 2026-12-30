@@ -13,6 +13,7 @@ const usual = { plate: S.navy, trim: S.brass, under: S.leather, steel: S.blued, 
 // A piece: [form, bone, { at, scale, turn, as: { layer: stuff } }].
 const cases = Array.from({ length: 6 }, (_, i) => [347, 60 + i])
 export const kits = {
+  usual,
   gaff: { tint: { bone: S.ash, under: S.cord, steel: S.grey }, parts: [[344, 76]] },
   1: { more: [[361, 57]], glow: [1, .32, .06], tint: { bone: S.walnut }, parts: [[300, 56], [301, 57], [302, 58], [303, 59], ...cases, [347, 66]] },
   2: { more: [[362, 56]], glow: [.35, .85, 1], tint: { bone: S.walnut, under: S.cord }, parts: [[305, 56], [306, 57], ...[0, 1, 2, 3, 4].map(i => [348, 58, { at: [(i % 2 - .5) * .001, i * .0125, 0] }])] },
@@ -27,7 +28,7 @@ export const kits = {
   11: { glow: [1, .4, .1], tint: { plate: S.duck, steel: S.grey, bone: S.rubber, under: S.grey }, parts: [[342, 56]] },
   tin: { tint: { plate: S.cream, under: S.red }, parts: [[346, 77]] }, hook: { tint: { edge: S.bright }, parts: [[320, 78, { scale: .42 }]] }
 }
-const skin = stuff([.40, .235, .160], .50, 0, K.skin), nail = stuff([.50, .33, .25], .34, 0, K.nail), wool = stuff([.050, .066, .085], .92, 0, K.wool), oil = stuff([.245, .165, .030], .36, 0, K.oilskin), trouser = stuff([.060, .066, .070], .90, 0, K.cord), boot = stuff([.022, .022, .022], .40, 0, K.rubber)
+const skin = stuff([.40, .235, .160], .50, 0, K.skin), nail = stuff([.50, .33, .25], .34, 0, K.nail), wool = stuff([.050, .066, .085], .92, 0, K.wool), oil = stuff([.225, .150, .028], .50, 0, K.oilskin), trouser = stuff([.060, .066, .070], .90, 0, K.cord), boot = stuff([.022, .022, .022], .40, 0, K.rubber)
 // ---- putting them together ----
 const v = new T.Vector3(), e = new T.Euler()
 // list: { mesh, bone | rig(x, y, z) -> [a, b, weight], tag, at, scale, turn, mirror, stuff }
