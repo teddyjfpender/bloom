@@ -179,6 +179,8 @@ priv fn oath_weight(mut w: Watch, oath: u32) {
 pub fn shop_choose(mut w: Watch, n: u32) {
     let up = w.s.world.spare[CHOICE]
     if up == 0 { return }
+    if up == 3 { mission_choose(mut w,n)
+        return }
     w.s.world.spare[CHOICE] = 0
     if up == 1 {
         let oath = (w.s.world.spare[ANSWERS]>>(std.num.min<u32>(n,2)*8))&255

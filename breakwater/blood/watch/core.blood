@@ -144,10 +144,11 @@ pub fn get_up(mut w: Watch) {
     w.s.me.stance = 0
     emit(mut w,said(52,NOBODY,0,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
 }
-/// how: 1 dead, 2 relieved, 3 brought home, 4 kept the watch.
+/// how: 1 dead, 2 relieved, 3 brought home, 4 kept the watch, 5 signal sent, 6 bell recovered.
 pub fn over(mut w: Watch, how: u32) {
     if w.s.world.over > 0 { return }
     w.s.world.over = how
+    w.s.mission.finish = w.s.world.clock
     emit(mut w,said(97,NOBODY,how,w.s.world.round.to_f32(),w.s.me.x,w.s.me.y,w.s.me.z))
 }
 
@@ -477,6 +478,8 @@ pub fn watch_words() -> u32 { std.mem.size_of<Watch>().to_u32()/4+4 }
 @export("boot")
 pub fn boot(mut w: Watch, deck: Deck) {
     w.deck.seed = deck.seed
+    w.deck.mode = deck.mode
+    w.deck.posts = deck.posts
     w.deck.floors_n = deck.floors_n
     w.deck.walls_n = deck.walls_n
     w.deck.blocks_n = deck.blocks_n
@@ -531,6 +534,7 @@ pub fn tick(mut w: Watch) {
         let me = w.s.me
         w.legs.shoulder_offset = v3(w.s.input.cam_x-me.x,w.s.input.cam_y-me.y-me.eye+me.dip,w.s.input.cam_z-me.z)
     }
+    let before = w.s.me.heads
     body_move(mut w)
     arms_step(mut w)
     things_step(mut w)
@@ -541,14 +545,16 @@ pub fn tick(mut w: Watch) {
     traps_step(mut w)
     shop_step(mut w)
     quest_step(mut w)
-    round_step(mut w)
+    if w.s.mission.mode > 0 { mission_step(mut w,before) }
+    if w.s.world.over == 0 { round_step(mut w) }
     // Include arrivals on this tick and the specials still in the queue.
     w.s.world.remaining = w.s.world.left+w.round.owed+dead_alive(w)
     w.ticks += 1
 }
 
 /// what: 1 answers a choice with Input.choice, 2 sets the quest step, 3 begins
-/// round Input.choice at once, 4 gives Input.choice salvage. 2 to 4 are for tests.
+/// round Input.choice at once, 4 gives Input.choice salvage, 5 previews a mission.
+/// Only 1 is used in normal play.
 @export("ask")
 pub fn ask(mut w: Watch, what: u32) {
     let n = w.s.input.choice
@@ -556,6 +562,7 @@ pub fn ask(mut w: Watch, what: u32) {
     if what == 2 { w.s.world.quest = n }
     if what == 3 { round_begin(mut w,std.num.max<u32>(1,n)) }
     if what == 4 { w.s.me.salvage += n }
+    if what == 5 { mission_preview(mut w,n) }
 }
 /// For the checks: where a body of the player's girth with its boots at y would
 /// be moved to from x, z. n: 0 its x, 1 its z, 2 what it would stand on.

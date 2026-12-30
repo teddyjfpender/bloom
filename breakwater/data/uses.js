@@ -3,6 +3,7 @@
 // map and the tests all read this one list, so none of them can leave one out or
 // say something else. The rules (blood/watch/shop.blood) still decide; the tests
 // stand at every one of these and compare.
+import { posts } from './runs.js'
 import { edges, floorAt, floors, heightAt, map, shutters, spots } from './map.js'
 import { acceptsMod, guns, modernNight, replacement, modStation, reserveCapacity } from './guns.js'
 import { inks } from './ink.js'
@@ -187,6 +188,10 @@ export function useOf(s) {
   const m = s.me, id = m.use_id
   if (!m.use_kind) return null
   if (m.use_kind === 40) return pickup(s, [88, 89])
+  if (m.use_kind === 50 && (id===14 || id===15)) {
+    const p=posts[id-13]
+    return { kind:50,id,name:p.name,sort:'pickup',price:0,verb:'Take',x:p.x,y:heightAt(p.x,p.z)+.55,z:p.z }
+  }
   if (m.use_kind === 50 && loose[id]) return pickup(s, loose[id])
   const kind = m.use_kind === 31 ? 30 : m.use_kind === 50 && (id === 9 || id === 10) ? 14 : m.use_kind
   const match = kind === 28 ? modStation(id) : kind === 50 && id === 7 ? 4 : kind === 50 && id === 6 ? 5 : id

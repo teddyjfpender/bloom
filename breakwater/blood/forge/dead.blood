@@ -257,7 +257,9 @@ priv fn foe_trunk(l: u32, p: V3, kind: f32) -> f32 {
             let waist = both(hyp(q.x*0.86,bow+0.016)-(if big { 0.128f32 } else { 0.082 })-0.070*clamp01(p.y*2.2),ab(p.y-0.13)-0.26,0.07)
             let cage = egg(c,v3(0.0,0.262,-0.004),v3(0.184,0.212,if big { 0.165 } else { 0.136 }))-(if big { 0.0f32 } else { 0.0050 })*std.f32.sin(p.y*92.0-9.0*q.x+22.0*ab(bow))*clamp01(9.0*(0.36-p.y))
             let cap = egg(q,v3(0.206,0.388,0.048),v3(0.084,0.080,0.084))
-            let blade = foe_taper(q,v3(0.075,0.400,-0.122),v3(0.122,0.215,-0.126),0.034,0.018)
+            // Seat the scapula on the bowed back. In shoulder space the top
+            // would be a separate sliver, well behind the moving rib cage.
+            let blade = foe_taper(c,v3(0.075,0.400,-0.080),v3(0.108,0.215,-0.098),0.028,0.016)
             let breast = foe_taper(q,v3(0.032,0.318,0.186),v3(0.160,0.368,0.122),0.032,0.042)
             let cord = foe_taper(q,v3(0.020,0.495,0.088),v3(0.150,0.425,0.108),0.018,0.020)
             let collar = foe_taper(q,v3(0.026,0.424,0.160),v3(0.186,0.444,0.084),0.011,0.013)
@@ -557,6 +559,12 @@ priv fn foe_thigh(l: u32, p: V3, big: f32, part: f32) -> f32 {
     let knee = egg(p,v3(0.0,-0.414,0.020*t),v3(0.036*t,0.040*t,0.030*t))
     0.90*meld(meld(meld(meld(core,front,0.014),inner,0.012),rear,0.014),knee,0.018)
 }
+/// Ground envelope at the two contacts used by kin_plant. The toe
+/// turns up from the ball and the heel rounds off from its rear edge.
+/// A broad foot gains width but bears weight on the same two points.
+@inline priv fn foe_sole(p: V3) -> f32 {
+    1.04*sdf_max(0.0,p.z-0.141)+0.46*sdf_max(0.0,-0.051-p.z)-0.075-p.y
+}
 /// Below the knee. b: 0 flesh, 1 bare foot, 2 trouser leg, 3 sea boot shaft, 4 the boot's foot.
 priv fn foe_shin(l: u32, p: V3, big: f32, part: f32) -> f32 {
     let t = 1.0+0.42*big
@@ -592,19 +600,21 @@ priv fn foe_shin(l: u32, p: V3, big: f32, part: f32) -> f32 {
             let vamp = foe_taper(p,v3(0.0,-0.026,-0.012),v3(0.004,-0.040,0.110),0.044*t,0.035*t)
             let toe = egg(p,v3(0.004,-0.040,0.120),v3(0.044*t,0.032,0.048))
             let boot = both(meld(meld(ankle,vamp,0.03),toe,0.02)-0.0025*std.f32.sin(p.z*75.0)*clamp01((0.075-ab(p.z-0.055))*30.0)*clamp01((p.y+0.03)*50.0),-0.066-p.y,0.004)
-            let plan = hyp(p.x*(1.0-0.9*clamp01(p.z-0.03)),sdf_max(ab(p.z-0.050)-0.070,0.0))
-            let sole = both(plan-0.049*t,ab(p.y+0.066)-0.0095,0.004)
-            let heel = both(hyp(p.x,p.z+0.022)-0.042*t,ab(p.y+0.068)-0.012,0.004)
-            if l == 0 { 0.80*boot } else { join(sole,heel) }
+            let base = foe_sole(p)
+            let plan = hyp(p.x*(1.0-0.9*clamp01(p.z-0.03))/t,sdf_max(ab(p.z-0.050)-0.070,0.0))
+            let sole = both(plan-0.049,ab(base+0.0095)-0.0095,0.004)
+            let heel = both(hyp(p.x/t,p.z+0.022)-0.042,ab(base+0.012)-0.012,0.004)
+            if l == 0 { 0.75*both(boot,base+0.009,0.003) } else { 0.75*join(sole,heel) }
         }
     }
 }
 priv fn foe_foot(l: u32, p: V3, t: f32) -> f32 {
     let ankle = foe_taper(p,v3(0.0,0.010,-0.002),v3(0.0,-0.034,0.006),0.029*t,0.032*t)
     let arch_ = foe_taper(p,v3(0.0,-0.030,0.010),v3(0.002,-0.050,0.095),0.034*t,0.025*t)
-    let heel = egg(p,v3(0.0,-0.046,-0.030),v3(0.027*t,0.027,0.031))
-    let sole = egg(p,v3(0.002,-0.054,0.088),v3(0.046*t,0.020,0.044))
-    let d = meld(meld(meld(ankle,arch_,0.02),heel,0.02),sole,0.016)
+    let heel = egg(p,v3(0.0,-0.051,-0.034),v3(0.027*t,0.029,0.032))
+    let sole = egg(p,v3(0.002,-0.056,0.094),v3(0.046*t,0.022,0.046))
+    let pad = egg(p,v3(-0.015*t,-0.064,0.131),v3(0.018*t,0.014,0.018))
+    let d = meld(meld(meld(ankle,arch_,0.02),heel,0.02),meld(sole,pad,0.008),0.016)
     let nails = NONE
     for i in 0..5u32 {
         let k = i.to_f32()-2.0
@@ -615,7 +625,7 @@ priv fn foe_foot(l: u32, p: V3, t: f32) -> f32 {
         nails = join(nails,egg(p,b.add(v3(0.0,0.007,0.004)),v3(0.0070*t,0.0040,0.0085)))
     }
     match l {
-        2 => 0.9*both(d,-0.072-p.y,0.004)
+        2 => 0.75*both(d,foe_sole(p),0.003)
         4 => nails
         _ => NONE
     }

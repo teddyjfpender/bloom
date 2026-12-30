@@ -55,6 +55,13 @@ test('each entrance warns promptly and trails off before the next arrival', () =
   }
 })
 
+test('the worker covers the entire starting rack before rendering variations', () => {
+  const tasks = jobs(), repeat = tasks.findIndex(j=>j.key==='shot11')
+  const ready = new Set(tasks.slice(0,repeat).map(j=>j.key))
+  for (const id of [1,2,21,22,23,24,25,26]) assert.ok(ready.has('shot'+id+'0'))
+  for (const name of ['windup','sill','tide','ledge']) assert.ok(ready.has(name+'0'))
+})
+
 test('the nearest entrance gets one spatial warning, and scatter pellets make one report', t => {
   const starts = [], panners = []
   const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, cancelScheduledValues() {}, linearRampToValueAtTime() {} })
@@ -78,7 +85,7 @@ test('the nearest entrance gets one spatial warning, and scatter pellets make on
   }
   class BankWorker {
     postMessage({ jobs }) {
-      for (const { key } of jobs) if (/^(shot26|ledge|tide|sill|moan)\d$/.test(key)) this.onmessage({ data: { key, wave: key } })
+      for (const { key } of jobs) if (/^(shot26|ledge|tide|sill|moan)0$/.test(key)) this.onmessage({ data: { key, wave: key } })
     }
   }
   const ctx = new Device()
@@ -87,6 +94,9 @@ test('the nearest entrance gets one spatial warning, and scatter pellets make on
     Object.defineProperty(globalThis, name, { configurable: true, value })
     t.after(() => saved ? Object.defineProperty(globalThis, name, saved) : delete globalThis[name])
   }
+  // The sound worker has returned only variation zero of each.
+  // Force the picker to ask for a later variation before it is ready.
+  t.mock.method(Math,'random',()=>.99)
   const sound = createSound()
   sound.prepare()
   const me = { x: 0, y: 0, z: 0, slot: 0, hp: 100, hp_max: 100 }

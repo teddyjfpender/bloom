@@ -2,6 +2,7 @@
 // live studio bridge. Only documented values reach the renderers.
 import { guns, acceptsMod, modDeck } from '../../breakwater/data/guns.js'
 import { refits } from '../../breakwater/data/shop.js'
+import { runs } from '../../breakwater/data/runs.js'
 import { kin } from '../../breakwater/data/kin.js'
 
 export const weapons = guns.flatMap((g, id) => g?.name ? [id] : [])
@@ -15,12 +16,12 @@ export const subjects = Object.keys(clips)
 export const names = { weapon: 'Weapons', zombie: 'Zombies', map: 'Island', play: 'Playtest' }
 export const defaults = {
   subject: 'weapon', gun: 20, enemy: 0, mods: 0, refit: false, grip: 'weapon', focus: 'weapon',
-  location: 'yard', night: false, power: true, open: false, round: 1,
+  location: 'yard', night: false, power: true, open: false, round: 1, run: 0, route: 1,
   seed: 11, clip: 'idle', time: 0, playing: true, speed: 1,
   azimuth: 0, elevation: 8, zoom: 1, overlay: 'none', light: 'studio', intensity: 1
 }
 export const options = {
-  subject: subjects, gun: weapons, enemy: enemies, grip: ['weapon', 'held', 'first'],
+  subject: subjects, run:runs.map((_,i)=>i), route:[1,2], gun: weapons, enemy: enemies, grip: ['weapon', 'held', 'first'],
   focus: ['weapon', 'grip', 'sights', 'muzzle'], overlay: ['none', 'skeleton', 'wireframe'],
   light: ['studio', 'daylight', 'dusk']
 }
@@ -31,13 +32,13 @@ export const fits = gun => modDeck.reduce((mask, { bit }) => acceptsMod(gun, bit
 export const isModel = v => v.subject === 'weapon' || v.subject === 'zombie'
 export const frames = time => Math.round(time * 60)
 export const title = (v, locations) => v.subject === 'weapon' ? guns[v.gun].name : v.subject === 'zombie' ? kin[v.enemy].name
-  : v.subject === 'map' ? locations[v.location] : 'Round ' + v.round
+  : v.subject === 'map' ? locations[v.location] : v.run ? runs[v.run].name+' · '+(v.round===4 ? 'Landing' : 'Wave '+v.round) : 'Round ' + v.round
 export const startClip = subject => subject === 'zombie' ? 'run' : 'idle'
 
 export function update(view, patch, locations) {
   const v = { ...view }, changed = patch.subject !== undefined && patch.subject !== v.subject
   if (changed) Object.assign(v, cameraHome, { clip: startClip(patch.subject), overlay: 'none', playing: patch.subject !== 'play' })
-  if (changed || ['clip', 'gun', 'enemy', 'location', 'seed', 'round'].some(k => k in patch && patch[k] !== v[k])) v.time = 0
+  if (changed || ['clip', 'gun', 'enemy', 'location', 'seed', 'round', 'run', 'route'].some(k => k in patch && patch[k] !== v[k])) v.time = 0
   if (patch.location && patch.location !== v.location) Object.assign(v, cameraHome)
   for (const [key, value] of Object.entries(patch)) {
     if (!Object.hasOwn(defaults, key)) throw Error('Invalid studio setting ' + key)
@@ -49,6 +50,10 @@ export function update(view, patch, locations) {
       throw Error('Invalid studio setting ' + key)
     }
     v[key] = value
+  }
+  if (v.run && v.subject==='play') {
+    if (v.run!==view.run && !('round' in patch)) v.round=1
+    if (v.round>(v.run===1 ? 4 : 3)) throw Error('Invalid studio setting round for '+runs[v.run].name)
   }
   if (isModel(v) && !clips[v.subject].includes(v.clip)) throw Error('Unknown clip for ' + names[v.subject])
   if (!isModel(v)) v.clip = 'idle'

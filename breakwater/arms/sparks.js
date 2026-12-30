@@ -106,7 +106,7 @@ export function createSparks({ scene, camera, flares, foundry, calm }) {
       else if (e.tag === 15) { for (let i = 0; i < 4; i++) burst(4, e.x, e.y + .2, e.z, Math.sin(i * 1.57), .8, Math.cos(i * 1.57), 1, 6.5); gear.orb(e.x, e.y, e.z, 1.4, 1, .5, 3.5, 3); gear.orb(e.x, e.y, e.z, .3, 1, .35, 4.5, 2); burst(0, e.x, e.y + .3, e.z, 0, .8, 0, Math.min(2.4, e.value * .28), 6); burst(1, e.x, e.y + .3, e.z, 0, .9, 0, Math.min(2, e.value * .22), 6); burst(5, e.x, e.y, e.z, 0, 1, 0, Math.min(1.5, e.value * .15), 2.4); lamp(e.x, e.y + .4, e.z, 0x50f0e0, 60, .3, 14); if (e.value >= 8) strike(1, e.x, e.y, e.z, 1) }
       else if (e.tag === 16) { if (e.kind) burst(4, e.x, e.y, e.z, 0, 1, 0, .8, 3.4); else { burst(7, e.x, e.y + .15, e.z, 0, .8, 0, 1.6, 6); burst(3, e.x, e.y + .1, e.z, 0, .9, 0, 1.6, 7); burst(8, e.x, e.y + .3, e.z, 0, 1, 0, 1.6, 2.2); burst(10, e.x, e.y + .02, e.z, 0, 1, 0, .5, 0); lamp(e.x, e.y + .6, e.z, 0xffa040, 160, .22, 18); gear.orb(e.x, e.y + .2, e.z, .3, 1, .3, 3, 2) } }
       else if (e.tag === 17) { const r = Math.max(1, e.value); for (let i = 0; i < 5; i++) burst(7, e.x + Math.sin(i * 1.26) * r * .5, e.y + .5, e.z + Math.cos(i * 1.26) * r * .5, Math.sin(i * 1.26) * .5, .9, Math.cos(i * 1.26) * .5, 2.2, 4.2); burst(8, e.x, e.y + 1, e.z, 0, 1, 0, 2.4, 2.4); lamp(e.x, e.y + 1.2, e.z, 0xff8a30, 220, .45, 26); gear.orb(e.x, e.y + .6, e.z, .6, 1, .4, r * 1.3, 2.4); if (r > 2) strike(.75, e.x, e.y + 1, e.z) }
-      else if (e.tag === 18) { burst(8, mx, my, mz, dx, dy, dz, .15, 1); if (e.kind === 1) burst(3, e.x, e.y, e.z, -dx, .2, -dz, .5, 2.4); else burst(0, e.x, e.y, e.z, -dx, .3, -dz, .5, 3) }
+      else if (e.tag === 18) { if (e.kind === 1) burst(3, e.x, e.y, e.z, -dx, .2, -dz, .5, 2.4); else burst(0, e.x, e.y, e.z, -dx, .3, -dz, .5, 3) }
       else if (e.tag === 20) { gear.orb(mx, my, mz, .12, 3, .7, .5, .8); lamp(mx, my, mz, e.kind === 8 ? 0x8fb8ff : 0xffdf9f, 26, .4, 7) }
       else if (e.tag === 30) { // On top of what the dead throw themselves: what this weapon in particular does to meat.
         const x = e.x, y = e.y, z = e.z, id = gun.id, d = Math.hypot(x - me.x, z - me.z), head = e.kind === 1
@@ -125,6 +125,6 @@ export function createSparks({ scene, camera, flares, foundry, calm }) {
     if (!style.shell) flash += dt
     star.visible = !calm() && flash < style.life; if (star.visible) { const w = style.size * (.75 + Math.random() * .35) * (view.body ? 1.3 : 1) * (1 - .45 * state.me.aim) * .5; star.position.copy(muzzle); star.quaternion.copy(camera.quaternion); star.scale.setScalar(w); star.material.uniforms.hue.value.copy(glow.setRGB(...style.hue)); star.material.uniforms.k.value = (1 - flash / style.life * .6) * (style.shell ? (style === guns[22] ? .29 : .71) * (1 - .57 * state.me.aim) : 1) }
     if (style.shell) flash += dt
-    gear.step({ dt, state, me, muzzle, clock, look, camera, view }); noise.step(f); f.impact?.step(f.real, f.slow, calm(), ring)
+    gear.step({ dt, state, me, muzzle, lineHook: f.lineHook, clock, look, camera, view }); noise.step(f); f.impact?.step(f.real, f.slow, calm(), ring)
   } }
 }

@@ -19,7 +19,7 @@ export function createWater({ scene, sea }) {
   const line = (lo, hi) => { const l = []; for (let v = lo; v <= hi + .001; v += .5) l.push(v); for (let v = hi, s = .5; v < 420;) { s *= 1.2; l.push(v += s) } for (let v = lo, s = .5; v > -420;) { s *= 1.2; l.unshift(v -= s) } return l }, xs = line(-35.75, 35.75), zs = line(-23.75, 33.75), pos = [], idx = []
   for (const z of zs) for (const x of xs) pos.push(x, 0, z); for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) { const a = j * xs.length + i; idx.push(a, a + xs.length, a + 1, a + 1, a + xs.length, a + xs.length + 1) }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(pos.map((_, i) => +(i % 3 === 1)), 3)); g.setIndex(idx)
-  const own = { sheet: { value: map }, wakes: { value: Array.from({ length: RINGS }, () => new T.Vector4(0, 0, 9, 0)) }, surge: { value: new T.Vector4(0, 0, 0, 0) }, clockAt: { value: 0 } }, m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .1, metalness: 0 })
+  const own = { launch: { value:new T.Vector4() }, wash: { value:0 }, sheet: { value: map }, wakes: { value: Array.from({ length: RINGS }, () => new T.Vector4(0, 0, 9, 0)) }, surge: { value: new T.Vector4(0, 0, 0, 0) }, clockAt: { value: 0 } }, m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .1, metalness: 0 })
   const shared = `uniform sampler2D sheet; uniform vec4 surge; uniform float clockAt;
     // surge: how high the great wave stands, where its crest is in z, which way it runs, how far along x it reaches in.
     float ridge(vec2 p){ if(surge.x<.01) return 0.; float d=(p.y-surge.y-1.1*sin(p.x*.23+surge.y*.2)-.5*sin(p.x*.61))*surge.z; return surge.x*(d<0.?exp(-d*d*.055):exp(-d*d*.85))*(.86+.14*sin(p.x*.9+surge.y)); }
@@ -30,7 +30,7 @@ export function createWater({ scene, sea }) {
     Object.assign(s.uniforms, own, grain)
     s.vertexShader = 'varying vec3 seaAt; uniform float tideNow,rough_; ' + shared + '\n' + s.vertexShader.replace('#include <begin_vertex>', `vec3 transformed=position; { float k=inside(position.xz); vec4 near=sheetAt(position.xz); float h=mix(swellAt(position.xz)*rough_,near.x,k); transformed.y=tideNow+h+ridge(position.xz); seaAt=transformed; }`)
     s.uniforms.tideNow = tideNow; s.uniforms.rough_ = rough
-    s.fragmentShader = `varying vec3 seaAt; uniform vec4 wakes[${RINGS}]; uniform float rough_; float wetness; ` + shared + reach + fast + s.fragmentShader
+    s.fragmentShader = `varying vec3 seaAt; uniform vec4 wakes[${RINGS}]; uniform float rough_; uniform vec4 launch; uniform float wash; float wetness; ` + shared + reach + fast + s.fragmentShader
       .replace('#include <color_fragment>', `
         vec3 seaN; float seaRough;
         { vec2 q=seaAt.xz; float k=inside(q),far=length(cameraPosition.xz-q),e=.25+far*.02; vec4 s0=sheetAt(q); s0.yz*=k; vec2 slope;
@@ -46,6 +46,15 @@ export function createWater({ scene, sea }) {
           seaN=normalize(vec3(-slope.x,1.,-slope.y));
           // Foam: old lace that tears as it thins.
           float lace=fbm(vec3(q*1.7+fine*.4,now*.10)),cells=abs(n31(vec3(q*3.1,now*.16))-.5)*2.,foam=s0.y+smoothstep(.35,1.1,ridge(q))*.95+(1.-k)*smoothstep(.45,.75,swellAt(q)*rough_+.25*(lace-.5))*.55*storm;
+          // Split the bow wave at the stem. Bubble tracks open aft,
+          // thinning into the other whitecaps on this same surface.
+          if (wash>0.001) {
+            vec2 v=q-launch.xy;
+            float behind=max(0.,4.65-dot(v,launch.zw)), side=abs(dot(v,vec2(-launch.w,launch.z)));
+            float trail=1.-smoothstep(.08,1.0+behind*.033,abs(side-behind*.31+fine.x*.2));
+            float churn=(1.-smoothstep(.65,2.2,side))*smoothstep(7.2,9.4,behind);
+            foam+=max(trail,churn)*wash*smoothstep(0.,1.,behind)*(1.-smoothstep(11.,23.,behind));
+          }
           float white=smoothstep(1.-foam*.95,1.12-foam*.60,lace*.75+(1.-cells)*.42)*step(.02,foam);
           float shore=smoothstep(.22,.02,depth)*k; white=max(white,shore*smoothstep(.42,.62,lace+.2*sin(now*1.3+q.x))*.75);
           vec3 deepC=vec3(.0045,.0120,.0135),green=vec3(.012,.046,.044),bedC=vec3(.070,.066,.052); float thin_=exp(-depth*2.6);
@@ -61,6 +70,9 @@ export function createWater({ scene, sea }) {
   return {
     poke, material: m, mesh,
     step({ dt, clock, state, me, foes, events }) {
+      const l = pack.launch
+      own.wash.value = l[6]
+      if (l[6]>0) own.launch.value.set(l[0],l[1],Math.cos(l[3]),-Math.sin(l[3]))
       const w = state.world; tideNow.value = w.water; own.clockAt.value = clock; rough.value = .395 + .85 * w.storm; for (const r of own.wakes.value) r.z += dt
       for (const e of events) if (e.tag === 62) wash = { t: 0, way: e.kind ? -1 : 1 }
       if (wash) { wash.t += dt; const k = wash.t / 2.6, z = wash.way > 0 ? 46 - 26 * k : 14 + 26 * k; own.surge.value.set(2.9 * Math.sin(Math.PI * Math.min(1, k * 1.05)) ** .6 || 0, z, -wash.way, 0); if (k >= 1) { wash = null; own.surge.value.x = 0 } }

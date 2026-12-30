@@ -14,17 +14,25 @@ const ROWS = 72, ROW = 368, stride = WIDE * 4, names = Object.keys(groups), near
 // shells, dangling scraps and torn cuffs are smaller than the stitches.
 function indices(g, level, form, bone, layer, choice) {
   const trim = form === 211 || form === 212
+  // Keep the Netter's glass floats and the net in his fist. Drop
+  // the finer strands wrapped around the pack at distance.
+  const twine = form === 213 && layer === 1
+  if (level >= 2) {
+    if (twine && bone === 1) return null
+    if (form === 213 && bone === 1 && layer === 7 && g.lean?.length) return g.lean
+    // The Slip's rag lies flush on the chest. Distant webbing is less
+    // than a pixel across. Keep the claws and all three dorsal fins.
+    if (form === 214 && (layer === 0 || layer === 7 && bone >= 12 && bone <= 15)) return null
+    if ((form === 204 || form === 205) && layer === 3) return null
+  }
   if (level === 3) {
-    // The Netter's glass floats already cast the outline of his pack.
-    // Omit the fine twine wrapped directly around them in the shadow pass.
-    if (form === 213 && bone === 1 && layer === 1) return null
     // Only the outer silhouette can cast a useful shadow. The body already
     // has arms, legs, a skull and a trunk under the layers of clothing.
     if (trim || layer === 5 || form < 213 && (layer === 3 || layer === 4 || form === 202 || form === 204 || form === 206 || choice && bone < 12)) return null
   }
   if (level === 2 && trim) return null
   const lean = g.lean?.length ? g.lean : g.index
-  if (level >= 2 || level === 1 && (trim || form === 206 || choice)) {
+  if (level >= 2 || level === 1 && (trim || twine || form === 206 || choice)) {
     // A few narrow limb castings lose whole sections at the coarsest level.
     return g.far?.length >= 42 ? g.far : lean
   }

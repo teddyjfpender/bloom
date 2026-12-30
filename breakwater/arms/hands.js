@@ -12,7 +12,7 @@ import { panes } from '../place/kit.js'
 // Short feelers for the carried weapon. Build each 4 m cell's list once,
 // including surfaces in neighbouring rooms within reach of either hand.
 // Door and shutter states are read fresh even when the player stands still.
-const reach = 1.55, margin = reach + .2, cells = new Map(), cell = n => Math.floor(n / 4)
+const reach = 1.55, margin = reach + .55, cells = new Map(), cell = n => Math.floor(n / 4)
 for (const shape of [...edges, ...blocks]) {
   const [x0, z0, x1, z1] = shape.box
   const part = {
@@ -74,6 +74,7 @@ function distance(list, open, boards, x, y, z, dx, dy, dz) {
 }
 export function probeClearance(parts, me, world, yaw, pitch) {
   const x = me.x, z = me.z, list = cells.get(cell(x) + 64 * cell(z))
+  parts[106] = reach
   if (!list) { parts[100] = parts[101] = reach; return }
   const open = world.open & ~world.shut, boards = world.boards
   const c = Math.cos(yaw), s = Math.sin(yaw), tilt = Math.max(-1.54, Math.min(1.54, pitch))
@@ -81,6 +82,13 @@ export function probeClearance(parts, me, world, yaw, pitch) {
   const hip = 1 - me.aim, side = .13 * hip, y = me.y + me.eye - me.dip - .06 - .13 * hip
   parts[100] = distance(list, open, boards, x + c * side, y, z - s * side, dx, dy, dz)
   parts[101] = distance(list, open, boards, x - c * .04, y - .07, z + s * .04, dx, dy, dz)
+  // One short look ahead of the leading hand while strafing. This
+  // anticipates an edge without changing either measured clearance.
+  const lateral = me.vx * c - me.vz * s
+  if (hip > .01 && Math.abs(lateral) > .45 && parts[100] > 1.45 && parts[101] > 1.45) {
+    const shift = lateral > 0 ? side + Math.min(.4, lateral * .074) : -.04 + Math.max(-.4, lateral * .074)
+    parts[106] = distance(list, open, boards, x + c * shift, lateral > 0 ? y : y - .07, z - s * shift, dx, dy, dz)
+  }
 }
 
 // Accumulate barrel heat per shot. A sustained belt or shotgun burst
@@ -119,6 +127,7 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
       await new Promise(ok => setTimeout(ok, 12))
     }
   })
+  const lineHook = new T.Vector3()
   const reveal = m => { m.visible = true; visible.push(m) }
   const show = (id, refit) => { const o = sets.get(id + ':' + (refit ? 1 : 0)) ?? sets.get(id + ':0'); if (o) for (const m of o.all) reveal(m); return o }
   function reset() {
@@ -130,6 +139,7 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
   return {
     // Where the barrel ends and where a case leaves, in the world, as drawn this frame.
     muzzle, port, ports, ready, rest, sets, joints, reset,
+    get lineHook() { return pack.bones[78 * 12 + 11] ? this.place(78, lineHook.set(0, 0, 0)) : null },
     get arms() { return arms }, get body() { return body },
     // The world position of a bone's own point, for smoke, sparks and light.
     place(bone, v) { const o = bone * 12, p = pack.bones, { x, y, z } = v; v.set(p[o] * x + p[o + 1] * y + p[o + 2] * z + p[o + 3], p[o + 4] * x + p[o + 5] * y + p[o + 6] * z + p[o + 7], p[o + 8] * x + p[o + 9] * y + p[o + 10] * z + p[o + 11]); return v.applyMatrix4(near.matrixWorld) },
@@ -147,13 +157,28 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
       lastClock = clock
       pack.parts[25] = calm ? 0 : bob
       for (const e of events) {
-        if (e.tag === 2) pack.parts[24] = 1
-        if (e.tag === 1 && !e.a || [6, 13, 14, 18].includes(e.tag) && e.kind !== 9 || e.tag === 9 && [2, 3, 11, 12].includes(e.kind)) { since = 0; hot = Math.min(1, hot + (heatPerShot[gun.id] ?? 0)) } if (e.tag === 3 && e.kind === 5) snapped = 0; if (e.tag === 9 && e.kind === 5) thrown = 0
+        // A rescue-line miss also uses tag 2 / kind 23. Throwing the
+        // belt line (18) and a distant Fathom detonation (14) do not
+        // operate the trigger or heat the currently equipped barrel.
+        if (e.tag === 2 && e.kind === gun.id && (e.kind !== 23 || !gun.mag)) pack.parts[24] = 1
+        if (e.tag === 1 && !e.a || e.tag === 6 && e.kind !== 9 || e.tag === 13 ||
+            e.tag === 9 && (e.kind === 2 || e.kind === 3 || e.kind === 11 || e.kind === 12)) {
+          since = 0
+          hot = Math.min(1, hot + (heatPerShot[gun.id] ?? 0))
+        }
+        if (e.tag === 3 && e.kind === 5) snapped = 0
+        if (e.tag === 9 && e.kind === 5) thrown = 0
         if (e.tag >= 30 && e.tag <= 35) { const f = state.foes[e.who], d = f ? Math.hypot(f.x - me.x, f.z - me.z) : 9; if (d < 3) { bloody = Math.min(1, bloody + .10 * (1 - d / 3.4)); messy = Math.min(.8, messy + .05 * (1 - d / 3.4)) } } if (e.tag === 50) bloody = Math.min(1, bloody + .12) }
       // The rain and the sea take it off again.
       wash = me.wade > .7 ? .25 : .010; bloody = Math.max(0, bloody - dt * wash); messy = Math.max(0, messy - dt * wash); hot = Math.max(0, hot - dt * .16)
       const level = blood(), stains = level === 'brine' ? 0 : level === 'less' ? .23 : .65; room.gore.value.set(bloody * stains, messy * stains); for (let i = 0; i < 5; i++) room.ink.value[i] = state.me.ink[i]
-      const m = pack.me; m.copy(state.me); for (const k of ['x', 'z', 'stride', 'kick_x', 'kick_y', 'dip', 'vx', 'vz']) m[k] = me[k]; m.pitch = look.pitch + me.kick_y; m.yaw = look.yaw + me.kick_x; pack.arms[0].copy(state.arms[0]); pack.arms[1].copy(state.arms[1]); pack.cables[0].copy(state.cables[0]); pack.cables[1].copy(state.cables[1]); pack.dt = dt; pack.third = view.body ? 1 : 0; pack.water = water
+      const m = pack.me; m.copy(state.me); for (const k of ['x', 'z', 'stride', 'kick_x', 'kick_y', 'dip', 'vx', 'vz']) m[k] = me[k]; m.pitch = look.pitch + me.kick_y; m.yaw = look.yaw + me.kick_x; pack.arms[0].copy(state.arms[0]); pack.arms[1].copy(state.arms[1])
+      // Hands only use the keeper's cable. Its 32 anchors stay with
+      // the rope renderer, and the Diver's hose belongs to the horde.
+      const cable = state.cables[0], line = pack.cables[0]
+      line.on = cable.on
+      if (line.on) { line.kind = cable.kind; line.state = cable.state; line.tension = cable.tension }
+      pack.dt = dt; pack.third = view.body ? 1 : 0; pack.water = water
       probeClearance(pack.parts, me, state.world, look.yaw + me.kick_x, m.pitch)
       const k = Math.max(dt, .004), e = pack.eye; e[0] = Math.atan2(Math.sin(look.yaw - yaw), Math.cos(look.yaw - yaw)) / k; e[1] = (look.pitch - pitch) / k; e[2] = since; e[3] = snapped; e[4] = thrown; e[5] = clock; yaw = look.yaw; pitch = look.pitch; run(); raw.set(pack.bones.subarray ? pack.bones.subarray(0, 960) : pack.bones); joints.needsUpdate = true
       about.step({ me, state, dt, clock }); for (const o of visible) o.visible = false

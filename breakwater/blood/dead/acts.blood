@@ -216,15 +216,22 @@ priv fn kin_act(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
         2 => {
             // Off its feet and on to you: arms wide going up, closing as it lands.
             let air = std.f32.sin(std.f32.PI*clamp01((u-0.80)/0.42))
-            a.ha = v3(0.36,0.06,-0.26)
-            a.hb = v3(-0.36,0.02,-0.24)
+            let follow = kin_soft(u,1.0,1.32)
+            a.ha = v3(0.39,0.04+0.055*sp,-0.25)
+            a.hb = v3(-0.39,0.04-0.055*sp,-0.25)
+            a.spine.y += 0.13*sp
             a.wa.x = -0.6
             a.wb.x = -0.6
             a.fa = v3(0.17,0.075,0.14)
             a.fb = v3(-0.17,0.075,-0.26)
             b.hip.y += 0.10*air
-            b.ha = v3(0.20,0.34+0.12*air,0.46)
-            b.hb = v3(-0.20,0.30+0.16*air,0.48)
+            // The leading claw reaches higher. Both close around the
+            // keeper only after the hit, then fall back toward the ribs.
+            let high = 0.12*sp*(1.0-0.5*follow)
+            let reach = 0.37+0.18*air-0.15*follow
+            b.ha = v3(0.23-0.02*follow,reach+high,0.49)
+            b.hb = v3(-0.23+0.02*follow,reach-high,0.49)
+            b.spine.y -= 0.16*sp*follow
             b.wa.x = -0.3+0.9*kin_soft(u,0.96,1.10)
             b.wb.x = b.wa.x
             b.fa = v3(0.14,0.075+0.24*air,0.34)
@@ -470,13 +477,11 @@ priv fn act_climb(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
     let p = roam
     let u = k.u
     let beast = k.build > 5.5
-    let on = 1.0-kin_soft(u,0.80,0.98)
+    let vault = !beast && k.build != 1.0
+    let on = if vault { 1.0f32 } else { 1.0-kin_soft(u,0.80,0.98) }
     if on <= 0.0 { return roam }
     let post = frame_post(k.build,k.kind.to_u32(),k.seed,0.0)
-    if !beast {
-        let t = frame_soft(u/0.5)
-        p = act_on(roam,post_mix(post,post_of(post.y-0.10,0.02,0.40,0.50,0.0,-0.20),t))
-    }
+    if vault { p = act_on(roam,frame_vault(post,u)) }
     // Hands on the lip as long as they can reach it; one lets go and slaps
     // down again further in while the other bears the weight.
     let pull = std.f32.sin(u*17.0+k.seed)
@@ -500,6 +505,25 @@ priv fn act_climb(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
     p.toe = v3(0.9,1.0,0.0).mul(1.0-kin_soft(u,0.66,0.86))
     p.air = 1.0
     p.jaw = 0.6
+    if vault {
+        // Peel off the lip before falling away from it. One arm leads
+        // the reaching foot, the other catches the rotation on landing.
+        let let_go = kin_soft(u,0.47,0.685)
+        let spread = kin_soft(u,0.56,0.78)
+        let land = kin_soft(u,0.82,0.935)
+        p.four = 1.0-let_go
+        p.neck.x += 0.25*let_go
+        p.wa.x = -0.36+0.52*let_go
+        p.wb.x = -0.46+0.88*let_go
+        p.ha = v3(0.39+0.20*spread,0.05+0.22*spread,0.04).lerp(v3(0.44,-0.04,-0.16),land)
+        p.hb = v3(-0.31-0.16*spread,0.20+0.21*spread,0.25).lerp(v3(-0.31,0.25,0.47),land)
+        p.spine.y += 0.18*spread-0.31*land
+        p.hipr.y -= 0.14*spread
+        p.fa = p.fa.lerp(v3(0.13,0.075,0.19),kin_soft(u,0.68,0.88))
+        p.fb = p.fb.lerp(v3(-0.16,0.075,-0.15),kin_soft(u,0.73,0.91))
+        p.jaw += 0.21*spread-0.50*land
+        return p
+    }
     kin_blend(roam,p,on)
 }
 /// At a shut window: fists on the boards, one after the other, then both hands

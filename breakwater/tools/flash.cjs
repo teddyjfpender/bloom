@@ -2,8 +2,10 @@
 // pairs) across every rolling second. Track saturated red independently.
 // Samples WebGL content, not browser chrome or the CSS overlays.
 //   node breakwater/tools/flash.cjs [seconds] [round]      CALM=1 for comfort mode
+//   BEAM=1 pins the view by the north wall, without weapon or impact effects.
 //   SEED=77 or GUN=11 to change the night or test the faster Wreck Gun
 //   GUN=20 MODS=1023 for continuous bursts with all ten Picket fittings
+//   GUN=23 MODS=1023 REFIT=1 for the plated Meridian. Incompatible bits are ignored.
 const { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'); let chromium; for (const from of ['playwright', process.env.PLAYWRIGHT].filter(Boolean)) try { chromium = require(from).chromium; break } catch { } if (!chromium) throw Error('Set PLAYWRIGHT to the folder of the playwright package')
 const secs = +(process.argv[2] ?? 40), round = +(process.argv[3] ?? 9), root = path.join(__dirname, '../..'), calm = !!process.env.CALM
 // Runs in the page: 24 by 16 squares of the finished picture, each frame.
@@ -36,17 +38,34 @@ const watch = ([calm, save]) => {
   try {
     const exe = process.env.CHROMIUM || path.join(os.homedir(), 'Library/Caches/ms-playwright/chromium_headless_shell-1228/chrome-headless-shell-mac-arm64/chrome-headless-shell'); browser = await chromium.launch({ ...fs.existsSync(exe) && { executablePath: exe }, args: ['--use-angle=metal'] }); const page = await browser.newPage({ viewport: { width: 1200, height: 780 } }); await page.emulateMedia({ reducedMotion: calm ? 'reduce' : 'no-preference' }); await page.addInitScript(watch, [calm, !!process.env.OUT]); await page.goto(`${url}/breakwater?seed=${+process.env.SEED || 11}`); await page.waitForFunction(() => document.documentElement.dataset.ready, null, { timeout: 60000 })
     // A crowd, sustained automatic fire and melee blows. The view hardly turns, so that what is counted is light and not looking about.
-    await page.evaluate(async ([round, gun, mods]) => {
-      const { capacity, guns, RAPID } = await import('/breakwater/data/guns.js')
+    await page.evaluate(async ([round, gun, mods, refit, seed, beam]) => {
+      const { capacity, guns, modDeck, RAPID } = await import('/breakwater/data/guns.js')
+      mods &= modDeck.reduce((mask,m)=>mask | (m.fits & 1 << gun ? m.bit : 0),0)
+      let rng = seed >>> 0
       const automatic = guns[gun].auto || (gun === 20 && (mods & RAPID))
       bw.menu.press(1)
       const s = bw.state, a = s.arms[0]
       s.world.open = 511
       s.world.power = 1
-      Object.assign(a, { id: gun, mods })
+      Object.assign(a, { id: gun, mods, refit })
       const mag = capacity(a)
       a.mag = mag
       bw.ask(3, round)
+      if (beam) {
+        // The searchlight illuminates the full frame from this spot. Hold
+        // position through a complete sweep, independent of actor physics.
+        const here = () => {
+          Object.assign(s.me,{x:-7.965,z:.48,y:0,vx:0,vy:0,vz:0,hp:100})
+          Object.assign(bw.controls.look,{yaw:.591,pitch:0})
+          for (const f of s.foes) if (f.on) { f.on=0; f.state=8 }
+          requestAnimationFrame(here)
+        }
+        here()
+        await new Promise(resolve=>setTimeout(resolve,1700))
+        look()
+        flashes.rounds = 0
+        return
+      }
       look()
       flashes.rounds = 0
       setInterval(() => {
@@ -58,20 +77,21 @@ const watch = ([calm, save]) => {
         // Release between presses for the semi-automatic pistol and marksman rifle.
         const pressed = !!automatic || !pad.buttons[7].pressed
         pad.buttons[7] = { pressed, value: +pressed }
-        if (Math.random() < .08) {
+        rng = (Math.imul(1664525,rng)+1013904223) >>> 0
+        if (rng < 0x100000000 * .08) {
           pad.buttons[11] = { pressed: true, value: 1 }
           setTimeout(() => { pad.buttons[11] = { pressed: false, value: 0 } }, 60)
         }
       }, 50)
-    }, [round, +process.env.GUN || 4, +process.env.MODS || 0])
+    }, [round, +process.env.GUN || 4, +process.env.MODS || 0, Number(process.env.REFIT==='1'), +process.env.SEED || 11, process.env.BEAM==='1'])
     // Everything that may ask the purse, asking three times a second, which no night does.
-    await page.evaluate(async () => { const { strike } = await import('/breakwater/arms/impact.js'); let n = 0; setInterval(() => { const m = bw.state.me; if (n++ % 2) strike(1, m.x + 2, 1.2, m.z + 2, n % 4 === 1 ? 1 : 0); else bw.parts.light.hear([{ tag: 63, kind: 0, x: m.x + 6, y: 0, z: m.z }]) }, 330) })
+    if (process.env.BEAM!=='1') await page.evaluate(async () => { const { strike } = await import('/breakwater/arms/impact.js'); let n = 0; setInterval(() => { const m = bw.state.me; if (n++ % 2) strike(1, m.x + 2, 1.2, m.z + 2, n % 4 === 1 ? 1 : 0); else bw.parts.light.hear([{ tag: 63, kind: 0, x: m.x + 6, y: 0, z: m.z }]) }, 330) })
     await page.waitForTimeout(secs * 1000); const r = await page.evaluate(() => ({ rounds: flashes.rounds, samples: flashes.samples, pictures: flashes.pictures, turns: flashes.turns, red: flashes.reds.length, frames: flashes.frames, worst: flashes.worst, given: bw.flash.given.length })); let most = 0; for (const t of r.turns) most = Math.max(most, r.turns.filter(u => u >= t && u < t + 1000).length)
     if (process.env.OUT && r.pictures.length) {
       fs.mkdirSync(process.env.OUT, { recursive: true })
       for (const [frame,jpg] of r.pictures) fs.writeFileSync(path.join(process.env.OUT, 'flash-' + frame + '.jpg'),Buffer.from(jpg,'base64'))
     }
     if (most > 3 || r.red || calm && r.turns.length) console.log('Frame, rising, falling, red, action, health, ammunition, impact, camera cm, pitch × 100', JSON.stringify(r.samples))
-    console.log(`${r.frames} frames in ${secs} s, ${r.rounds} shots; whole-picture changes ${r.turns.length}, the most in one second ${most} of 3 allowed, saturated red ${r.red}; largest share of the picture changed at once ${(r.worst * 100).toFixed(0)}%; granted by the purse ${r.given}${calm ? ' in comfort mode' : ''}`); await stop(r.frames < secs * 10 || (secs >= 5 && r.rounds < 2) || most > 3 || r.red || calm && (r.given || r.turns.length) || !calm && !r.given ? 1 : 0)
+    console.log(`${r.frames} frames in ${secs} s, ${r.rounds} shots; whole-picture changes ${r.turns.length}, the most in one second ${most} of 3 allowed, saturated red ${r.red}; largest share of the picture changed at once ${(r.worst * 100).toFixed(0)}%; granted by the purse ${r.given}${calm ? ' in comfort mode' : ''}`); await stop(r.frames < secs * 10 || (process.env.BEAM!=='1' && secs >= 5 && r.rounds < 2) || most > 3 || r.red || calm && (r.given || r.turns.length) || process.env.BEAM!=='1' && !calm && !r.given ? 1 : 0)
   } catch (e) { console.log(String(e)); await stop(1) }
 })()

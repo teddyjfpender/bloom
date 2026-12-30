@@ -10,7 +10,7 @@ pub struct RoundMind {
     /// Those with a trade of their own still to come, by kind; when the next may; how many are owed.
     due: [u32; 8]
     trade: f32, owed: u32, boss_in: u32, boss_hp: f32
-    dull: f32, swift: u32, kills: u32, alone: u32
+    dull: f32, last_kind: u32, rear: u32, alone: u32
 }
 
 /// Which row of the table a round uses: after 20 the ten tides from 11 come round again.
@@ -33,6 +33,7 @@ pub fn round_boot(mut w: Watch) {
     w.round.last = NONE
     round_next(mut w)
     shop_boot(mut w)
+    mission_boot(mut w)
     quest_boot(mut w)
 }
 /// Is this kind of dead in the game yet? Its row in data/kin.js says so.
@@ -50,6 +51,8 @@ pub fn round_begin(mut w: Watch, r: u32) {
     w.round.mended = 0
     w.round.gap = 0.6
     w.round.trade = 5.0
+    w.round.last_kind = 0
+    w.round.rear = 0
     w.round.boss_in = 0
     w.round.dull = 0.0
     w.round.alone = 0
@@ -84,14 +87,40 @@ priv fn round_side(mut w: Watch) {
     w.s.world.turn_x = w.round.side_x
     w.s.world.turn_z = w.round.side_z
 }
-/// Which way in to use next: one the player can be reached from, not on top of
-/// them. Only marked climbs, repairable windows and flooded sluices.
-pub fn round_spot(mut w: Watch) -> u32 { round_spot_for(mut w,0) }
-/// Slips require water. Heavy enemies need an open ledge.
+/// Leave room for a scrape, rattle or splash to register before another
+/// entrance speaks. Include a Crier's call and the Diver's return.
+priv fn round_ready(w: Watch) -> bool {
+    for i in 0..w.deck.spots_n {
+        if w.deck.spots[i].kind <= 5 && w.s.world.clock-w.dead.used[i] < 0.31 { return false }
+    }
+    true
+}
+/// Record which side the warning was heard on at the time. The
+/// keeper can turn right round before the next one.
+priv fn round_mark(mut w: Watch, spot: u32) {
+    let p = w.deck.spots[spot]
+    let me = w.s.me
+    let behind = (p.x-me.x)*std.f32.sin(me.yaw)+(p.z-me.z)*std.f32.cos(me.yaw)
+    w.round.last = spot
+    w.round.rear = if behind > 0.0 { 1 } else { 0 }
+}
+/// Turbines can explicitly call a whole group during slack water.
+/// Ordinary waves and independent reinforcements respect the cue gap.
+pub fn round_spot(mut w: Watch) -> u32 { round_pick(mut w,0) }
 pub fn round_spot_for(mut w: Watch, kind: u32) -> u32 {
+    if round_ready(w) { round_pick(mut w,kind) } else { NONE }
+}
+/// Which way in to use next: one the player can be reached from, not on top of
+/// them. Slips need a flooded inlet. Heavy enemies need an open ledge.
+priv fn round_pick(mut w: Watch, kind: u32) -> u32 {
     let me = w.s.me
     let best = NONE
     let top = -999.0f32
+    // One warning behind you is a reason to turn. Give the next
+    // runner a different lane if it is also coming up close behind.
+    let back_x = std.f32.sin(me.yaw)
+    let back_z = std.f32.cos(me.yaw)
+    let behind = kind == 0 && w.round.rear > 0 && w.round.last != NONE && w.s.world.clock-w.dead.used[w.round.last] < 2.0
     // First by the rules, then with less room if that leaves nothing.
     for pass in 0..2u32 {
         if best != NONE { break }
@@ -120,6 +149,10 @@ pub fn round_spot_for(mut w: Watch, kind: u32) -> u32 {
             }
             if taken { continue }
             let score = -0.05*std.f32.abs(way-16.0)+0.9*(dx*w.round.side_x+dz*w.round.side_z)/d+0.8*roll(mut w)
+            if behind {
+                let rear = (dx*back_x+dz*back_z)/d
+                score -= 1.25*clamp01(rear*3.0)*clamp01((29.0-d)/12.0)
+            }
             // Give slow enemies a route they can actually finish. A Buoy
             // taking the long way around a locked hall can cost half a minute.
             if kind > 1 && kind < 7 { score -= 0.22*std.f32.max(0.0,way-18.0) }
@@ -129,8 +162,12 @@ pub fn round_spot_for(mut w: Watch, kind: u32) -> u32 {
                 score += 0.15*(dx*me.vx+dz*me.vz)/d-0.12*std.f32.abs(way-12.0)
                 if d < 16.0 && nav_line(w,p.x,p.z,me.x,me.z) { score += 1.5 }
             }
-            // Buoys prefer a flooded inlet. The Diver climbs over the
-            // quay so that her hose lands within reach.
+            // The Diver is slow. Prefer a clear approach on the keeper's
+            // route and a good place to haul her hose over the quay.
+            if kind == 7 {
+                score += 0.22*(dx*me.vx+dz*me.vz)/d-0.09*std.f32.abs(way-16.0)
+                if d < 22.0 && nav_line(w,p.x,p.z,me.x,me.z) { score += 0.9 }
+            }
             if kind == 7 || kind == 5 {
                 if p.kind == 5 { score += 3.0 }
                 if water_at(w,p.x,p.z) > 0.15 { score += 2.0 }
@@ -149,26 +186,61 @@ pub fn round_spot_for(mut w: Watch, kind: u32) -> u32 {
 /// The next of those with a trade, or 0 when none is due. Never two new kinds
 /// inside six seconds, and none but Slips before the turn.
 priv fn round_trade(mut w: Watch) -> bool {
-    if w.round.owed == 0 || w.round.trade > 0.0 { return false }
+    if w.round.owed == 0 { return false }
+    // In the late, crowded rounds, a second of the same trade may
+    // follow three seconds behind the first. A different kind always
+    // waits six seconds and the Diver keeps her own interval.
+    let pair = w.round.trade > 0.0
+    let last = w.round.last_kind
+    if pair {
+        if w.s.world.round < 12 || (w.round.turned == 0 && w.s.world.round <= 20) || w.round.trade > 3.0 { return false }
+        if last == 0 || w.round.due[last] == 0 { return false }
+    }
+    if !round_ready(w) { return false }
     let special = w.s.world.special == 4
-    if special && w.round.boss_in == 0 && w.round.turned == 1 {
+    if !pair && special && w.round.boss_in == 0 && w.round.turned == 1 {
         if boss_enter(mut w) {
             w.round.owed -= 1
             w.round.trade = 12.0
+            w.round.last_kind = 0
             return true
         }
         w.round.trade = 0.5
         return false
     }
     let out = 0u32
-    for i in 0..FOES { if living(w.s.foes[i]) && w.s.foes[i].kind > 0 && w.s.foes[i].kind < 7 { out += 1 } }
+    let live = [0u32; 8]
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if living(f) && f.kind > 0 && f.kind < 7 {
+            out += 1
+            live[f.kind] += 1
+        }
+    }
     if out >= 4 { return false }
-    let start = (roll(mut w)*6.0).to_u32()
-    for n in 0..6u32 {
+    // Do not fill all four places with swimmers before the horn, or
+    // keep sending Criers to hide behind one another. Give another
+    // trade its first approach while there is a lane for it.
+    let mixed = w.s.world.round >= 12
+    if mixed && w.round.turned == 0 && out >= 2 && w.round.owed > w.round.due[1] { return false }
+    let fresh = false
+    if mixed && w.round.turned > 0 {
+        for k in 1..7u32 {
+            if w.round.due[k] > 0 && live[k] == 0 { fresh = true }
+        }
+    }
+    if pair && live[last] > 0 {
+        if w.round.turned == 0 || (fresh && (last == 2 || out >= 2)) { return false }
+    }
+    let start = if pair { last-1 } else { (roll(mut w)*6.0).to_u32() }
+    // If the preferred kind has no usable entrance, try the others.
+    let count = if pair { 1u32 } else if fresh { 12 } else { 6 }
+    for n in 0..count {
         let k = 1+(start+n)%6
         if w.round.due[k] == 0 { continue }
+        if fresh && !pair && (live[k] == 0) != (n < 6) { continue }
         if k != 1 && w.round.turned == 0 && w.s.world.round > 2 { continue }
-        let spot = round_spot_for(mut w,k)
+        let spot = round_pick(mut w,k)
         // No water to come out of tonight, after all: a Hand instead, sooner than never.
         if spot == NONE && k == 1 && w.round.turned == 1 && w.s.world.left == 0 {
             w.round.due[k] -= 1
@@ -179,11 +251,17 @@ priv fn round_trade(mut w: Watch) -> bool {
         if spot == NONE || dead_enter(mut w,k,spot) == NONE { continue }
         w.round.due[k] -= 1
         w.round.owed -= 1
-        w.round.last = spot
+        round_mark(mut w,spot)
+        // Past twenty, a clean kill frees the next of that same
+        // trade for its own warning. Do not stack live pairs.
+        w.round.last_kind = if pair && (w.s.world.round <= 20 || live[k] > 0) { 0 } else { k }
         w.round.trade = 6.0
         return true
     }
-    w.round.trade = 0.6
+    if !pair {
+        w.round.trade = 0.6
+        w.round.last_kind = 0
+    }
     false
 }
 /// The Diver comes. 5,200 health the first time, 12,000 the second, and a fifth
@@ -196,7 +274,10 @@ pub fn boss_enter(mut w: Watch) -> bool {
     if i == NONE { return false }
     let r = w.s.world.round
     let hp = if r < 20 { 5200.0f32 } else { 12000.0*std.f32.pow(1.2,((r-20)/10).to_f32()) }
-    hp = hp*w.deck.tally[0].hp/100.0
+    // Scale with the wind, independently of the hunt's stronger opening escort.
+    let base = if w.s.mission.mode == BELL_HUNT { 220.0f32 } else { 100.0 }
+    hp = hp*w.deck.tally[0].hp/base
+    round_mark(mut w,spot)
     if real { diver_begin(mut w,i) }
     w.s.foes[i].hp_max = hp
     w.s.foes[i].hp = hp
@@ -224,14 +305,14 @@ priv fn boss_step(mut w: Watch) {
     if w.s.world.phase == 3 { return }
     earn(mut w,1000,11)
     arms_fill(mut w)
-    quest_diver(mut w,f.x,f.z)
+    if w.s.mission.mode == 0 { quest_diver(mut w,f.x,f.z) }
     deed(mut w,14)
 }
 
 /// Send the next of them, by a gap that shortens. Used by the rounds, the boat and the long tide.
 priv fn round_send(mut w: Watch, cap: u32, gap: f32) -> bool {
     w.round.gap = w.round.gap-DT
-    if w.round.gap > 0.0 || w.s.world.alive >= cap { return false }
+    if w.round.gap > 0.0 || w.s.world.alive >= cap || !round_ready(w) { return false }
     // The very first comes over the rocks, straight ahead of where you start.
     let first = w.s.world.round == 1 && w.round.sent == 0 && hyp2(w.s.me.x-w.deck.spots[3].x,w.s.me.z-w.deck.spots[3].z) > 9.0
     let spot = if first { 3u32 } else { round_spot(mut w) }
@@ -240,7 +321,7 @@ priv fn round_send(mut w: Watch, cap: u32, gap: f32) -> bool {
         return false
     }
     w.round.sent += 1
-    w.round.last = spot
+    round_mark(mut w,spot)
     // Nobody waits about for the next one when the ground is clear.
     let quick = if w.s.world.alive < 3 && w.s.world.round > 1 { 0.45f32 } else { 1.0 }
     w.round.gap = gap*quick*(0.75+0.5*roll(mut w))
@@ -256,15 +337,25 @@ pub fn boat_says(w: Watch) -> u32 {
 }
 pub fn boat_call(mut w: Watch) {
     w.s.world.boat = 2
-    w.s.world.boat_t = 75.0
+    let time = if w.s.mission.mode == LAST_BOAT { if w.s.mission.route == 1 { 30.0f32 } else { 45.0 } } else { 75.0 }
+    w.s.world.boat_t = time
+    if w.s.mission.mode == LAST_BOAT { w.s.mission.target = (time*60.0).to_u32() }
     w.s.world.phase = 4
     w.s.world.phase_t = 0.0
     w.round.gap = 1.0
     round_side(mut w)
-    emit(mut w,said(96,NOBODY,2,75.0,w.s.me.x,w.s.me.y,w.s.me.z))
+    emit(mut w,said(96,NOBODY,2,time,w.s.me.x,w.s.me.y,w.s.me.z))
 }
 priv fn boat_step(mut w: Watch) {
     // The boat waits off the landing until it is held; walk away and it waits too.
+    if w.s.mission.mode == LAST_BOAT {
+        let cap = mission_landing(mut w)
+        if cap > 0 {
+            let row = w.deck.tally[3]
+            let _ = round_send(mut w,std.num.min<u32>(cap,row.alive),std.f32.max(1.10,row.gap))
+        }
+        return
+    }
     let near = hyp2(w.s.me.x+33.0,w.s.me.z-28.5) < 20.0
     if w.s.world.boat == 2 && near {
         w.s.world.boat_t = w.s.world.boat_t-DT
@@ -287,6 +378,7 @@ priv fn round_clear(mut w: Watch) {
     w.s.world.phase_t = if r == 1 { 14.0 } else { 24.0 }
     if sworn(w,0) { w.s.world.phase_t = 14.0 }
     w.s.world.special = 0
+    if mission_clear(mut w) { return }
     // The storm fills the plating tank: a charge for every round come through with the power on.
     if w.s.world.power > 0 && r >= 3 { w.s.world.tank = std.f32.min(2.0,w.s.world.tank+1.0) }
     if r >= 10 && r%5 == 0 {
@@ -349,9 +441,16 @@ priv fn round_listen(mut w: Watch) {
 
 pub fn round_step(mut w: Watch) {
     w.s.world.alive = dead_alive(w)
-    let tail = w.s.world.phase == 1 && w.s.world.left+w.round.owed == 0 && w.s.world.alive <= 4
+    let m = w.s.mission
+    let tuning = m.mode == DEAD_AIR && m.progress < m.target
+    // Repeated tides add more specialists to the same number of
+    // Hands. Save up to four runners for their last approaches.
+    let escort = w.s.world.round > 20 && w.round.turned > 0
+        && w.s.world.left <= 4 && w.s.world.left <= w.round.owed
+    // Distant escorts close even while other trades still queue.
+    let tail = !tuning && w.s.world.phase == 1 && (w.s.world.left == 0 || escort) && w.s.world.alive <= 4
     w.round.dull = if tail { w.round.dull+DT } else { 0.0 }
-    if tail && w.s.world.alive == 1 { round_listen(mut w) } else { w.round.alone = 0 }
+    if tail && w.round.owed == 0 && w.s.world.alive == 1 { round_listen(mut w) } else { w.round.alone = 0 }
     deeds_step(mut w)
     boss_step(mut w)
     // Sworn not to mend: only blood closes a wound.
@@ -392,11 +491,16 @@ pub fn round_step(mut w: Watch) {
     if w.s.world.left+w.round.owed > 0 {
         if round_trade(mut w) { return }
         if w.s.world.left == 0 { return }
+        // Keep the normal clock running. Release a runner on a clear
+        // deck or during a blocked trade's 0.6 second retry window.
+        if escort && (w.s.world.alive > 5 || (w.round.trade > 0.6 && w.s.world.alive > 0)) {
+            w.round.gap = std.f32.max(0.0,w.round.gap-DT)
+            return
+        }
         if !round_send(mut w,row.alive+(if sworn(w,3) { 4 } else { 0 }),row.gap*(if sworn(w,3) { 0.7f32 } else { 1.0 })) { return }
         w.s.world.left -= 1
         if w.round.turned == 0 && w.round.sent*2 >= row.count {
             w.round.turned = 1
-            w.round.trade = std.f32.min(w.round.trade,1.5)
             if w.s.world.round <= 2 { return }
             w.s.world.phase = 2
             w.s.world.phase_t = 4.0
@@ -405,6 +509,13 @@ pub fn round_step(mut w: Watch) {
         }
         return
     }
+    // A silent transmitter draws a steady trickle until it sends.
+    // For a missing cargo let the keeper search the island in peace.
+    if tuning {
+        let _ = round_send(mut w,std.num.min<u32>(8,row.alive),1.85)
+        return
+    }
+    if m.mode == LAST_BOAT && w.s.world.round == 2 && m.secured == 0 { return }
     if w.s.world.alive == 0 { round_clear(mut w) }
 }
 

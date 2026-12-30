@@ -1,0 +1,217 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+import * as T from 'three'
+import { unpack } from '../../design/casts.js'
+import { load, rooms } from '../abi.js'
+import { createHands, probeClearance } from '../arms/hands.js'
+import { createGear } from '../arms/gear.js'
+import { room } from '../arms/skin.js'
+import { guns, modern, QUICKDRAW } from '../data/guns.js'
+import { yard } from './yard.js'
+
+const read = file => readFileSync(new URL('../' + file, import.meta.url))
+const code = new WebAssembly.Module(read('wasm/hands.wasm'))
+const shot = e => e.tag === 1 && !e.a
+const distance = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]))
+const point = (p, bone, x = 0, y = 0, z = 0) => [0, 4, 8].map(row => {
+  const i = bone * 12 + row
+  return p.bones[i] * x + p.bones[i + 1] * y + p.bones[i + 2] * z + p.bones[i + 3]
+})
+
+// Drive the real rules and the hands solver on the same 60 Hz clock.
+async function player(id, third = 0) {
+  const r = yard(id, { x: 3, z: 14 }), e = await load(code), [p] = rooms(e, ['HandsPack'])
+  p.third = third
+  p.water = -3
+  p.parts[25] = 1
+  p.eye.set([0, 0, 9, 9, 9, 0])
+  const draw = () => e.hands(p.ptr)
+  function step(keys, move, turn = 0) {
+    const events = r.tick(keys, move)
+    p.me.copy(r.me)
+    p.arms[0].copy(r.s.arms[0])
+    p.dt = 1 / 60
+    p.eye[0] = turn
+    p.eye[2] = events.some(shot) ? 0 : p.eye[2] + p.dt
+    p.eye[5] += p.dt
+    draw()
+    return events
+  }
+  for (let i = 0; i < 8; i++) step()
+  return { r, p, step, draw }
+}
+
+test('modern box changes accept a tap directly after firing, discard stale commands and preserve cycling', () => {
+  for (const id of modern) {
+    const g = guns[id], ready = Math.ceil(60 / g.rate)
+    const r = yard(id)
+    r.tick(['reload']) // already full
+    assert.ok(r.tick(['fire']).some(shot), g.name)
+    assert.ok(!r.run(20).some(e => e.tag === 3), g.name + ' reloaded on an old press')
+    assert.ok(r.tick(['fire']).some(shot))
+    assert.ok(r.tick(['fire', 'reload']).some(e => e.tag === 3))
+    assert.ok(!r.run(20, ['fire']).some(shot))
+    assert.equal(r.me.act, 2, g.name + ' held trigger cancelled a reload')
+    r.tick()
+    assert.ok(r.tick(['fire']).some(shot), g.name + ' fresh pull was ignored')
+
+    const both = yard(id)
+    both.s.arms[0].mag--
+    const events = both.tick(['fire', 'reload'])
+    assert.ok(events.some(shot) && !events.some(e => e.tag === 3))
+    const q = yard(id)
+    q.tick(['fire'])
+    q.tick()
+    q.tick(['fire']) // buffered before the reload
+    q.tick(['reload'])
+    assert.ok(!q.run(20).some(shot))
+    assert.equal(q.me.act, 2)
+    const a = yard(id)
+    a.tick(['fire'])
+    a.tick(['reload'])
+    for (let frame = 2; frame <= ready; frame++) {
+      const fired = a.tick(frame === ready - 1 ? ['fire'] : []).some(shot)
+      assert.equal(fired, frame === ready, g.name + ' fire tick ' + frame)
+    }
+  }
+})
+
+test('a sprint shot stays in hand and a sliding shot meets the exact sight deadline while turning', async () => {
+  const heights = [.055, .072, .096, .081, .082, .073]
+  for (const id of modern) for (const quick of [false, true]) {
+    const { r, p, step } = await player(id)
+    if (quick) r.s.arms[0].mods = QUICKDRAW
+    for (let i = 0; i < 35; i++) step(['sprint'], [0, 1])
+    assert.ok(-r.me.vz > 8)
+    const l = point(p, 20), h = point(p, 2), tip = [...p.muzzle.slice(0, 3)]
+    const start = quick ? ['fire', 'slide'] : ['fire', 'sprint']
+    assert.ok(step(start, [0, 1]).some(shot))
+    if (quick) assert.equal(r.me.stance, 2)
+    assert.ok(distance(l, point(p, 20)) < .105 && distance(h, point(p, 2)) < .105, guns[id].name)
+    assert.ok(distance(tip, p.muzzle) < .235)
+    const ticks = [5, 6, 7, 10, 12, 8][id - 21] - (quick ? 2 : 0)
+    for (let i = 1; i <= ticks + 8; i++) {
+      step(['aim'], [0, 1], i < ticks ? -8 : 8)
+      assert.equal(r.me.aim === 1, i >= ticks)
+      if (i >= ticks) for (const depth of [-.45, .03]) {
+        const [x, y] = point(p, 56, 0, heights[id - 21], depth)
+        assert.ok(Math.hypot(x, y) < .00001)
+      }
+    }
+  }
+})
+
+test('the gaff sweeps through the actual hit on tick twelve, low during crouches and slides', async () => {
+  for (const id of modern) for (const third of [0, 1]) for (const stance of [0, 1, 2]) {
+    const { r, p, step } = await player(id, third)
+    if (stance === 1) { step(['slide']); r.run(22) }
+    if (stance === 2) r.run(35, ['sprint'], [0, 1])
+    const target = r.foe(r.me.x, r.me.z - (stance === 2 ? 3.6 : 1.65), { hp: 5000, hp_max: 5000 })
+    let palm = point(p, 20), hits = 0
+    for (let i = 0; i < 35; i++) {
+      const hp = target.hp
+      const events = step(i ? [] : stance === 2 ? ['gaff', 'slide'] : ['gaff'])
+      const now = point(p, 20)
+      if (!stance) assert.ok(distance(palm, now) < .16, guns[id].name + ' hand step on tick ' + i)
+      palm = now
+      const hit = events.find(e => e.tag === 30 && e.a === 2)
+      if (!hit) continue
+      hits++
+      assert.equal(hp - target.hp, 130)
+      assert.equal(i, 12)
+      assert.equal(r.me.stance, stance)
+      assert.equal(hit.kind, stance ? 2 : 0)
+      assert.ok(Math.abs(hit.y - target.y - (stance ? .4 : 1.25)) < .001)
+      const [x, y, z] = point(p, 76, 0, -.07, -.93) // steel barb
+      assert.ok(Math.abs(x) < .01 && z < -1.3)
+      assert.ok(Math.abs(y + r.me.y + (third ? 0 : r.me.eye) - hit.y) < .01)
+    }
+    assert.equal(hits, 1)
+  }
+})
+
+test('crossing either Generator Hall jamb folds into the opening at 30, 60 and 120 Hz', async () => {
+  for (const id of modern) for (const hz of [30, 60, 120]) for (const side of [-1, 1]) {
+    const { p, draw } = await player(id), m = p.me
+    const world = { open: 2, shut: 0, boards: 0 }
+    p.dt = 1 / hz
+    let tip
+    for (let i = 0; i < hz; i++) {
+      const t = i / hz
+      m.x = side * (1.18 + Math.min(.4, t, 1 - t) * 5.4)
+      m.z = .42
+      m.vx = side * (t < .5 ? 5.4 : -5.4)
+      probeClearance(p.parts, m, world, 0, 0)
+      draw()
+      const [x, , z] = p.muzzle
+      assert.ok(Math.abs(x + m.x) < 1.8 || z + m.z >= 0, guns[id].name + ' crossed a jamb')
+      if (tip) assert.ok(distance(tip, p.muzzle) * hz < 20, guns[id].name + ' snapped to a tuck')
+      tip = [...p.muzzle.slice(0, 3)]
+    }
+  }
+})
+
+test('the Diver never takes the supporting hand or adds a cable to the muzzle', async () => {
+  for (const id of modern) for (const third of [0, 1]) {
+    const { r, p, step } = await player(id, third), clean = await player(id, third)
+    Object.assign(p.cables[1], { on: 1, kind: 2, count: 32 })
+    for (let i = 0; i < 65; i++) {
+      const keys = i < 12 ? ['aim'] : i === 12 ? ['fire'] : i === 14 ? ['reload'] : []
+      step(keys)
+      clean.step(keys)
+      assert.equal(distance(point(p, 20), point(clean.p, 20)), 0, guns[id].name)
+      assert.equal(point(p, 78)[2], 0)
+    }
+    assert.equal(r.me.act, 2)
+  }
+})
+
+test('a rescue goes to the left hand, yields to aim, and never fires the gun', async t => {
+  const casts = new Map(['arms', 'hands'].flatMap(name => [...unpack(gunzipSync(read('casts/' + name + '.bin'))).casts]))
+  const foundry = { pack: async () => casts.size, get: (form, layer) => casts.get([form, layer, 0, 0, 0].join(':')) }
+  const e = await load(code), [pack] = rooms(e, ['HandsPack'])
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera()
+  // The tattoo atlas normally comes from a DOM canvas.
+  const atlas = room.inkMap.value
+  room.inkMap.value = new T.Texture()
+  t.after(() => { room.inkMap.value = atlas })
+  const hands = createHands({ scene, camera, foundry, hands: { pack, run: () => e.hands(pack.ptr) } })
+  const gear = createGear({ scene, foundry })
+  await Promise.all([hands.rest, gear.ready])
+  const r = yard(23, { x: 8, z: 14 })
+  const frame = events => {
+    const { me, s: state } = r
+    camera.position.set(me.x, me.y + me.eye, me.z)
+    camera.updateMatrixWorld()
+    const args = { state, events, me, camera, dt: 1 / 60, clock: r.seq / 60, water: -3, view: {}, look: { yaw: r.input.yaw, pitch: r.input.pitch } }
+    hands.step(args)
+    gear.step({ ...args, muzzle: hands.muzzle, lineHook: hands.lineHook })
+  }
+  // A belt-line miss shares an event number with a Meridian dry fire.
+  Object.assign(r.s.cables[1], { on: 1, kind: 2, count: 32 })
+  frame([{ tag: 2, kind: 23 }, { tag: 14 }])
+  assert.equal(pack.parts[24], 0)
+  assert.ok(pack.eye[2] > 1)
+  assert.ok(gear.tubes.every(m => !m.visible))
+  r.s.cables[1].on = 0
+  Object.assign(r.me, { belts: 1, belt: 1 })
+  r.foe(8, 5)
+  r.face(8, 5, 1.1)
+  r.run(2)
+  const rescue = r.tick(['belt'])
+  assert.ok(rescue.some(e => e.tag === 18 && e.kind === 2))
+  frame(rescue)
+  assert.ok(pack.eye[2] > 1)
+  for (let i = 0; i < 10; i++) frame(r.tick())
+  assert.ok(hands.lineHook && gear.tubes[0].visible)
+  const g = gear.tubes[0].geometry, center = new T.Vector3()
+  for (let i = 6; i < 12; i++) center.add(new T.Vector3().fromBufferAttribute(g.attributes.position, i))
+  assert.ok(center.divideScalar(6).distanceTo(hands.lineHook) < .0001)
+  assert.ok(hands.muzzle.distanceTo(hands.lineHook) > .1)
+  for (let i = 0; i < 8; i++) frame(r.tick(['aim']))
+  assert.equal(r.me.aim, 1)
+  assert.equal(hands.lineHook, null)
+  assert.ok(gear.tubes[0].visible)
+})

@@ -21,7 +21,7 @@ test('each kind comes when it should, and does the thing it is for', () => {
   // Add a non-firing round-nine patrol. On the armed route a Netter
   // can be interrupted before throwing, even if it reaches the keeper.
   for (const [round, secs] of [[3, 60], [4, 45], [5, 170], [6, 60], [7, 60], [13, 60], [8, 60], [9, 60], [10, 75]]) fight(round, secs, (r, ev) => { for (const e of ev) { tags.add(e.tag); if (e.tag === 40) { const k = r.s.foes[e.who].kind; met.add(k); assert.ok(k === 0 || r.world.round >= [0, 3, 4, 6, 7, 8, 5, 10][k], `kind ${k} in round ${r.world.round}`) } if (e.tag === 33) acts.add(r.s.foes[e.who].kind + ':' + e.kind) } }, { fire: ![5, 6, 8, 9].includes(round) })
-  assert.deepEqual([...met].sort(), [0, 1, 2, 3, 4, 5, 6, 7]); for (const a of ['0:1', '0:2', '1:4', '2:5', '3:6', '4:7']) assert.ok(acts.has(a), `nobody did ${a}: ${[...acts]}`); assert.ok(['7:10', '7:11', '7:12'].some(a => acts.has(a)), 'the Diver strikes'); for (const t of [34, 35, 37, 39, 44]) assert.ok(tags.has(t), `no event ${t}`)
+  assert.deepEqual([...met].sort(), [0, 1, 2, 3, 4, 5, 6, 7]); for (const a of ['0:1', '0:2', '1:4', '2:5', '3:6', '4:7']) assert.ok(acts.has(a), `nobody did ${a}: ${[...acts]}`); for (const t of [34, 35, 37, 39, 44]) assert.ok(tags.has(t), `no event ${t}`)
 })
 test('no blow lands without a warning of at least half a second, and never two on one tick', () => {
   const warned = new Map(); let bare = 0, both = 0, blows = 0
@@ -38,13 +38,112 @@ test('running rounds in a circle is learned', () => {
   for (let i = 0; i < 60 * 60; i++) { r.me.hp = 100; const a = i / 60 * .62, x = 1.5 + 6.5 * Math.cos(a), z = 8.6 + 4 * Math.sin(a); r.me.x = x; r.me.z = z; for (const e of r.tick()) if (e.tag === 45) told++; stood = Math.max(stood, r.foes().filter(f => f.role === 2).length) }
   assert.ok(told >= 1, 'they learn it'); assert.ok(stood >= 1 && stood <= 4, `${stood} go to stand in the way`)
 })
-test('the Diver: bullets do nothing, her hose can be cut, then she can be hurt, and she can be stopped', () => {
-  const r = start(10); r.world.open = 511; r.me.x = 6; r.me.z = 6; r.ask(3, 10); r.deck.tally[9].alive = 1; let boss = null
-  for (let i = 0; i < 60 * 30 && !boss; i++) { r.me.hp = 100; r.tick(); if (r.world.boss && r.s.foes[r.world.boss - 1].state !== 0) boss = r.s.foes[r.world.boss - 1] } assert.ok(boss, 'she comes'); const full = boss.hp; assert.equal(full, boss.hp_max)
-  const cut = () => { let i = 0; for (; i < 60 * 60; i++) { r.me.hp = 100; const b = r.world.boss && r.s.foes[r.world.boss - 1]; if (!b) return 'over'; if (b.act === 14 && b.state === 2) return 'cut'; const c = r.s.cables[1]; let k = 0, d = 99; for (let n = 3; n < 28; n++) { const e = Math.hypot(c.node[n * 3] - b.x, c.node[n * 3 + 2] - b.z); if (e < d && e > 1.8) { d = e; k = n } } const X = c.node[k * 3], Z = c.node[k * 3 + 2]; r.me.x += (X + 1.5 - r.me.x) * .2; r.me.z += (Z + .4 - r.me.z) * .2; r.face(X, Z, c.node[k * 3 + 1]); r.s.arms[0].mag = 6; r.tick(i % 24 < 4 ? ['aim', 'fire'] : ['aim']) } return 'no' }
-  assert.equal(cut(), 'cut', 'the hose can be cut with the first gun'); const b = r.s.foes[r.world.boss - 1]; assert.ok(b.hp > full * .8, `she lost ${full - b.hp} before that`)
-  const was = b.hp; r.me.x = b.x + Math.sin(b.yaw) * 4; r.me.z = b.z + Math.cos(b.yaw) * 4; for (let i = 0; i < 60 * 5; i++) { r.me.hp = 100; r.s.arms[0].mag = 6; r.face(b.x, b.z, b.y + 1.5); r.tick(i % 20 < 4 ? ['aim', 'fire'] : ['aim']) } assert.ok(b.hp < was - 300, `only ${was - b.hp}`)
-  for (let i = 0; i < 60 * 6; i++) { r.me.hp = 100; r.tick() } assert.ok(r.world.boss > 0 && r.world.boss_phase >= 2, 'she goes under and comes up again'); assert.equal(r.s.cables[1].state, 0, 'with a new hose')
+test('the Diver warns, commits and lands blows in the middle of a full round-ten crowd', () => {
+  const r = start(10)
+  r.world.open = 511
+  Object.assign(r.me, { x: 6, z: 6 })
+  r.ask(3, 10)
+  let peak = 0, hands = 0, sent = 0, released = 0, damage = 0
+  let warning = null
+  const moves = new Set()
+  for (let t = 0; t < 60 * 60; t++) {
+    r.me.hp = 100
+    const events = r.tick()
+    const i = r.world.boss - 1
+    if (i < 0) continue
+    const b = r.s.foes[i]
+    peak = Math.max(peak, r.world.alive)
+    for (const e of events) {
+      if (e.tag === 33 && e.who !== i) hands++
+      if (e.tag === 33 && e.who === i) {
+        assert.ok(!warning && e.kind >= 10 && e.kind <= 12)
+        warning = { act: e.kind, release: t + Math.round(60 * e.value) }
+        moves.add(e.kind)
+        sent++
+      }
+      // The escort consists of Hands and one Crier. Only her three
+      // moves inflict these amounts in the first phase.
+      if (e.tag === 50 && [28, 30, 45].includes(e.value)) {
+        assert.ok(warning && Math.abs(t - warning.release) <= 1)
+        damage++
+      }
+    }
+    if (warning && b.state === 3) {
+      assert.equal(b.act, warning.act)
+      assert.ok(Math.abs(t - warning.release) <= 1)
+      warning = null
+      released++
+    }
+  }
+  assert.ok(peak >= 24 && hands > 10)
+  assert.ok(sent >= 3 && released >= 3 && moves.size >= 2 && damage > 0)
+})
+
+test('a revolver can cut the hose, hurt the exposed Diver and see her return on a fresh line', () => {
+  const r = start(10)
+  r.world.open = 511
+  Object.assign(r.me, { x: 6, z: 6 })
+  r.ask(3, 10)
+  // Watch owns a copy of its deck after boot. Clear escorts only
+  // after landing so the real entrance and boss schedule still run.
+  function tick(keys) {
+    r.me.hp = 100
+    const events = r.tick(keys)
+    for (const f of r.foes()) if (f.state && f.kind !== 7) { f.on = 0; f.state = 8 }
+    return events
+  }
+  let b
+  for (let t = 0; !b && t < 60 * 30; t++) {
+    tick()
+    const f = r.s.foes[r.world.boss - 1]
+    if (f?.state) b = f
+  }
+  assert.ok(b && b.hp === b.hp_max)
+  const line = r.s.cables[1]
+  const shoot = t => {
+    r.s.arms[0].mag = 6
+    return tick(t % 24 === 0 ? ['aim', 'fire'] : ['aim'])
+  }
+  let suit = 0
+  for (let t = 0; t < 60 * 12 && !suit; t++) {
+    const [x,y,z] = r.head(b)
+    r.face(x,z,y)
+    for (const e of shoot(t)) if (e.tag === 30 && e.who === r.world.boss - 1 && e.kind !== 4) suit = e.value
+  }
+  assert.ok(suit > 0 && suit < 10, 'an uncut suit must stop almost all of a shot')
+  let cut = false
+  for (let t = 0; t < 60 * 60 && !cut; t++) {
+    // Follow a point on the deck away from the suit and shoot it.
+    let node = -1, gap = 99
+    for (let n = 3; n < 28; n++) {
+      const d = Math.hypot(line.node[n*3]-b.x, line.node[n*3+2]-b.z)
+      if (d < gap && d > 1.8) { gap = d; node = n*3 }
+    }
+    if (node < 0) { tick(); continue }
+    const x = line.node[node], z = line.node[node+2]
+    r.me.x += (x + 1.5 - r.me.x) * .2
+    r.me.z += (z + .4 - r.me.z) * .2
+    r.face(x,z,line.node[node+1])
+    cut = shoot(t).some(e => e.tag === 43)
+  }
+  assert.ok(cut && line.state === 1 && b.act === 14 && b.state === 2)
+  assert.ok(b.hp > b.hp_max * .8)
+  const before = b.hp
+  r.me.x = b.x + Math.sin(b.yaw) * 4
+  r.me.z = b.z + Math.cos(b.yaw) * 4
+  let elapsed = 0
+  for (; elapsed < 60 * 5; elapsed++) {
+    assert.equal(b.act, 14)
+    const [x,y,z] = r.head(b)
+    r.face(x,z,y)
+    shoot(elapsed)
+  }
+  assert.ok(b.hp < before - 300, 'shots through the open helmet must count')
+  for (; elapsed < 60 * 11 && line.state; elapsed++) tick()
+  assert.ok(elapsed >= 60 * 7 - 1 && elapsed < 60 * 11)
+  assert.ok(r.world.boss > 0 && r.world.boss_phase >= 2)
+  assert.equal(line.state, 0)
+  assert.equal(line.tension, 1)
 })
 test('a Plater stops rounds in front and not behind', () => {
   let front = 0, back = 0, nf = 0, nb = 0

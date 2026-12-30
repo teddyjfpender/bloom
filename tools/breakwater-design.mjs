@@ -120,7 +120,34 @@ try {
   assert.match((await tool('inspect', { x:.5, y:.5 })).source, /^breakwater\//)
   await view({ location:'island', power:true, night:true })
   assert.equal(await tool('screenshot', { width:640 }), 'image/png')
-  await view({ subject:'play', gun:23, round:7, mods:3 })
+  // Live mission setup must also work in the embedded, manually clocked
+  // game. A studio note should retain its route when reopened.
+  await view({ subject:'play', gun:23, run:1, round:4, route:2 })
+  assert.equal(await page.locator('#run').inputValue(),'1')
+  assert.equal(await page.locator('#route').inputValue(),'2')
+  assert.deepEqual(await game(()=>[bw.state.mission.post,bw.state.world.boat,bw.state.world.boat_t]),[3,2,45])
+  await view({ run:2, round:2, route:1 })
+  assert.deepEqual(await game(()=>[bw.state.mission.post,bw.state.mission.secured,bw.state.world.power]),[5,1,1])
+  await view({ run:3, round:3, route:2, mods:0 })
+  assert.deepEqual(await game(()=>[bw.state.arms[0].refit,bw.state.arms[0].mods,bw.state.world.special]),[1,10,4])
+  await view({ run:1, round:1 })
+  await click('#play')
+  await game(()=>{
+    const { state,watch } = bw
+    for(let i=0;i<4000 && !state.world.spare[1];i++) {
+      for(const f of state.foes) if(f.on&&f.state) { f.on=0; f.state=8 }
+      watch.tick(state.ptr)
+    }
+  })
+  const reply=page.frameLocator('#game').locator('#pick1')
+  await reply.waitFor({state:'visible'})
+  await reply.click()
+  await page.waitForFunction(()=>document.querySelector('#game').contentWindow.bw.state.mission.route===2)
+  assert.equal(await game(()=>document.body.dataset.view),'play')
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(()=>document.querySelector('#play').ariaLabel==='Play')
+  console.log('Staged extraction, both radio and boss setups and a live mission decision')
+  await view({ subject:'play', gun:23, run:0, round:7, mods:3 })
   assert.equal(await game(() => bw.state.world.spare[6] >>> 8), 23)
   assert.equal(await game(() => bw.state.arms[0].id), 23)
   await view({ subject:'play', gun:20, round:7, mods:3 })

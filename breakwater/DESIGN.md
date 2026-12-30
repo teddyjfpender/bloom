@@ -159,6 +159,31 @@ Hits pay nothing, so feeding bullets into a crowd is never a job. *Checked*: at 
 
 **Time**: *checked* as a floor from arrival times alone, 11 minutes to the end of round 10 and 25 to round 20. Expect 15 and 35 in play. A quest win should take 35 to 45.
 
+### Short watches
+
+`data/runs.js` packs the short schedules and station coordinates before
+difficulty scaling. `blood/watch/mission.blood` owns the choice and
+objective state. Only the first three waves and the approach of the launch
+use the shorter calendar. The normal quest and daily keep the Long Call
+calendar. Machine parts, doors, the benches, ammo and tattoos work in all
+four runs.
+
+| Mode | After the opening wave | Finish |
+|---|---|---|
+| 0 · The Long Call | Regular slack water | Existing boat or lighthouse endings |
+| 1 · Last Boat | Open D1 for fuel or D6 for dressings. The second wave waits for the cargo. | Open D9, clear the third wave, hold the landing, then board. |
+| 2 · Dead Air | Choose D2 for the main aerial or D1 for the launch radio. | D2 and D7 lead to the final signal on the terrace. Clear its escort. |
+| 3 · Bell Hunt | Fit the first compatible firearm and set the tide for both remaining waves. | Defeat the Diver and clear the last escort. |
+
+`Mission.route` is zero until the decision. The two replies set it to 1
+or 2. `World.spare[1] == 3` suspends the page for this decision. The
+simulation advances timers in 60 Hz ticks and emits event 102 for cargo,
+a completed signal, saved time, the boat horn or a signal pulse. The guide
+walks backwards along the current pursuit field ten times a second and
+aims at the furthest visible turn. The radio and landing clocks stop when
+the player leaves or goes down. Run records separate both paths at each
+difficulty. Only a completed ending sets a time.
+
 ## 3. Weapons
 
 You carry **two** weapons, the gaff, and one tool on the belt. Six machines, six places, each run on something other than bullets, so each makes you stand somewhere different. Base numbers go in `data/guns.js`; health is in the table above.
@@ -562,6 +587,11 @@ World (65 words)
   haul_a:u@35 haul_b:u@36 tank:f@37 crane:f@38 crane_to:f@39 quest:u@40 quest_bits:u@41 quest_t:f@42 boss:u@43 boss_phase:u@44
   bolt_t:f@45 bolt_x:f@46 bolt_z:f@47 boat:u@48 boat_t:f@49 over:u@50 night:u@51 boards:u@52 turn_x:f@53 turn_z:f@54 spare:u9@55
   remaining:u@64
+Station (4 words)
+  x:f@0 z:f@1 radius:f@2 ticks:u@3
+Mission (12 words)
+  mode:u@0 route:u@1 post:u@2 progress:u@3 target:u@4 inside:u@5 stage:u@6 secured:u@7 finish:f@8 guide_x:f@9 guide_z:f@10
+  distance:f@11
 Event (12 words)
   tag:u@0 who:u@1 kind:u@2 value:f@3 x:f@4 y:f@5 z:f@6 nx:f@7 ny:f@8 nz:f@9 a:f@10 b:f@11
 Floor (12 words)
@@ -595,7 +625,7 @@ Stain (12 words)
 ```
 
 ```text
-State (6267 words)
+State (6279 words)
   @0 input: Input
   @16 me: Me
   @79 arms: [Arm; 2]
@@ -603,9 +633,10 @@ State (6267 words)
   @1385 things: [Thing; 96]
   @2921 cables: [Cable; 2]
   @3129 world: World
-  @3194 event_count: u32
-  @3195 events: [Event; 256]
-Deck (4223 words)
+  @3194 mission: Mission
+  @3206 event_count: u32
+  @3207 events: [Event; 256]
+Deck (4256 words)
   @0 seed: u32
   @1 floors_n: u32
   @2 walls_n: u32
@@ -625,6 +656,8 @@ Deck (4223 words)
   @4153 doors: [u32; 12]
   @4165 inks: [u32; 8]
   @4173 mods: [Fitting; 10]
+  @4223 mode: u32
+  @4224 posts: [Station; 8]
 DeadPack (30380 words)
   @0 count: u32
   @1 dt: f32
@@ -671,7 +704,7 @@ SprayPack (34250 words)
   @1994 gore: [Gore; 128]
   @3530 motes: [Mote; 3072]
   @28106 stains: [Stain; 512]
-SeaPack (67080 words)
+SeaPack (67087 words)
   @0 dt: f32
   @1 clock: f32
   @2 water: f32
@@ -684,6 +717,7 @@ SeaPack (67080 words)
   @16968 height: [f32; 16704]
   @33672 foam: [f32; 16704]
   @50376 blood: [f32; 16704]
+  @67080 launch: [f32; 7]
 ```
 
 **Codes.**

@@ -107,6 +107,37 @@ boat 2 joss I see you. Hold the landing. I'm not stopping twice.
 landed 3 joss Jump! Now! Leave the kettle!
 away 3 joss Don't look back at it. They wave. Don't wave.
 crewname 2 tam They say your name now. It's quite friendly, really.
+watch:1 3 joss Outpost, answer me. The lifeboat's taking water. Clear the yard.
+watch:1 3 joss Joss here. Two injured. Get those things away from the gate.
+watch:1:route:1 3 joss Boathouse. Yellow can, by the cradle. Mind the water.
+watch:1:route:2 3 joss Green case, Ice Cellar. One of those bandages is yours.
+watch:1:cargo:1 3 joss Smell that? We can make a second trip on that.
+watch:1:cargo:2 3 joss Keep it dry. One of them's only seventeen.
+watch:1:third 3 joss Sea gate's clear. Turn right through it. West end.
+watch:1:hold:1 3 joss Thirty seconds. Keep them off the landing.
+watch:1:hold:2 3 joss Running on fumes here. Hold the landing for forty-five seconds.
+watch:1:end:1 3 joss Hear those whistles? More survivors. We're going back.
+watch:1:end:2 3 joss Keep that pressure on. I'll get us home.
+watch:2 3 tam Come inside the signal. Someone's trying to get through.
+watch:2 3 tam Headshots clear the interference. Hold that circle for me.
+watch:2:route:1 3 tam Hall's open. Main aerial. It's the engineer, I'm certain.
+watch:2:route:2 3 tam Boathouse. The launch has a little set like mine.
+watch:2:post:5 3 tam He's reading out the order. The last word's missing.
+watch:2:post:6 3 tam He's counting the crew. He says there's one missing.
+watch:2:third 3 tam Past the generators, up the stairs. Send from the terrace.
+watch:2:sent:1 3 tam The order's through. Was that my hand that signed it?
+watch:2:sent:2 3 tam I've got the list. Six aboard, six drowned. One on watch.
+watch:2:end:1 3 tam Temporarily. She was supposed to turn it back on.
+watch:2:end:2 3 tam Say the last one again. Slowly. That's my name.
+watch:3 3 edda They've plated your gun. You'll need it when I surface.
+watch:3 3 edda Put your ear to the barrel. Can you hear the bell?
+watch:3:route:1 3 edda Low tide. Break their plates. I've packed you extra rounds.
+watch:3:route:2 3 edda Stay out of the water. They'll follow me in.
+watch:3:third 3 edda When the bell rings, cut the hose. Whatever I say.
+watch:3:diver 3 tam See that line behind her? Shoot it or hook it.
+watch:3:down 3 edda The helmet's empty. It always was.
+watch:3:end:1 3 tam Six names inside the helmet. There's room for one more.
+watch:3:end:2 3 edda Wait. Who brought you here?
 `
 const people = { tam: 0, edda: 1, joss: 2 }
 export const names = ['Tam', 'Edda', 'Joss']

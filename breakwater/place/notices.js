@@ -345,7 +345,9 @@ export function notices({ foundry, flares, state: initial }) {
     next = w.clock + .08
     let changed = false
     for (const board of boards) {
-      const status = board.parent ? leverState(state, board.parent, known) : board.u.now(state, known)
+      const mode = state.mission?.mode
+      const unrelated = mode && (board.u.kind===50 || board.u.kind===14 && (mode!==1 || !w.boat))
+      const status = unrelated ? { look:OFF } : board.parent ? leverState(state, board.parent, known) : board.u.now(state, known)
       if (write(board, status)) changed = true
     }
     if (changed) pos.needsUpdate = uv.needsUpdate = colors.needsUpdate = true

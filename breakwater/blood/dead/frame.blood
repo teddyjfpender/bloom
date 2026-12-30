@@ -98,10 +98,11 @@ pub fn frame_post(build: f32, kind: u32, seed: f32, v: f32) -> Post {
     match build.to_u32() {
         0 => {
             let d = frame_dice(seed,4.0)
-            let sprint = std.f32.clamp((v-3.5)/3.0,0.0,1.0)
-            p.b += 0.14*d+0.08*sprint
+            let manner = frame_manner(seed)
+            let sprint = frame_soft((v-2.5)/2.8)
+            p.b += 0.14*d
             p.n -= 0.10*sprint
-            match frame_manner(seed) {
+            match manner {
                 0 => {
                     p.y -= 0.02
                     p.r = -0.12*bad*(1.0-0.5*run)
@@ -131,6 +132,23 @@ pub fn frame_post(build: f32, kind: u32, seed: f32, v: f32) -> Post {
                     p.b += 0.06
                     p.r = 0.16*bad
                 }
+            }
+            // A shamble can hang from the waist. In a sprint the pelvis
+            // comes up over the push leg and the chest opens for the arms.
+            // Match each broken posture in both the aim and render frames.
+            if sprint > 0.0 {
+                let (rise,tilt) = match manner {
+                    0 => (0.762f32,0.51f32)
+                    1 => (0.788f32,0.40f32)
+                    2 => (0.752f32,0.69f32)
+                    3 => (0.708f32,0.63f32)
+                    4 => (0.780f32,0.47f32)
+                    5 => (0.795f32,0.33f32)
+                    _ => (0.769f32,0.47f32)
+                }
+                p.y += (rise-p.y)*sprint
+                p.a += (0.155+0.055*d-p.a)*sprint
+                p.b += (tilt+0.11*d-p.a-p.b)*sprint
             }
         }
         1 => { p = Post { y: 0.92, z: 0.0, a: 0.05, b: 0.12, r: 0.0, n: 0.25 } }
@@ -169,6 +187,20 @@ pub fn frame_beat(u: f32, lead: f32, heavy: f32) -> (f32, f32) {
     Post { y: p.y+(q.y-p.y)*t, z: p.z+(q.z-p.z)*t, a: p.a+(q.a-p.a)*t, b: p.b+(q.b-p.b)*t, r: p.r+(q.r-p.r)*t, n: p.n+(q.n-p.n)*t }
 }
 @inline pub fn post_of(y: f32, z: f32, a: f32, b: f32, r: f32, n: f32) -> Post { Post { y, z, a, b, r, n } }
+/// A vault and its landing. Watch gives the crest, first contact and
+/// push off the same phases regardless of the height of the wall.
+pub fn frame_vault(p: Post, u: f32) -> Post {
+    let rise = frame_soft(u/0.50)*(1.0-frame_soft((u-0.55)/0.24))
+    let float_ = frame_soft((u-0.55)/0.24)*(1.0-frame_soft((u-0.84)/0.10))
+    let brace = frame_soft((u-0.86)/0.081)*(1.0-frame_soft((u-0.941)/0.059))
+    let q = post_mix(p,post_of(p.y-0.16,0.02,0.46,0.53,0.0,-0.13),rise)
+    q.y += 0.015*float_-0.16*brace
+    q.z -= 0.084*brace
+    q.a += 0.16*brace
+    q.b += 0.11*brace
+    q.n += 0.20*float_+0.11*brace
+    q
+}
 /// The drawn-back and the struck trunk of each act. The poses in acts.blood are
 /// built on the same two, so a head is where its blow has taken it.
 pub fn frame_blow(act: u32, build: f32, p: Post) -> (Post, Post) {
@@ -235,7 +267,7 @@ priv fn frame_stance(f: Foe) -> Post {
     if f.state == 5 { return post_mix(p,post_of(p.y-0.05,0.10,0.22,0.36,0.0,-0.12),0.9) }
     if f.state == 0 && f.act == 16 { return post_mix(p,post_of(p.y-0.04,0.08,0.12,0.30,0.0,-0.10),0.8) }
     if f.state == 0 && f.act == 15 && (f.way == 1 || f.way == 3) {
-        // Hanging by its hands, then bent over the edge, then down off it.
+        if build != 1.0 && build < 5.5 { return frame_vault(p,f.u) }
         let k = frame_soft(f.u/0.5)*(1.0-frame_soft((f.u-0.78)/0.22))
         return post_mix(p,post_of(p.y-0.10,0.02,0.40,0.50,0.0,-0.20),k)
     }

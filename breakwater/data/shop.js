@@ -44,13 +44,17 @@ export const machines = {
 export const names = Object.fromEntries(guns.flatMap((gun, id) => id ? [[id, gun.name]] : []))
 export const refits = { 1: 'Fair Warning', 2: 'Long Sounding', 3: 'Double Tide', 4: 'Bootlace', 5: 'Keelhaul', 6: 'North', 7: 'High Noon', 8: 'Black Squall', 9: 'Undertone', 10: 'Moonpull',
   13: 'Last Word', 14: 'Return Ticket', 15: 'Broadside', 16: 'Dead Reckoning', 17: 'Hot Iron', 18: 'Mayday', 19: 'Harbour Chain', 20: 'Roll Call', 21: 'Double Take', 22: 'Hush', 23: 'Zenith', 24: 'Sightline', 25: 'Cinder Belt', 26: 'Break Point' }
+export const mastery = {
+  21: 'Fed from reserve', 22: 'Crowd stagger', 23: 'Piercing follow-up',
+  24: 'Steady scope', 25: 'Cinder belt', 26: 'Wall launch'
+}
 export const refitEffects = {
-  21: 'Head hits feed a round from reserve into the magazine.',
-  22: 'Every sixth round staggers a standing target.',
-  23: 'Every third round interrupts a standing target.',
-  24: 'At full aim a bullet can pass through the entire crowd.',
-  25: 'Sustained fire ignites dry targets.',
-  26: 'Close hits throw targets back. A hard wall impact can finish them.'
+  21: 'Head hits feed one reserve round, cut recoil and ready the next shot sooner.',
+  22: 'Every sixth round staggers. Move at speed to catch up to two neighbours.',
+  23: 'Every third round staggers. Pause ¼ s. Land an aimed headshot and stay aimed for two quick piercing shots.',
+  24: 'Aim fully to pierce the whole line. Hit two or more to steady the scope.',
+  25: 'Sustained fire ignites dry targets. Crouch to light them sooner.',
+  26: 'Four hip pellets inside 5 m launch a light enemy or the next in line on a kill. Walls can finish them.'
 }
 export const traps = ['Burning Glass', 'Stator', 'Cradle', 'Deep Freeze', 'The Hook', 'Sea Valve']
 export const left = { 1: ['Cartridges', 'Everything loaded'], 2: ['Black bottle', 'Every blow kills'], 3: ['Undertow', 'The sea takes them'], 4: ["Paymaster's bag", 'Double pay'] }

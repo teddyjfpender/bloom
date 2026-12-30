@@ -30,13 +30,15 @@ import { createSound } from './loop/sound.js'
 import { createVoice } from './loop/voice.js'
 import { createTale } from './loop/tale.js'
 import { createKeep } from './loop/keep.js'
+import { decision } from './loop/runs.js'
+import { runs } from './data/runs.js'
 import { createNight } from './loop/night.js'
 import { profiles } from '../afterglow/preferences.js'
 
 const TICK = 1 / 60, canvas = document.getElementById('world'), ask = new URLSearchParams(location.search); let storage; try { storage = localStorage } catch { }
 const book = profiles(storage, matchMedia('(prefers-reduced-motion: reduce)').matches), cfg = () => book.active.settings, mode = () => document.body.dataset.view, live = () => mode() === 'play', calm = () => cfg().steady
 const keep = createKeep(storage), night = createNight(keep), sound = createSound(), hud = createHud(document.getElementById('hud'), { keep }), log = createLog(document.getElementById('log'), { keep, sound })
-const menu = createMenu(document.getElementById('menu'), { book, keep, sound, onStart: go, onRestart: () => { begin(); go() }, onLobby: () => location.assign('/'), onChange: id => { listen(); if (id === 'weapon') begin(seed); if (id === 'layout') { controls.clear(); menu.words(controls.labels()) } }, controller: () => controls.device, onLog: () => read('menu'), onChoose: n => { state.input.choice = n; watch.ask(state.ptr, 1); go() } })
+const menu = createMenu(document.getElementById('menu'), { book, keep, sound, onStart: go, onRestart: () => { begin(undefined, night.set.day ? night.set : undefined); go() }, onLobby: () => location.assign('/'), onChange: id => { listen(); if (id === 'weapon' || id === 'mode') begin(seed); if (id === 'layout') { controls.clear(); menu.words(controls.labels()) } }, controller: () => controls.device, onLog: () => read('menu'), onChoose: n => { state.input.choice = n; watch.ask(state.ptr, 1); go() } })
 const listen = () => { sound.volume(cfg().audio ? cfg().volume / 100 : 0); document.body.dataset.words = keep.settings.words; document.body.dataset.blood = keep.settings.blood }; listen()
 const controls = takeControls(canvas, { live, settings: cfg, layout: keep.layout, onLost: () => pause(), onPage: name => { if (name === 'details') menu.back(); else if (name === 'pause') pause(); else if (name === 'view') menu.setView(1 - menu.view); else if (mode() === 'log') shut(); else read('play') } })
 menu.show('loading', { go: 'Loading', ready: false, line: 'Outpost 44, a rock with a dead lighthouse. The relief boat is late and the sea is coming up the steps.' })
@@ -46,13 +48,14 @@ let state, watch, deck, recall, eye, lens, parts, ready = false, seed = 1, carry
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap; renderer.toneMapping = T.NoToneMapping; renderer.toneMappingExposure = 1; renderer.info.autoReset = false; scene.background = null
 
 // A new night: the same place, another seed, set as the player likes. day: the day's own.
-function begin(n = (Math.random() * 2 ** 31 | 0) + 1, day, weapon) { seed = day?.seed ?? n; state.u.fill(0); packDeck(deck, seed, night.start(day, weapon)); watch.boot(state.ptr, deck.ptr); recall.keep(); before = taps = carry = gone = 0; lens?.reset(); target = { slot: 0 }; torch = false; fresh = true; slow.left = 0; controls.look.yaw = state.me.yaw; controls.look.pitch = 0; controls.clear(); parts?.hands.reset?.(); parts?.horde.reset(); parts?.gore.clear(); parts?.voice.reset(); parts?.tale.reset(); hud.reset() }
+function begin(n = (Math.random() * 2 ** 31 | 0) + 1, day, weapon, run) { seed = day?.seed ?? n; state.u.fill(0); packDeck(deck, seed, night.start(day, weapon, run)); watch.boot(state.ptr, deck.ptr); recall.keep(); before = taps = carry = gone = 0; lens?.reset(); target = { slot: 0 }; torch = false; fresh = true; slow.left = 0; controls.look.yaw = state.me.yaw; controls.look.pitch = 0; controls.clear(); parts?.hands.reset?.(); parts?.horde.reset(); parts?.gore.clear(); parts?.voice.reset(); parts?.tale.reset(); hud.reset() }
 const shut = () => { log.close(); if (reader === 'menu') return menu.again(); document.body.dataset.view = 'play'; controls.clear(); controls.grab() }, read = by => { reader = by; log.open(state, controls.labels()); document.body.dataset.view = 'log'; if (by === 'play') document.exitPointerLock?.() }
 // The studio can drive a held game manually, including closing a station card.
 function go(day) {
-  if (!ready && mode() !== 'details') return
+  if (!ready && mode() !== 'details' && mode() !== 'branch') return
   before = taps = 0
   if (ready) { sound.wake(); listen() }
+  if (mode() === 'end' && night.set.day) day = night.set
   if (mode() === 'end' || mode() === 'intro') begin(day ? undefined : Number(ask.get('seed')) || undefined, day)
   fresh = false
   document.body.dataset.view = 'play'
@@ -61,10 +64,16 @@ function go(day) {
   if (ready) controls.grab()
   last = performance.now()
 }
-function pause() { if (!live() || state.world.over) return; controls.clear(); menu.show('pause', { title: 'Paused', line: state.world.round ? `Round ${state.world.round}` : '', words: controls.labels() }); document.exitPointerLock?.() }
+function pause() { if (!live() || state.world.over) return; controls.clear(); menu.show('pause', { title: 'Paused', line: state.mission.mode ? runs[state.mission.mode].name+' · Wave '+Math.min(3,state.mission.stage) : state.world.round ? `Round ${state.world.round}` : '', words: controls.labels() }); document.exitPointerLock?.() }
 function finish() { menu.show('end', { ...night.end(state, parts.tale.over(state.world.over).title), words: controls.labels() }); document.exitPointerLock?.() }
-// The night stops and asks: an oath, or how it ends.
-function choose() { const answers = night.answers(state); menu.show(answers ? 'oath' : 'ending', answers ? { title: 'Swear to one', line: 'It binds you and them alike.', answers } : { title: 'The light is burning', line: 'They have lain down where they stood. What now?' }); document.exitPointerLock?.() }
+// Stop the clock while the player reads either reply.
+function choose() {
+  if (state.world.spare[1] === 3) {
+    menu.show('branch',decision(state))
+    document.exitPointerLock?.()
+    return
+  }
+  const answers = night.answers(state); menu.show(answers ? 'oath' : 'ending', answers ? { title: 'Swear to one', line: 'It binds you and them alike.', answers } : { title: 'The light is burning', line: 'They have lain down where they stood. What now?' }); document.exitPointerLock?.() }
 
 // The scene is drawn at a share of the screen's own points and rebuilt over several frames.
 const ratio = () => Math.min(2, devicePixelRatio || 1), share = () => Number(ask.get('share')) || (ratio() > 1.4 ? .62 : .85) * speed.share
@@ -114,7 +123,7 @@ function frame(now) {
 }
 function draw(raw) {
   const dt = Math.min(raw, .1), input = controls.sample(dt, target, keep.settings.help / 50)
-  if (live() && input.taps & held.inspect) {
+  if (live() && !state.world.over && input.taps & held.inspect) {
     const card = stationCard(state,controls.labels())
     if (card) {
       controls.clear()
@@ -130,12 +139,12 @@ function draw(raw) {
   // labels() reuses the same object until the device or a binding changes.
   menu.words(controls.labels())
   const events = on ? advance(dt, input) : [], shown = recall.blend(on ? Math.min(1, carry / TICK) : 1, on), me = shown.me, w = state.world, step = on ? dt : 0; clock += step; flash.step(dt)
-  eye.step(dt || .001, me, controls.look, { over: w.over === 1, asked: menu.view === 1 && !w.over, open: w.open & ~w.shut, lean: keep.settings.shake / 100, surge: keep.settings.surge / 100, fov: 2 * Math.atan(Math.tan(cfg().fov * Math.PI / 360) * 1.54) * 180 / Math.PI, zoom: 1 + zoomFor(state.arms[me.slot].id) * me.aim, calm: calm() }); if (w.over > 1) parts.tale.camera(camera, w.over)
+  eye.step(dt || .001, me, controls.look, { over: w.over === 1, asked: menu.view === 1 && !w.over, open: w.open & ~w.shut, lean: keep.settings.shake / 100, surge: keep.settings.surge / 100, fov: 2 * Math.atan(Math.tan(cfg().fov * Math.PI / 360) * 1.54) * 180 / Math.PI, zoom: 1 + zoomFor(state.arms[me.slot].id) * me.aim, calm: calm() }); if (w.over > 1) parts.tale.camera(camera, w.over, w, clock)
   const foes = shown.foes.filter(f => f.on && f.state !== 8), hits = events.filter(e => e.tag >= 30 && e.tag <= 32), f = { dt: step, real: dt, clock, state, shown, me, foes, events, look: controls.look, camera, view: eye, water: w.water, torch, calm: calm(), bob: calm() ? 0 : keep.settings.bob / 100, height: renderer.domElement.height * share(), words: controls.labels(), slow: (rate, time) => { slow = { rate, left: time } } }
   // The view goes with a body only as fast as it crosses the picture.
   const t = state.me.target_foe < 32 && state.me.target > 1 ? state.foes[state.me.target_foe] : null, d = t ? Math.max(1, state.me.target_far) : 1; target = { slot: state.me.slot, slack: w.phase === 0 && w.round > 0, on: !!t, slip: t ? -((t.vx - me.vx) * Math.cos(f.look.yaw) - (t.vz - me.vz) * Math.sin(f.look.yaw)) / d : 0 }
   const p = parts, marks = performance.now(); if (step || frames < 4) { p.horde.step({ ...f, foes: { u: shown.u.subarray(shown.at.foes, shown.at.things) }, hits }) }
-  p.hands.step({ ...f, dt: step || .001, ...w.over > 1 && { view: { body: true, third: 1 } } }); p.sparks.step({ ...f, muzzle: p.hands.muzzle, port: p.hands.port, ports: p.hands.ports, impact: p.impact }); if (step) p.gore.step({ ...f, gore: p.horde.gore() }); if (on) p.tale.step(f); p.world.step(f); p.water.step(f); p.weather.step(f); p.light.hear(events); p.light.step(f); if (w.over > 1) p.tale.dawn(w.over); p.flares.step(dt)
+  p.hands.step({ ...f, dt: step || .001, ...w.over > 1 && { view: { body: true, third: 1 } } }); p.sparks.step({ ...f, muzzle: p.hands.muzzle, lineHook: p.hands.lineHook, port: p.hands.port, ports: p.hands.ports, impact: p.impact }); if (step) p.gore.step({ ...f, gore: p.horde.gore() }); if (on) p.tale.step(f); p.world.step(f); p.water.step(f); p.weather.step(f); p.light.hear(events); p.light.step(f); if (w.over > 1) p.tale.dawn(w.over); p.flares.step(dt)
   const thought = performance.now(); const hurt = Math.min(1, Math.max(0, 1 - state.me.hp / state.me.hp_max) * .75 + (w.over === 1 ? .5 : 0))
   lens.render({ hurt, calm: f.calm, clock: performance.now() / 1000, keyDir: p.light.key, dt: step, aim: me.aim, blur: f.calm ? 0 : cfg().blur / 100 })
   if (on) { hud.step(f); sound.step(f); p.voice.step(f); night.hear(events, state); for (const e of events) { const b = e.tag === 1 ? recoil[e.kind] ?? buzz[1] : buzz[e.tag]; if (b && (e.tag !== 1 || !e.a)) controls.rumble(...b) } if (w.over) { gone += dt; if (gone > p.tale.hold(w.over) || gone > 2.4 && input.bits & (held.use | held.jump)) finish() } else if (w.spare[1]) choose() }
@@ -150,7 +159,8 @@ async function open() {
   performance.mark('island-wasm')
   watch = rules; [deck, state] = rooms(rules, ['Deck'], ['State', rules.watch_words() >>> 0])
   // Each drawing module as { pack, run }.
-  const kit = Object.fromEntries([['dead', 'DeadPack'], ['hands', 'HandsPack'], ['spray', 'SprayPack'], ['sea', 'SeaPack']].map(([name, pack], i) => { const more = codes[i][name + '_words'], [p] = rooms(codes[i], more ? [pack, more() >>> 0] : [pack]); return [name, { pack: p, run: () => codes[i][name](p.ptr) }] }))
+  const kit = Object.fromEntries([['dead', 'DeadPack'], ['hands', 'HandsPack'], ['spray', 'SprayPack'], ['sea', 'SeaPack']].map(([name, pack], i) => { const more = codes[i][name + '_words'], [p] = rooms(codes[i], more ? [pack, more() >>> 0] : [pack]); return [name, { pack: p, run: () => codes[i][name](p.ptr),
+    ...name === 'sea' && { pilot: (gap, t, clock, storm) => codes[i].pilot(p.ptr, gap, t, clock, storm) } }] }))
   recall = createRecall(state, watch.stand); eye = createEye(camera); lens = createLens(renderer, scene, camera); const flares = createFlares(scene, calm), foundry = createFoundry(), ctx = { T, scene, camera, renderer, lens, flash, flares, foundry, calm, state, deck, sound, hud, keep, blood: () => keep.settings.blood, ...kit }
   parts = { flares, foundry, world: createWorld(ctx), light: createLight(ctx), water: createWater(ctx), weather: createWeather(ctx), horde: createHorde(ctx), hands: createHands(ctx), sparks: createSparks(ctx), gore: createGore(ctx), impact: createImpact(ctx), voice: createVoice(ctx), tale: createTale(ctx) }; lens.after.push(parts.impact)
   sound.prepare(); begin(Number(ask.get('seed')) || undefined); resize()

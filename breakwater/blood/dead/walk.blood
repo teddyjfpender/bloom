@@ -6,6 +6,33 @@ priv fn kin_gait(build: f32, v: f32) -> (f32, f32, f32, f32) { frame_gait(build,
 @inline priv fn kin_big(build: f32) -> f32 { if build > 3.5 && build < 5.5 { 1.0 } else { 0.0 } }
 @inline priv fn kin_manner(k: KinFoe) -> u32 { if k.build > 0.5 { 9 } else { frame_manner(k.seed) } }
 
+/// A wrist relative to the shoulder, swung against gravity. Free hands
+/// live in chest space. Cancel its forward pitch before adding the reach
+/// so a stooped runner can still raise a hand to its face.
+priv fn kin_rush_arm(side: f32, drive: f32, arc: f32, bad: f32, manner: u32, width: f32, c: f32, s: f32) -> V3 {
+    let weak = side*bad > 0.0
+    let x = width-0.046*drive
+    let y = -0.37+0.210*drive+0.183*drive*drive+0.030*arc
+    let z = 0.105+0.312*drive-0.029*drive*drive
+    // Keep a trace of the original injury even at full tilt.
+    match manner {
+        0 => if weak { x -= 0.034; y = 0.61*y-0.05; z = 0.13+0.289*drive }
+        1 => {
+            y = 0.68*y+0.042
+            z = if weak { 0.265+0.216*drive } else { 0.19+0.265*drive }
+        }
+        2 => { x += 0.036; y -= 0.035; z -= 0.048 }
+        3 => { x += 0.080-0.030*drive; y -= 0.044; z += 0.052 }
+        4 => { x -= 0.025; y += 0.049*drive; z += 0.030 }
+        5 => { y = -0.462+0.108*drive+0.086*drive*drive }
+        _ => {
+            if weak { x += 0.048; y = -0.394+0.115*drive; z = -0.057+0.193*drive }
+            else { y += 0.041; z += 0.067 }
+        }
+    }
+    v3(x*side,0.408+c*y+s*z,0.045+c*z-s*y)
+}
+
 /// fwd and side arrive scaled by its size.
 priv fn kin_roam(k: KinFoe, l: KinLife) -> KinPose {
     if k.build > 5.5 { return kin_prowl(k,l) }
@@ -23,7 +50,7 @@ priv fn kin_roam(k: KinFoe, l: KinLife) -> KinPose {
     let d4 = kin_dice(k.seed,4.0)
     let d5 = kin_dice(k.seed,5.5)
     let wet = clamp01(k.wade*2.2)
-    let sprint = if k.build < 0.5 { kin_soft(v,3.3,6.3) } else { 0.0 }
+    let sprint = if k.build < 0.5 { frame_soft((v-2.8)/3.4) } else { 0.0 }
     let limp = if manner == 0 { 0.10-0.06*sprint } else if big > 0.5 { 0.0 } else { 0.06*(d3-0.5) }
     let dx = if v > 0.05 { k.side/v } else { 0.0 }
     let dz = if v > 0.05 { k.fwd/v } else { 1.0 }
@@ -31,8 +58,9 @@ priv fn kin_roam(k: KinFoe, l: KinLife) -> KinPose {
     // knees come up, since the water has to be stepped through.
     lift += 0.13*wet
     let stiff = if manner == 5 { 0.45+0.35*sprint } else { 1.0 }
-    let p = kin_step(l.phase-(if bad > 0.0 { limp } else { 0.0 }),stride,hold,if manner == 0 && bad > 0.0 { 0.25*lift } else { lift*stiff })
-    let q = kin_step(l.phase+0.5-(if bad < 0.0 { limp } else { 0.0 }),stride,hold,if manner == 0 && bad < 0.0 { 0.25*lift } else { lift*stiff })
+    let drag = lift*(0.25+0.33*sprint)
+    let p = kin_step(l.phase-(if bad > 0.0 { limp } else { 0.0 }),stride,hold,if manner == 0 && bad > 0.0 { drag } else { lift*stiff })
+    let q = kin_step(l.phase+0.5-(if bad < 0.0 { limp } else { 0.0 }),stride,hold,if manner == 0 && bad < 0.0 { drag } else { lift*stiff })
     let a = l.phase*std.f32.TAU
     // Transfer weight onto the stance side. As the contact shortens at a
     // run, the knee and opposite elbow lead heel contact by a longer arc.
@@ -52,7 +80,7 @@ priv fn kin_roam(k: KinFoe, l: KinLife) -> KinPose {
     let wide = 0.105+0.085*big+0.02*rest+0.03*wet
     let hang = v3(0.27+0.11*big,-0.115,0.10)
     let pose = KinPose {
-        hip: v3((0.037-0.018*run+0.014*big)*shift+0.020*bad*rest+0.014*sway,post.y-(0.023+0.017*run)*bob+0.006*breath*rest,post.z+(0.012+0.010*run)*drive)
+        hip: v3((0.037-0.018*run+0.011*sprint+0.014*big)*shift+0.020*bad*rest+0.014*sway,post.y-(0.023+0.017*run+0.005*sprint)*bob+0.006*breath*rest,post.z+(0.012+0.010*run)*drive)
         hipr: v3(post.a+0.034*drive,-0.16*swing+0.10*bad*rest,(0.060+0.024*big)*shift+0.05*bad*rest+0.4*post.r)
         spine: v3(post.b+0.03*breath*rest+0.020*bob-0.030*drive,0.32*swing-0.12*bad*rest,-0.09*shift-0.06*bad*rest-0.04*sway+0.6*post.r)
         neck: v3(post.n,0.10*sway,0.10*bad*(d3-0.2)*rest+0.05*sway)
@@ -151,18 +179,18 @@ priv fn kin_roam(k: KinFoe, l: KinLife) -> KinPose {
                 // The blend below already weights the reach by speed. Let
                 // the wrist trail the elbow by part of a beat on reversal.
                 let pump = std.f32.cos(a+lead+0.12)
-                let trail = std.f32.cos(a+lead-0.05)
-                let weak = if manner == 6 { 0.76f32 } else { 0.86+0.12*d4 }
-                let left = sprint*(if bad > 0.0 { weak } else { 0.97 })
-                let right = sprint*(if bad < 0.0 { weak } else { 0.97 })
-                // The hand takes the low path past the waist before rising
-                // towards the jaw. A straight line would pass through the
-                // rib cage and close the elbow too tightly at mid-swing.
-                let open_ = 0.245+0.038*d3
-                let height = 0.105+0.170*pump*pump
-                let reach = 0.27-0.055*pump*pump
-                pose.ha = pose.ha.lerp(v3(open_+0.063*pump,height-0.23*pump,reach-0.25*pump),left)
-                pose.hb = pose.hb.lerp(v3(-open_+0.063*pump,height+0.23*pump,reach+0.25*pump),right)
+                let arc = std.f32.sin(a+lead+0.12)
+                let trail = pump+0.17*arc
+                let left = sprint*(0.96+0.04*d4)
+                let right = sprint*(0.96+0.04*d5)
+                let open_ = 0.227+0.041*d3
+                let angle = pose.hipr.x+pose.spine.x
+                let c = std.f32.cos(angle)
+                let s = std.f32.sin(angle)
+                let ha = kin_rush_arm(1.0,-pump,-arc,bad,manner,open_,c,s)
+                let hb = kin_rush_arm(-1.0,pump,arc,bad,manner,open_,c,s)
+                pose.ha = pose.ha.lerp(ha,left)
+                pose.hb = pose.hb.lerp(hb,right)
                 pose.wa.x = std.f32.lerp(pose.wa.x,0.13+0.34*trail,left)
                 pose.wb.x = std.f32.lerp(pose.wb.x,0.13-0.34*trail,right)
                 pose.wa.y -= left*(0.25-0.36*trail)
@@ -178,21 +206,26 @@ priv fn kin_roam(k: KinFoe, l: KinLife) -> KinPose {
             if k.kind > 5.5 {
                 // A Lantern stoops along on long shins, one hand held out before it.
                 pose.hip.x += 0.03*shift
-                pose.ha = v3(0.20,0.02+0.03*breath,0.42-0.05*swing)
-                pose.hb = v3(-0.24,-0.22,0.14+0.12*swing)
-                pose.wa = v3(-0.7,0.0,0.3)
+                pose.ha = v3(0.22+0.046*go,0.08+0.19*go+0.03*breath-0.15*swing,0.42-0.07*swing)
+                pose.hb = v3(-0.28,-0.13+0.09*swing,0.12+0.205*swing)
+                pose.wa = v3(-0.54-0.26*swing,-0.10,0.30-0.10*shift)
                 pose.neck.y += 0.25*std.f32.sin(l.clock*0.6+k.seed)*rest
                 pose.jaw = 0.08
             } else {
                 // A Crier goes upright, elbows in and hands hung like a gull's feet.
                 let shake = std.f32.sin(l.clock*2.1+k.seed)
-                pose.ha = v3(0.25,0.04-0.03*swing,0.16-0.08*swing)
-                pose.hb = v3(-0.25,0.04+0.03*swing,0.16+0.08*swing)
-                pose.wa = v3(1.3,0.0,0.2)
-                pose.wb = v3(1.3,0.0,-0.2)
+                // Lift a wrist on the intake, then let the bent fingers
+                // drop as that side of the rib cage rotates away.
+                let high = 0.04+0.064*go+0.025*shake
+                let sweep = 0.16+0.07*go
+                let pump = 0.125*swing+0.035*shift
+                pose.ha = v3(0.28-0.024*shift,high-pump,sweep-0.178*swing)
+                pose.hb = v3(-0.28-0.024*shift,high+pump,sweep+0.178*swing)
+                pose.wa = v3(1.15+0.22*shift,0.0,0.2)
+                pose.wb = v3(1.15-0.22*shift,0.0,-0.2)
                 pose.neck.y += 0.30*std.f32.sin(l.clock*1.1+k.seed)*rest
                 pose.neck.z += 0.10*shake
-                pose.jaw = 0.30+0.15*shake
+                pose.jaw = 0.30+0.15*shake+0.14*go-0.10*bob
             }
         }
         4 => {
@@ -207,15 +240,18 @@ priv fn kin_roam(k: KinFoe, l: KinLife) -> KinPose {
             pose.fb.x -= 0.045*go
             if k.kind < 3.5 {
                 // A Plater scrapes the foot under the heavier side.
-                pose.ha = v3(0.47,-0.08,0.10-0.16*swing)
-                pose.hb = v3(-0.38,0.04+0.05*bob,0.34)
-                pose.wb.x = 0.6
+                // Brace the shield and drive with the free arm.
+                pose.ha = v3(0.47,0.02-0.16*swing,0.10-0.235*swing)
+                pose.hb = v3(-0.38,0.10+0.18*run+0.043*bob,0.34+0.06*run+0.04*swing)
+                pose.spine.y += 0.16*run
+                pose.wb.x = 0.6-0.12*run
+                pose.jaw += 0.34*run-0.09*bob
                 pose.fb.y = std.f32.lerp(pose.fb.y,0.075,0.7*(1.0-run))
             } else {
                 // A Netter drags its net from the right hand, leaning off it.
-                pose.ha = v3(0.44,-0.14,-0.20-0.05*swing)
-                pose.hb = v3(-0.42,0.0,0.16+0.18*swing)
-                pose.wa.x = 0.3
+                pose.ha = v3(0.44+0.06*shift,-0.11+0.045*shift,-0.20-0.09*swing)
+                pose.hb = v3(-0.42,0.06+0.13*swing,0.20+0.19*swing)
+                pose.wa.x = 0.3-0.09*shift
                 pose.spine.y += 0.16
             }
         }
@@ -225,8 +261,8 @@ priv fn kin_roam(k: KinFoe, l: KinLife) -> KinPose {
             pose.hip.y += 0.80*(0.018+0.020*run)*bob
             pose.hipr.z += 0.07*shift
             pose.spine = pose.spine.add(v3(0.02*breath,0.05*swing,-0.10*shift))
-            pose.ha = v3(0.46,-0.10,0.12-0.12*swing)
-            pose.hb = v3(-0.46,-0.10,0.12+0.12*swing)
+            pose.ha = v3(0.46,-0.080-0.045*shift,0.12-0.18*swing)
+            pose.hb = v3(-0.46,-0.080+0.045*shift,0.12+0.18*swing)
             pose.wa.x = 0.35
             pose.wb.x = 0.35
             pose.toe = pose.toe.mul(0.6)
@@ -272,32 +308,38 @@ priv fn kin_prowl(k: KinFoe, l: KinLife) -> KinPose {
     // A walk moves diagonal pairs; a gallop gathers each end together.
     let near = kin_pair(l,1)
     let fore = kin_pair(l,2)
-    let a = kin_paw(l.phase,stride,hold,0.66*lift,false)
-    let b = kin_paw(l.phase+near,stride,hold,0.66*lift,false)
-    let c = kin_paw(l.phase+fore,stride,hold,0.78*lift,true)
-    let d = kin_paw(l.phase+fore+near,stride,hold,0.78*lift,true)
+    // Either side can lead. Keep the same four nails and footfalls,
+    // mirroring the shoulder roll with the first paw across the ground.
+    let side = frame_bad(k.seed)
+    let right = if side > 0.0 { l.phase } else { l.phase+near }
+    let left = if side > 0.0 { l.phase+near } else { l.phase }
+    let a = kin_paw(right,stride,hold,0.71*lift,false)
+    let b = kin_paw(left,stride,hold,0.71*lift,false)
+    let c = kin_paw(right+fore,stride,hold,0.86*lift,true)
+    let d = kin_paw(left+fore,stride,hold,0.86*lift,true)
     let w = l.phase*std.f32.TAU
     let coil = std.f32.cos(w+0.25)*run
     let rock = std.f32.sin(w-0.35)*run
     let walk = go*(1.0-run)
-    let sway = std.f32.sin(w)*walk+0.52*std.f32.sin(w-0.70)*run
+    let sway = side*(std.f32.sin(w)*walk+0.64*std.f32.sin(w-0.70)*run)
     let sniff = std.f32.sin(l.clock*1.9+k.seed*4.0)*rest
     let snap = std.f32.max(0.0,std.f32.sin(l.clock*0.9+k.seed*5.0)*std.f32.sin(l.clock*2.3+k.seed))*rest
     let breath = std.f32.sin(l.clock*3.4+k.seed)*(1.0-0.6*go)
     let low = 0.05*kin_dice(k.seed,3.0)
+    let press = 0.5*(run-coil)
     let pose = KinPose {
         hip: v3(0.032*sway,0.55-low+0.012*breath+0.050*rock-0.01*run,-0.29+0.05*coil)
-        hipr: v3(1.26-0.20*coil+0.06*rock,0.16*sway-0.16*dx,0.09*std.f32.cos(w)*walk)
-        spine: v3(0.08+0.32*coil+0.055*rock+0.03*breath,-0.19*sway+0.10*sniff,0.24*sway-0.12*std.f32.cos(w-0.6)*walk)
-        neck: v3(0.10-0.10*rock+0.20*sniff*(1.0-snap),0.40*sniff*std.f32.sin(l.clock*0.7+k.seed),0.10*sniff+0.55*snap*snap)
+        hipr: v3(1.26-0.24*coil+0.085*rock,0.16*sway-0.16*dx,0.09*std.f32.cos(w)*walk)
+        spine: v3(0.08+0.365*coil+0.085*rock+0.03*breath,-0.19*sway+0.10*sniff,0.24*sway-0.12*std.f32.cos(w-0.6)*walk)
+        neck: v3(0.10-0.17*rock+0.20*sniff*(1.0-snap),0.40*sniff*std.f32.sin(l.clock*0.7+k.seed),0.10*sniff+0.55*snap*snap)
         ha: v3(0.0,0.0,0.0), hb: v3(0.0,0.0,0.0)
-        ga: v3(0.16-0.03*run+dx*c.z*go,0.005+c.y*go,0.43+dz*c.z*go+0.06*rest)
-        gb: v3(-0.16+0.03*run+dx*d.z*go,0.005+d.y*go,0.43+dz*d.z*go-0.07*rest)
+        ga: v3(0.16-0.03*run+0.047*press+dx*c.z*go,0.005+c.y*go,0.43+dz*c.z*go+0.06*rest)
+        gb: v3(-0.16+0.03*run-0.047*press+dx*d.z*go,0.005+d.y*go,0.43+dz*d.z*go-0.07*rest)
         fa: v3(0.165-0.03*run+dx*a.z*go,0.005+a.y*go,-0.18+dz*a.z*go+0.07*rest)
         fb: v3(-0.165+0.03*run+dx*b.z*go,0.005+b.y*go,-0.18+dz*b.z*go-0.07*rest)
         prop: v3(-0.55-0.15*coil-0.06*breath,0.0,0.0)
         wa: v3(0.0,0.0,0.0), wb: v3(0.0,0.0,0.0), toe: v3(a.x*go*dz,b.x*go*dz,0.0), claw: v3(c.x*go*dz,d.x*go*dz,0.0)
-        two: 0.0, four: 1.0, air: 0.0, jaw: 0.10+0.05*breath+0.30*snap+0.16*run
+        two: 0.0, four: 1.0, air: 0.0, jaw: 0.10+0.08*breath+0.30*snap+0.15*run+0.29*press
     }
     let wet = kin_soft(k.wade,0.12,0.34)
     if wet <= 0.0 { return pose }
@@ -325,11 +367,12 @@ priv fn kin_drift(k: KinFoe, l: KinLife) -> KinPose {
     let a = std.f32.sin(t*0.9)
     let b = std.f32.sin(t*1.3+1.0)
     let trail = std.f32.clamp(-0.10*k.fwd,-0.3,0.3)
+    let swing = 0.07*std.f32.sin(t*3.4)*l.stride
     let post = frame_post(1.0,5,k.seed,0.0)
     KinPose {
         hip: v3(0.02*a,post.y,0.0), hipr: v3(post.a,0.05*b,0.05*a), spine: v3(post.b,0.04*b,0.05*b), neck: v3(post.n,0.20*a,0.30*b)
         ha: v3(0.54,0.16+0.05*a,0.02+trail), hb: v3(-0.54,0.12+0.05*b,0.04+trail), ga: v3(0.4,0.6,0.1), gb: v3(-0.4,0.6,0.1)
-        fa: v3(0.17+0.03*a,0.20+0.03*b,-0.06+1.4*trail), fb: v3(-0.17+0.03*b,0.15+0.03*a,-0.10+1.4*trail)
+        fa: v3(0.17+0.03*a,0.20+0.03*b+0.4*swing,-0.06+1.4*trail+swing), fb: v3(-0.17+0.03*b,0.15+0.03*a-0.4*swing,-0.10+1.4*trail-swing)
         prop: v3(0.0,0.0,0.0), wa: v3(0.9+0.2*a,0.0,0.0), wb: v3(0.9+0.2*b,0.0,0.0), toe: v3(0.9,0.9,0.0), claw: v3(0.0,0.0,0.0)
         two: 0.0, four: 0.0, air: 1.0, jaw: 0.35+0.10*a
     }

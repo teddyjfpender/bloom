@@ -278,21 +278,36 @@ priv fn kin_fell(mut m: Morgue, k: KinFoe, l: KinLife, drift: V3, bones: [KinFra
 /// one, WALL if it is inside something solid, and -50 where there is no floor.
 priv const WALL: f32 = 900.0
 pub fn ground_under(p: DeadPack, x: f32, z: f32, y: f32) -> f32 {
-    let h = -50.0f32
+    ground_face(p,x,z,y).y
+}
+/// Along with the floor height, keep its X and Z gradients. Two contacts
+/// can then seat a boot across a ramp without a third scene query.
+priv fn ground_face(p: DeadPack, x: f32, z: f32, y: f32) -> V3 {
+    let g = v3(0.0,-50.0,0.0)
     for i in 0..p.floors_n {
         let f = p.floors[i]
         if f.reach > 0.0 || x < f.x0 || x > f.x1 || z < f.z0 || z > f.z1 { continue }
-        h = if f.axis == 0 { f.h0 } else { f.h0+(f.h1-f.h0)*clamp01(if f.axis == 1 { (x-f.x0)/(f.x1-f.x0) } else { (z-f.z0)/(f.z1-f.z0) }) }
+        g.y = f.h0
+        if f.axis != 0 {
+            let width = if f.axis == 1 { f.x1-f.x0 } else { f.z1-f.z0 }
+            let along = if f.axis == 1 { x-f.x0 } else { z-f.z0 }
+            if width > 0.0 {
+                g.y += (f.h1-f.h0)*clamp01(along/width)
+                if f.axis == 1 { g.x = (f.h1-f.h0)/width } else { g.z = (f.h1-f.h0)/width }
+            }
+        }
         break
     }
-    if h < -40.0 { return h }
+    if g.y < -40.0 { return g }
     for i in 0..p.blocks_n {
         let b = p.blocks[i]
         if x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1 { continue }
         if b.round > 0 && hyp2(x-0.5*(b.x0+b.x1),z-0.5*(b.z0+b.z1)) > 0.5*(b.x1-b.x0) { continue }
-        if y > b.top-0.35 { h = std.f32.max(h,b.top) } else if y > b.base { return WALL }
+        if y > b.top-0.35 {
+            if b.top >= g.y { g = v3(0.0,b.top,0.0) }
+        } else if y > b.base { return v3(0.0,WALL,0.0) }
     }
-    h
+    g
 }
 /// What a joint meets on its way: walls turn it back, water bears it up.
 priv fn doll_ground(mut d: KinDoll, i: u32, was: V3, h: f32, p: DeadPack) {

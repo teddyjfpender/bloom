@@ -20,29 +20,22 @@ pub fn dead_times(w: Watch, f: Foe) -> (f32,f32) {
         _ => (b.windup,b.recover)
     }
 }
-/// What they have learned of the player's round is forgotten with each new one.
-/// Who is sent, and when, is for round.blood to say.
-pub fn special_step(mut w: Watch) {
-    let r = w.s.world.round
-    if w.dead.special_r == r { return }
-    w.dead.special_r = r
-    w.dead.learned = 0
-    w.dead.laps = 0
-}
-
 /// Which seat a kind starts with: health, plate, height.
 pub fn kind_begin(w: Watch, mut f: Foe, mut s: Soul) {
     let body = w.deck.kin[f.kind]
     f.hp_max = f.hp_max*body.hp
     s.pace = body.walk
-    s.cool = if f.kind == 3 || f.kind == 4 { 1.1 } else { 3.0 }
+    // A Slip retreats only after it has pounced. On first landing,
+    // especially in a corner of the inlet, it should face the keeper.
+    s.cool = if f.kind == 1 { 0.0 } else if f.kind == 3 || f.kind == 4 { 1.1 } else { 3.0 }
     if f.kind == 3 { f.plate = 1.0 }
     if f.kind == 5 { f.look = 1.6 }
     f.hp = f.hp_max
 }
 
 @inline priv fn may_start(w: Watch, s: Soul) -> bool {
-    s.rest <= 0.0 && w.dead.lull <= 0.0 && w.s.me.down <= 0.0 && w.dead.striking < w.deck.tally[round_row(w.s.world.round)].turns
+    let seats = if w.dead.snare > 0.0 { 1u32 } else { w.deck.tally[round_row(w.s.world.round)].turns }
+    s.rest <= 0.0 && w.dead.lull <= 0.0 && w.s.me.down <= 0.0 && w.dead.striking < seats
 }
 pub fn dead_begin(mut w: Watch, i: u32, mut f: Foe, act: u32) {
     f.state = 2
@@ -57,6 +50,7 @@ pub fn dead_begin(mut w: Watch, i: u32, mut f: Foe, act: u32) {
 pub fn dead_floor(mut w: Watch, i: u32, dx: f32, dz: f32, v: f32) {
     let f = w.s.foes[i]
     if !living(f) || f.state == 0 || f.state == 6 || f.state == 7 || f.kind == 1 || f.kind == 3 || f.kind == 5 || f.kind == 7 { return }
+    let_go(mut w,i)
     f.state = 7
     f.act = 0
     f.u = 0.0
@@ -68,7 +62,18 @@ pub fn dead_floor(mut w: Watch, i: u32, dx: f32, dz: f32, v: f32) {
     w.s.foes[i] = f
 }
 /// Is there a straight, level, unbroken way of this length ahead?
-priv fn clear_way(w: Watch, f: Foe, yaw: f32, far: f32) -> bool { nav_line(w,f.x,f.z,f.x+std.f32.sin(yaw)*far,f.z+std.f32.cos(yaw)*far) }
+priv fn clear_way(w: Watch, f: Foe, yaw: f32, far: f32) -> bool {
+    let sx = std.f32.sin(yaw)
+    let sz = std.f32.cos(yaw)
+    let x = f.x+sx*far
+    let z = f.z+sz*far
+    if nav_line(w,f.x,f.z,x,z) { return true }
+    // At a wall the centre can sit just inside a blocked grid cell.
+    // Try either shoulder, but keep the real line of sight to the body.
+    if w.nav.free[cell_of(x,z)] >= 0.30 { return false }
+    let side = girth_of(w,f)*0.66
+    nav_line(w,f.x,f.z,x+sz*side,z-sx*side) || nav_line(w,f.x,f.z,x-sz*side,z+sx*side)
+}
 
 /// Rally nearby Hands and call one replacement if somebody fell here.
 priv fn crier_call(mut w: Watch, i: u32) {
@@ -118,7 +123,7 @@ pub fn buoy_burst(mut w: Watch, i: u32) {
         let dx = o.x-f.x
         let dz = o.z-f.z
         let m = std.f32.max(0.1,hyp2(dx,dz))
-        if m > 3.2 { continue }
+        if m > 3.2 || !clear_line(w,v3(f.x,y,f.z),v3(o.x,o.y+1.1,o.z)) { continue }
         let _ = dead_hurt(mut w,k,Blow { how: 6, part: 0, damage: 300.0*(1.0-0.5*m/3.2), at: v3(o.x,o.y+1.1,o.z), dir: v3(dx/m,0.25,dz/m), push: 3.0, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 })
     }
 }
@@ -229,7 +234,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
             }
             if walks {
                 let seen = d < 24.0 && clear_line(w,v3(f.x,f.y+1.7,f.z),v3(me.x,me.y+1.4,me.z))
-                if s.cool <= 0.0 && seen && d > 5.0 && w.s.world.alive > 2 && w.dead.calling <= 0.0 {
+                if s.cool <= 0.0 && seen && d > 5.0 && w.s.world.alive > 2 && w.dead.calling <= 0.0 && may_start(w,s) {
                     dead_begin(mut w,i,mut f,5)
                     w.dead.calling = 6.0
                     w.s.foes[i] = f
@@ -238,7 +243,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                 }
                 // Hangs back where it can see, and backs off if you come for it,
                 // unless it is all that is left.
-                if w.s.world.left+w.s.world.alive > 3 && seen && d < 17.0 && d > 2.2 {
+                if w.round.dull <= 0.0 && w.s.world.left+w.s.world.alive > 3 && seen && d < 17.0 && d > 2.2 {
                     let v = if d < 12.0 { 2.6f32 } else { 0.0 }
                     let (nx,nz,k) = dead_way(w,i,-dx/d,-dz/d,2.6)
                     if !nav_walk(w,cell_of(f.x+nx*0.8,f.z+nz*0.8)) { v = 0.0 }
@@ -320,7 +325,12 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                 w.dead.soul[i] = s
                 return true
             }
-            if walks && s.cool <= 0.0 && d > 4.0 && d < 13.0 && level && std.f32.abs(off) < 0.5 && may_start(w,s) && clear_way(w,f,face,std.f32.min(d,7.0)) {
+            // The suit reaches shoulder contact before its centre
+            // reaches the keeper. Against a wall the last cell may be
+            // too tight for a body even though the approach is clear.
+            if walks && s.cool <= 0.0 && d > 4.0 && d < 13.0 && level && std.f32.abs(off) < 0.5 && may_start(w,s)
+                && clear_way(w,f,face,std.f32.min(d-girth_of(w,f)-ME_R,7.0))
+                && clear_line(w,v3(f.x,f.y+1.2,f.z),v3(me.x,me.y+1.0,me.z)) {
                 dead_begin(mut w,i,mut f,6)
                 w.s.foes[i] = f
                 w.dead.soul[i] = s
@@ -330,11 +340,12 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
         4 => {
             if f.act == 7 && f.state == 2 {
                 f.u += DT/up
-                dead_drive(mut f,mut s,body.mass,0.0,0.0,face,body.turn,14.0)
+                let line = throw_aim(w,f,mut s,13.5,0.88)
+                dead_drive(mut f,mut s,body.mass,0.0,0.0,line,body.turn*strike_turn(f.u,0.80),14.0)
                 if f.u >= 1.0 {
                     f.state = 3
                     s.cool = 8.5
-                    missile(mut w,8,i,v3(f.x+std.f32.sin(f.yaw)*0.5,f.y+1.9,f.z+std.f32.cos(f.yaw)*0.5),13.5,1.0)
+                    missile(mut w,8,i,v3(f.x+std.f32.sin(f.yaw)*0.5,f.y+1.9,f.z+std.f32.cos(f.yaw)*0.5),13.5)
                 }
                 w.s.foes[i] = f
                 w.dead.soul[i] = s
@@ -361,7 +372,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
             }
         }
         5 => {
-            if f.state == 2 {
+            if f.state == 2 && f.act == 8 {
                 f.u += DT/up
                 f.look = toward(f.look,0.5,1.5*DT)
                 dead_drive(mut f,mut s,body.mass,dx/d*0.8,dz/d*0.8,face,body.turn,4.0)
@@ -378,7 +389,8 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
             // Over their heads while far off, down to yours when near.
             if f.state != 0 { f.look = toward(f.look,(if d > 6.0 { 1.9f32 } else { 0.55 })+0.22*std.f32.sin(w.s.world.clock*1.4+i.to_f32()),0.8*DT) }
             s.pace = 1.9
-            if walks && d < 2.5 && level {
+            if walks && d < 2.5 && level && may_start(w,s)
+                && clear_line(w,v3(f.x,f.y+f.look+1.0,f.z),v3(me.x,me.y+1.2,me.z)) {
                 dead_begin(mut w,i,mut f,8)
                 w.s.foes[i] = f
                 w.dead.soul[i] = s
@@ -426,20 +438,34 @@ pub fn plate_off(mut w: Watch, i: u32) {
     emit(mut w,said(32,i,0,32.0,f.x,f.y+1.3,f.z))
 }
 
-/// Something thrown at the player: 8 a net, 12 a mooring block. It is aimed at
-/// where he will be when it gets there, and flies like any thrown thing.
-pub fn missile(mut w: Watch, kind: u32, from: u32, at: V3, v: f32, lead: f32) {
+/// Sight along the projected path, then release along the line the
+/// shoulders committed to. Continuing straight is risky. Changing
+/// direction in the last fifth of the wind-up can beat the throw.
+pub fn throw_aim(w: Watch, f: Foe, mut s: Soul, speed: f32, lead: f32) -> f32 {
+    if f.u >= 0.80 { return f.yaw }
+    let me = w.s.me
+    let t = (hyp2(me.x-f.x,me.z-f.z)/speed+0.20)*lead
+    let x = me.x+me.vx*t-f.x
+    let z = me.z+me.vz*t-f.z
+    let d = std.f32.max(0.5,hyp2(x,z))
+    let yaw = std.f32.atan2(x,z)
+    // A fast pass cannot wrench the throwing arm around behind the back.
+    let line = f.yaw+std.f32.clamp(wrap(yaw-f.yaw),-0.20,0.20)
+    s.aim_x = f.x+std.f32.sin(line)*d
+    s.aim_z = f.z+std.f32.cos(line)*d
+    yaw
+}
+/// The net (8) and mooring block (12) share the same ballistic flight.
+pub fn missile(mut w: Watch, kind: u32, from: u32, at: V3, v: f32) {
     let k = NONE
     for i in 88..96u32 { if w.s.things[i].on == 0 { k = i
         break } }
     if k == NONE { return }
     let me = w.s.me
-    let d = hyp2(me.x-at.x,me.z-at.z)
-    let t = d/v
-    let tx = me.x+me.vx*t*lead*0.85
-    let tz = me.z+me.vz*t*lead*0.85
+    let tx = w.dead.soul[from].aim_x
+    let tz = w.dead.soul[from].aim_z
     let e = std.f32.max(0.2,hyp2(tx-at.x,tz-at.z))
-    t = std.f32.max(0.12,e/v)
+    let t = std.f32.max(0.12,e/v)
     let o = w.s.things[k]
     o.on = 1
     o.kind = kind
@@ -453,7 +479,8 @@ pub fn missile(mut w: Watch, kind: u32, from: u32, at: V3, v: f32, lead: f32) {
     o.vz = (tz-at.z)/e*v
     o.vy = (me.y+1.0-at.y)/t+4.9*t
     o.a = 0.0
-    o.b = 0.0
+    // A dead thrower can yield its slot before a flying net arrives.
+    o.b = (w.s.foes[from].seed+1).to_f32()
     o.c = 0.0
     o.d = 0.0
     o.link = NONE
@@ -473,7 +500,7 @@ pub fn missile_step(mut w: Watch) {
                 o.x = w.s.me.x
                 o.y = w.s.me.y+0.9
                 o.z = w.s.me.z
-                if w.dead.snare <= 0.0 { o.on = 0 }
+                if w.dead.snare <= 0.0 || w.dead.snared_by != o.owner { o.on = 0 }
             }
             w.s.things[k] = o
             continue
@@ -494,18 +521,25 @@ pub fn missile_step(mut w: Watch) {
         let low = me.stance == 2 && o.kind == 8
         if d < wide && ny > me.y-0.1 && ny < me.y+2.0 && !low && !hits_wall && clear_line(w,v3(nx,ny,nz),v3(me.x,me.y+1.0,me.z)) {
             if o.kind == 8 {
-                w.dead.snare = 1.6
-                w.dead.snared_by = o.owner
-                w.s.me.held_by = o.owner+1
-                o.state = 2
-                o.ttl = 1.7
-                emit(mut w,said(37,o.owner,1,1.6,me.x,me.y+1.0,me.z))
+                let live = false
+                if o.owner < FOES {
+                    let owner = w.s.foes[o.owner]
+                    live = o.b == 0.0 || (living(owner) && owner.kind == 4 && owner.state != 4 && owner.state != 7 && owner.seed+1 == o.b.to_u32())
+                }
+                if live && can_grip(w) && !inked(w,2) {
+                    w.dead.snare = 1.6
+                    w.dead.snared_by = o.owner
+                    w.s.me.held_by = o.owner+1
+                    o.state = 2
+                    o.ttl = 1.7
+                    emit(mut w,said(37,o.owner,1,1.6,me.x,me.y+1.0,me.z))
+                } else { landed = true }
             } else {
                 hurt_me(mut w,45.0,v3(nx-o.vx,ny,nz-o.vz),0)
                 landed = true
             }
         }
-        if !hits_wall && o.state == 0 { for j in 0..FOES {
+        if !landed && !hits_wall && o.state == 0 { for j in 0..FOES {
             let f = w.s.foes[j]
             if j == o.owner || !living(f) || f.state == 0 || o.a < 0.10 { continue }
             if hyp2(f.x-nx,f.z-nz) > wide*0.7 || ny < f.y || ny > f.y+2.0 { continue }
@@ -528,9 +562,60 @@ pub fn missile_step(mut w: Watch) {
     }
 }
 
-/// Every four tenths of a second: where the player is, and has he been round
-/// here before the same way, and killed nobody since?
+/// Give each guard its original route back. Repeated laps must not turn
+/// an entire pursuing crowd into cutters for the rest of the round.
+pub fn leave_crossing(mut w: Watch) {
+    for i in 0..FOES {
+        if w.s.foes[i].role == 2 { w.s.foes[i].role = (w.dead.cutters>>i)&1 }
+    }
+    w.dead.cutters = 0
+}
+
+/// Do not stitch together laps across a kill, a break or a change of course.
+/// Resetting the cursor is enough: only written samples can be matched.
+priv fn forget_laps(mut w: Watch) {
+    w.dead.special_r = w.s.world.round
+    w.dead.trail_kills = w.s.me.kills
+    w.dead.trail_n = 0
+    w.dead.trail_gap = 0
+    w.dead.trail_t = 0.0
+    w.dead.lap_at = 0
+    w.dead.lap_len = 0
+    if w.dead.learned > 0 { leave_crossing(mut w) }
+    w.dead.learned = 0
+}
+
+/// Choose a crossing up ahead on the lap he actually ran. Favour a
+/// door where the crowd can hold the line and he can still turn away.
+priv fn crossing(w: Watch, n: u32, lap: u32) -> u32 {
+    let middle = lap*3/5
+    let wait = n-middle
+    let score = -100.0f32
+    for back in lap*4/10..(lap*7/10+1) {
+        let k = (n-back)%128
+        let x = w.dead.trail_x[k]
+        let z = w.dead.trail_z[k]
+        let room = floor_of(w,x,z)
+        if room == NONE || !nav_walk(w,cell_of(x,z)) || hyp2(x-w.s.me.x,z-w.s.me.z) < 7.0 { continue }
+        let door = w.deck.floors[room].door
+        if door_shut(w,door) { continue }
+        let merit = (if door > 0 { 5.0f32 } else { 0.0 })-std.f32.abs(back.to_f32()-middle.to_f32())*0.2
+        if merit > score {
+            score = merit
+            wait = n-back
+        }
+    }
+    wait
+}
+
+/// Match position and heading every four tenths of a second. After one
+/// circuit, follow only that route, allowing a little variation in pace.
 pub fn learn_step(mut w: Watch) {
+    if (w.s.world.phase != 1 && w.s.world.phase != 2) || w.s.world.round < 4 {
+        if w.dead.trail_n > 0 { forget_laps(mut w) }
+        return
+    }
+    if w.s.world.round != w.dead.special_r || w.s.me.kills != w.dead.trail_kills { forget_laps(mut w) }
     w.dead.trail_t -= DT
     if w.dead.trail_t > 0.0 { return }
     w.dead.trail_t = 0.4
@@ -540,46 +625,82 @@ pub fn learn_step(mut w: Watch) {
     w.dead.trail_x[n%128] = x
     w.dead.trail_z[n%128] = z
     w.dead.trail_n = n+1
-    if w.s.me.kills != w.dead.trail_kills {
-        // Killing on the way round is not running away.
-        w.dead.trail_kills = w.s.me.kills
-        w.dead.laps = 0
-        w.dead.trail_from = n
-        return
-    }
-    if n < 12 { return }
+    if n < 15 { return }
     let px = x-w.dead.trail_x[(n-2)%128]
     let pz = z-w.dead.trail_z[(n-2)%128]
     let v = hyp2(px,pz)
-    if v < 1.2 { return }
-    for back in 13..100u32 {
-        if back+2 > n || n-back < w.dead.trail_from { break }
-        let k = (n-back)%128
-        let j = (n-back-2)%128
-        if hyp2(w.dead.trail_x[k]-x,w.dead.trail_z[k]-z) > 2.4 { continue }
-        let qx = w.dead.trail_x[k]-w.dead.trail_x[j]
-        let qz = w.dead.trail_z[k]-w.dead.trail_z[j]
-        let q = hyp2(qx,qz)
-        if q < 1.2 || (px*qx+pz*qz)/(v*q) < 0.6 { continue }
-        // Round, and not just there and back.
-        let m = (n-back/2)%128
-        if hyp2(w.dead.trail_x[m]-x,w.dead.trail_z[m]-z) < 5.0 { continue }
-        if n-w.dead.lap_at > back/2 {
-            w.dead.lap_at = n
-            w.dead.laps += 1
-            w.dead.lap_len = back
-            if w.dead.laps >= 2 && w.dead.learned == 0 && w.s.world.round > 3 {
-                w.dead.learned = 1
-                emit(mut w,said(45,NOBODY,0,back.to_f32()*0.4,w.dead.trail_x[m],0.0,w.dead.trail_z[m]))
+    let first = w.dead.lap_len == 0
+    let best = 0u32
+    let nearest = if first { 1.85f32 } else { 3.1 }
+    if v >= 1.2 {
+        let len = w.dead.lap_len
+        let start = if len > 15 { len-2 } else { 13u32 }
+        for back in start..100u32 {
+            if back+2 > n || (!first && back > len+2) { break }
+            let k = (n-back)%128
+            let d = hyp2(w.dead.trail_x[k]-x,w.dead.trail_z[k]-z)
+            if d >= nearest { continue }
+            let j = (n-back-2)%128
+            let qx = w.dead.trail_x[k]-w.dead.trail_x[j]
+            let qz = w.dead.trail_z[k]-w.dead.trail_z[j]
+            let q = hyp2(qx,qz)
+            if q < 1.2 || px*qx+pz*qz < 0.6*v*q { continue }
+            if first {
+                // The two quarter-points need lateral separation across
+                // the diameter. A shuttle on a straight lane has none.
+                let m = (n-back/2)%128
+                let dx = x-w.dead.trail_x[m]
+                let dz = z-w.dead.trail_z[m]
+                let span = hyp2(dx,dz)
+                if span < 5.0 { continue }
+                let a = (n-back/4)%128
+                let b = (n-back*3/4)%128
+                let cross = dx*(w.dead.trail_z[a]-w.dead.trail_z[b])-dz*(w.dead.trail_x[a]-w.dead.trail_x[b])
+                if std.f32.abs(cross) < span*2.4 { continue }
             }
+            nearest = d
+            best = back
         }
-        break
     }
-    if n-w.dead.lap_at > 110 { w.dead.laps = 0 }
+    if best == 0 {
+        if !first {
+            w.dead.trail_gap += 1
+            if w.dead.trail_gap >= 2 { forget_laps(mut w) }
+        }
+        return
+    }
+    w.dead.trail_gap = 0
+    w.dead.lap_len = best
+    if first {
+        w.dead.lap_at = n
+        return
+    }
+    let elapsed = n-w.dead.lap_at
+    if w.dead.learned > 0 {
+        // Hold one fixed point until the keeper passes, then look
+        // ahead again. Avoid chasing a marker moving at sprint speed.
+        if elapsed >= best {
+            w.dead.lap_at = crossing(w,n,best)
+            leave_crossing(mut w)
+        }
+        return
+    }
+    // One more full lap to the original crossing before the warning.
+    if elapsed+1 < best { return }
+    if elapsed > best+3 {
+        forget_laps(mut w)
+        return
+    }
+    let anchor = w.dead.lap_at%128
+    if hyp2(x-w.dead.trail_x[anchor],z-w.dead.trail_z[anchor]) > 2.75 { return }
+    w.dead.learned = 1
+    w.dead.lap_at = crossing(w,n,best)
+    let m = w.dead.lap_at%128
+    emit(mut w,said(45,NOBODY,0,best.to_f32()*0.4,w.dead.trail_x[m],0.0,w.dead.trail_z[m]))
 }
-/// Where he will be half way round, if he goes round again.
+/// The crossing where they are waiting, as long as he keeps running the loop.
 pub fn learned_place(w: Watch) -> (bool,f32,f32) {
-    if w.dead.learned == 0 || w.dead.laps < 2 { return (false,0.0,0.0) }
-    let k = (w.dead.trail_n+127-w.dead.lap_len*3/5)%128
+    if w.dead.learned == 0 || w.dead.special_r != w.s.world.round || w.dead.trail_kills != w.s.me.kills { return (false,0.0,0.0) }
+    let k = w.dead.lap_at%128
     (true,w.dead.trail_x[k],w.dead.trail_z[k])
 }

@@ -1,0 +1,273 @@
+/// Three short watches alongside the open-ended Long Call. Each uses the
+/// island's own doors, weapon rules, entrances, tides and combat. The page
+/// presents the orders and returns one choice. Only Watch advances them.
+namespace breakwater
+pub const LAST_BOAT: u32 = 1
+pub const DEAD_AIR: u32 = 2
+pub const BELL_HUNT: u32 = 3
+
+/// Post 0 is no objective, 1 and 2 are cargo, 3 is the boat landing and
+/// 4 through 7 are transmitters. One position drives the prop, log and rules.
+priv fn mission_post(mut w: Watch, post: u32) {
+    if post == w.s.mission.post { return }
+    w.s.mission.post = post
+    w.s.mission.progress = 0
+    w.s.mission.target = w.deck.posts[post].ticks
+    w.s.mission.inside = 0
+    w.s.mission.distance = 0.0
+    w.s.mission.guide_x = w.deck.posts[post].x
+    w.s.mission.guide_z = w.deck.posts[post].z
+}
+
+pub fn mission_boot(mut w: Watch) {
+    let mode = w.deck.mode
+    if mode == 0 || mode > BELL_HUNT || w.deck.doors[10]&4 != 0 { return }
+    w.s.mission.mode = mode
+    w.s.mission.stage = 1
+    if mode == DEAD_AIR { mission_post(mut w,4) }
+    if mode == BELL_HUNT {
+        // Every starter has a plating. It is fitted before the first draw.
+        w.s.arms[0].refit = 1
+        w.s.arms[0].mag = full(w.deck.guns[w.s.arms[0].id],w.s.arms[0])
+        w.s.world.power = 1
+        w.s.world.tank = 1.0
+        w.s.world.open = 511
+        w.s.me.lifelines += 1
+    }
+    // A short watch can push a keeper two rooms from their own rack.
+    arms_load(mut w,0)
+}
+
+priv fn mission_open(mut w: Watch, door: u32) {
+    let bit = 1u32<<(door-1)
+    if w.s.world.open&bit != 0 { return }
+    w.s.world.open = w.s.world.open|bit
+    let m = w.s.me
+    emit(mut w,said(87,NOBODY,door,0.0,m.x,m.y,m.z))
+}
+
+/// Fit the first firearm left on the belt, including when holstered.
+/// Check any replacement's compatibility and preserve purchased fittings.
+pub fn mission_fit(mut w: Watch, route: u32) {
+    let slot = if w.deck.guns[w.s.arms[0].id].reserve > 0 { 0u32 } else { 1u32 }
+    let a = w.s.arms[slot]
+    if w.deck.guns[a.id].reserve == 0 {
+        // Both guns traded for machines. Pay the fittings out in salvage.
+        earn(mut w,1000,11)
+        return
+    }
+    let want = if route == 1 { FAST_LOAD|(if w.deck.guns[a.id].extra > 0 { 1u32 } else { BANDOLIER }) } else { 2u32|BRAKE }
+    for k in 0..10u32 {
+        let m = w.deck.mods[k]
+        if want&m.bit != 0 && m.fits&(1u32<<a.id) != 0 { a.mods = a.mods|m.bit }
+    }
+    a.mag = full(w.deck.guns[a.id],a)
+    a.reserve = full_reserve(w.deck.guns[a.id],a)
+    if w.s.me.slot == slot && w.s.me.act == 2 { arms_do(mut w,0,0.0) }
+    w.s.arms[slot] = a
+}
+
+/// Two replies to the call after the opening wave. Update future tides
+/// before the tide board is redrawn. The daily never sees this menu.
+pub fn mission_choose(mut w: Watch, n: u32) {
+    let m = w.s.mission
+    if n > 1 || m.mode == 0 || m.route != 0 || w.s.world.round != 1 { return }
+    let route = n+1
+    w.s.world.spare[CHOICE] = 0
+    w.s.mission.route = route
+    if m.mode == LAST_BOAT {
+        mission_open(mut w,if route == 1 { 1 } else { 6 })
+        mission_post(mut w,route)
+        if route == 1 { w.deck.tally[1].slip = 2 }
+        else { w.deck.tally[1].netter = 1 }
+    }
+    if m.mode == DEAD_AIR {
+        mission_open(mut w,if route == 1 { 2 } else { 1 })
+        mission_post(mut w,4+route)
+        if route == 1 {
+            w.deck.tally[1].plater = 1
+            w.s.world.power = 1
+            w.s.world.tank = 1.0
+        } else { w.deck.tally[1].slip = 3 }
+    }
+    if m.mode == BELL_HUNT {
+        mission_fit(mut w,route)
+        if route == 1 {
+            w.deck.tally[1].tide = 0
+            w.deck.tally[1].plater = 2
+            w.deck.tally[2].plater = 1
+        } else {
+            w.deck.tally[1].tide = 2
+            w.deck.tally[2].tide = 2
+            w.deck.tally[1].slip = 3
+            w.deck.tally[1].netter = 1
+            w.deck.tally[2].slip = 2
+        }
+    }
+    for i in 0..3u32 { w.s.world.next[i] = w.deck.tally[1+i].tide }
+    if w.s.world.tide != w.deck.tally[1].tide { tide_turn(mut w,w.deck.tally[1].tide) }
+}
+
+pub fn mission_take(mut w: Watch, post: u32) {
+    let r = w.s.mission
+    if r.mode != LAST_BOAT || r.post != post || r.route != post || r.secured > 0 { return }
+    if post == 2 { w.s.me.lifelines += 1 }
+    w.s.mission.secured = 1
+    mission_post(mut w,0)
+    emit(mut w,said(102,NOBODY,1,post.to_f32(),w.s.me.x,w.s.me.y,w.s.me.z))
+}
+
+/// Follow the island's current field back towards the player. Pick the
+/// furthest point visible along that path. The field already accounts for
+/// doors, waves and unwalkable water so there is no second map search.
+priv fn mission_guide(mut w: Watch, p: Station, d: f32) {
+    let me = w.s.me
+    let x = p.x
+    let z = p.z
+    let dist = 0.0f32
+    let c = cell_of(x,z)
+    w.s.mission.distance = 0.0
+    for i in 0..192u32 {
+        if (i%3 == 0 || nav_far(w,1,c) < 2.0) && nav_line(w,me.x,me.z,x,z) {
+            w.s.mission.guide_x = x
+            w.s.mission.guide_z = z
+            w.s.mission.distance = std.f32.max(d,dist+hyp2(x-me.x,z-me.z))
+            return
+        }
+        let n = nav_down(w,1,c)
+        if c == n || !nav_walk(w,n) { return }
+        c = n
+        let nx = cell_x(c)
+        let nz = cell_z(c)
+        dist += hyp2(nx-x,nz-z)
+        x = nx
+        z = nz
+    }
+}
+
+/// The launch makes three approaches. A blast of the horn buys time to
+/// reload twice. The gangway stops new arrivals, not the pursuit of those
+/// already on the pier. Only a small patrol guards the unoccupied landing.
+pub fn mission_landing(mut w: Watch) -> u32 {
+    let m = w.s.mission
+    if w.s.world.boat != 2 { return 0 }
+    if m.inside == 0 { return 5 }
+    let now = m.progress+1
+    w.s.mission.progress = now
+    w.s.world.boat_t = (m.target-now).to_f32()/60.0
+    if now == m.target {
+        w.s.world.boat = 3
+        emit(mut w,said(96,NOBODY,3,0.0,-33.0,0.6,28.5))
+        return 0
+    }
+    let leg = m.target/3
+    if now%leg == 0 {
+        w.round.gap = 3.15
+        emit(mut w,said(102,NOBODY,4,(now/leg).to_f32(),-33.0,0.6,28.5))
+    }
+    if now < leg { 8 } else { 10 }
+}
+
+/// Locking each third of the signal sends a short burst of feedback.
+/// It knocks light enemies in the circle off balance. Cover still works.
+priv fn mission_pulse(mut w: Watch, p: Station, now: u32) {
+    let from = v3(p.x,floor_at(w,p.x,p.z)+1.15,p.z)
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.kind > 2 || f.state == 0 || f.state >= 6 { continue }
+        if hyp2(f.x-p.x,f.z-p.z) > p.radius { continue }
+        if !clear_line(w,from,v3(f.x,f.y+0.85,f.z)) { continue }
+        arms_hold(mut w,i,0.96)
+    }
+    w.round.gap = std.f32.max(w.round.gap,1.75)
+    emit(mut w,said(102,NOBODY,5,now.to_f32(),from.x,from.y,from.z))
+}
+
+/// Radio progress belongs to simulation ticks, never wall time. Pausing,
+/// moving out of the circle and going down all stop the transmission.
+pub fn mission_step(mut w: Watch, heads: u32) {
+    let m = w.s.mission
+    if m.post == 0 || w.s.world.over > 0 { return }
+    let p = w.deck.posts[m.post]
+    let me = w.s.me
+    let d = hyp2(me.x-p.x,me.z-p.z)
+    let inside = d <= p.radius && std.f32.abs(me.y-floor_at(w,p.x,p.z)) < 1.9 && me.down <= 0.0
+    w.s.mission.inside = if inside { 1 } else { 0 }
+    if !inside || w.s.world.boat == 3 {
+        if w.ticks%6 == 0 || m.inside > 0 && w.s.world.boat != 3 { mission_guide(mut w,p,d) }
+    } else { w.s.mission.distance = 0.0 }
+    if m.mode != DEAD_AIR || m.progress >= m.target || !inside { return }
+    if w.s.world.phase != 1 && w.s.world.phase != 2 { return }
+    let bonus = (me.heads-heads)*60
+    let now = std.num.min<u32>(m.target,m.progress+1+bonus)
+    w.s.mission.progress = now
+    let third = m.target/3
+    if now < m.target && now/third > m.progress/third { mission_pulse(mut w,p,now/third) }
+    if now == m.target {
+        w.s.mission.secured += 1
+        emit(mut w,said(102,NOBODY,2,m.post.to_f32(),p.x,me.y,p.z))
+        arms_fill(mut w)
+    } else if bonus > 0 {
+        emit(mut w,said(102,NOBODY,3,bonus.to_f32()/60.0,p.x,me.y,p.z))
+    }
+}
+
+/// Called after regular round rewards. True means the short watch owns
+/// the transition and the Long Call's calendar must stay out of it.
+pub fn mission_clear(mut w: Watch) -> bool {
+    let m = w.s.mission
+    if m.mode == 0 { return false }
+    let r = w.s.world.round
+    w.s.world.phase_t = 12.0
+    w.s.mission.stage = r+1
+    arms_fill(mut w)
+    if r == 1 {
+        w.s.world.spare[CHOICE] = 3
+        return true
+    }
+    if r == 2 {
+        if m.mode == DEAD_AIR {
+            mission_open(mut w,2)
+            mission_open(mut w,7)
+            mission_post(mut w,7)
+        }
+        if m.mode == LAST_BOAT { mission_open(mut w,9) }
+        let tide = w.deck.tally[2].tide
+        if tide != w.s.world.tide { tide_turn(mut w,tide) }
+        return true
+    }
+    if m.mode == LAST_BOAT {
+        mission_post(mut w,3)
+        boat_call(mut w)
+    } else {
+        over(mut w,if m.mode == DEAD_AIR { 5 } else { 6 })
+    }
+    true
+}
+
+/// Studio and test rig only. Enter a selected part of a short run by
+/// applying its normal transition rules to a fresh watch. The low byte
+/// is the wave (4 for extraction); the next byte is the route (1 or 2).
+pub fn mission_preview(mut w: Watch, code: u32) {
+    let mode = w.s.mission.mode
+    let wave = code&255
+    let path = code>>8
+    if mode == 0 || w.s.world.round > 0 || path < 1 || path > 2 { return }
+    if wave == 0 || wave > 4 || (wave == 4 && mode != LAST_BOAT) { return }
+    if wave > 1 {
+        w.s.world.round = 1
+        w.s.mission.stage = 2
+        if mode == DEAD_AIR { w.s.mission.secured = 1 }
+        mission_choose(mut w,path-1)
+    }
+    if wave > 2 {
+        w.s.world.round = 2
+        if mode == LAST_BOAT { mission_take(mut w,path) }
+        if mode == DEAD_AIR { w.s.mission.secured = 2 }
+        let _ = mission_clear(mut w)
+    }
+    if wave == 4 {
+        w.s.world.round = 3
+        let _ = mission_clear(mut w)
+    } else { round_begin(mut w,wave) }
+}

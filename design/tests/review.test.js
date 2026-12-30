@@ -42,3 +42,13 @@ test('invalid views are rejected atomically, and unsupported fittings and clips 
   assert.equal(setting({ gun:11, clip:'reload' }).clip, 'idle')
   assert.equal(setting({ subject:'zombie' }).clip, 'run')
 })
+
+test('short runs keep their route and stage in a setup link',()=>{
+  const v=setting({subject:'play',run:1,route:2,round:4,gun:26})
+  const reopened=readURL(viewURL(v,null,base),locations).view
+  assert.deepEqual([reopened.run,reopened.route,reopened.round,reopened.gun],[1,2,4,26])
+  assert.equal(update(v,{run:2},locations).round,1)
+  for (const patch of [{run:-1},{run:2.5},{route:0},{run:3,round:4}]) {
+    assert.throws(()=>update(v,patch,locations),/setting/)
+  }
+})

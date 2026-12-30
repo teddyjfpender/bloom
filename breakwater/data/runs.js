@@ -1,0 +1,106 @@
+// Alternate watches are complete stories on the same island. Post numbers
+// and wave order travel with the deck so the log and the rules agree.
+export const LONG_CALL = 0, LAST_BOAT = 1, DEAD_AIR = 2, BELL_HUNT = 3
+
+export const runs = [
+  {
+    name: 'The Long Call', style: 'Survival', length: 'Open ended', icon: 'lamp',
+    pitch: 'Find the keeper, light the tower or survive another tide.',
+    brief: 'Seven clues connect the wreck, the bell and the silent lighthouse. Joss can take you off the island from round ten.',
+    plan: ['Power the hall', 'Follow the log', 'Choose an ending']
+  },
+  {
+    name: 'Last Boat', win: 2, style: 'Extraction', length: '3 waves + rescue', icon: 'boat',
+    pitch: 'Joss has room for one more load. Pick it up and hold the pier.',
+    brief: 'A lifeboat is taking water. Fight through the yard, choose a cargo, then keep the west landing clear until Joss pulls alongside. Reload when you hear her horn.',
+    plan: ['Clear the yard', 'Recover cargo', 'Board at the Mole'],
+    question: 'One trip left',
+    voice: 'Joss', message: 'Two men hurt. Engine running on fumes. What can you bring?',
+    routes: [
+      { name: 'Fuel', icon: 'fuel', place: 'Boathouse', effect: 'A shorter hold', line: 'Carry fuel through the flood. Hold the landing for 30 seconds.',
+        ending: 'The engine catches', coda: 'Joss turns back for the second lifeboat. Two short whistles answer her.' },
+      { name: 'Field dressings', icon: 'medical', place: 'Ice Cellar', effect: 'An extra life', line: 'Bring the medical case. Gain a lifeline and hold for 45 seconds.',
+        ending: 'Two pulses', coda: 'Both men are breathing when the engine gives out. Joss rigs a sail from a coat.' }
+    ]
+  },
+  {
+    name: 'Dead Air', win: 5, style: 'Zone defence', length: '3 transmissions', icon: 'radio',
+    pitch: 'Stay near each transmitter long enough to relay a distress call.',
+    brief: 'The wireless repeats half a name. Trace the call from the yard to the terrace. Leaving the signal circle pauses the transmission. Headshot kills inside save a second. Each third sends a pulse that stuns light enemies.',
+    plan: ['Tune the yard', 'Choose a relay', 'Send the message'],
+    question: 'Whose call goes first?',
+    voice: 'Tam', message: 'Two stations on the same frequency. I can only save one.',
+    routes: [
+      { name: 'The engineer', icon: 'power', place: 'Generator Hall', effect: 'Wide signal · 30 s', line: 'Use the main aerial. More room to move, with an armoured escort on the way.',
+        ending: 'The missing word', coda: 'The engineer saved the order to dim the light. Tam reads the last word twice. “Temporarily.”' },
+      { name: 'The deckhand', icon: 'radio', place: 'Boathouse', effect: 'Tight signal · 20 s', line: 'Use the launch radio. A short burst in the flood, with Slips closing in.',
+        ending: 'The passenger list', coda: 'The deckhand reads six names into the storm. The man on the radio asks him to repeat his own.' }
+    ]
+  },
+  {
+    name: 'Bell Hunt', win: 6, style: 'Boss hunt', length: '2 waves + the Diver', icon: 'bell',
+    pitch: 'Start with a refitted weapon. Cut the hose and face the Diver.',
+    brief: 'The armoury has plated your starting weapon and filled its reserves. Pick a second fitting package after the first wave. Break the air hose, then aim for the helmet.',
+    plan: ['Break the escort', 'Choose fittings', 'Sever the hose'],
+    question: 'A voice under the bell',
+    voice: 'Edda', message: 'I can lead them to the rocks or into the shallows.',
+    routes: [
+      { name: 'The rocks', icon: 'mag', place: 'Low tide', effect: 'Extended Mags · Fast Reload', line: 'Face Platers on dry ground. Your starting gun gets a larger magazine and faster reloads.',
+        ending: 'Marks in the stone', coda: 'Inside the helmet, six names are scratched into the copper. A seventh line is still blank.' },
+      { name: 'The shallows', icon: 'rapid', place: 'High tide', effect: 'Rapid Fire · Muzzle Brake', line: 'Take on swimmers and a Netter. Your starting gun fires faster with less kick.',
+        ending: 'One clean breath', coda: 'The bubbles stop. On the wireless, Edda takes a breath and asks who brought you here.' }
+    ]
+  }
+]
+// Route numbers in Watch start at one. Route zero means the choice is still ahead.
+export const recordId = (mode,route,wind) => (mode-1)*6+(route-1)*3+wind
+export const duration = seconds => `${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}`
+export const validRun = mode => Number.isInteger(mode) && mode >= 0 && mode < runs.length ? mode : LONG_CALL
+
+// Coordinates are on clear ground. Transmission times count 60 Hz ticks.
+// A route picks one of the two cargo sites or one of the two middle relays.
+export const posts = [
+  null,
+  { x:-16.9, z:9.2, radius:1.9, name:'Fuel', place:'Boathouse', icon:'fuel' },
+  { x:16.2, z:19, radius:1.9, name:'Field dressings', place:'Ice Cellar', icon:'medical' },
+  { x:-33, z:28.5, radius:10, name:'West landing', place:'The Mole', icon:'boat' },
+  { x:-3.1, z:5.55, radius:5.1, ticks:18*60, name:'Mast', place:'Signal Yard', icon:'radio' },
+  { x:0, z:-14, radius:5, ticks:30*60, name:'Main aerial', place:'Generator Hall', icon:'radio' },
+  { x:-17.6, z:8, radius:3.6, ticks:20*60, name:'Launch radio', place:'Boathouse', icon:'radio' },
+  { x:24.7, z:-12.6, radius:4.9, ticks:36*60, name:'Wireless hut', place:'Radio Terrace', icon:'radio' }
+]
+
+// Counts include ordinary Hands only. Specials have their own warning,
+// budget and schedule. Difficulty scaling is applied after this table.
+const patrol = (count,alive,hp,gap,run,tide,specials = {}) => ({
+  count,alive,hp,gap,run,tide,turns:count < 20 ? 2 : 3,lurch:1-run,
+  cutters:count < 14 ? 0 : .2,special:0,slip:0,crier:0,plater:0,netter:0,buoy:0,lantern:0,...specials
+})
+const waves = {
+  [LAST_BOAT]: [
+    patrol(9,7,108,1.45,.48,1),
+    patrol(15,10,158,1.18,.62,2),
+    patrol(20,13,215,1,.72,1,{ crier:1,netter:1 }),
+    patrol(1,10,215,1.12,.75,1) // the approach of the launch
+  ],
+  [DEAD_AIR]: [
+    patrol(10,8,128,1.28,.48,1),
+    patrol(14,11,175,1.16,.60,2),
+    patrol(23,14,222,.94,.72,1,{ special:3,crier:1,plater:1 })
+  ],
+  [BELL_HUNT]: [
+    patrol(15,10,220,1.15,.68,1,{ crier:1 }),
+    patrol(22,14,265,.95,.74,1),
+    patrol(23,15,310,.94,.78,0,{ special:4 })
+  ]
+}
+
+export function packRun(deck,night) {
+  const mode = deck.mode = night?.day ? LONG_CALL : validRun(night?.mode)
+  if (!mode) return
+  posts.forEach((p,i) => {
+    if (!p) return
+    Object.assign(deck.posts[i],{x:p.x,z:p.z,radius:p.radius,ticks:p.ticks ?? 0})
+  })
+  waves[mode].forEach((row,i) => Object.assign(deck.tally[i],row))
+}

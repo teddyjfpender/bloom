@@ -20,6 +20,36 @@ To review a weapon, zombie or location, run `npm run design` and open
 [Studio instructions](../design/README.md#breakwater) cover animation controls,
 playtesting and feedback pinned to individual frames.
 
+## Pick a run
+
+![Four runs on Outpost 44.](frames/runs.jpg)
+
+Open **Run type** on the title screen. Use the D-pad or arrows to compare
+the four cards. Choose a weapon separately in **Armoury**. Each short run
+fills the starting reserve, offers a decision after the first wave and
+records a best time for each ending and wind. **Records** keeps the wireless
+messages from endings you’ve found. The timer stops when the objective is
+complete and pauses during menus.
+
+| Run | What to do | What changes on the second wave |
+|---|---|---|
+| The Long Call | Keep going, find the keeper or take a boat from round ten | Full island story, tides and ongoing survival |
+| Last Boat | Recover cargo, clear three waves and board at the west end of the Mole | Fuel shortens the defence to 30 seconds. Dressings give a lifeline and a 45-second defence |
+| Dead Air | Stand in three radio circles and clear the waves | Take the 30-second wide signal in Generator Hall or 20 seconds in the flooded Boathouse |
+| Bell Hunt | With a refitted gun, break the escort, cut the hose and shoot the Diver’s helmet | Choose dry ground with faster reloads and more ammunition, or the flood with Rapid Fire and a brake |
+
+Follow the amber arrow. It points along open passages. The **Map** marks
+the target and **Orders** repeats the current job. In Last Boat, hold
+**F** or **R1** to take cargo and again to board. Reload when Joss blows
+the horn. The boat waits if you leave the landing. In Dead Air, leaving
+a circle pauses progress. Each headshot kill inside saves one second.
+At one and two thirds, feedback staggers light enemies in the circle.
+
+![Joss leaves the west landing with the injured crew aboard.](frames/launch.jpg)
+
+**Tonight’s tide** has its own classic loadout and survival schedule. A
+daily or short run leaves the player’s chosen run and weapon intact.
+
 ## Read the next attack
 
 ![The first runner climbs the marked wall in Signal Yard. Entrance captions are set to All nearby.](frames/entrance.jpg)
@@ -46,6 +76,11 @@ It expires after 1.25 seconds.
   stays distant. A wounded crawler keeps its own speed.
 - Sidestep a Hand once its shoulder drops into the swing. Slips commit to
   their leap during the coil. Solid cover can stop both attacks.
+- Let the Netter lead your run, then break left or right. Dodge a charging
+  Plater at the wall to knock its plate loose. Break the Diver’s hose with
+  a shot or the boathook, then switch to the helmet.
+- A pack can learn two complete circuits of the same loop. Cut across it,
+  reverse course or take one of them down to break the pattern.
 
 ## Choose a weapon
 
@@ -56,7 +91,7 @@ confirm a weapon, or click a card. The game remembers it separately from
 your starting kit. Pick **Keeper’s Revolver** for the original racks.
 The daily challenge **Tonight’s tide** always uses that classic set.
 
-A modern starter changes six wall racks for the night. Kestrel starts
+A modern starter changes six wall racks for the night. In The Long Call, Kestrel starts
 with full reserves. The other five start with one spare magazine. Hold
 **F** or **R1** at a matching rack to refill ammunition for half the
 listed price. All six take Extended Mags and Rapid Fire.
@@ -71,12 +106,34 @@ listed price. All six take Extended Mags and Rapid Fire.
 | Barrage | Aim the automatic shotgun to tighten its pattern | Mess | 1,450 |
 
 For a round-13 Hand (428 HP) at nine metres, the median time from
-first hit to kill with an aimed Meridian was 0.48 s stock and 0.38 s
+first shot to kill with an aimed Meridian was 0.48 s stock and 0.38 s
 with Extended Mags and Rapid Fire. Osprey killed with one head hit.
-The Barrage took 0.25 s for body shots at four metres and 0.95 s at nine.
-These controlled trials used seeds 11, 22 and 33.
+The Barrage took 0.25 s for body shots at four metres and 0.72 s at nine,
+down from 0.95 s at nine. These controlled trials used seeds 11, 22 and 33.
+
+Two Barrage pellets land near the sight. The other six spread around it
+in a pattern that rotates with each shell. In 96 paired runs, a bot with
+the stock shotgun finished 59 runs, up from 40 with the old spread. The
+comparison used Squall and Gale, two routes per story, seeds 31–38, no
+purchases and the regular pilot. Bell Hunt refits the gun automatically.
+This measures one play style.
 
 ![Meridian in hand at its illuminated ammunition rack.](frames/meridian.jpg)
+
+### Try a refit
+
+Bell Hunt issues the plated version immediately. In survival, spend
+salvage at the plating tank. The label above your ammunition shows when
+a technique works.
+
+| Gun | Refit | Technique |
+|---|---|---|
+| Kestrel | Double Take | Head hits feed a reserve round into the magazine and ready the next shot sooner. |
+| Vectorline | Hush | Move quickly when the sixth round staggers a target to catch two more nearby. |
+| Meridian | Zenith | Pause a quarter second. Land an aimed headshot and keep aiming for two quick piercing shots. |
+| Osprey | Sightline | Aim fully through a line of enemies. Hit two to steady the scope. |
+| Bastion | Cinder Belt | Crouch to ignite dry enemies sooner during a burst. |
+| Barrage | Break Point | Land four pellets from the hip inside five metres to launch a light enemy. A kill can send the next one flying. |
 
 ## Controls
 
@@ -189,7 +246,9 @@ check the hand against the lever, pump, fore-end and belt as they move.
 On a reload the support hand releases the fore-end, moves clear of the
 receiver and rotates into the next grip. When it has the magazine, the
 hand and magazine travel together. The elbow bends to reach the wrist
-and the collarbone follows the load. The held view in the studio keeps
+and the collarbone follows the load. A corner at either side of the barrel
+makes the player tuck the stock. The boathook comes up with both hands,
+with a low sweep when sliding. The held view in the studio keeps
 the camera fixed through the motion so you can judge the shoulder travel.
 
 ![Hand, Slip and Plater at eight-frame intervals in the Signal Yard.](frames/stride.jpg)
@@ -339,20 +398,26 @@ sight. Each weapon keeps its own cooldown when the player changes slots.
 The `pressure` check plays rounds 1, 2, 3, 5, 8 and 12 for twelve seeds
 each. The bot carries a fitted Picket, recovers health and reserve ammo
 each tick, and has all doors open from round five. All 72 waves cleared
-within the 150-second cutoff. The 1,650 entrance events used all 22
-locations. The closest entrance was 8.21 m away at the time of the call.
+within the 150-second cutoff. The 1,648 entrance events used all 22
+locations. The closest entrance was 8.01 m away at the time of the call.
 
 A Slip previously stranded on the flooded reef can swim out via the wreck
-ramp. The longest round 12 in this sample took 104 seconds. The longest
-gap between the last two kills was 20.7 seconds in round eight, when the
-bot ran away from a wounded crawler. The crawler called out three times.
+ramp. The longest round 12 in this sample took 90.4 seconds. One run in
+round 12 still had a 24.9-second gap between its last two kills. Following
+the last call remains important at the end of a wave.
+
+After round 20, the director holds up to four runners for the last
+specialists. Clearing one specialist quickly can open the next entrance
+of its kind after three seconds. Each arrival still gives its own warning.
 
 ### Zombie visibility
 
 The `arrival` browser check follows the first Hand from its entrance
-warning into pursuit. It reads rendered body pixels in the scene buffer,
-excluding shadows. The warning frame had zero body pixels. The climb,
-crossing, landing and chase had 2,145, 2,513, 3,149 and 3,374 respectively.
+warning through a full sprint to the last frame before its first hit.
+It reads rendered body pixels in the scene buffer, excluding shadows.
+The warning must have none. The next eight frames each need a visible
+body. Once the torso drops below the reticle, the probe follows the head
+hitbox. The player must still have full health on frame 296.
 
 The `visibility` check also exercises an old failure by forcing a rise
 in a reused enemy slot between two visible Hands. All three bodies
@@ -397,10 +462,11 @@ up to 83 ms. The 34 ms worst-frame target remains open.
   starting yard run and 314,143 in the unpowered round-eight run. Both
   peaked at 31 draws, including weather, water and shadow passes.
 - A fixed group of 24 Hands used 317,731 triangles including shadows from
-  the first frame. Replacing four with Netters used 410,746. The regression
+  the first frame in the previous build. The current models use 308,427.
+  With four Netters, submissions fell from 410,746 to 388,838. The regression
   counts all 24 visible bodies and their submitted geometry for 45 frames.
   Other enemy mixes, close-ups and transitions can cost more.
-- All eight cast packs and the baked light total 19,985,341 bytes. The light
+- All eight cast packs and the baked light total 19,981,186 bytes. The light
   test checks the map and lamp signature, forge stamps and size limit.
 - The patrol runs 36,000 steps in each camera mode. Each route covered
   3,759 m and 139 surfaces with zero unaccounted stops. It compares pushes
@@ -421,6 +487,12 @@ up to 83 ms. The 34 ms worst-frame target remains open.
   modern gun and Picket. All 13 runs recorded zero saturated-red changes.
   Tests used seed 22, round 9 and all compatible fittings. The game still
   carries a flashing-light warning.
+- At the north wall the searchlight alone changed 34% of the image in
+  one frame. Softening its edge and limiting the peak in Comfort cut this
+  to 10%. Six new 62-second checks with the refitted modern weapons on seed
+  52 recorded no whole-picture or saturated-red changes in 21,802 frames.
+  Six matching standard runs peaked at two changes per second with zero
+  saturated-red changes in 21,929 frames.
 
 ## Reproduce the checks
 
@@ -439,6 +511,11 @@ node breakwater/tools/drive.cjs shell
 node breakwater/tools/drive.cjs controls
 node breakwater/tools/drive.cjs arrival
 node breakwater/tools/drive.cjs modern
+node breakwater/tools/drive.cjs runs       # menu, branch, pickups, endings, replay
+node breakwater/tools/patrols.mjs 1 31     # 108 input-driven missions on one seed
+WIND=1,2 GUN=26 node breakwater/tools/patrols.mjs 8 31
+node breakwater/tools/mastery.mjs          # paired refit trials
+GUN=23 QUERY=seed=71 node breakwater/tools/drive.cjs endurance 2700 .91
 node breakwater/tools/armoury.mjs           # rebuild the seven starter previews
 ROUND=0 POWER=1 node breakwater/tools/place.mjs
 ROUND=8 POWER=0 node breakwater/tools/place.mjs
@@ -464,6 +541,8 @@ CALM=1 GUN=20 MODS=1023 SEED=22 node breakwater/tools/flash.cjs 60
 GUN=22 MODS=1023 SEED=22 node breakwater/tools/flash.cjs 60 9
 GUN=26 MODS=895 SEED=22 node breakwater/tools/flash.cjs 60 9
 CALM=1 GUN=23 MODS=1023 SEED=22 node breakwater/tools/flash.cjs 60 9
+CALM=1 BEAM=1 GUN=23 SEED=52 node breakwater/tools/flash.cjs 14 9
+CALM=1 REFIT=1 GUN=23 MODS=1023 SEED=52 node breakwater/tools/flash.cjs 62 9
 node breakwater/tools/late.mjs 13 --wave
 node breakwater/tools/late.mjs 13 --wave --fitted
 ROUND=1 POWER=0 node breakwater/tools/place.mjs /tmp/yard

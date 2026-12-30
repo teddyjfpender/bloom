@@ -74,6 +74,19 @@ priv fn kin_hook(root: KinFrame, from: V3, tip: V3, pitch: f32, rest: f32) -> Ki
     let y = up.lerp(along,0.48*kin_soft(tip.y,0.01,0.26)).unit()
     let f = kin_stand(tip,y,root.z)
     f.o = kin_put(f,v3(0.0,0.226,-0.111))
+    if rest < -0.30 && tip.y < 0.14 {
+        // A braking haunch can close too far over the heel. Curl the
+        // hock back around the nails before the knee stops folding.
+        let fold = (1.0-kin_soft(from.distance(f.o),0.175,0.291))*(1.0-kin_soft(tip.y,0.012,0.14))
+        if fold > 0.0 {
+            f = kin_stand(tip,y.sub(root.z.mul(0.55*fold)).unit(),root.z)
+            f.o = kin_put(f,v3(0.0,0.226,-0.111))
+        }
+    }
+    // As a rear hock folds under load, the outside nail can sit below
+    // the centre pair. Its tip is 10 mm up and 54 mm aft in bind space.
+    let rim = 0.054*f.z.y-0.010*f.y.y+0.095*std.f32.abs(f.x.y)
+    f.o.y += std.f32.max(0.0,rim)
     f
 }
 
@@ -127,10 +140,10 @@ priv fn kin_solve(k: KinFoe, p: KinPose, l: KinLife, floor: f32, mut knot: [V3; 
         // toe-off. Keep enough of the pelvis axis to avoid a reversal.
         ha = kin_child(root,root.o,v3(0.0,l.foot[0].yaw-l.face+0.14,0.0))
         hb = kin_child(root,root.o,v3(0.0,l.foot[1].yaw-l.face-0.14,0.0))
-        axis_a = root.x.lerp(ha.x,if l.foot[0].t < 0.0 { 0.78 } else { 0.40 })
-        axis_b = root.x.lerp(hb.x,if l.foot[1].t < 0.0 { 0.78 } else { 0.40 })
-        ha = kin_child(ha,root.o,v3(p.toe.x,0.0,0.0))
-        hb = kin_child(hb,root.o,v3(p.toe.y,0.0,0.0))
+        axis_a = root.x.lerp(ha.x,0.68)
+        axis_b = root.x.lerp(hb.x,0.68)
+        ha = kin_child(ha,root.o,v3(p.toe.x,0.0,l.foot[0].bank))
+        hb = kin_child(hb,root.o,v3(p.toe.y,0.0,l.foot[1].bank))
     }
     let leg_a = kin_limb(ja,fa,l3,l4,fa.sub(ja).cross(axis_a))
     let leg_b = kin_limb(jb,fb,l3,l4,fb.sub(jb).cross(axis_b))

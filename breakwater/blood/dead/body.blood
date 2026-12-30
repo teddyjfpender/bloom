@@ -58,7 +58,7 @@ priv struct KinFrame { x: V3, y: V3, z: V3, o: V3 }
 /// Where one foot stands on the floor, or the step it is in the middle of.
 @repr(C)
 @derive(Copy)
-priv struct KinFoot { at: V3, from: V3, point: V3, t: f32, yaw: f32 }
+priv struct KinFoot { at: V3, from: V3, point: V3, t: f32, yaw: f32, bank: f32 }
 @repr(C)
 @derive(Copy)
 priv struct KinLife {
@@ -156,7 +156,12 @@ priv fn kin_step(phase: f32, stride: f32, hold: f32, lift: f32) -> V3 {
     let pitch = std.f32.lerp(angle,heel,kin_soft(s,0.25,0.84))
     let peak = 0.39-0.09*run
     let swing = if s < peak { frame_soft(s/peak) } else { 1.0-frame_soft((s-peak)/(1.0-peak)) }
-    v3(pitch,lift*swing,z)
+    // Fold the heel up on recovery before the thigh drives through.
+    // Attenuate the overshoot in mid-flight only. Contact still starts
+    // and finishes at the speed of the ground, at the same spot.
+    let recover = kin_soft(stride,2.0,3.1)*s*(1.0-s)
+    let draw = 4.0*s*(1.0-s)*recover*(0.46-0.76*s)
+    v3(pitch,lift*swing*(1.0+0.61*recover),z+draw)
 }
 
 /// Small sums the poses share. Bloodshot's analytic solver works in a plane:

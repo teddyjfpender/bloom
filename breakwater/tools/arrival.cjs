@@ -20,7 +20,10 @@ module.exports = async function arrival({ page,tap,shot }) {
       if (!measure || s !== scene || cam !== camera) return
       const rt = this.getRenderTarget()
       if (rt?.texture !== lens.air.colour.value) return
-      const f = bw.state.foes[0], p = new Vector3(f.x,f.y + 1.1,f.z).project(camera)
+      // During the lunge the torso drops below the view. Sample the
+      // actual head hitbox from Watch as it approaches the reticle.
+      const f = bw.state.foes[0], head = axis=>bw.watch.head_at(bw.state.ptr,0,axis)
+      const p = (tick>204 ? new Vector3(head(0),head(1),head(2)) : new Vector3(f.x,f.y+1.1,f.z)).project(camera)
       const { width, height } = rt
       const w = Math.ceil(.052*height), h = 2*w
       const x = Math.round(width*(.5+.5*p.x)-w/2), y = Math.round(height*(.5+.5*p.y)-h/2)
@@ -55,6 +58,21 @@ module.exports = async function arrival({ page,tap,shot }) {
       assert.ok(pixels>50, name + ' has ' + pixels + ' actor pixels')
       assert.equal(state, name==='pursuit' ? 1 : 0)
     }
+  }
+  // Keep watching the same body from its run into the shoulder drop.
+  // A sustained sprint should be readable before any damage is possible.
+  for (const [name,t] of [['closing',225],['sprint',247],['windup',276],['strike',296]]) {
+    const [pixels,state] = await page.evaluate(t=>advanceTo(t),t)
+    const [v,hp] = await page.evaluate(()=>{
+      const f=bw.state.foes[0]
+      return [Math.hypot(f.vx,f.vz),bw.state.me.hp]
+    })
+    assert.ok(pixels>100, name+' lost the runner')
+    samples[name] = pixels
+    if (name==='sprint' || name==='closing') assert.ok(state===1 && v>6)
+    if (name==='windup') assert.equal(state,2)
+    assert.equal(hp,100,name+' hit before the tell')
+    await shot(name)
   }
   console.log('Actor pixels at the first breach',samples)
   // Give the last distant crawler a quiet five seconds. Run the lead-in

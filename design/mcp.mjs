@@ -46,6 +46,8 @@ const tools = {
     mods: { ...range('mods'), type:'integer', description:'Fitting bits, 1 for extended mags and 2 for rapid fire. Unsupported fittings are removed.' },
     grip: str('Weapon presentation', options.grip), focus: str('Close-up', options.focus), refit:bool,
     location: str('Island location', Object.keys(locations)), night:bool, power:bool, open:bool,
+    run: { type:'integer', enum:options.run, description:'0 survival, 1 Last Boat, 2 Dead Air, 3 Bell Hunt' },
+    route: { type:'integer', enum:options.route, description:'Story branch 1 or 2 when starting on a later wave' },
     seed: { ...range('seed'), type:'integer' }, round: { ...range('round'), type:'integer' },
     azimuth:range('azimuth'), elevation:range('elevation'), zoom:range('zoom'),
     overlay:str('Diagnostic overlay', options.overlay), light:str('Light rig', options.light), intensity:range('intensity')

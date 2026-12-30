@@ -1,0 +1,133 @@
+// Real browser and renderer with a simulated controller. Health and ammo
+// are topped up to keep the same page and the same horde alive. These are
+// rendering checks. Use patrols.mjs to measure combat outcomes.
+const assert = require('node:assert/strict')
+module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
+  assert.ok(Number.isFinite(seconds) && seconds>0)
+  await tap(0)
+  await page.evaluate(async skill=>{
+    const { Frustum,Matrix4,Vector3 }=await import('three')
+    const { guns, capacity,reserveCapacity }=await import('/breakwater/data/guns.js')
+    const { state:s,camera,renderer,parts,lens }=bw
+    await Promise.all([parts.world.rest,parts.hands.rest])
+    const { horde }=parts, gl=renderer.getContext()
+    const weapon=s.arms[0].id
+    bw.keep.taught=9
+    const meta=window.check={frames:0,visible:0,shadowOnly:0,peak:0,missed:0,arrivals:0,recoveries:0,rallies:0,
+      overflows:0,checks:0,enemyPixels:0,pixelFrames:0,lost:0,errors:[],guns:[],oaths:0}
+    renderer.domElement.addEventListener('webglcontextlost',()=>meta.lost++)
+    const frustum=new Frustum(), view=new Matrix4(), pt=new Vector3()
+    let live = 0,probe=0, prior=0, block=null
+    const step=horde.step, render=renderer.render
+    horde.step=f=>{
+      step(f)
+      const w=s.world
+      meta.frames++
+      meta.peak=Math.max(w.alive,meta.peak)
+      for (const e of f.events) {
+        if (e.tag===40) meta.arrivals++
+        if (e.tag===34) meta.rallies++
+      }
+      let drawn=0,shadow=0
+      for (const mesh of horde.mesh.children) {
+        if (!mesh.visible) continue
+        const g=mesh.geometry,pick=g.attributes.pick
+        if (!pick) continue
+        if (g.instanceCount>pick.count) meta.overflows++
+        for(let j=0;j<g.instanceCount;j++) {
+          const slot=pick.getX(j)
+          if (slot>=32) continue
+          if (mesh.castShadow) shadow|=1<<slot
+          else drawn|=1<<slot
+        }
+      }
+      frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+      live=0
+      let rising=0
+      for (let i=0;i<s.foes.length;i++) {
+        const actor=f.shown.foes[i]
+        if (!actor.on || actor.state===8) continue
+        if (actor.state===7) rising|=1<<i
+        if (actor.state===0 || actor.kind===5) continue
+        // Check actors whose torsos are inside the view. The companion
+        // CPU soak includes joint bounds, Buoys, corpses and ingress.
+        pt.set(actor.x,actor.y+(actor.state>=6 ? .3 : 1)*actor.size,actor.z)
+        if (!frustum.containsPoint(pt)) continue
+        meta.visible++
+        live++
+        if (drawn&(1<<i)) continue
+        meta.missed++
+        if (shadow&(1<<i)) meta.shadowOnly++
+        if (meta.errors.length<4) meta.errors.push({clock:w.clock,i,state:actor.state,kind:actor.kind,x:actor.x,y:actor.y,z:actor.z})
+      }
+      if (rising&~prior) meta.recoveries++
+      prior=rising
+    }
+    renderer.render=function(scene,cam){
+      render.call(this,scene,cam)
+      const rt=this.getRenderTarget()
+      if (scene!==bw.scene || rt?.texture!==lens.air.colour.value || !live || s.world.clock<probe) return
+      probe=s.world.clock+15
+      // Skin has negative alpha on this pass. An occluded enemy may be
+      // submitted without leaving any pixels. Keep these counts separate.
+      const {width,height}=rt
+      if(block?.length!==width*height*4) block=new Float32Array(width*height*4)
+      gl.readPixels(0,0,width,height,gl.RGBA,gl.FLOAT,block)
+      if (gl.getError()) throw Error('Cannot sample the colour buffer')
+      let n=0
+      for(let j=3;j<block.length;j+=4) if (block[j]<0) n++
+      meta.checks++
+      meta.enemyPixels+=n
+      if(n) meta.pixelFrames++
+    }
+    s.world.open=511
+    s.world.power=1
+    bw.ask(3,13)
+    const equip=()=>{
+      const a=s.arms[0]
+      if(s.world.spare[1] && bw.menu.page==='oath') { bw.menu.press(1); meta.oaths++ }
+      if (s.me.act===0 && !a.refit) {
+        a.id=weapon
+        a.refit=1
+        a.mods=weapon===1 ? 14 : 15
+        a.mag=capacity(a)
+        meta.guns.push(guns[weapon].name)
+      }
+      a.reserve=reserveCapacity(a)
+      if(window.driving) requestAnimationFrame(equip)
+    }
+    await drive({skill,god:true,buys:false})
+    equip()
+    bw.times.length=0
+  },skill)
+  const began=Date.now(), gaps=[], logic=[]
+  let prev=0,next=0,seq=-1,last
+  const q=(a,f)=>Number(a[Math.min(a.length-1,Math.floor(f*a.length))].toFixed(2))
+  while(prev<seconds) {
+    await rest(Math.min(10000,(seconds-prev)*1000))
+    const report=await page.evaluate(()=>{
+      const {state:s,renderer}=bw
+      return { ...check,view:document.body.dataset.view,seq:s.input.seq,seconds:Math.round(s.world.clock),
+        round:s.world.round,kills:s.me.kills,alive:s.world.alive,queue:s.world.remaining,
+        heap:Math.round((performance.memory?.usedJSHeapSize??0)/1048576),...renderer.info.memory,
+        programs:renderer.info.programs.length, share:+bw.share().toFixed(2), times:bw.times.splice(0) }
+    })
+    for(const t of report.times) { gaps.push(t.gap); logic.push(t.think) }
+    delete report.times
+    prev=(Date.now()-began)/1000
+    if (prev>=next || prev>=seconds || report.errors.length || report.seq===seq) {
+      gaps.sort((a,b)=>a-b)
+      logic.sort((a,b)=>a-b)
+      assert.ok(gaps.length,'no new frames')
+      console.log(JSON.stringify({...report,elapsed:Math.round(prev),fps:+(1000*gaps.length/gaps.reduce((a,b)=>a+b)).toFixed(1),p95:q(gaps,.95),p99:q(gaps,.99),think95:q(logic,.95)}))
+      if(report.seq===seq || report.errors.length || next===0 || prev>=seconds) await shot('endurance-'+Math.round(prev))
+      gaps.length=logic.length=0
+      next+=60
+    }
+    assert.equal(report.lost+report.missed+report.overflows,0,JSON.stringify(report.errors))
+    assert.ok(report.seq>seq,'simulation stalled')
+    seq=report.seq
+    last=report
+  }
+  assert.ok(last.visible>0 && last.pixelFrames>0)
+}

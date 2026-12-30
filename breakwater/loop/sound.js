@@ -22,14 +22,21 @@ export const bank = {
   sea: [120, 1], wind: [121, 1], rain: [122, 1], roof: [123, 1], hum: [124, 1], static: [125, 1], reel: [126, 1],
   bow: [130, 1], keys: [131, 1], drum: [132, 2], hull: [133, 2], chain: [134, 2], choir: [135, 1], brassy: [136, 1], tick: [137, 2]
 }
-// What must be there before the first shot; the rest follows within a second.
-const first = ['shot1', 'dry', 'round', 'shut', 'draw', 'swing', 'thud', 'skull', 'cut', 'body', 'windup', 'moan', 'ledge', 'sill', 'tide', 'step', 'hurt', 'coin', 'horn', 'sea', 'wind', 'move', 'pick']
+// Give every starter, entrance and attack cue one playable sample
+// before spending time on variations, room responses or long ambience.
+const first = new Set(['shot1', 'shot2', 'shot21', 'shot22', 'shot23', 'shot24', 'shot25', 'shot26', 'dry', 'round', 'shut', 'draw', 'swing', 'thud', 'skull', 'cut', 'body', 'windup', 'moan', 'ledge', 'sill', 'tide', 'step', 'hurt', 'coin', 'horn', 'sea', 'wind', 'move', 'pick'])
 // rooms: the sound card's own rate, which the browser insists on for echoes.
 export function jobs(rooms = RATE) {
   const list = []; for (const [name, [id, many, arg = 0]] of Object.entries(bank)) for (let k = 0; k < many; k++) list.push({ key: name + k, id, seed: id * 131 + k * 7 + 3, arg })
   for (let who = 0; who < 3; who++) for (let v = 0; v < 5; v++) for (const start of [0, 8, 16]) list.push({ key: `say${who}${v}${start}`, id: 150 + who, seed: 900 + v * 7 + start, arg: v + start })
   for (let r = 0; r < 3; r++) for (let side = 0; side < 2; side++) list.push({ key: `room${r}${side}`, id: 200, seed: 50 + r * 2 + side, arg: r, rate: rooms })
-  const soon = j => first.includes(j.key.slice(0, -1)); return [...list.filter(soon), ...list.filter(j => !soon(j))]
+  const opening=[], variations=[], later=[]
+  for (const job of list) {
+    if (!first.has(job.key.slice(0,-1))) later.push(job)
+    else if (job.key.endsWith('0')) opening.push(job)
+    else variations.push(job)
+  }
+  return opening.concat(variations,later)
 }
 const zoneRoof = (x, z) => floors.find(f => x >= f.box[0] && x <= f.box[2] && z >= f.box[1] && z <= f.box[3])
 // Which room a place sounds like: 0 open air, 1 a hall, 2 stone and ice.
@@ -53,7 +60,10 @@ export function createSound() {
       const r = /^room(\d)1$/.exec(data.key); if (r) { const a = kept.get(`room${r[1]}0`), n = Math.min(a.length, b.length), two = ctx.createBuffer(2, n, ctx.sampleRate); two.copyToChannel(a.getChannelData(0).subarray(0, n), 0); two.copyToChannel(data.wave.subarray(0, n), 1); g.rooms[+r[1]].c.buffer = two } }
     w.onerror = () => w.terminate(); w.postMessage({ url: new URL('../wasm/sound.wasm', import.meta.url).href, rate: RATE, jobs: jobs(ctx.sampleRate) })
   }
-  const pickOf = name => { const n = bank[name]?.[1] ?? 1; return kept.get(name + Math.floor(Math.random() * n)) }
+  const pickOf = name => {
+    const n = bank[name]?.[1] ?? 1
+    return kept.get(name + Math.floor(Math.random() * n)) ?? kept.get(name + '0')
+  }
   // A sound with no place: the player's own, the menu, the radio.
   function play(name, { to = 'own', loud = 1, rate = 1, at = 0, vary = .05, buffer } = {}) {
     const b = buffer ?? pickOf(name); if (!b || ctx?.state !== 'running') return null; const s = ctx.createBufferSource(), v = gain(loud, typeof to === 'string' ? g[to] : to); s.buffer = b; s.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary); s.connect(v); s.start(ctx.currentTime + at); live.add(s); s.onended = () => { live.delete(s); v.disconnect() }; return { s, v }
@@ -129,6 +139,14 @@ export function createSound() {
     80(e, f) { const s = f.state.world.special; if (s === 3) return; play('horn', { to: 'place', loud: .8, vary: 0 }); if (s === 1) play('dark', { to: 'place', loud: .9, at: 1.1 }) }, 81() { play('slack', { to: 'place', loud: .5, vary: 0 }) }, 82(e) { from('turn', e.x, 4, e.z, { to: 'place', loud: 1.6, near: 18, sure: true, vary: 0 }) }, 83(e) { if (e.kind === 14) from('knock', e.x, 3, e.z, { near: 14, loud: 1.7, sure: true }); else if (e.kind > 19) from('left', e.x, e.y, e.z, { to: 'place', near: 5 }); else if (e.kind === 2) play('draws', { to: 'place', loud: 1 }); else if (e.kind === 4) play('knock', { to: 'place', loud: .7, rate: .8 }) },
     84() { if (again('coin', .1)) play('coin', { to: 'menu', loud: .16 }) }, 85() { if (again('no', .3)) play('no', { to: 'menu', loud: .5 }) }, 86(e) { play(e.kind === 60 ? 'left' : e.kind === 61 ? 'part' : e.kind === 3 ? 'nail' : 'buy', { to: 'menu', loud: .7 }) }, 87(e) { from('door', e.x, 1, e.z, { to: 'place', near: 6, loud: 1.2 }) }, 88(e) { play(e.value ? 'slam' : 'door', { to: 'place', loud: .8 }) }, 89() { play('ink', { to: 'menu', loud: .8 }) }, 90() { play('winch', { to: 'place', loud: .8 }) }, 91() { play('power', { to: 'menu', loud: .7 }); play('ink', { to: 'menu', loud: .6, at: .3 }) }, 92() { play('strike', { to: 'place', loud: .9 }) }, 93() { play('paper', { to: 'menu', loud: .9 }) },
     94(e) { if (e.kind > 10 && e.kind < 18) play('ink', { to: 'menu', loud: .7, at: .4 }); const s = { 1: ['spin', 1], 3: ['part', 1], 20: ['winch', 1], 21: ['stake', 1.2], 22: ['winch', 1], 23: ['part', .8], 24: ['part', 1], 25: ['door', .8], 27: ['no', .5], 28: ['bell', .9], 29: ['stake', .6], 30: ['bell', .6], 31: ['horn', .7], 32: ['horn', .9], 33: ['knock', 1.2], 35: ['bell', 1.2], 36: ['dark', 1] }[e.kind]; if (s) play(s[0], { to: 'place', loud: s[1], vary: 0 }); if (e.kind === 35) duck(.1, 5) },
+    102(e) {
+      if (e.kind===1) play('part',{loud:.7})
+      if (e.kind===2 || e.kind===5) {
+        play('click',{to:'radio',loud:.35})
+        play(e.kind===5 ? 'stake' : 'shut',{to:'radio',at:.08,rate:.84,loud:.55})
+      }
+      if (e.kind===4) from('horn',e.x,e.y,e.z,{near:14,range:45,loud:.52,rate:1.14})
+    },
     100() { play('shut', { loud: .34, rate: 1.45 }) },
     99(e) {
       play(e.kind === 1 ? 'clip' : 'bolt', { rate: e.kind === 1 ? .94 : 1.16, loud: .85 })
@@ -136,15 +154,42 @@ export function createSound() {
     },
     96(e) { play(e.kind === 2 ? 'strike' : e.kind === 4 ? 'slack' : 'turn', { to: 'place', loud: .6, rate: e.kind === 2 ? 1.5 : 1.2, vary: 0 }) }, 98() { play('deed', { to: 'menu', loud: .55, vary: 0 }) }
   }
+  // Speech schedules the whole line in advance. Fade its syllables on
+  // a new watch or an ending, leaving the other radio tones alone.
+  const spoken = []
+  function silence() {
+    if (!ctx) return
+    for (const voice of spoken) {
+      if (!voice || !live.has(voice.s)) continue
+      voice.v.gain.setTargetAtTime(0,ctx.currentTime,.009)
+      voice.s.stop(ctx.currentTime+.04)
+    }
+    spoken.length=0
+    talk=0
+  }
   let f0 = { x: 0, z: 0, wade: 0 }, whine = null, lastClock = 0
   const api = {
     prepare() { prepare(); if (ctx) ask() }, wake() { api.prepare(); ctx?.resume?.() }, volume(v) { level = v; if (g) g.out.gain.setTargetAtTime(v, ctx.currentTime, .02) }, ready: () => ctx?.state === 'running', loaded: () => kept.size, play: (n, o) => play(n, o), count: () => live.size,
     // While a menu or the log is up: the world drops away, the tune stays.
     rest(on, name) { if (!g || hushed === +on) { if (on && ctx?.state === 'running') { score.step({ mood: name === 'end' ? 'end' : 'menu', heat: 0 }); bed('sea', .3, .016) } return } hushed = +on; for (const n of [g.own, g.dead, g.place]) n.gain.setTargetAtTime(on ? 0 : n === g.place ? .9 : 1, ctx.currentTime, .08); g.bed.gain.setTargetAtTime(on ? .3 : .8, ctx.currentTime, .2) },
     // Speech, as it comes over the set: a sound for each syllable, no words. who: 0 Tam, 1 Edda, 2 Joss. Returns how long it takes.
+    silence,
     speak(text, who) {
-      const list = syllables(text); let t = .16; if (ctx?.state === 'running') { play('click', { to: 'radio', loud: .4 }); for (const [i, s] of list.entries()) { const b = kept.get(`say${who}${s.vowel}${s.start}`); if (b) play('', { buffer: b, to: 'radio', at: t, loud: .34 * s.push, vary: 0, rate: s.lift * (who === 1 ? .96 : 1) }); t += s.long } play('click', { to: 'radio', loud: .3, at: t + .1 }); talk = ctx.currentTime + t } else for (const s of list) t += s.long
-      return t + .3
+      silence()
+      const list = syllables(text)
+      let t = .16
+      const on = ctx?.state === 'running'
+      if (on) spoken.push(play('click', { to:'radio', loud:.4 }))
+      for (const s of list) {
+        const b = kept.get(`say${who}${s.vowel}${s.start}`)
+        if (on && b) spoken.push(play('', { buffer:b, to:'radio', at:t, loud:.34*s.push, vary:0, rate:s.lift*(who===1 ? .96 : 1) }))
+        t+=s.long
+      }
+      if (on) {
+        spoken.push(play('click', { to:'radio', loud:.3, at:t+.1 }))
+        talk=ctx.currentTime+t
+      }
+      return t+.3
     },
     step(f) {
       if (ctx?.state !== 'running') return; const { me, state, look, events, foes } = f, w = state.world, dt = Math.max(.001, f.dt), l = ctx.listener, cy = Math.cos(look.yaw), sy = Math.sin(look.yaw); f0 = me; ear.x = me.x; ear.z = me.z

@@ -207,6 +207,13 @@ priv fn nav_keep(mut w: Watch) {
 /// Where the player will be in about three seconds: straight on, and round
 /// whatever is in the way by the opener side, as legs would go.
 priv fn nav_soon(mut w: Watch) {
+    // A known crossing replaces the velocity forecast for this field.
+    let (known,kx,kz) = learned_place(w)
+    if known {
+        w.nav.soon_x = kx
+        w.nav.soon_z = kz
+        return
+    }
     let x = w.s.me.x
     let z = w.s.me.z
     let v = hyp2(w.s.me.vx,w.s.me.vz)
@@ -232,10 +239,8 @@ priv fn nav_soon(mut w: Watch) {
             z += std.f32.cos(a+turn*0.4)*CELL
         }
     }
-    // Or, if they have learned his round, to where he will be half way round it.
-    let (known,kx,kz) = learned_place(w)
-    w.nav.soon_x = if known { kx } else { x }
-    w.nav.soon_z = if known { kz } else { z }
+    w.nav.soon_x = x
+    w.nav.soon_z = z
 }
 pub fn nav_step(mut w: Watch) {
     if w.nav.job == 0 {
@@ -266,8 +271,20 @@ pub fn nav_line(w: Watch, ax: f32, az: f32, bx: f32, bz: f32) -> bool {
     }
     true
 }
+/// Compression can put a centre in the quarter-metre strip beside
+/// both walls of a room. The first step out is diagonal. Permit that
+/// step only from an unconnected corner, inside the same open floor,
+/// with a clear strip on both sides. Never shortcut a blocked cell.
+priv fn nav_corner(w: Watch, c: u32, a: u32, b: u32, to: u32) -> bool {
+    let room = w.nav.area[c]
+    if room == 0 || w.nav.area[a] != room || w.nav.area[b] != room || w.nav.area[to] != room { return false }
+    if w.nav.free[c] >= 0.30 || w.nav.free[c] <= 0.0 || w.nav.free[a] <= 0.0 || w.nav.free[b] <= 0.0 { return false }
+    if !nav_walk(w,to) || w.nav.free[a] >= 0.30 || w.nav.free[b] >= 0.30 { return false }
+    let h = w.nav.high[c]
+    std.f32.abs(w.nav.high[to]-h) < 0.1 && std.f32.abs(w.nav.high[a]-h) < 0.1 && std.f32.abs(w.nav.high[b]-h) < 0.1
+}
 /// The square next to c that is nearest the goal, or c itself.
-priv fn nav_down(w: Watch, field: u32, c: u32) -> u32 {
+pub fn nav_down(w: Watch, field: u32, c: u32) -> u32 {
     let best = c
     let own = nav_far(w,field,c)
     let low = own
@@ -278,7 +295,11 @@ priv fn nav_down(w: Watch, field: u32, c: u32) -> u32 {
         for i in 0..3u32 {
             if (col == 0 && i == 0) || col+i > COLS || (i == 1 && j == 1) { continue }
             let at = (row+j-1)*COLS+col+i-1
-            if i != 1 && j != 1 && (!nav_walk(w,row*COLS+col+i-1) || !nav_walk(w,(row+j-1)*COLS+col)) { continue }
+            if i != 1 && j != 1 {
+                let a = row*COLS+col+i-1
+                let b = (row+j-1)*COLS+col
+                if (!nav_walk(w,a) || !nav_walk(w,b)) && (own < AWAY || !nav_corner(w,c,a,b,at)) { continue }
+            }
             if w.s.world.water-w.nav.high[c] <= DEEP && w.s.world.water-w.nav.high[at] > DEEP { continue }
             let d = nav_far(w,field,at)
             if d >= AWAY { continue }

@@ -34,7 +34,9 @@ const story = {
   10:'Board the boat to leave the island.',
   11:'Read the recovered page in the keeper’s log.',
   12:'Take the tower key from the fallen Diver.',
-  13:'Carry this part to the matching workbench to build a machine.'
+  13:'Carry this part to the matching workbench to build a machine.',
+  14:'Bring the fuel to the west landing. It cuts the boat’s approach to 30 seconds.',
+  15:'These dressings give you a lifeline. Hold the west landing for 45 seconds.'
 }
 const stats = pairs => `<dl>${pairs.map(([n,v]) => `<div><dt>${n}</dt><dd>${v}</dd></div>`).join('')}</dl>`
 function weapon(state, id) {

@@ -5,6 +5,7 @@ import { Raycaster } from 'three'
 import { blocks, doors, floors, map } from '../../breakwater/data/map.js'
 import { capacity, guns, reserveCapacity } from '../../breakwater/data/guns.js'
 import { kin } from '../../breakwater/data/kin.js'
+import { runs } from '../../breakwater/data/runs.js'
 import { refits } from '../../breakwater/data/shop.js'
 import { cameraHome, fits } from './review.js'
 
@@ -107,7 +108,7 @@ export async function createIsland({ frame }) {
   bw.keep.taught = 9
   bw.sound.volume(0)
   const menu = doc.getElementById('menu')
-  const reading = () => doc.body.dataset.view === 'details'
+  const reading = () => doc.body.dataset.view === 'details' || doc.body.dataset.view === 'branch'
   menu.hidden = true
   doc.activeElement?.blur()
 
@@ -131,7 +132,7 @@ export async function createIsland({ frame }) {
       e.stopImmediatePropagation()
       if (active) {
         e.preventDefault()
-        if (reading()) bw.menu.back()
+        if (doc.body.dataset.view==='details') bw.menu.back()
         else pause()
       }
     }
@@ -165,12 +166,12 @@ export async function createIsland({ frame }) {
     }
   }
   const signature = v => v.subject === 'play'
-    ? [v.subject, v.seed, v.round, v.gun, v.mods, v.refit, v.open, v.power].join('/')
+    ? [v.subject, v.seed, v.run, v.route, v.round, v.gun, v.mods, v.refit, v.open, v.power].join('/')
     : [v.subject, v.seed].join('/')
   function start(v) {
     release()
     const issue = v.subject === 'play' && guns[v.gun]?.rack ? +v.gun : 1
-    bw.begin(v.seed, undefined, issue)
+    bw.begin(v.seed, undefined, issue, v.subject==='play' ? v.run : 0)
     bw.menu.setView(0)
     parts.impact.step(1, null, true)
     parts.flares.step(1)
@@ -185,12 +186,15 @@ export async function createIsland({ frame }) {
     // the first single-step can accept a trigger press.
     Object.assign(state.me, { slot: 0, act: 0, act_t: 0, act_len: 0 })
     const arm = state.arms[0]
-    Object.assign(arm, { id: v.gun, refit: +(v.refit && !!refits[v.gun]), mods: fits(v.gun) & v.mods, charge: 1 })
+    Object.assign(arm, { id: v.gun, refit:  +((v.refit || v.run===3) && !!refits[v.gun]), mods: fits(v.gun) & v.mods, charge: 1 })
     arm.mag = capacity(arm)
     arm.reserve = reserveCapacity(arm)
-    w.open = v.open ? allDoors : 0
-    w.power = +v.power
-    bw.ask(3, v.round)
+    if (v.run) bw.ask(5, v.round | v.route<<8)
+    else {
+      w.open = v.open ? allDoors : 0
+      w.power = +v.power
+      bw.ask(3, v.round)
+    }
     // Snap the requested doors and their signs into place on frame zero.
     world.step({ state, camera, dt: 0, calm: true, events: [{ tag: 66 }] })
     yaw = controls.look.yaw
@@ -248,7 +252,7 @@ export async function createIsland({ frame }) {
     if (active && !v.playing) release()
     active = v.playing
     if (frame.inert === active) frame.inert = !active
-    if (!active || !reading()) doc.body.dataset.view = 'play'
+    if (!reading() || !active && doc.body.dataset.view !== 'branch') doc.body.dataset.view = 'play'
     if (!active) {
       controls.look.yaw = yaw + v.azimuth * radians
       controls.look.pitch = clamp(pitch + (v.elevation - cameraHome.elevation) * radians, -1.45, 1.45)
@@ -262,12 +266,12 @@ export async function createIsland({ frame }) {
       yaw = controls.look.yaw - v.azimuth * radians
       pitch = controls.look.pitch - (v.elevation - cameraHome.elevation) * radians
     }
-    // Reading a plaque suspends the simulation inside the active playtest.
-    // All other game menus still hand control back to the studio.
+    // Details and mission branches suspend Watch until answered. Pausing
+    // the studio mid-decision keeps the same question on resume.
     const reveal = active && reading()
     if (menu.hidden === reveal) {
       menu.hidden = !reveal
-      if (reveal) menu.querySelector('#start')?.focus({ preventScroll:true })
+      if (reveal) menu.querySelector('#start, #pick0')?.focus({ preventScroll:true })
     }
     if (doc.body.dataset.view !== 'play' && !reading()) pause()
   }
@@ -318,6 +322,7 @@ export async function createIsland({ frame }) {
       if (subject !== 'play') return
       const bodies = submittedBodies(parts.horde.mesh)
       return {
+        ...(state.mission.mode ? { run:runs[state.mission.mode].name, route:state.mission.route, wave:w.round, post:state.mission.post } : {}),
         tick:state.input.seq, player:position(state.me), yaw:controls.look.yaw, pitch:controls.look.pitch,
         foes:state.foes.flatMap((f, row) => f.on ? [{ row, name:kin[f.kind]?.name, seed:f.seed,
           state:f.state, position:position(f), hp:f.hp, submitted:bodies.has(row) }] : [])
@@ -327,7 +332,7 @@ export async function createIsland({ frame }) {
     sleep() { current = null; release(); setup = shown = '' },
     metrics() {
       const view = subject === 'map' ? { Light: w.round ? 'Night' : 'Dusk', Power: w.power ? 'On' : 'Off', Doors: w.open ? 'Open' : 'Closed' }
-        : { Round: w.round, Health: Math.max(0, Math.ceil(state.me.hp)), Weapon: guns[state.arms[state.me.slot].id]?.name,
+        : { ...(state.mission.mode ? { Run:runs[state.mission.mode].name } : {}), Round: w.round, Health: Math.max(0, Math.ceil(state.me.hp)), Weapon: guns[state.arms[state.me.slot].id]?.name,
             Ammo: state.arms[state.me.slot].mag, Enemies: state.foes.filter(o => o.on && o.state !== 8).length,
             'Body rows': submittedBodies(parts.horde?.mesh).size }
       return { ...view, Draws: lens.frame.calls, Triangles: lens.frame.triangles }

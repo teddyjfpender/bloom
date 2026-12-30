@@ -24,7 +24,7 @@ for name in "$@"; do
     dead) one dead '"dead", "dead_words"' abi.blood dead/frame.blood $(cd breakwater/blood && ls dead/*.blood | grep -v frame) ;;
     hands) one hands '"hands"' abi.blood $(cd breakwater/blood && ls hands/*.blood) ;;
     spray) one spray '"spray"' abi.blood $(cd breakwater/blood && ls spray/*.blood) ;;
-    sea) one sea '"sea"' abi.blood $(cd breakwater/blood && ls sea/*.blood) ;;
+    sea) one sea '"sea", "pilot"' abi.blood $(cd breakwater/blood && ls sea/*.blood) ;;
     sound) one sound '"voice"' $(cd breakwater/blood && ls sound/*.blood) ;;
     forge) one forge '"sculpt", "feel"' $(cd breakwater/blood && ls forge/*.blood) ;;
     *) echo "No module called $name" >&2; exit 1 ;;

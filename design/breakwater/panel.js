@@ -1,5 +1,6 @@
 import { guns, acceptsMod } from '../../breakwater/data/guns.js'
 import { mods, modEffect, refits } from '../../breakwater/data/shop.js'
+import { runs } from '../../breakwater/data/runs.js'
 import { kin } from '../../breakwater/data/kin.js'
 import { icon } from './icons.js'
 import { enemies, weapons, isModel, limits, fits } from './review.js'
@@ -78,7 +79,15 @@ export function showPanel(box, v, apply) {
 
   if (v.subject === 'weapon' || v.subject === 'play') {
     if (v.subject === 'play') {
-      group('Playtest').append(integer('round', 'Start round'), integer('seed', 'Seed'), check('power', 'Power on'), check('open', 'Open doors'),
+      const play = group('Playtest')
+      play.append(choice('run','Run',runs.map((r,i)=>[i,r.name])))
+      if (v.run) {
+        const waves = runs[v.run].plan.map((name,i)=>[i+1,(i+1)+' · '+name])
+        if (v.run===1) waves.push([4,'Hold the landing'])
+        play.append(choice('round','Start',waves))
+        if (v.round>1) play.append(choice('route','Route',runs[v.run].routes.map((r,i)=>[i+1,r.name])))
+      } else play.append(integer('round', 'Start round'),check('power','Power on'),check('open','Open doors'))
+      play.append(integer('seed','Seed'),
         element('p', 'Press Play to use a controller or keyboard. Click the scene to aim with the mouse. WASD moves, R reloads, Esc pauses. Setup changes restart the round.', 'panel-note'))
     }
     const arm = group(v.subject === 'weapon' ? 'Weapon' : 'Loadout')
@@ -87,7 +96,8 @@ export function showPanel(box, v, apply) {
       arm.append(segments('grip', 'Presentation', { weapon: 'Model', held: 'Held', first: 'First person' }))
       if (v.grip !== 'first') arm.append(choice('focus', 'Focus', [['weapon','Full weapon'],['grip','Grip'],['sights','Sights'],['muzzle','Muzzle']]))
     }
-    if (refits[v.gun]) arm.append(check('refit', 'Refit · ' + refits[v.gun]))
+    if (v.subject==='play' && v.run===3 && refits[v.gun]) arm.append(element('p','Issued refit · '+refits[v.gun],'panel-note'))
+    else if (refits[v.gun]) arm.append(check('refit', 'Refit · ' + refits[v.gun]))
     if (fits(v.gun)) {
       const list = element('div', undefined, 'checks')
       for (const [id, mod] of Object.entries(mods)) {

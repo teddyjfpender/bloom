@@ -17,6 +17,13 @@ Open [Breakwater in the studio](http://127.0.0.1:47936/design/?game=breakwater) 
 - **Island** visits ten locations and an overhead view of Outpost 44. Check the signs and architecture at dusk or night with the power and doors set independently.
 - **Playtest** starts a silent, isolated game with the selected round, seed and equipment. Try [round seven with a fitted Meridian](http://127.0.0.1:47936/design/?game=breakwater&subject=play&gun=23&round=7&mods=3). Selecting a modern weapon switches the six matching racks. Setup changes restart the round. Press Play for keyboard or controller input, click the scene for mouse look and press Esc to return to the editor. Aim at a station and press I or Share to read its details. Press Esc once to close the panel and again to return to the editor. Saved player profiles and progress are kept separate.
 
+The Playtest **Run** selector also opens the three short stories. Start at
+wave one to choose a branch during play, or choose a later wave and route.
+Try [the landing with a medical case](http://127.0.0.1:47936/design/?game=breakwater&subject=play&run=1&route=2&round=4&gun=22),
+[the flooded relay](http://127.0.0.1:47936/design/?game=breakwater&subject=play&run=2&route=2&round=2&gun=23)
+or [the Diver with Sightline](http://127.0.0.1:47936/design/?game=breakwater&subject=play&run=3&route=1&round=3&gun=24).
+Playtest links store the run, route and starting wave.
+
 Drag to orbit, scroll to zoom, press **F** to reset the camera and use **Space** to pause. Scrub a model's timeline or step by 1/60 s with **,** and **.**. Island and Playtest step forward only. Use the camera button for a PNG or the grid for a sheet of animation frames.
 
 ### Give feedback

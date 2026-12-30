@@ -14,6 +14,28 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url))
 const bytes = read('wasm/dead.wasm')
 const packed = new Map(unpack(gunzipSync(read('casts/dead.bin'))).casts)
 
+test('each torso and its shoulder blades stay one surface at all three distances', () => {
+  for (const variant of [0, 1, 3]) {
+    const torso = packed.get(keyOf(203, 2, [variant, 0, 0]))
+    for (const level of ['index', 'lean', 'far']) {
+      const triangles = torso[level]
+      // Reduced meshes refer to a subset of the original vertices.
+      const used = new Set(triangles)
+      const parent = new Map(Array.from(used, i => [i, i]))
+      function root(i) {
+        while (parent.get(i) !== i) i = parent.get(i)
+        return i
+      }
+      for (let i = 0; i < triangles.length; i += 3) {
+        const group = root(triangles[i])
+        parent.set(root(triangles[i + 1]), group)
+        parent.set(root(triangles[i + 2]), group)
+      }
+      assert.equal(new Set(Array.from(used, root)).size, 1, `torso ${variant} ${level}`)
+    }
+  }
+})
+
 function fixture(made = new Map(packed), pack = async () => made.size, pose) {
   const { s, deck } = start(11), { p, run } = morgue(bytes, deck)
   const camera = new T.PerspectiveCamera(57, 16 / 9, .05, 400)
@@ -222,6 +244,29 @@ test('entering a dense crowd budgets the visible bodies and their shadows on fra
       assert.ok(triangles <= 420000, `${triangles} triangles in frame ${frame}`)
     }
   }
+})
+
+test('distant specialists keep the claws, dorsal fin, floats and weighted net', async () => {
+  const { h } = fixture()
+  await h.ready
+  function parts(name) {
+    const { geometry } = h.mesh.children.find(m => m.name === name)
+    const { index, attributes: { made } } = geometry
+    const seen = new Set()
+    for (let i = 0; i < index.count; i += 3) {
+      const point = index.getX(i)
+      seen.add(made.getX(point) + '/' + made.getY(point))
+    }
+    return (bone, layer) => seen.has(bone + '/' + layer)
+  }
+  const slip = parts('slip2'), netter = parts('netter2')
+  for (const palm of [12, 13, 14, 15]) {
+    assert.ok(slip(palm, 2) && slip(palm, 4))
+    assert.ok(!slip(palm, 7))
+  }
+  for (const fin of [1, 11, 17, 18]) assert.ok(slip(fin, 7))
+  assert.ok(netter(11, 1) && netter(11, 3))
+  assert.ok(netter(1, 7) && !netter(1, 1))
 })
 
 test('unused nets, anchors, hose and droplets leave both passes after warmup and reset', async () => {

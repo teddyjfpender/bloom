@@ -31,6 +31,43 @@ priv fn swell(x: f32, z: f32, t: f32) -> f32 {
     h
 }
 
+/// Take the short channel north of the outer rock and swing to starboard
+/// before reaching the sea wall. Once the keeper boards, cast off on the
+/// same heading. Return the hull centre, heave, yaw, pitch, roll and wash.
+@export("pilot")
+pub fn pilot(mut p: SeaPack, remaining: f32, elapsed: f32, t: f32, wind: f32) {
+    let r = 6.8f32
+    let arc = 1.57079633*r
+    let a = std.f32.clamp(remaining/r,0.0,1.57079633)
+    let x = -39.7-r*(1.0-std.f32.cos(a))-std.f32.max(remaining-arc,0.0)
+    let z = 30.85-r*std.f32.sin(a)
+    let yaw = a-1.57079633
+    let wake = std.f32.min(0.62,remaining*0.34)
+    if elapsed > 0.0 {
+        let k = std.f32.min(elapsed/9.0,1.0)
+        // Working up to five metres per second under power.
+        x = -39.7+4.2*k*k*k
+        z = 30.85+23.0*k*k
+        yaw = -1.57079633+std.f32.atan2(12.6*k,46.0)
+        wake = std.f32.min(1.0,k*2.6)
+    }
+    // The four displaced samples damp out the short chop on the keel.
+    let dx = std.f32.cos(yaw)
+    let dz = -std.f32.sin(yaw)
+    let rough = 0.395+0.85*wind
+    let fore = swell(x+3.4*dx,z+3.4*dz,t)
+    let aft = swell(x-3.4*dx,z-3.4*dz,t)
+    let port = swell(x+1.44*dz,z-1.44*dx,t)
+    let star = swell(x-1.44*dz,z+1.44*dx,t)
+    p.launch[0] = x
+    p.launch[1] = z
+    p.launch[2] = rough*(fore+aft+port+star)*0.25
+    p.launch[3] = yaw
+    p.launch[4] = rough*(fore-aft)*0.102
+    p.launch[5] = rough*(port-star)*0.172
+    p.launch[6] = wake
+}
+
 @export("sea")
 pub fn sea(mut p: SeaPack) {
     let dt = std.f32.min(p.dt,0.1)

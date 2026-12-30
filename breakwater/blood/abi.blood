@@ -235,6 +235,32 @@ pub struct World {
 
 @repr(C)
 @derive(Copy)
+pub struct Station {
+    x: f32
+    z: f32
+    radius: f32
+    ticks: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Mission {
+    mode: u32
+    route: u32
+    post: u32
+    progress: u32
+    target: u32
+    inside: u32
+    stage: u32
+    secured: u32
+    finish: f32
+    guide_x: f32
+    guide_z: f32
+    distance: f32
+}
+
+@repr(C)
+@derive(Copy)
 pub struct Event {
     tag: u32
     who: u32
@@ -460,6 +486,7 @@ pub struct State {
     things: [Thing; 96]
     cables: [Cable; 2]
     world: World
+    mission: Mission
     event_count: u32
     events: [Event; 256]
 }
@@ -485,6 +512,8 @@ pub struct Deck {
     doors: [u32; 12]
     inks: [u32; 8]
     mods: [Fitting; 10]
+    mode: u32
+    posts: [Station; 8]
 }
 
 @repr(C)
@@ -556,4 +585,5 @@ pub struct SeaPack {
     height: [f32; 16704]
     foam: [f32; 16704]
     blood: [f32; 16704]
+    launch: [f32; 7]
 }

@@ -45,11 +45,19 @@ export function createLight({ scene, lens, renderer, camera, flash, calm }) {
       for (const h of held) { const keep = h.source >= 0 && want.includes(h.source); h.k = keep ? h.k + (1 - h.k) * rate : h.k - (dt || .016) * 5; if (h.k <= 0) { h.k = 0; h.source = want.find(s => !held.some(o => o.source === s)) ?? -1 } }
       held.forEach((h, i) => { const f = hall.fireAt.value[i], c = hall.fireHue.value[i]; if (h.source < 0) { c.setRGB(0, 0, 0); f.set(0, -99, 0, 1); return } const l = lamps[h.source - SPECIAL]; f.set(l.x, l.y, l.z, l.r); c.copy(hues[h.source]).multiplyScalar(h.k) })
       // The harbour lamp goes round once in twelve seconds and drags its own pool of light over the walls.
-      const on = powered ? 1 : 0; light.beamOn += (on - light.beamOn) * (1 - Math.exp(-(dt || .016) * 2)); const sx = Math.sin(w.sweep), cz = Math.cos(w.sweep); light.glass = (light.glass ?? 0) + ((w.trap[0] === 1 ? 1 : 0) - (light.glass ?? 0)) * (1 - Math.exp(-(dt || .016) * 5)); const g = light.glass; beam.angle = mix(harbour.angle, .085, g); beam.intensity = mix(760, 5200, g) * light.beamOn; beam.target.position.set(harbour.x + sx * harbour.out, 0, harbour.z + cz * harbour.out); if (g > .01 && w.spare[7]) { aim.set((w.spare[7] - 20000) / 100, 0, (w.spare[8] - 20000) / 100); beam.target.position.lerp(aim, g) }; // The two shadows take turns, a frame each.
+      const on = powered ? 1 : 0; light.beamOn += (on - light.beamOn) * (1 - Math.exp(-(dt || .016) * 2)); const sx = Math.sin(w.sweep), cz = Math.cos(w.sweep); light.glass = (light.glass ?? 0) + ((w.trap[0] === 1 ? 1 : 0) - (light.glass ?? 0)) * (1 - Math.exp(-(dt || .016) * 5)); const g = light.glass
+      // A sweep across a wall at arm’s length can light the entire view.
+      // Ease the edge and limit peak irradiance in Comfort, including the
+      // Burning Glass. Keep its aim and the timing of the sweep intact.
+      const quiet = calm()
+      beam.angle = mix(quiet ? .33 : harbour.angle, .085, g)
+      beam.penumbra = quiet ? .92 : .45
+      beam.intensity = (quiet ? mix(105, 170, g) : mix(760, 5200, g)) * light.beamOn
+      beam.target.position.set(harbour.x + sx * harbour.out, 0, harbour.z + cz * harbour.out); if (g > .01 && w.spare[7]) { aim.set((w.spare[7] - 20000) / 100, 0, (w.spare[8] - 20000) / 100); beam.target.position.lerp(aim, g) }; // The two shadows take turns, a frame each.
       if (beat % 2 || beat < 4) sun.shadow.needsUpdate = true; if (beat % 2 === 0 && light.beamOn > .02 || beat < 4) beam.shadow.needsUpdate = true
-      const turn = ((w.sweep / (2 * Math.PI)) % 1 + 1) % 1 * WEDGES; for (let i = 0; i < WEDGES; i++) { let d = Math.abs(turn - i); d = Math.min(d, WEDGES - d); hues[SPECIAL + lamps.length + i].setRGB(1, .83, .56).multiplyScalar(26 * light.beamOn * Math.max(0, 1 - d)) }
+      const turn = ((w.sweep / (2 * Math.PI)) % 1 + 1) % 1 * WEDGES; for (let i = 0; i < WEDGES; i++) { let d = Math.abs(turn - i); d = Math.min(d, WEDGES - d); hues[SPECIAL + lamps.length + i].setRGB(1, .83, .56).multiplyScalar((quiet ? 8 : 26) * light.beamOn * Math.max(0, 1 - d)) }
       if (beat++ % 2 === 0) glow.render(hues, held); glow.tread([{ x: me.x, y: me.y, z: me.z, r: .26, h: 1.7 }, ...foes.map(o => ({ x: o.x, y: o.y, z: o.z, r: .3 * (o.size || 1), h: 1.65 * (o.size || 1) }))], me.x, me.z)
-      const e = lens.air, off = wayOf.copy(beam.target.position).sub(beam.position).normalize(); e.beamAt.value.set(harbour.x, harbour.y, harbour.z, mix(30, 150, g) * light.beamOn); e.beamWay.value.set(off.x, off.y, off.z, Math.cos(beam.angle)); e.thick.value = 1 + .8 * w.storm
+      const e = lens.air, off = wayOf.copy(beam.target.position).sub(beam.position).normalize(); e.beamAt.value.set(harbour.x, harbour.y, harbour.z, (quiet ? mix(10, 22, g) : mix(30, 150, g)) * light.beamOn); e.beamWay.value.set(off.x, off.y, off.z, Math.cos(beam.angle)); e.thick.value = 1 + .8 * w.storm
       const under = roofOver(camera.position.x, camera.position.z) > camera.position.y ? 1 : 0; e.shelter.value += (under - e.shelter.value) * (1 - Math.exp(-(dt || .016) * 4))
       // The eye opens in the dark: slowly going in, quicker coming out.
       const see = mix(mix(1, 1.58, n), 2.05, e.shelter.value); renderer.toneMappingExposure += (see - renderer.toneMappingExposure) * (1 - Math.exp(-(dt || .016) * (see > renderer.toneMappingExposure ? 1.6 : 3)))
