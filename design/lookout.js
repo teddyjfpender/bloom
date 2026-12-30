@@ -213,7 +213,9 @@ export function createLookout(map) {
     }
 
     calmly = !watched.some(f => f.weight > 3)
-    // Where the shot was being looked at from when the trigger went down.
+    // Where the shot was being looked at from when the trigger went down. It also
+    // hangs no further to the side than it has to, or the gun could not turn far
+    // enough to reach what is in the middle of the picture up close.
     if (clip !== 'fire' || killing || still || !q) firing = null; else firing ??= { sw: q.sw, up: Math.min(q.up, 12), hand: Math.sign(q.side) || 1 }
 
     // What this moment calls for before anything stands in the way.
@@ -233,7 +235,7 @@ export function createLookout(map) {
       // A player who turns quickly is turning to face somebody, and will stop there.
       const to = watched.reduce((a, f) => { if (f.weight < 2) return a; const d = degrees(180 - Math.atan2(p.x - f.x, p.z - f.z) / rad - az - (q?.sw ?? 0)); return d * spin > 0 && Math.abs(d) < 150 && f.weight - Math.abs(d) * .02 > a.w ? { d, w: f.weight - Math.abs(d) * .02 } : a }, { d: 0, w: -9 }).d, turn = t => to ? Math.sign(spin) * Math.min(Math.abs(to), Math.abs(spin) * t) : spin * t * .3
       const ahead = AHEAD.map(t => { const d = go ? meet([p.x, 1, p.z], go, Math.min(fast, 9) * t, lens) : 0; return { x: base.x + (go ? go[0] * d : 0), z: base.z + (go ? go[2] * d : 0), az: az + turn(t), el, t } })
-      const may = c => firing ? !c.sw && !c.up && Math.sign(c.side * shoulder) === firing.hand : still ? !c.sw && !c.up && c.side > 0 && c.side <= 1 && c.far <= 1 : aiming > .2 ? !c.sw && c.side > 0 && c.far <= 1 : !view.calm || Math.abs(c.sw) <= 12 && c.side > 0 && c.up <= 26
+      const may = c => firing ? !c.sw && !c.up && Math.abs(c.side) <= 1 && Math.sign(c.side * shoulder) === firing.hand : still ? !c.sw && !c.up && c.side > 0 && c.side <= 1 && c.far <= 1 : aiming > .2 ? !c.sw && c.side > 0 && c.far <= 1 : !view.calm || Math.abs(c.sw) <= 12 && c.side > 0 && c.up <= 26
       let best = may(plan) ? judge(plan, base, ahead) - .35 : Infinity; for (let i = 0; i < (snap ? tries.length : SHARE); i++) { const c = tries[turnAt = (turnAt + 1) % tries.length]; if (c.cost >= best || !may(c)) continue; const n = judge(c, base, ahead, best); if (n < best) { best = n; plan = c } }
       wish(plan, base, goal)
     }

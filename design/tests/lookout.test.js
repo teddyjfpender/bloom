@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { maps } from '../../afterglow/maps.js'
 import { createArena, createWays, layout, outside, toBox } from '../arena.js'
+import { lineTo } from '../aim.js'
 import { createHeading, createLookout } from '../lookout.js'
 const map = maps.necropolis, [half, near, far] = map.hall, rad = Math.PI / 180, pillars = map.props.filter(p => p.kind === 'pillar')
 const night = (fallen, late) => { const s = createArena().state; for (const p of s.props) { if (fallen && p.kind === 'pillar') p.state = 'fallen'; if (late && p.kind === 'keystone') p.state = 'fallen'; if (late && p.kind === 'screens') p.state = 'broken' } Object.assign(s, layout(map, new Map(s.props.map(p => [p.id, p.state])))); s.turn += 1 + 2 * fallen + late; return s }
@@ -52,6 +53,12 @@ test('the camera never moves the aim of a gun that is firing', () => {
   const s = night(0, 0)
   for (let way = 0; way < 360; way += 30) { const look = createLookout(map), foe = { i: 0, kind: 'pilgrim', x: Math.sin(way * rad) * 2.2, z: -3 + Math.cos(way * rad) * 2.2, act: 'windup', wait: 0, rise: 0, t: .3, pace: 1, move: { wind: .9 } }, p = player(0, -3, { clip: 'fire', tale: { phase: 'fight' } }); let from
     for (let i = 0; i < 90; i++) { if (i === 45) { p.foes = [foe]; p.cues = [{ i: 0, k: .4 }] } const { swing } = look.ride(s, { play: p, view: view(0), tall: 2.5 }); if (i === 44) from = swing; if (i > 44) assert.ok(Math.abs(swing - from) < 1, `swung ${(swing - from).toFixed(1)} degrees with a blow from ${way}`) } }
+})
+test('the gun can turn far enough to reach the crosshair four metres off', () => {
+  const s = night(0, 0); let worst = 0
+  for (const [x, z] of [[0, -3], [3, 6], [-9, 8], [9, -8]]) for (let az = 0; az < 360; az += 30) { const look = createLookout(map), p = player(x, z, { tale: { phase: 'fight' } }); let got; for (let i = 0; i < 90; i++) { if (i === 45) p.clip = 'fire'; got = look.ride(s, { play: p, view: view(az), tall: 2.5 }) }
+    const d = got.look.map((v, i) => v - got.eye[i]), l = Math.hypot(d[0], d[2]), on = (x - got.eye[0]) * d[0] / l + (z - got.eye[2]) * d[2] / l + 4, at = { x: got.eye[0] + d[0] / l * on, z: got.eye[2] + d[2] / l * on }, turn = lineTo({ x, z }, at) - Math.atan2(-d[0], -d[2]); worst = Math.max(worst, Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)))) }
+  assert.ok(worst < .7, `it would have to turn ${worst.toFixed(2)}`)
 })
 test('a line stops at stone and passes over low things', () => {
   const s = night(0, 0), look = createLookout(map); assert.ok(Math.abs(look.cast(s, [-4, 2.4, -13], [-1, 0, 0], 9, 0) - 3) < 1e-6); assert.equal(look.cast(s, [0, 2.4, 2.6], [1, 0, 0], 9), 9, 'a tomb is lower than that'); assert.ok(look.cast(s, [0, 1, 2.6], [1, 0, 0], 9) < 2.5); const f = night(1, 0); assert.equal(look.cast(f, [-7.05, 2.4, -6], [0, 0, 1], 5), 5, 'the pillar is down')
