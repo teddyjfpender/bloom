@@ -1,0 +1,9 @@
+/// The catalogue: which file each number belongs to. 100 to 199 place, 200 to
+/// 299 the dead, 300 to 399 weapons and hands; each file has its own switch.
+namespace bloodshot
+priv fn form(f: Form, l: u32, p: V3) -> f32 {
+    if f.id >= 300 { arms_form(f,l,p) } else if f.id >= 200 { dead_form(f,l,p) } else { place_form(f,l,p) }
+}
+priv fn extent(f: Form) -> (V3, V3) {
+    if f.id >= 300 { arms_extent(f) } else if f.id >= 200 { dead_extent(f) } else { place_extent(f) }
+}
