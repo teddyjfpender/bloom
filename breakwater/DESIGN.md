@@ -129,7 +129,8 @@ Hits pay nothing, so feeding bullets into a crowd is never a job. *Checked*: at 
 |---|---|
 | Nine doors | 750 to 1,500 each, 9,250 in all |
 | Shutting an open door for 12 s (**bulkhead**; one at a time, needs power, one use a slack) | 150 |
-| Wall guns | 600, 1,000, 1,250; ammunition half price, 4,500 once refitted |
+| Wall guns | Prices on each rack. Ammunition half price, 4,500 once refitted |
+| Gunsmith | 500 for Extended Mags, 750 for Rapid Fire. Fitted to the held weapon. |
 | The Haul (winch a net from the sea, 6 s, noisy; it brings **two** things, keep one) | 800 |
 | Building a machine, with its core part in hand | 1,500 |
 | Refit in the plating tank | 4,000 and one lightning charge |
@@ -182,7 +183,7 @@ You carry **two** weapons, the gaff, and one tool on the belt. Six machines, six
 | 17 | **Riveter**, 1,800 | Belt gun in Lighthouse Court | 43, 60 / 180 | *Hot Iron* sets targets alight once the barrel heats up |
 | 18 | **Red Kite**, 650 | Flare gun in the Signal Yard | 95, 1 / 15 | *Mayday* ignites a group and holds the lane for 5.5 s |
 | 19 | **Line Gun**, 1,200 | Stake thrower in the Ice Cellar | 158, 4 / 28 | *Harbour Chain* pins neighbours too |
-| 20 | **Picket**, 1,250 | Three-round bursts in Generator Hall | 66, 24 / 144 | *Roll Call* chains bursts and staggers on the third shot |
+| 20 | **Picket**, 750 | Three-round bursts, 15 rounds/s within each burst, beside the Generator Hall gate in Signal Yard | 76, head ×2.35, 30 / 180 | *Roll Call* chains bursts and staggers on the third shot |
 | - | **The gaff** | Melee, always there: a boathook. Swing 0.62 s, 130; crouched it hooks legs and drops them | | |
 | - | **Rescue line** (belt) | Movement: hook any white ring within 16 m and fly to it in 0.5 to 0.9 s, or hook a body and yank it to you, open to the gaff. Ready again in 6 s | | |
 | - | **Carbide tins** (belt) | Dry: a hard bang, 260 within 2.5 m. In water: a gas cloud that drifts 4 m and lights from any flame or spark, 380 | | |
@@ -516,8 +517,8 @@ All words are 32 bits; `u` whole numbers, `f` 32-bit fractions. `name:u5` is fiv
 Input (16 words)
   seq:u@0 held:u@1 pressed:u@2 view:u@3 move_x:f@4 move_y:f@5 yaw:f@6 pitch:f@7 cam_x:f@8 cam_y:f@9 cam_z:f@10 assist:f@11
   choice:u@12 flags:u@13 spare:u2@14
-Arm (12 words)
-  id:u@0 refit:u@1 mag:u@2 reserve:u@3 charge:f@4 heat:f@5 state:u@6 t:f@7 a:f@8 b:f@9 c:f@10 d:f@11
+Arm (13 words)
+  id:u@0 refit:u@1 mag:u@2 reserve:u@3 charge:f@4 heat:f@5 state:u@6 t:f@7 a:f@8 b:f@9 c:f@10 d:f@11 mods:u@12
 Me (63 words)
   x:f@0 y:f@1 z:f@2 vx:f@3 vy:f@4 vz:f@5 yaw:f@6 pitch:f@7 eye:f@8 ground:f@9 wade:f@10 stance:u@11 air:u@12 hp:f@13 hp_max:f@14
   hurt:f@15 hurt_yaw:f@16 slide:f@17 sprint:f@18 mantle:f@19 down:f@20 act:u@21 act_t:f@22 act_len:f@23 slot:u@24 aim:f@25
@@ -550,9 +551,9 @@ Spot (6 words)
   kind:u@0 id:u@1 x:f@2 z:f@3 zone:u@4 price:u@5
 Link (6 words)
   kind:u@0 needs:u@1 ax:f@2 az:f@3 bx:f@4 bz:f@5
-Gun (18 words)
+Gun (20 words)
   damage:f@0 head:f@1 rate:f@2 mag:u@3 reserve:u@4 reload:f@5 pellets:u@6 cone:f@7 kick:f@8 pierce:u@9 range:f@10 fall:f@11
-  fuel:f@12 refit_damage:f@13 refit_mag:u@14 price:u@15 auto:u@16 single:u@17
+  fuel:f@12 refit_damage:f@13 refit_mag:u@14 price:u@15 auto:u@16 single:u@17 extra:u@18 boost:f@19
 Kin (12 words)
   hp:f@0 walk:f@1 run:f@2 girth:f@3 tall:f@4 mass:f@5 reach:f@6 harm:f@7 windup:f@8 recover:f@9 turn:f@10 pay:u@11
 Tally (16 words)
@@ -569,17 +570,17 @@ Stain (12 words)
 ```
 
 ```text
-State (6264 words)
+State (6266 words)
   @0 input: Input
   @16 me: Me
   @79 arms: [Arm; 2]
-  @103 foes: [Foe; 32]
-  @1383 things: [Thing; 96]
-  @2919 cables: [Cable; 2]
-  @3127 world: World
-  @3191 event_count: u32
-  @3192 events: [Event; 256]
-Deck (4065 words)
+  @105 foes: [Foe; 32]
+  @1385 things: [Thing; 96]
+  @2921 cables: [Cable; 2]
+  @3129 world: World
+  @3193 event_count: u32
+  @3194 events: [Event; 256]
+Deck (4113 words)
   @0 seed: u32
   @1 floors_n: u32
   @2 walls_n: u32
@@ -594,10 +595,10 @@ Deck (4065 words)
   @2333 spots: [Spot; 96]
   @2909 links: [Link; 16]
   @3005 guns: [Gun; 24]
-  @3437 kin: [Kin; 8]
-  @3533 tally: [Tally; 32]
-  @4045 doors: [u32; 12]
-  @4057 inks: [u32; 8]
+  @3485 kin: [Kin; 8]
+  @3581 tally: [Tally; 32]
+  @4093 doors: [u32; 12]
+  @4105 inks: [u32; 8]
 DeadPack (30380 words)
   @0 count: u32
   @1 dt: f32
@@ -617,18 +618,18 @@ DeadPack (30380 words)
   @2796 gore: [Gore; 64]
   @3564 marks: [Mark; 32]
   @3884 rows: [f32; 26496]
-HandsPack (1529 words)
+HandsPack (1531 words)
   @0 dt: f32
   @1 third: u32
   @2 water: f32
   @3 ground: f32
   @4 me: Me
   @67 arms: [Arm; 2]
-  @91 cables: [Cable; 2]
-  @299 eye: [f32; 6]
-  @305 bones: [f32; 960]
-  @1265 parts: [f32; 256]
-  @1521 muzzle: [f32; 8]
+  @93 cables: [Cable; 2]
+  @301 eye: [f32; 6]
+  @307 bones: [f32; 960]
+  @1267 parts: [f32; 256]
+  @1523 muzzle: [f32; 8]
 SprayPack (34250 words)
   @0 dt: f32
   @1 task: u32
@@ -678,9 +679,11 @@ SeaPack (67080 words)
 | 30 hit (who, kind part, value damage, at, n), 31 felled (kind how, value fate), 32 severed (value limb), 33 windup (who, kind act), 34 call, 35 leap, 36 charge_wall, 37 net, 38 burst, 39 lured, 40 enter (kind way in), 41 batter, 42 board_off, 43 hose_cut, 44 boss_phase, 45 learned (kind loop) | dead | |
 | 50 hurt_me (value, from n), 51 down, 52 up, 53 step (kind ground), 54 jump, 55 land, 56 slide, 57 splash, 58 hit_place (kind material, at, n) | core | |
 | 60 tide (kind), 61 wave_warn, 62 wave, 63 lightning (at), 64 trap_on, 65 trap_off, 66 power, 67 break (kind which piece of the map) | place | |
-| 80 round (value), 81 cleared, 82 turn, 83 special, 84 paid (value, kind how), 85 poor, 86 bought (kind spot kind, value id), 87 door, 88 bulkhead, 89 inked, 90 haul, 91 built, 92 refitted, 93 page, 94 quest (value step), 95 line (value index in `lines.js`), 96 boat, 97 over, 98 deed | loop | |
+| 80 round (value), 81 cleared, 82 turn, 83 special, 84 paid (value, kind how), 85 poor, 86 bought (kind spot kind, value id), 87 door, 88 bulkhead, 89 inked, 90 haul, 91 built, 92 refitted, 93 page, 94 quest (value step), 95 line (value index in `lines.js`), 96 boat, 97 over, 98 deed, 99 fitted (kind mod bit, value gun id) | loop | |
 
-**Sculpture numbers** (`forge`): 100 to 159 place, 200 to 239 the dead, 300 to 349 weapons and hands, 1 switch file each, layers as in `design/cast.js`.
+**Gunsmith**. Spot kind 28 uses id 1 for Extended Mags and id 2 for Rapid Fire. The same bits in `Arm.mods` select `Gun.extra` capacity and `Gun.boost` rate for that gun. Reason 23 means incompatible. On the Picket, Rapid Fire also enables holding the trigger through the burst pauses.
+
+**Sculpture numbers** (`forge`): 100 to 159 place, 200 to 239 the dead, 300 to 399 weapons and hands, 1 switch file each, layers as in `design/cast.js`.
 
 ### Who owns which files
 

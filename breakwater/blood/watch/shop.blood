@@ -6,7 +6,8 @@
 /// drop, 40 something the winch brought up (use_id what), 50 a step of the story
 /// (use_id which, see quest.blood).
 /// Me.use_why: 0 allowed, 1 too poor, 2 no power, 3 needs a part, 4 no charge,
-/// 5 no place left on your skin, 6 full or busy, 7 only in slack water.
+/// 5 no place left on your skin, 6 full or busy, 7 only in slack water,
+/// 23 the selected weapon cannot accept this modification.
 namespace breakwater
 @repr(C)
 @derive(Copy)
@@ -213,6 +214,14 @@ priv fn spot_says(mut w: Watch, i: u32) -> bool {
         offer(mut w,20,p.id,if w.s.arms[k].refit > 0 { 4500 } else { p.price/2 },if w.s.arms[k].reserve >= w.deck.guns[p.id].reserve { 6 } else { 0 })
         return true
     }
+    if p.kind == 28 {
+        let a = w.s.arms[me.slot]
+        let g = w.deck.guns[a.id]
+        let fits = (p.id == 1 && g.extra > 0) || (p.id == 2 && g.boost > 1.0)
+        let why = if !fits { 23u32 } else { if a.mods&p.id != 0 { 6 } else { 0 } }
+        offer(mut w,28,p.id,p.price,why)
+        return true
+    }
     if p.kind == 21 {
         if !made(w,p.id) || carries(w,p.id) != NONE { return false }
         let bit = 1u32<<(p.id-5)
@@ -301,13 +310,24 @@ priv fn shop_look(mut w: Watch) {
             offer(mut w,31,a.door,w.deck.spots[0].price,0)
         }
     }
+    let fitting_score = 999.0f32
     for i in 0..w.deck.spots_n {
         let p = w.deck.spots[i]
         if p.kind != 3 && p.kind < 10 { continue }
         let dx = p.x-me.x
         let dz = p.z-me.z
         let d = hyp2(dx,dz)
-        if d >= best || (d > 0.7 && dx*fx+dz*fz < 0.2*d) || std.f32.abs(floor_at(w,p.x,p.z)-me.y) > 1.2 { continue }
+        if d >= 1.75 || (d > 0.7 && dx*fx+dz*fz < 0.2*d) { continue }
+        // Both fittings are within reach between the benches. Let the player
+        // look from one to the other without moving their feet.
+        if p.kind == 28 {
+            let score = d+2.0*(1.0-(dx*fx+dz*fz)/std.f32.max(0.01,d))
+            if w.s.me.use_kind == 28 {
+                if score >= fitting_score { continue }
+            } else { if d >= best { continue } }
+            fitting_score = score
+        } else { if d >= best { continue } }
+        if std.f32.abs(floor_at(w,p.x,p.z)-me.y) > 1.2 { continue }
         let was = w.s.me
         if spot_says(mut w,i) { best = d } else { w.s.me = was }
     }
@@ -460,6 +480,18 @@ priv fn buy(mut w: Watch, kind: u32, id: u32, cost: u32) {
         if id == 21 { tins_give(mut w) }
         haul_done(mut w)
     }
+    if kind == 28 {
+        let a = w.s.arms[me.slot]
+        a.mods = a.mods|id
+        if id == 1 {
+            // The extension comes loaded. A reload can be in progress.
+            // Stop that action so it cannot take more out of reserve.
+            a.mag = full(w.deck.guns[a.id],a)
+            if me.act == 2 { arms_do(mut w,0,0.0) }
+        }
+        w.s.arms[me.slot] = a
+        emit(mut w,said(99,NOBODY,id,a.id.to_f32(),me.x,me.y,me.z))
+    }
     if kind == 26 {
         // The traps themselves run in traps.blood; this only throws the switch.
         w.s.world.trap[id] = 1
@@ -506,7 +538,11 @@ pub fn shop_step(mut w: Watch) {
     }
     shop_look(mut w)
     let me = w.s.me
-    let able = me.stance < 2 && me.down <= 0.0
+    // A hold begun on a rifle must not buy a fitting for a sidearm,
+    // even if the button stays down for the entire draw.
+    let switching = me.use_kind == 28 && me.act == 3
+    if switching && on(w,USE) { w.shop.spent = 1 }
+    let able = me.stance < 2 && me.down <= 0.0 && !switching
     if me.use_kind != w.shop.kind || me.use_id != w.shop.id || !on(w,USE) || !able {
         w.shop.kind = me.use_kind
         w.shop.id = me.use_id

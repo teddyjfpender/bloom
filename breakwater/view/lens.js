@@ -60,7 +60,22 @@ const resolve = view + velocity + `uniform sampler2D now,past; uniform vec2 shak
   vec3 squash(vec3 c){ c=c/(1.+max(c.r,max(c.g,c.b))); return vec3(dot(c,vec3(.25,.5,.25)),c.r-c.b,dot(c,vec3(-.25,.5,-.25))); }
   vec3 open(vec3 y){ float t=y.x-y.z; vec3 c=max(vec3(t+y.y*.5,y.x+y.z,t-y.y*.5),0.); return c/max(1.-max(c.r,max(c.g,c.b)),.004); }
   void main(){ vec2 px=1./size,q=at*size,mid=floor(q)+.5; vec3 sum=vec3(0.),m1=vec3(0.),m2=vec3(0.); float total=0.,near=1.,best=0.,tag=1.; vec2 closest=mid*px; vec3 lo=vec3(9.),hi=vec3(-9.);
-    for(int y=-1;y<2;y++) for(int x=-1;x<2;x++){ vec2 s=mid+vec2(x,y),p=s*px; vec4 current=texelFetch(now,ivec2(clamp(s,vec2(.5),size-.5)),0); vec3 c=squash(current.rgb); vec2 d=s-shake-q; float w=exp(-2.4*dot(d,d)); sum+=c*w; total+=w; best=max(best,w); m1+=c; m2+=c*c; lo=min(lo,c); hi=max(hi,c); float z=texture2D(depth,p).r; if(z<near){ near=z; closest=p; tag=current.a; } }
+    // A separable Gaussian has six distinct factors for the nine neighbours.
+    // Read colour, motion and depth from exactly the same clamped texel.
+    vec2 d=mid-shake-q;
+    vec3 wx=vec3(-1.,0.,1.)+d.x,wy=vec3(-1.,0.,1.)+d.y;
+    wx=exp(-2.4*wx*wx); wy=exp(-2.4*wy*wy);
+    total=dot(wx,vec3(1.))*dot(wy,vec3(1.));
+    best=max(max(wx.x,wx.y),wx.z)*max(max(wy.x,wy.y),wy.z);
+    for(int y=0;y<3;y++) for(int x=0;x<3;x++){
+      vec2 s=mid+vec2(x,y)-1.;
+      ivec2 cell=ivec2(clamp(s,vec2(.5),size-.5));
+      vec4 current=texelFetch(now,cell,0);
+      vec3 c=squash(current.rgb);
+      sum+=c*(wx[x]*wy[y]); m1+=c; m2+=c*c; lo=min(lo,c); hi=max(hi,c);
+      float z=texelFetch(depth,cell,0).r;
+      if(z<near){ near=z; closest=s*px; tag=current.a; }
+    }
     vec3 fresh=clamp(sum/total,lo,hi); if(keep<=0.){ gl_FragColor=vec4(open(fresh),0.); return; }
     if(near<.1||tag>1.5){ vec3 old=squash(texture2D(past,at).rgb); m1/=9.; vec3 dev=sqrt(max(m2/9.-m1*m1,0.))*1.4+.002; old=clamp(old,m1-dev,m1+dev); gl_FragColor=vec4(open(mix(old,fresh,mix(.18,.68,draw))),0.); return; }
     // Camera motion comes from the actual view projection. The bone
@@ -135,7 +150,14 @@ export function createLens(renderer, scene, camera) {
     glaze() { const card = new T.PlaneGeometry(2, 2).deleteAttribute('normal'), cards = new T.Scene(); for (const q of [first, hazy, second, blend, down, up, film, last]) cards.add(new T.Mesh(card, q.material)); renderer.setRenderTarget(print[0]); try { return renderer.compileAsync(cards, camera) } finally { renderer.setRenderTarget(null) } },
     // The scene is drawn at one ratio and rebuilt from several frames at another.
     resize(w, h, ratio, inner = ratio) {
-      const x = Math.max(1, Math.round(w * inner)), y = Math.max(1, Math.round(h * inner)), X = Math.max(1, Math.round(w * ratio)), Y = Math.max(1, Math.round(h * ratio)); for (const t of [target, settled]) t.setSize(x, y); for (const t of [hints, air]) t.setSize(Math.ceil(x / 2), Math.ceil(y / 2)); for (const t of [...history, ...print]) t.setSize(X, Y); glows.forEach((t, i) => t.setSize(Math.max(1, X >> i + 1), Math.max(1, Y >> i + 1)))
+      const x = Math.max(1, Math.round(w * inner)), y = Math.max(1, Math.round(h * inner)), X = Math.max(1, Math.round(w * ratio)), Y = Math.max(1, Math.round(h * ratio))
+      for (const t of [target, settled]) t.setSize(x, y)
+      for (const t of [hints, air]) t.setSize(Math.ceil(x / 2), Math.ceil(y / 2))
+      for (const t of [...history, ...print]) t.setSize(X, Y)
+      // Bloom is diffuse. At high density start between the scene and
+      // output resolutions. Sight and body detail bypass the bloom chain.
+      const gw = Math.round((x + X) / 2), gh = Math.round((y + Y) / 2)
+      glows.forEach((t, i) => t.setSize(Math.max(1, gw >> (i + 1)), Math.max(1, gh >> (i + 1))))
       eye.size.value.set(x, y); blend.material.uniforms.wide.value.set(X, Y); held = 0; lens.sharper = x / X
     },
     sharper: 1,

@@ -5,7 +5,9 @@
 /// 300 to 303 revolver, 304 trigger, 305 to 307 rifle, 310 to 312 pump gun, 314 to 317 rapid gun,
 /// 318 to 321 Capstan, 322 to 325 Lodestone, 326 to 328 Lamplighter, 330 331 Storm
 /// Jar, 334 335 Foghorn, 338 to 340 Fathom, 342 wreck gun, 344 gaff, 346 tin,
-/// 347 348 cartridges, 350 to 353 hand and arm, 354 the body.
+/// 347 to 349 cartridges, 350 to 353 hand and arm, 354 the body.
+/// 361 to 370 refits, 371 to 378 later finds, 379 the Picket, 380 its
+/// box, 381 the rate regulator and 382 the selector or slide lock.
 namespace bloodshot
 
 priv fn ar_z(p: V3, x: f32, y: f32, z: f32, r: f32, h: f32, e: f32) -> f32 { both(hyp(p.x-x,p.y-y)-r,ab(p.z-z)-h,e) }
@@ -119,10 +121,17 @@ priv fn ar_barrel(l: u32, p0: V3) -> f32 {
         let flats = sdf_max(q.y-0.0098,ab(p.z+0.126)-0.076)
         let d = both(round,flats,0.0012)
         d = join(d,ar_z(p,0.0,0.0185,-0.055,0.0128,0.010,0.002))
+        // The recessed flat, a row of pierced slots in the standing rib
+        // and a radiused fillet into the solid frame.
+        let run = p.z+0.123
+        let slot = run-0.024*std.f32.floor(run/0.024+0.5)
+        let ports = both(block(v3(p.x,p.y,slot),v3(0.0,0.0328,0.0),v3(0.010,0.0024,0.0082),0.0018),ab(run)-0.056,0.001)
         let rib = block(p,v3(0.0,0.0325,-0.122),v3(0.0042,0.0060,0.072),0.0012)
         let strap = block(p,v3(0.0,0.0420,-0.014),v3(0.0072,0.0044,0.042),0.0018)
         let ears = block(p,v3(0.0,0.0465,0.020),v3(0.0114,0.0082,0.0060),0.0022)
-        d = meld(d,rib,0.004)
+        d = carve(meld(d,rib,0.004),ports,0.0005)
+        let flat = block(mir(p),v3(0.0106,0.0185,-0.120),v3(0.0017,0.0037,0.041),0.0015)
+        d = carve(d,flat,0.0004)
         d = meld(d,meld(strap,ears,0.004),0.003)
         d = meld(d,block(p,v3(0.0,0.032,-0.052),v3(0.0060,0.014,0.0075),0.002),0.006)
         // Down in front of the cylinder to the hinge, and the rod that throws the cases.
@@ -139,6 +148,9 @@ priv fn ar_barrel(l: u32, p0: V3) -> f32 {
     } else if l == TRIM {
         let blade = both(block(p,v3(0.0,0.0450,-0.186),v3(0.0014,0.0085,0.0070),0.0008),(p.y-0.0535)+0.5*(ab(p.z+0.186)-0.002),0.0006)
         let latch = ar_x(p,0.0,0.0445,0.017,0.0031,0.0126,0.0008)
+        let bands = join(ar_ringz(p,0.0,0.0185,-0.063,0.0124,0.0010),ar_ringz(p,0.0,0.0185,-0.189,0.0104,0.0009))
+        let tube_ = ar_z(p,0.0,0.006,-0.142,0.0049,0.011,0.0013)
+        latch = join(latch,join(bands,tube_))
         let band = ar_ringz(p,0.0,0.0185,-0.193,0.0118,0.0010)
         join(blade,join(latch,band))
     } else if l == PLATE {
@@ -147,6 +159,9 @@ priv fn ar_barrel(l: u32, p0: V3) -> f32 {
     } else if l == EDGE {
         let cap = carve(ar_z(p,0.0,0.0185,-0.2025,0.0108,0.0011,0.0004),hyp(p.x,p.y-0.0185)-0.006,0.0003)
         let pin = ar_z(p,0.0,0.0057,-0.144,0.0035,0.027,0.0007)
+        let lock = block(mir(p),v3(0.0118,0.0435,0.011),v3(0.0015,0.0032,0.012),0.0011)
+        let knurl = p.z-0.003*std.f32.floor(p.z/0.003+0.5)
+        pin = join(pin,carve(lock,hyp(ab(p.x)-0.0134,knurl)-0.0009,0.0003))
         join(ar_screw(p,0.0123,0.0445,0.017,0.0022,0.85),join(cap,pin))
     } else { NONE }
 }
@@ -163,6 +178,8 @@ priv fn ar_cylinder(l: u32, p: V3) -> f32 {
         d = carve(d,ar_rod(o,v3(0.0,0.0245,-0.030),v3(0.0,0.0245,0.004),0.0060,0.0060),0.0008)
         d = carve(d,block(o,v3(0.0,0.0215,0.0145),v3(0.0018,0.0016,0.0032),0.0004),0.0004)
         d = carve(d,ar_ringz(p,0.0,0.0,0.0085,0.0214,0.00088),0.0003)
+        d = carve(d,ar_ringz(p,0.0,0.0,0.019,0.0214,0.00098),0.0004)
+        d = carve(d,ar_ringz(p,0.0,0.0,-0.019,0.0214,0.00098),0.0004)
         join(d,ar_z(p,0.0,0.0,0.0230,0.0062,0.0022,0.0006))
     } else if l == EDGE {
         let star = ar_spin(p,6.0)
@@ -845,8 +862,8 @@ priv fn ar_hand(l: u32, p: V3) -> f32 {
         // Thicker at the joints, flat-bellied between them, tapering to the tip.
         let j1 = (s-a)/0.0085
         let j2 = (s-a-b)/0.0070
-        let fat = r*(1.06-0.20*clamp01(s/len))+0.0010*std.f32.exp(-j1*j1)+0.0007*std.f32.exp(-j2*j2)-0.0006*std.f32.exp(-(s-a*0.55)*(s-a*0.55)*9000.0)
-        let pad = 0.0014*clamp01(-v*140.0)*(std.f32.exp(-(s-len+0.012)*(s-len+0.012)*12000.0)+0.8*std.f32.exp(-(s-a*0.5)*(s-a*0.5)*6000.0)+0.6*std.f32.exp(-(s-a-b*0.5)*(s-a-b*0.5)*9000.0))
+        let fat = r*(0.99-0.235*clamp01(s/len))+0.0010*std.f32.exp(-j1*j1)+0.0007*std.f32.exp(-j2*j2)-0.0006*std.f32.exp(-(s-a*0.55)*(s-a*0.55)*9000.0)
+        let pad = 0.0012*clamp01(-v*140.0)*(std.f32.exp(-(s-len+0.012)*(s-len+0.012)*12000.0)+0.8*std.f32.exp(-(s-a*0.5)*(s-a*0.5)*6000.0)+0.6*std.f32.exp(-(s-a-b*0.5)*(s-a-b*0.5)*9000.0))
         let f = hyp(hyp(u,v*1.05),s-t)-fat-pad
         // Creases over and under each joint.
         for e in 0..2u32 {
@@ -857,20 +874,23 @@ priv fn ar_hand(l: u32, p: V3) -> f32 {
         }
         f += 0.0006*std.f32.exp(-(s-0.012)*(s-0.012)*200000.0)*clamp01(-v*300.0)
         // A bed for the nail.
-        let ns = s-(len-0.0080)
-        let nail = hyp(hyp(u/0.0062,ns/0.0085),0.0)-1.0
-        f = f+0.0006*clamp01(-nail*6.0)*clamp01(v*300.0)
-        let plate_ = sdf_max(ab(hyp(u,v*1.05+0.0012)-fat*0.98)-0.0006,sdf_max(nail*0.0055,-v+0.001))
+        let ns = s-(len-0.0098)
+        let nail = hyp(u/(r*0.60),ns/0.0076)-1.0
+        f = f+0.00085*clamp01(-nail*5.0)*clamp01(v*300.0)
+        // A curved nail sinks into the bed at its root and runs just
+        // proud of the pad. Give the edge thickness even at the tip.
+        let shell = hyp(u*0.82,v+0.00065)-fat
+        let plate_ = both(ab(shell)-0.00096,sdf_max(nail*0.0056,-v+0.0025),0.00055)
         nails = join(nails,plate_)
         d = if i == 0 { f } else { meld(d,f,0.0035) }
         // The bone down the back of the hand, and its tendon.
         let base = v3(-0.0150+0.0105*i.to_f32(),0.0045,-0.012)
-        d = meld(d,ar_rod(p,base,k.add(v3(0.0,-0.0010,0.004)),0.0108,0.0108-0.0007*i.to_f32()),0.0075)
-        d = meld(d,sdf_sphere(p.sub(k.add(v3(0.0,0.0042,0.0012))),0.0074),0.0050)
+        d = meld(d,ar_rod(p,base,k.add(v3(0.0,-0.0010,0.004)),0.0102,0.0098-0.00055*i.to_f32()),0.0075)
+        d = meld(d,sdf_sphere(p.sub(k.add(v3(0.0,0.0048,0.0012))),0.0072),0.0050)
         d = meld(d,ar_rod(p,base.add(v3(0.0,0.0076,-0.012)),k.add(v3(0.0,0.0086,0.006)),0.0016,0.0021),0.0048)
     }
     // Palm, the two mounds, and the web to the thumb.
-    let palm = block(p,v3(0.0030,-0.0070,-0.0480),v3(0.0300,0.0080,0.0420),0.0105)
+    let palm = block(p,v3(0.0030,-0.0065,-0.0480),v3(0.029,0.0078,0.041),0.0105)
     d = meld(d,palm,0.0120)
     d = meld(d,egg(p,v3(-0.0230,-0.0140,-0.0360),v3(0.0170,0.0125,0.0300)),0.0110)
     d = meld(d,egg(p,v3(0.0270,-0.0125,-0.0350),v3(0.0125,0.0115,0.0340)),0.0110)
@@ -879,23 +899,26 @@ priv fn ar_hand(l: u32, p: V3) -> f32 {
     let t1 = v3(-0.0450,-0.0125,-0.0480)
     let t2 = v3(-0.0610,-0.0120,-0.0760)
     let t3 = v3(-0.0690,-0.0110,-0.1000)
-    let th = meld(ar_rod(p,t0,t1,0.0145,0.0118),ar_rod(p,t1,t2,0.0112,0.0100),0.004)
-    th = meld(th,ar_rod(p,t2,t3,0.0106,0.0086),0.003)
-    th = meld(th,sdf_sphere(p.sub(t2),0.0108),0.003)
+    let th = meld(ar_rod(p,t0,t1,0.0135,0.0108),ar_rod(p,t1,t2,0.0104,0.0091),0.004)
+    th = meld(th,ar_rod(p,t2,t3,0.0095,0.0078),0.004)
+    th = meld(th,sdf_sphere(p.sub(t2),0.0096),0.003)
     let along = p.sub(t2).dot(t3.sub(t2).unit())
     let up = clamp01((p.y-t2.y)*200.0)
     th += 0.0005*up*(std.f32.exp(-along*along*300000.0)+0.7*std.f32.exp(-(along-0.0036)*(along-0.0036)*300000.0)+0.7*std.f32.exp(-(along+0.0036)*(along+0.0036)*300000.0))
     d = meld(d,th,0.0090)
-    d = meld(d,ar_rod(p,v3(-0.0300,-0.0060,-0.0700),v3(-0.0400,-0.0100,-0.0520),0.0052,0.0060),0.0110)
+    // Bridge the first web space. Its curved saddle folds into
+    // the thenar pad instead of leaving a ridge down the thumb.
+    d = meld(d,ar_rod(p,v3(-0.0280,-0.0070,-0.0740),v3(-0.0440,-0.0100,-0.0490),0.0050,0.0068),0.0110)
+    d = meld(d,egg(p,v3(-0.0320,-0.0105,-0.0410),v3(0.0105,0.0080,0.0245)),0.0055)
     {
         let dir = t3.sub(t2).unit()
-        let c = t3.sub(dir.mul(0.0010))
+        let c = t3.sub(dir.mul(0.0045))
         let q = p.sub(c)
         let s = q.dot(dir)
         let u = q.dot(v3(dir.z,0.0,-dir.x))
         let v = q.y
-        let nail = hyp(u/0.0072,s/0.0088)-1.0
-        nails = join(nails,sdf_max(ab(hyp(u,v+0.0004)-0.0089)-0.0007,sdf_max(nail*0.006,-v+0.0015)))
+        let nail = hyp(u/0.0064,s/0.0080)-1.0
+        nails = join(nails,sdf_max(ab(hyp(u*0.85,v+0.0005)-0.0085)-0.0011,sdf_max(nail*0.006,-v+0.0015)))
     }
     // Wrist, with the knob of bone on the outside.
     d = meld(d,ar_rod(v3(p.x*0.80,p.y,p.z),v3(0.0,-0.001,-0.016),v3(0.0,0.0,0.034),0.0212,0.0165),0.0140)
@@ -1172,7 +1195,13 @@ priv fn ar_slide(l: u32, p: V3) -> f32 {
         let d = meld(top,slide,0.003)
         let r = p.z+0.24*p.y
         let rows = r-0.0044*std.f32.floor(r/0.0044+0.5)
-        let flutes = both(hyp(ab(p.x)-0.0136,rows)-0.00155,ab(r-0.030)-0.0146,0.0006)
+        let flutes = both(hyp(ab(p.x)-0.0133,rows)-0.0017,ab(r-0.030)-0.0146,0.0006)
+        let cock = both(hyp(ab(p.x)-0.0133,rows)-0.0017,ab(r+0.116)-0.0106,0.0006)
+        flutes = join(flutes,cock)
+        let bevel = block(mir(p),v3(0.014,0.017,-0.045),v3(0.0021,0.0060,0.051),0.002)
+        d = carve(d,bevel,0.0006)
+        let spring = ar_z(p,0.0,0.007,-0.131,0.0064,0.025,0.0014)
+        d = join(d,spring)
         let window = block(p,v3(0.007,0.027,-0.049),v3(0.016,0.012,0.021),0.005)
         d = carve(d,join(flutes,window),0.0007)
         d = carve(d,ar_z(p,0.0,0.022,-0.143,0.0064,0.040,0.0006),0.0004)
@@ -1180,7 +1209,13 @@ priv fn ar_slide(l: u32, p: V3) -> f32 {
     } else if l == EDGE {
         let port = ar_z(p,0.0,0.020,-0.049,0.0096,0.022,0.001)
         let pin = ar_z(p,0.0,0.021,0.046,0.003,0.0017,0.0006)
-        join(pin,port)
+        let bushing = ar_ringz(p,0.0,0.022,-0.155,0.0088,0.0015)
+        let stop = block(p,v3(0.0,0.021,0.047),v3(0.0073,0.0105,0.0016),0.0014)
+        join(join(pin,port),join(bushing,carve(stop,hyp(p.x,p.y-0.021)-0.0040,0.0005)))
+    } else if l == TRIM {
+        let rim = ar_ringz(p,0.0,0.007,-0.156,0.0048,0.0009)
+        let flag = block(p,v3(0.0,0.033,-0.024),v3(0.0026,0.0013,0.006),0.0009)
+        join(rim,flag)
     } else { NONE }
 }
 priv fn ar_loop_bar(l: u32, p: V3) -> f32 {
@@ -1265,6 +1300,124 @@ priv fn ar_end(l: u32, p: V3) -> f32 {
     else { NONE }
 }
 
+/// The Picket. The pressed casing continues back over the magazine well,
+/// with oiled ash on the cheek and a bridge high enough for a gloved hand.
+/// The rear opening and box are behind the firing grip. The two sights,
+/// reciprocating handle, selector and release catch are separate castings.
+priv fn ar_picket(l: u32, p: V3) -> f32 {
+    let q = mir(p)
+    let r = hyp(p.x,p.y-0.0185)
+    if l == PLATE {
+        let top = ar_z(p,0.0,0.016,-0.035,0.021,0.282,0.0038)
+        let trough = block(p,v3(0.0,0.000,-0.012),v3(0.0205,0.018,0.253),0.008)
+        let cheek = block(p,v3(0.0,0.006,0.174),v3(0.023,0.031,0.071),0.009)
+        let heel = block(p,v3(0.0,-0.015,0.229),v3(0.021,0.050,0.016),0.009)
+        let body = meld(meld(top,trough,0.007),meld(cheek,heel,0.015),0.006)
+        // A rolled lip around the magazine and a shallow return on the guard.
+        let mouth = block(p,v3(0.0,-0.020,0.156),v3(0.0210,0.017,0.038),0.005)
+        body = meld(body,mouth,0.005)
+        body = carve(body,block(p,v3(0.0,-0.030,0.156),v3(0.014,0.022,0.032),0.003),0.002)
+        body = carve(body,block(p,v3(0.023,0.017,0.148),v3(0.011,0.010,0.027),0.003),0.001)
+        body = carve(body,block(q,v3(0.022,0.019,-0.073),v3(0.006,0.004,0.073),0.002),0.001)
+        // Paired louvres lead into the rolled muzzle jacket.
+        let z = p.z+0.262
+        let gap = z-0.020*std.f32.floor(z/0.020+0.5)
+        let slot = block(v3(q.x,q.y,gap),v3(0.020,0.019,0.0),v3(0.010,0.005,0.0065),0.0036)
+        body = carve(body,both(slot,ab(z)-0.048,0.002),0.0008)
+        let seam = hyp(r-0.021,ab(p.z+0.247)-0.065)-0.0015
+        body = carve(body,seam,0.0005)
+        let cheek_seam = block(q,v3(0.023,0.008,0.120),v3(0.0015,0.025,0.0018),0.0008)
+        carve(body,cheek_seam,0.0006)
+    } else if l == STEEL {
+        let barrel = ar_z(p,0.0,0.0185,-0.326,0.0100,0.063,0.0010)
+        let sleeve = ar_z(p,0.0,0.0185,-0.321,0.0168,0.016,0.0020)
+        let brake = ar_z(p,0.0,0.0185,-0.373,0.0148,0.017,0.0024)
+        let vents = block(q,v3(0.012,0.0185,-0.374),v3(0.009,0.005,0.010),0.0020)
+        let mouth = join(join(barrel,sleeve),carve(brake,vents,0.0012))
+        mouth = carve(mouth,r-0.0057,0.0008)
+        // A high, sloping bridge with a milled channel between the irons.
+        let bridge = block(p,v3(0.0,0.063,-0.030),v3(0.013,0.0075,0.137),0.004)
+        let foot = ar_rod(p,v3(0.0,0.028,0.075),v3(0.0,0.062,0.095),0.017,0.010)
+        let front = ar_rod(p,v3(0.0,0.028,-0.197),v3(0.0,0.063,-0.159),0.014,0.008)
+        let rail = meld(bridge,join(foot,front),0.006)
+        rail = carve(rail,block(p,v3(0.0,0.073,-0.042),v3(0.008,0.006,0.114),0.003),0.001)
+        let guard = ar_guard(p,-0.040,0.004,0.0185)
+        let ramp = block(p,v3(0.0,0.044,-0.303),v3(0.009,0.020,0.011),0.004)
+        let post = meld(ramp,ar_rod(p,v3(0.0,0.030,-0.278),v3(0.0,0.057,-0.301),0.008,0.007),0.004)
+        join(join(mouth,guard),join(rail,post))
+    } else if l == BONE {
+        let grip = ar_stitcher(BONE,p)
+        let guard = block(p,v3(0.0,-0.008,-0.158),v3(0.0225,0.0225,0.106),0.012)
+        let z = p.z+0.158
+        let k = z-0.011*std.f32.floor(z/0.011+0.5)
+        let groove_ = both(hyp(q.x-0.023,k)-0.0024,ab(z)-0.084,0.0008)
+        guard = carve(guard,groove_,0.0008)
+        let pad = block(p,v3(0.0,0.033,0.189),v3(0.022,0.010,0.053),0.007)
+        join(join(grip,guard),pad)
+    } else if l == TRIM {
+        let throat = join(ar_ringz(p,0.0,0.0185,-0.331,0.0172,0.0016),ar_ringz(p,0.0,0.0185,-0.361,0.0148,0.0016))
+        let bush = ar_x(p,0.0,0.062,0.094,0.0058,0.014,0.0012)
+        let select = ar_x(p,0.0,0.001,0.059,0.010,0.0219,0.0015)
+        let marks = join(ar_x(p,0.0,0.011,0.047,0.0022,0.022,0.0007),ar_x(p,0.0,0.012,0.071,0.0022,0.022,0.0007))
+        join(join(throat,bush),join(select,marks))
+    } else if l == UNDER {
+        let back = block(p,v3(0.0,-0.012,0.248),v3(0.0245,0.0565,0.009),0.007)
+        let tooth = p.y-0.008*std.f32.floor(p.y/0.008+0.5)
+        back = carve(back,hyp(p.z-0.258,tooth)-0.0023,0.0008)
+        let sling = ar_ringx(p,0.0,-0.053,0.210,0.013,0.003)
+        join(back,sling)
+    } else if l == EDGE {
+        let pin = join(ar_screw(p,0.023,-0.003,0.106,0.0046,0.54),ar_screw(p,0.024,0.003,0.223,0.0049,1.04))
+        let sight = join(ar_screw(p,0.014,0.062,0.094,0.0040,0.32),ar_screw(p,0.011,0.049,-0.302,0.0044,1.22))
+        let catch = block(q,v3(0.022,-0.017,0.120),v3(0.003,0.006,0.011),0.002)
+        join(join(pin,sight),catch)
+    } else { NONE }
+}
+
+/// A shallow arc in the pressed box, witness holes on the spine, rolled
+/// edges and a crimped foot. The extension follows the bend at the foot.
+priv fn ar_picket_box(l: u32, p: V3) -> f32 {
+    let q = v3(p.x,p.y,p.z+0.82*p.y*p.y)
+    if l == STEEL {
+        let d = block(q,v3(0.0,-0.084,0.0),v3(0.0138,0.084,0.029),0.0044)
+        let channels = block(v3(ab(q.x),q.y,ab(q.z)),v3(0.014,-0.094,0.013),v3(0.0028,0.060,0.0042),0.002)
+        d = carve(d,channels,0.0011)
+        let lips = block(q,v3(0.0,-0.166,0.0),v3(0.0158,0.0036,0.0315),0.0015)
+        let k = q.y-0.024*std.f32.floor(q.y/0.024+0.5)
+        let holes = both(hyp(k,q.z)-0.0027,ab(q.y+0.096)-0.058,0.001)
+        join(carve(d,holes,0.0007),lips)
+    } else if l == TRIM {
+        let k = p.y-0.024*std.f32.floor(p.y/0.024+0.5)
+        let witness = both(hyp(k,q.z)-0.0027,ab(q.y+0.096)-0.058,0.001)
+        join(ar_z(p,0.0,0.001,0.0,0.0056,0.024,0.001),both(witness,ab(q.x)-0.0124,0.0006))
+    } else { NONE }
+}
+
+/// A removable regulator. The bore is open and the lock ring turns with
+/// the barrel, including during the break actions' reloads.
+priv fn ar_regulator(l: u32, p: V3) -> f32 {
+    let r = hyp(p.x,p.y)
+    if l == TRIM {
+        let sleeve = both(ab(r-0.0125)-0.0024,ab(p.z)-0.011,0.0012)
+        let q = ar_spin(p,12.0)
+        let cut = block(q,v3(0.0,0.014,0.0),v3(0.0014,0.003,0.006),0.001)
+        carve(sleeve,cut,0.0004)
+    } else if l == PLATE {
+        join(ar_ringz(p,0.0,0.0,0.012,0.013,0.0015),ar_ringz(p,0.0,0.0,-0.012,0.013,0.0015))
+    } else { NONE }
+}
+
+/// Tangent lever on a pivot. Also used for the slide lock on the sidearm.
+priv fn ar_switch(l: u32, p: V3) -> f32 {
+    if l == STEEL {
+        let hub = ar_x(p,0.0,0.0,0.0,0.0072,0.0026,0.001)
+        let lever = ar_rod(p,v3(0.0,0.0,0.0),v3(0.0,0.008,-0.018),0.0054,0.0035)
+        let thumb = block(p,v3(0.0,0.010,-0.017),v3(0.004,0.004,0.006),0.002)
+        meld(hub,join(lever,thumb),0.002)
+    } else if l == PLATE { ar_x(p,0.0,0.0,0.0,0.0026,0.0032,0.0006) }
+    else { NONE }
+}
+
 priv fn arms_form(f: Form, l: u32, p: V3) -> f32 {
     match f.id {
         300 => ar_revolver(l,p)
@@ -1318,6 +1471,10 @@ priv fn arms_form(f: Form, l: u32, p: V3) -> f32 {
         376 => ar_scope(l,p)
         377 => ar_feed(l,p)
         378 => ar_end(l,p)
+        379 => ar_picket(l,p)
+        380 => ar_picket_box(l,p)
+        381 => ar_regulator(l,p)
+        382 => ar_switch(l,p)
         354 => ar_body(l,p)
         _ => if f.id > 360 { ar_refit(f.id-360,l,p) } else { NONE }
     }
@@ -1368,13 +1525,17 @@ priv fn arms_extent(f: Form) -> (V3, V3) {
         312 => (v3(-0.015,-0.015,-0.012),v3(0.015,0.004,0.012))
         317 => (v3(-0.010,-0.016,-0.006),v3(0.010,0.009,0.006))
         371 => (v3(-0.022,-0.108,-0.096),v3(0.022,0.018,0.085))
-        372 => (v3(-0.016,-0.003,-0.158),v3(0.016,0.037,0.051))
+        372 => (v3(-0.016,-0.003,-0.161),v3(0.016,0.037,0.052))
         373 => (v3(-0.016,-0.111,-0.686),v3(0.016,0.032,0.173))
         374 => (v3(-0.030,-0.138,-0.080),v3(0.030,0.042,0.336))
         375 => (v3(-0.022,-0.022,-0.397),v3(0.022,0.022,0.003))
         376 => (v3(-0.033,-0.063,-0.231),v3(0.033,0.036,0.023))
         377 => (v3(-0.036,-0.010,-0.560),v3(0.036,0.053,0.011))
         378 => (v3(-0.020,-0.020,-0.006),v3(0.020,0.020,0.006))
+        379 => (v3(-0.028,-0.120,-0.394),v3(0.028,0.078,0.262))
+        380 => (v3(-0.020,-0.174,-0.059),v3(0.020,0.010,0.037))
+        381 => (v3(-0.018,-0.018,-0.017),v3(0.018,0.018,0.017))
+        382 => (v3(-0.009,-0.010,-0.027),v3(0.009,0.018,0.012))
         354 => (v3(-0.290,-0.004,-0.250),v3(0.290,1.790,0.260))
         361 => (v3(-0.016,-0.020,-0.140),v3(0.016,0.022,-0.008))
         362 => (v3(-0.042,0.004,-0.470),v3(-0.004,0.040,-0.068))

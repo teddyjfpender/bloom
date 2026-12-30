@@ -11,6 +11,7 @@
 ///   back, left front, left back.
 ///   56 the weapon's frame, 57 to 75 its moving parts (see `machine_parts`), 76
 ///   the gaff, 77 a tin, 78 the line's hook, 79 the strap on the left wrist.
+///   68 trigger, 69 magazine extension and 70 rapid-fire regulator.
 /// A bone of noughts is not there.
 ///
 /// eye: 0 1 how fast the view turns right and up; seconds since: 2 the last shot,
@@ -208,13 +209,26 @@ priv fn read_bone(p: HandsPack, n: u32) -> M {
 }
 /// An arm: the hand where it is asked for, the elbow where it falls. What cannot
 /// be reached brings the shoulder along, which is never in the picture.
-priv fn arm(mut p: HandsPack, base: u32, shoulder: V3, h: M, way: V3, g: Grip, left: bool) {
+priv fn arm(mut p: HandsPack, base: u32, shoulder: V3, h: M, way: V3, g: Grip, left: bool, bullpup: bool) {
     let wrist = h.t
     let d = sub(wrist,shoulder)
     let l = std.f32.sqrt(dot(d,d))
     let s = if l > 0.515 { add(shoulder,d,(l-0.515)/l) } else { shoulder }
     let elbow = joint(s,wrist,0.27,0.25,way)
     let bone = unit(sub(elbow,wrist))
+    // A rear magazine sits alongside the firing wrist. Swing the
+    // forearm out to the right of it before the stock rolls broadside.
+    if bullpup && p.third == 0 {
+        let stock = read_bone(p,56)
+        let side = v3(stock.a.x,stock.b.x,stock.c.x)
+        let distance = dot(side,bone)
+        if distance < 0.24 {
+            let tangent = unit(add(bone,side,-distance))
+            bone = add(v3(0.24*side.x,0.24*side.y,0.24*side.z),tangent,0.970773)
+            elbow = add(wrist,bone,0.25)
+            s = add(elbow,unit(sub(s,elbow)),0.27)
+        }
+    }
     // Reach with the elbow before the wrist folds over. Keep both palms
     // fixed to their grips. In first person the shoulder can travel too.
     let axis = v3(h.a.z,h.b.z,h.c.z)
@@ -263,7 +277,7 @@ priv fn at_hip(id: u32) -> Pose {
         17 => pose(0.138,-0.159,-0.334,0.032,0.042,0.068)
         18 => pose(0.114,-0.135,-0.368,0.075,0.078,0.038)
         19 => pose(0.121,-0.148,-0.324,0.05,0.038,-0.048)
-        20 => pose(0.114,-0.139,-0.322,0.043,0.041,-0.013)
+        20 => pose(0.123,-0.152,-0.378,0.044,0.121,-0.076)
         _ => pose(0.130,-0.152,-0.36,0.0,0.0,0.0)
     }
 }
@@ -283,7 +297,7 @@ priv fn at_eye(id: u32) -> Pose {
         17 => pose(0.0,-0.053,-0.313,0.0,0.0,0.0)
         18 => pose(0.0,-0.056,-0.386,0.0,0.0,0.0)
         19 => pose(0.0,-0.052,-0.295,0.0,0.0,0.0)
-        20 => pose(0.0,-0.051,-0.301,0.0,0.0,0.0)
+        20 => pose(0.0,-0.083,-0.347,0.0,0.0,0.0)
         _ => pose(0.100,-0.170,-0.34,0.0,0.02,0.0)
     }
 }
@@ -293,14 +307,14 @@ priv fn right_on(id: u32) -> Grip {
         2 => contact(2)
         3 => contact(3)
         4 => contact(4)
-        13 => contact(1)
+        13 => contact(10)
         14 => contact(2)
         15 => contact(3)
         16 => contact(2)
         17 => contact(4)
         18 => contact(1)
         19 => contact(3)
-        20 => contact(4)
+        20 => contact(12)
         8 => grip(pose(0.0,0.0,0.0,0.0,0.0,0.0),1.30,1.34,1.36,1.36,1.0,0.0,1.00,0.80)
         _ => machine_grip(id,false)
     }
@@ -311,7 +325,7 @@ priv fn left_on(id: u32) -> Grip {
         2 => contact(6)
         3 => contact(7)
         4 => contact(8)
-        13 => contact(5)
+        13 => contact(11)
         14 => contact(6)
         15 => { let g = contact(7)
             g.at.z += 0.082
@@ -323,10 +337,7 @@ priv fn left_on(id: u32) -> Grip {
             g.at.y -= 0.011
             g.at.z += 0.080
             g }
-        20 => { let g = contact(7)
-            g.at.y += 0.016
-            g.at.z += 0.055
-            g }
+        20 => contact(13)
         8 => grip(pose(0.0,0.1530,0.0900,-0.10,0.0,0.0),1.32,1.36,1.38,1.36,1.0,0.0,1.00,0.70)
         _ => machine_grip(id,true)
     }
@@ -468,7 +479,7 @@ pub fn hands(mut p: HandsPack) {
         17 => (0.027f32,0.055f32,0.031f32,25.0f32)
         18 => (0.054f32,0.290f32,0.105f32,8.4f32)
         19 => (0.075f32,0.131f32,-0.039f32,10.0f32)
-        20 => (0.021f32,0.038f32,-0.028f32,28.0f32)
+        20 => (0.025f32,0.046f32,-0.022f32,32.0f32)
         _ => (0.0f32,0.0f32,0.0f32,10.0f32)
     }
     let hit = 0.58+0.42*over(since,0.0,0.018)
@@ -584,9 +595,21 @@ pub fn hands(mut p: HandsPack) {
         g.y += 0.035*open
         if load { g.y += 0.006*hold(u,0.45,0.60,0.65,0.8) }
     }
-    if (id == 4 || id == 20) && load {
+    if id == 20 && load {
+        // Roll the rear well towards the reaching palm. Push the stock
+        // out past the shoulder to make room for the longer curved box.
+        let roll = hold(u,0.0,0.16,0.78,1.0)
+        let seat = hold(u,0.54,0.625,0.64,0.72)
+        g.x -= 0.164*roll
+        g.y += 0.101*roll+0.021*seat
+        g.z -= 0.061*roll
+        g.ry += 0.61*roll
+        g.rz -= 0.72*roll
+        g.rx += 0.095*roll-0.055*seat
+    }
+    if id == 4 && load {
         let t2 = hold(u,0.0,0.14,0.84,1.0)
-        g.rz += (if id == 20 { 0.45f32 } else { -0.36 })*t2
+        g.rz -= 0.36*t2
         g.rx += 0.14*t2
         g.y += 0.030*t2
         g.x -= 0.015*t2
@@ -734,7 +757,7 @@ pub fn hands(mut p: HandsPack) {
         // into that gap where the coat and hood cannot hide the inspection.
         g.x += look*(if short { 0.18f32 } else { 0.125 })
         g.y += 0.046*look
-        g.ry -= 0.48*look
+        g.ry -= look*(0.48+if pistol { 0.53*over(g.ry,0.15,1.05) } else { 0.0f32 })
         g.rx += pitch
         shoulder = go(top,v3(0.185,1.415,0.018))
         other = go(top,v3(-0.185,1.415,0.018))
@@ -756,13 +779,6 @@ pub fn hands(mut p: HandsPack) {
     }
     let safety = examining*hold(examine_t,0.0,0.11,0.88,1.0)*(1.0-trigger)
     if safety > 0.0 && id != 8 && id != 11 { rg = safe_index(rg,id,safety) }
-    if safety > 0.0 && pistol {
-        // Rest the supporting thumb against the heel of the grip so the
-        // guard is clear when the pistol turns broadside to the eye.
-        lg.bend[17] = mix(lg.bend[17],-0.493,safety)
-        lg.bend[18] = mix(lg.bend[18],0.683,safety)
-        lg.bend[19] = mix(lg.bend[19],1.459,safety)
-    }
     let rh = off(w,rg)
     let lh = off(w,lg)
     let pouch = if third { go(bones,v3(-0.17,1.00,-0.16)) } else { v3(-0.10,-0.40,-0.20) }
@@ -974,11 +990,11 @@ pub fn hands(mut p: HandsPack) {
         let take = hold(u,0.03,0.145,0.74,0.915)
         let drop = hold(u,0.18,0.34,0.42,0.61)
         let rack = hold(u,0.71,0.788,0.83,0.923)
-        let m = if belt { v3(-0.120*drop,-0.175*drop,0.031*drop) } else { v3(-0.022*drop,-0.188*drop,0.022*drop) }
-        let seat = if belt { pose(-0.164,0.020,-0.055,-0.1,-0.28,0.13) } else { pose(-0.048,-0.095,-0.045,0.12,-0.12,1.53) }
+        let m = if belt { v3(-0.120*drop,-0.175*drop,0.031*drop) } else { v3(-0.028*drop,-0.229*drop,-0.034*drop) }
+        let seat = if belt { pose(-0.164,0.020,-0.055,-0.1,-0.28,0.13) } else { pose(-0.044,-0.103,0.231,-0.11,-0.13,1.47) }
         let mag = mul(w,moved(m))
         let hold_g = fist(seat)
-        let lever = fist(pose(-0.023,0.104,-0.032+0.064*rack,-0.23,-0.41,0.42))
+        let lever = fist(if belt { pose(-0.023,0.104,-0.032+0.064*rack,-0.23,-0.41,0.42) } else { pose(-0.075,0.035,-0.045+0.066*rack,0.11,-0.44,0.58) })
         lh = blend(lh,off(mag,hold_g),take)
         lh = blend(lh,off(w,lever),rack)
         lg = same(same(lg,hold_g,take),lever,rack)
@@ -1020,8 +1036,8 @@ pub fn hands(mut p: HandsPack) {
         }
         p.parts[26] = std.f32.max(0.0,t-dt/0.100)
     }
-    arm(mut p,0,shoulder,rh,v3(0.45,-1.0,0.25),rg,false)
-    arm(mut p,18,other,lh,v3(-0.45,-1.0,0.25),lg,true)
+    arm(mut p,0,shoulder,rh,v3(0.45,-1.0,0.25),rg,false,id == 20 && gaff == 0.0)
+    arm(mut p,18,other,lh,v3(-0.45,-1.0,0.25),lg,true,false)
     write(mut p,79,mul(read_bone(p,19),moved(v3(0.0,0.0,0.030))))
 
     machine_parts(mut p,w,gun,open,bolt,lift,pump,since,needle,has,held,lh,rh,mag_m,u,load)
@@ -1043,7 +1059,7 @@ pub fn hands(mut p: HandsPack) {
         17 => -0.556f32
         18 => -0.199f32
         19 => -0.379f32
-        20 => -0.460f32
+        20 => -0.391f32
         _ => -0.30f32 }
     // Follow the actual tube. On the break actions the barrel carrier
     // isn't the receiver and it turns away from it during a reload.
@@ -1067,6 +1083,16 @@ pub fn hands(mut p: HandsPack) {
     p.muzzle[0] = m.x
     p.muzzle[1] = m.y
     p.muzzle[2] = m.z
+    // Fitted extensions follow the moving box, belt or front assembly.
+    // A regulator stays on the carrier even when the hinge breaks open.
+    if (gun.mods & 1) != 0 {
+        let box = match id { 4 | 19 | 20 => read_bone(p,57)
+            13 => read_bone(p,58)
+            17 => read_bone(p,59)
+            _ => w }
+        write(mut p,69,box)
+    }
+    if (gun.mods & 2) != 0 { write(mut p,70,barrel) }
     // Feed cutouts and mouths in the same coordinates as the castings.
     let carrier = if id == 1 { read_bone(p,58) } else { barrel }
     let count = match id { 1 => 6u32
@@ -1081,7 +1107,8 @@ pub fn hands(mut p: HandsPack) {
                 v3(0.0132*std.f32.sin(a),0.0132*std.f32.cos(a),0.023+0.031*over(open,0.50,0.92)) }
             2 | 14 | 16 => v3(0.014,0.026,-0.036)
             3 => v3(0.018,0.019,-0.056)
-            4 | 17 | 20 => v3(0.020,0.0185,-0.110)
+            4 | 17 => v3(0.020,0.0185,-0.110)
+            20 => v3(0.023,0.017,0.148)
             11 => v3(if i == 0 { -0.072 } else { 0.072 },0.022,-0.140)
             13 => v3(0.013,0.027,-0.049)
             15 => v3(if i == 0 { -0.015 } else { 0.015 },0.018,-0.020)
@@ -1139,18 +1166,25 @@ priv fn machine_parts(mut p: HandsPack, w: M, gun: Arm, open: f32, bolt: f32, li
             write(mut p,if gun.id == 16 { 66 } else { 58 },blend(hand,clip,over(u,0.34,0.46)))
         }
     }
+    let cycle = if (gun.mods & 2) != 0 { 1.25*since } else { since }
     if gun.id == 13 {
-        let rack = if gun.mag == 0 { if load { 1.0-over(u,0.71,0.75) } else { 1.0f32 } } else { hold(since,-0.012,0.030,0.041,0.102) }
+        let rack = if gun.mag == 0 { if load { 1.0-over(u,0.71,0.75) } else { 1.0f32 } } else { hold(cycle,-0.012,0.030,0.041,0.102) }
         write(mut p,57,mul(w,moved(v3(0.0,0.0,0.036*rack))))
+        let hammer = about(v3(0.0,-0.001,0.038),v3(1.0,0.0,0.0),0.43*over(cycle,0.006,0.040))
+        write(mut p,59,mul(w,hammer))
         if !load { write(mut p,58,w) }
     }
     if gun.id == 17 || gun.id == 20 {
-        let rack = if load { hold(u,0.71,0.79,0.83,0.92) } else { hold(since,-0.009,0.026,0.034,0.074) }
+        let rack = if load { hold(u,0.71,0.79,0.83,0.92) } else if gun.id == 20 { hold(cycle,-0.006,0.020,0.025,0.058) } else { hold(cycle,-0.009,0.026,0.034,0.074) }
         write(mut p,58,mul(w,moved(v3(0.0,0.0,0.064*rack))))
         if gun.id == 17 {
             write(mut p,57,mul(w,about(v3(0.0,0.036,-0.192),v3(1.0,0.0,0.0),-1.22*lift)))
             if !load { write(mut p,59,mul(w,moved(v3(0.014*rack,0.002*rack,0.0)))) }
-        } else if !load { write(mut p,57,w) }
+        } else {
+            let angle = if (gun.mods & 2) != 0 { 1.57f32 } else { 0.0 }
+            write(mut p,59,mul(w,about(v3(0.0,0.001,0.059),v3(1.0,0.0,0.0),angle)))
+            if !load { write(mut p,57,w) }
+        }
     }
     if gun.id == 3 {
         write(mut p,57,mul(w,moved(v3(0.0,0.0,-0.300+0.082*pump))))
@@ -1158,7 +1192,7 @@ priv fn machine_parts(mut p: HandsPack, w: M, gun: Arm, open: f32, bolt: f32, li
     }
     if gun.id == 4 {
         write(mut p,57,mag_m)
-        let rack = if load { hold(u,0.78,0.83,0.83,0.86) } else { if since < 0.07 { std.f32.sin(clamp01(since/0.07)*std.f32.PI) } else { 0.0 } }
+        let rack = if load { hold(u,0.78,0.83,0.83,0.86) } else { if cycle < 0.07 { std.f32.sin(clamp01(cycle/0.07)*std.f32.PI) } else { 0.0 } }
         write(mut p,58,mul(w,moved(v3(0.016,0.0260,-0.040+0.066*rack))))
     }
     if gun.id == 5 {

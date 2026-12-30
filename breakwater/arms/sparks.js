@@ -55,7 +55,8 @@ export function createSparks({ scene, camera, flares, foundry, calm }) {
           gear.line(e.nx,e.ny,e.nz,e.nx-dx*.35,e.ny-dy*.35,e.nz-dz*.35,.038,0,[.42,.57,.6],.45)
           burst(3,e.nx,e.ny,e.nz,-dx,.3,-dz,.45,2.6)
         }
-        if (e.kind === 20) drop(1,hand,me,look,.036)
+        // The rear port deflects short cases forward, clear of the sight.
+        if (e.kind === 20) drop(5,hand,me,look,.016,-1.65)
         if (e.kind === 2) { drop(1, hand, me, look, .30); if (gun.refit) lamp(mx, my, mz, 0x77e0ff, 30, .25) } if (e.kind === 4) drop(3, hand, me, look); if (e.kind === 11) { drop(4, f.ports?.[0] ?? hand, me, look); drop(4, f.ports?.[1] ?? hand, me, look) } if (e.kind === 1 && gun.refit && gun.mag === 0) { burst(7, e.nx, e.ny, e.nz, 0, 1, 0, .9, 3); lamp(e.nx, e.ny + .3, e.nz, 0xff5a30, 70, .5, 16) }
       } else if (e.tag === 3) {
         if (e.kind === 0 && (gun.id === 15 || gun.id === 18)) {

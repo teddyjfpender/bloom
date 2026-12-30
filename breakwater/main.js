@@ -54,7 +54,21 @@ function choose() { const answers = night.answers(state); menu.show(answers ? 'o
 
 // The scene is drawn at a share of the screen's own points and rebuilt over several frames.
 const ratio = () => Math.min(2, devicePixelRatio || 1), share = () => Number(ask.get('share')) || (ratio() > 1.4 ? .62 : .85) * speed.share
-function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(ratio()); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); lens?.resize(w, h, ratio(), ratio() * share()) }
+function resizeLens() {
+  // Keep the canvas, final grade and HUD at display resolution. Under
+  // sustained pressure, scale down the two full-size temporal buffers as
+  // well as scene detail. Fixed-resolution diagnostics remain native.
+  const density = ratio()
+  const output = !ask.has('share') && speed.share < .90 && density > 1.4 ? .85 : 1
+  lens?.resize(innerWidth, innerHeight, density * output, density * share())
+}
+function resize() {
+  if (renderer.getPixelRatio() !== ratio()) renderer.setPixelRatio(ratio())
+  renderer.setSize(innerWidth, innerHeight, false)
+  camera.aspect = innerWidth / innerHeight
+  camera.updateProjectionMatrix()
+  resizeLens()
+}
 addEventListener('resize', resize)
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
 
@@ -78,7 +92,7 @@ function advance(dt, input) {
   if (n === 3) carry = Math.min(carry, TICK); return events
 }
 const recoil = { 2: [76,.62,.51], 3: [85,.72,.58], 4: [32,.08,.27], 13: [44,.29,.38], 14: [48,.42,.38], 15: [92,.8,.62], 16: [76,.62,.54], 17: [42,.26,.32], 18: [62,.31,.24], 19: [58,.52,.39], 20: [32,.15,.26] }
-const buzz = { 1: [40, .15, .45], 2: [20,0,.14], 3: [24,.05,.18], 4: [35,.09,.16], 5: [50, .1, .3], 31: [55, .3, .3], 50: [170, .8, .4], 55: [30, .1, .2], 87: [260, .4, .2] }
+const buzz = { 1: [40, .15, .45], 2: [20,0,.14], 3: [24,.05,.18], 4: [35,.09,.16], 5: [50, .1, .3], 31: [55, .3, .3], 50: [170, .8, .4], 55: [30, .1, .2], 87: [260, .4, .2], 99: [90, .32, .36] }
 
 function frame(now) {
   requestAnimationFrame(frame); const raw = Math.max(0, Math.min(.25, (now - last) / 1000)); last = now; if (ready) draw(raw)
@@ -95,7 +109,7 @@ function draw(raw) {
   const thought = performance.now(); const hurt = Math.min(1, Math.max(0, 1 - state.me.hp / state.me.hp_max) * .75 + (w.over === 1 ? .5 : 0))
   lens.render({ hurt, clock: performance.now() / 1000, keyDir: p.light.key, dt: step, aim: me.aim, blur: calm() ? 0 : cfg().blur / 100 })
   if (on) { hud.step(f); sound.step(f); p.voice.step(f); night.hear(events, state); for (const e of events) { const b = e.tag === 1 ? recoil[e.kind] ?? buzz[1] : buzz[e.tag]; if (b && (e.tag !== 1 || !e.a)) controls.rumble(...b) } if (w.over) { gone += dt; if (gone > p.tale.hold(w.over) || gone > 2.4 && input.bits & (held.use | held.jump)) finish() } else if (w.spare[1]) choose() }
-  frames++; const quiet = !on || !foes.some(o => Math.hypot(o.x - me.x, o.z - me.z) < 14); if (!ask.has('share') && speed.step(raw, quiet, .72)) resize()
+  frames++; const quiet = !on || !foes.some(o => Math.hypot(o.x - me.x, o.z - me.z) < 14); if (!ask.has('share') && speed.step(raw, quiet, .72)) resizeLens()
   times.push({ gap: raw * 1000, think: thought - marks, all: performance.now() - marks }); if (times.length > 1800) times.shift()
   if (cfg().debug || ask.has('debug')) { hud.fps.hidden = false; if (frames % 20 === 0) { const l = times.slice(-60), mean = k => l.reduce((n, o) => n + o[k], 0) / l.length; hud.fps.textContent = `${(1000 / mean('gap')).toFixed(0)} fps  think ${mean('think').toFixed(1)}  js ${mean('all').toFixed(1)} ms\n${lens.frame.calls} calls ${(lens.frame.triangles / 1000).toFixed(0)}k  share ${share().toFixed(2)}\n${foes.length} dead` } }
 }

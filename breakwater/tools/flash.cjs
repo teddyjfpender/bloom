@@ -3,6 +3,7 @@
 // Samples WebGL content, not browser chrome or the CSS overlays.
 //   node breakwater/tools/flash.cjs [seconds] [round]      CALM=1 for comfort mode
 //   SEED=77 or GUN=11 to change the night or test the faster Wreck Gun
+//   GUN=20 MODS=3 for continuous bursts with both Picket fittings
 const { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'); let chromium; for (const from of ['playwright', process.env.PLAYWRIGHT].filter(Boolean)) try { chromium = require(from).chromium; break } catch { } if (!chromium) throw Error('Set PLAYWRIGHT to the folder of the playwright package')
 const secs = +(process.argv[2] ?? 40), round = +(process.argv[3] ?? 9), root = path.join(__dirname, '../..'), calm = !!process.env.CALM
 // Runs in the page: 24 by 16 squares of the finished picture, each frame.
@@ -35,7 +36,29 @@ const watch = ([calm, save]) => {
   try {
     const exe = process.env.CHROMIUM || path.join(os.homedir(), 'Library/Caches/ms-playwright/chromium_headless_shell-1228/chrome-headless-shell-mac-arm64/chrome-headless-shell'); browser = await chromium.launch({ ...fs.existsSync(exe) && { executablePath: exe }, args: ['--use-angle=metal'] }); const page = await browser.newPage({ viewport: { width: 1200, height: 780 } }); await page.emulateMedia({ reducedMotion: calm ? 'reduce' : 'no-preference' }); await page.addInitScript(watch, [calm, !!process.env.OUT]); await page.goto(`${url}/breakwater?seed=${+process.env.SEED || 11}`); await page.waitForFunction(() => document.documentElement.dataset.ready, null, { timeout: 60000 })
     // A crowd, sustained automatic fire and melee blows. The view hardly turns, so that what is counted is light and not looking about.
-    await page.evaluate(([round, gun]) => { bw.menu.press(1); const s = bw.state; s.world.open = 511; s.world.power = 1; s.arms[0].id = gun; bw.ask(3, round); look(); const keep = setInterval(() => { if (document.body.dataset.view !== 'play') return; s.me.hp = 100; s.arms[0].mag = 30; bw.controls.look.yaw += .002; pad.buttons[7] = { pressed: true, value: 1 }; if (Math.random() < .08) { pad.buttons[11] = { pressed: true, value: 1 }; setTimeout(() => { pad.buttons[11] = { pressed: false, value: 0 } }, 60) } }, 50) }, [round, +process.env.GUN || 4])
+    await page.evaluate(async ([round, gun, mods]) => {
+      const { capacity } = await import('/breakwater/data/guns.js')
+      bw.menu.press(1)
+      const s = bw.state, a = s.arms[0]
+      s.world.open = 511
+      s.world.power = 1
+      Object.assign(a, { id: gun, mods })
+      const mag = capacity(a)
+      a.mag = mag
+      bw.ask(3, round)
+      look()
+      setInterval(() => {
+        if (document.body.dataset.view !== 'play') return
+        s.me.hp = 100
+        a.mag = mag
+        bw.controls.look.yaw += .002
+        pad.buttons[7] = { pressed: true, value: 1 }
+        if (Math.random() < .08) {
+          pad.buttons[11] = { pressed: true, value: 1 }
+          setTimeout(() => { pad.buttons[11] = { pressed: false, value: 0 } }, 60)
+        }
+      }, 50)
+    }, [round, +process.env.GUN || 4, +process.env.MODS || 0])
     // Everything that may ask the purse, asking three times a second, which no night does.
     await page.evaluate(async () => { const { strike } = await import('/breakwater/arms/impact.js'); let n = 0; setInterval(() => { const m = bw.state.me; if (n++ % 2) strike(1, m.x + 2, 1.2, m.z + 2, n % 4 === 1 ? 1 : 0); else bw.parts.light.hear([{ tag: 63, kind: 0, x: m.x + 6, y: 0, z: m.z }]) }, 330) })
     await page.waitForTimeout(secs * 1000); const r = await page.evaluate(() => ({ samples: flashes.samples, pictures: flashes.pictures, turns: flashes.turns, red: flashes.reds.length, frames: flashes.frames, worst: flashes.worst, given: bw.flash.given.length })); let most = 0; for (const t of r.turns) most = Math.max(most, r.turns.filter(u => u >= t && u < t + 1000).length)

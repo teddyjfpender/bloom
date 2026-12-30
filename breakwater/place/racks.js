@@ -3,6 +3,7 @@
 // layer once, and trace that mesh onto the board for its painted silhouette.
 import * as T from 'three'
 import { assemble, kits } from '../arms/weapons.js'
+import { EXTENDED } from '../data/guns.js'
 const rest = {
   2: { 56: [0, 0, 0], 57: [0, .0185, .01] },
   3: { 56: [0, 0, 0], 57: [0, 0, -.3] },
@@ -88,4 +89,129 @@ export function hangGun(root, u, foundry) {
   rack.add(gun, outline)
   root.add(rack)
   return rack
+}
+
+// The two armourer's racks use the spare corner of the enamel atlas. Their
+// raised cases, rails and magazines are part of the plates' one static draw.
+const gauge = [800, 1680, 320, 320], magazine = [1130, 1680, 142, 320]
+const slider = [1284, 1680, 124, 320], lever = [1420, 1680, 116, 68]
+const rail = [1548, 1680, 448, 48], trim = [1548, 1740, 448, 44]
+export function paintFittings(c, rect, dot, family) {
+  c.save()
+  const steel = '#363e3d', edge = '#8d8c78', amber = '#ddad5e', cream = '#e3d6b8', ink = '#141b1c'
+  const screw = (x, y) => {
+    dot(x, y, 7, ink); dot(x, y, 5, edge)
+    rect(x - 3, y - 1, 6, 2, ink)
+  }
+  function tool(area, paint) {
+    c.save()
+    c.translate(area[0], area[1])
+    const w = area[2], h = area[3]
+    rect(-1, -1, w + 2, h + 2, ink)
+    paint(w, h)
+    // Worn and pitted faces, especially close to the cut edges.
+    for (let i = 0; i < w * h / 44; i++) {
+      const x = (Math.sin(i * 9.63) * .5 + .5) * (w - 6), y = (Math.cos(i * 6.81) * .5 + .5) * (h - 2)
+      rect(x, y, i % 5 + 1, 1 + i % 2, i % 4 ? '#06070640' : '#fffac242')
+    }
+    c.restore()
+  }
+  for (const area of [rail, trim]) tool(area, (w, h) => {
+    rect(1, 3, w - 2, h - 10, area === rail ? steel : '#83613a')
+    rect(1, 3, w - 2, 4, area === rail ? edge : amber)
+    rect(4, h - 12, w - 8, 3, '#161813')
+    for (const x of [16, w - 16]) screw(x, h * .45)
+  })
+  tool(magazine, (w, h) => {
+    rect(4, 4, w - 8, h - 8, steel)
+    rect(6, 5, w - 12, 5, edge)
+    // Brass showing at the lips, pressed ribs and round-count windows.
+    rect(20, 2, w - 36, 26, '#91612d')
+    rect(20, 9, w - 36, 9, '#efbb65')
+    rect(23, 10, w - 44, 2, cream)
+    rect(26, 0, 4, 26, '#60371e')
+    for (let x = 16; x < 100; x += 26) {
+      rect(x - 3, 36, 18, h - 64, ink)
+      rect(x, 39, 15, h - 67, '#495454')
+      rect(x + 11, 42, 4, h - 69, edge)
+    }
+    for (let i = 0; i < 6; i++) {
+      dot(122, 56 + i * 42, 8, ink)
+      dot(122, 57 + i * 42, 4.4, i > 1 ? amber : '#484438')
+    }
+    rect(3, h - 21, w - 6, 6, ink)
+    rect(3, h - 15, w - 6, 3, edge)
+  })
+  tool(slider, (w, h) => {
+    rect(3, 3, w - 6, h - 6, '#344143')
+    rect(4, 4, w - 8, 3, edge)
+    rect(w / 2 - 12, 38, 24, h - 76, ink)
+    for (let i = 0; i < 11; i++) {
+      const tick = i % 5 ? 12 : 22
+      rect(40 - tick, 52 + 21 * i, tick, 4, i === 0 ? amber : cream)
+      rect(w - 40, 52 + 21 * i, tick, 4, i === 0 ? amber : cream)
+    }
+    screw(w / 2, 18); screw(w / 2, h - 18)
+  })
+  tool(lever, (w, h) => {
+    rect(4, 4, w - 8, h - 8, '#b8652e')
+    rect(4, 4, w - 8, 8, amber)
+    for (let i = 20; i < h - 8; i += 9) rect(8, i, w - 16, 4, '#773b20')
+  })
+  tool(gauge, () => {
+    c.translate(160, 160)
+    for (const [r, color] of [[156, '#91652e'], [151, amber], [144, steel], [131, ink], [126, cream]]) dot(0, 0, r, color)
+    for (const x of [-140, 140]) {
+      screw(x, 0); screw(0, x)
+    }
+    c.fillStyle = ink
+    c.font = '800 28px ' + family
+    c.fillText('RATE', 0, 67)
+    c.font = 'bold 16px ' + family
+    c.fillText('SLOW', -79, 42)
+    c.fillText('FAST', 79, 42)
+    for (let i = 0; i <= 36; i++) {
+      c.save()
+      c.rotate((i - 18) * Math.PI / 30)
+      rect(-2, -117, 4, i % 6 ? 11 : 22, i >= 29 ? '#a03c1e' : ink)
+      c.restore()
+    }
+    c.rotate(.94)
+    c.fillStyle = '#ad3514'
+    c.fill(new Path2D('M-8 29L0 -112L8 29Z'))
+    dot(0, 0, 17, ink); dot(0, 0, 11, '#b57838'); dot(-2, -2, 6, amber)
+  })
+  c.restore()
+}
+
+export function fittings(u, tile, metal) {
+  // Keep each surface inside the wall clearance. Side faces run from
+  // the rack's timber back to the front lip so it reads at an angle.
+  const y = u.base - u.y
+  function panel(x, h, z, w, height, depth, area) {
+    tile(u, x, y + h, z, w, height, area)
+    const back = z - depth / 2
+    tile(u, x, y + h + height / 2, back, w, depth, metal, true)
+    for (const s of [-1, 1]) {
+      const right = x + s * w / 2
+      const side = { x: u.x + right * u.nz + back * u.nx, y: u.y, z: u.z - right * u.nx + back * u.nz, nx: s * u.nz, nz: -s * u.nx }
+      tile(side, 0, y + h, 0, depth, height, metal)
+    }
+  }
+  panel(0, .96, .14, 1.59, .09, .24, trim)
+  panel(0, 1.76, .005, 1.48, .07, .065, rail)
+  if (u.id === EXTENDED) {
+    panel(0, 1.26, .015, 1.48, .11, .08, rail)
+    for (let i = 0; i < 5; i++) {
+      const x = (i - 2) * .282, h = .39 + i * .075
+      panel(x, 1.03 + h / 2, .098, .207, h, .13, magazine)
+      panel(x, 1.043, .11, .238, .043, .15, rail)
+    }
+  } else {
+    panel(0, 1.393, .085, .704, .704, .15, gauge)
+    for (const s of [-1, 1]) {
+      panel(s * .526, 1.39, .064, .25, .65, .123, slider)
+      panel(s * .526, 1.39 + s * .158, .127, .204, .113, .067, lever)
+    }
+  }
 }

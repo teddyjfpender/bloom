@@ -51,7 +51,7 @@ pub fn arms_give(mut w: Watch, id: u32) -> bool {
     for k in 0..2u32 { if w.s.arms[k].id == id { return false } }
     let g = w.deck.guns[id]
     let slot = if w.s.arms[0].id == 0 { 0u32 } else { if w.s.arms[1].id == 0 { 1 } else { w.s.me.slot } }
-    w.s.arms[slot] = Arm { id, refit: 0, mag: g.mag, reserve: g.reserve, charge: 1.0, heat: 0.0, state: 0, t: 0.0, a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
+    w.s.arms[slot] = Arm { id, refit: 0, mods: 0, mag: g.mag, reserve: g.reserve, charge: 1.0, heat: 0.0, state: 0, t: 0.0, a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
     if slot != w.s.me.slot {
         w.arms.holstered = 0.0
         arms_swap(mut w)
@@ -152,14 +152,16 @@ priv fn arms_fire(mut w: Watch) {
     let arm = w.s.arms[slot]
     let g = w.deck.guns[arm.id]
     w.s.arms[slot].mag = arm.mag-1
-    w.arms.cool = 1.0/g.rate
+    let factor = if arm.mods&2 != 0 { g.boost } else { 1.0f32 }
+    let interval = 1.0/(g.rate*factor)
+    w.arms.cool = interval
     // A trigger edge commits a burst. An empty magazine, swap, hook or
     // reload always ends it, even between rounds two and three.
     if arm.id == PICKET {
         if w.arms.burst == 0 { w.arms.burst = 3 }
         w.arms.burst -= 1
         if arm.mag == 1 { w.arms.burst = 0 }
-        if w.arms.burst == 0 { w.arms.cool = 0.24 }
+        if w.arms.burst == 0 { w.arms.cool = 0.18/factor }
     }
     w.arms.since = 0.0
     w.arms.snapped = 0
@@ -169,7 +171,7 @@ priv fn arms_fire(mut w: Watch) {
     let pierce = if refit && arm.id == 2 { FOES } else { g.pierce }
     let star = arms_ink(w,6)
     let returned = false
-    arms_do(mut w,1,1.0/g.rate)
+    arms_do(mut w,1,interval)
     let (from,dir,far,_) = arms_line(w)
     let muzzle = arms_muzzle(w)
     // Two directions square to the line, to spread the pellets over.
@@ -270,7 +272,13 @@ priv fn arms_fire(mut w: Watch) {
     // Hold Fast: nothing moves a hand that means to stay.
     if arms_ink(w,2) && hyp2(w.s.me.vx,w.s.me.vz) < 0.4 { k = 0.0 }
     w.legs.kick_vy += k
-    w.legs.kick_vx += (roll(mut w)-(if arm.id == 4 { 0.25f32 } else { 0.5 }))*k*0.45
+    // The Picket kicks out on the second shot and comes back on the
+    // third, a repeatable pattern that can be held on a moving head.
+    let scatter = roll(mut w)-0.5
+    let side = if arm.id == PICKET {
+        if w.arms.burst == 1 { 0.15f32 } else { if w.arms.burst == 0 { -0.12f32 } else { 0.0 } }
+    } else { (scatter+(if arm.id == 4 { 0.25f32 } else { 0.0 }))*0.45 }
+    w.legs.kick_vx += side*k
     // The wreck gun was never meant to be carried. When the belt is out it goes back in the sea.
     if arm.id == WRECK && arm.mag <= 1 {
         w.s.arms[slot].id = 0
@@ -387,6 +395,8 @@ pub fn arms_step(mut w: Watch) {
     let fraction = if w.arms.cool > 0.0 { std.f32.max(0.0,DT-w.arms.cool) } else { 0.0 }
     w.arms.holstered = std.f32.max(0.0,w.arms.holstered-DT)
     w.arms.cool = std.f32.max(0.0,w.arms.cool-DT)
+    // Four exact ticks at 15 Hz can leave a few nanoseconds in float32.
+    if w.arms.cool < 0.000001 { w.arms.cool = 0.0 }
     w.arms.since += DT
     arms_bodies(mut w)
     w.s.me.gaff_cool = std.f32.max(0.0,w.s.me.gaff_cool-DT)
@@ -467,7 +477,9 @@ pub fn arms_step(mut w: Watch) {
         w.legs.late_swap = 0.0
         arms_swap(mut w)
     }
-    if w.legs.late_reload > 0.0 && w.s.me.act < 2 && arm.mag < full(g,arm) && arm.reserve > 0 && w.arms.cool <= 0.0 {
+    // A burst pause limits the next shot, not the hand reaching for a
+    // magazine. Keep the cooldown if that reload is interrupted.
+    if w.legs.late_reload > 0.0 && w.s.me.act < 2 && arm.mag < full(g,arm) && arm.reserve > 0 && (w.arms.cool <= 0.0 || arm.id == PICKET) {
         w.legs.late_reload = 0.0
         arms_do(mut w,2,(if g.single > 0 { 0.28f32 } else { g.reload })*arms_quick(w))
         emit(mut w,said(3,NOBODY,0,0.0,w.s.me.x,w.s.me.y+1.3,w.s.me.z))
@@ -488,12 +500,15 @@ pub fn arms_step(mut w: Watch) {
         arms_machine(mut w,slot,w.s.me.stance != 3 && w.s.me.act != 3 && w.s.me.act != 4)
         arm = w.s.arms[slot]
     }
-    let automatic = g.auto > 0 || (arm.id == PICKET && arm.refit > 0)
+    // A tap always gives one three-shot burst. The rate modification and
+    // Roll Call both let a held trigger keep cycling after the pause.
+    let automatic = g.auto > 0 || (arm.id == PICKET && (arm.refit > 0 || arm.mods&2 != 0))
     let pull = !machine && (w.arms.burst > 0 || w.legs.late_fire > 0.0 || (automatic && on(w,FIRE)))
     let ready = w.arms.cool <= 0.0 && w.s.me.stance != 3 && w.s.me.act != 3 && w.s.me.act != 4 && arm.id > 0
     if pull && ready {
-        // A trigger pull cuts a load short and keeps what is already in.
-        if arm.mag > 0 && !(w.s.me.act == 2 && g.single == 0) {
+        // Only a fresh pull interrupts a box change. A trigger held over
+        // from the last shot must not undo the player's reload command.
+        if arm.mag > 0 && (w.s.me.act != 2 || g.single != 0 || w.legs.late_fire > 0.0) {
             w.legs.late_fire = 0.0
             w.s.arms[slot].heat = std.f32.min(1.2,arm.heat+if arm.id == RIVETER { 0.23f32 } else { 0.16 })
             arms_fire(mut w)
@@ -516,7 +531,10 @@ pub fn arms_step(mut w: Watch) {
     w.s.me.target_far = std.f32.min(h.t,wall.t)
     w.s.me.target_foe = if h.foe == NONE { NOBODY } else { h.foe }
 }
-pub fn full(g: Gun, a: Arm) -> u32 { if a.refit > 0 { g.refit_mag } else { g.mag } }
+pub fn full(g: Gun, a: Arm) -> u32 {
+    let size = if a.refit > 0 { g.refit_mag } else { g.mag }
+    if a.mods&1 != 0 { size+g.extra } else { size }
+}
 
 /// Loading: rounds one by one for the guns that take them so, else all at once.
 priv fn arms_reload(mut w: Watch) {

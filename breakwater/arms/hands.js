@@ -10,7 +10,29 @@ export function createHands({ scene, camera, hands, foundry }) {
   let since = 9, snapped = 9, thrown = 9, yaw = 0, pitch = 0, arms, body, lastId, lastClock, hot = 0, bloody = 0, messy = 0, wash = 0
   const mesh = (list, skin) => { const m = new T.Mesh(build(list), skin.face); m.frustumCulled = false; m.matrixAutoUpdate = false; m.customDepthMaterial = skin.shade; m.receiveShadow = true; m.visible = false; m.skin = skin; near.add(m); return m }
   const get = (form, layer) => foundry.get(form, layer)
-  function make(id, refit) { const kit = kits[id], { table, solid, glass } = assemble(kit, get, refit), o = { all: [] }; if (!solid.length) return null; const add = (list, clear) => { if (!list.length) return; const skin = createSkin({ joints, table, glass: clear }), m = mesh(list, skin); if (kit.glow) skin.own.glowHue.value.setRGB(...kit.glow); if (clear) m.renderOrder = 4; o.all.push(m) }; add(solid, false); add(glass, true); return o }
+  function make(id, refit) {
+    const kit = kits[id], { table, solid, glass } = assemble(kit, get, refit, true), o = { all: [] }
+    if (!solid.length) return null
+    // Bracket the base mesh with the two options. All four configurations
+    // now take one draw and submit only their own triangles to the GPU.
+    if (kit.hardware) {
+      const order = x => x.bone === 69 ? -1 : x.bone === 70 ? 1 : 0
+      solid.sort((a, b) => order(a) - order(b))
+      const limits = [0, 0, 0]
+      for (const piece of solid) limits[order(piece) + 1] += piece.mesh.index.length
+      const [box, base, collar] = limits
+      o.ranges = [[box, base], [0, box + base], [box, base + collar], [0, box + base + collar]]
+    }
+    const add = (list, clear) => {
+      if (!list.length) return
+      const skin = createSkin({ joints, table, glass: clear }), m = mesh(list, skin)
+      if (kit.glow) skin.own.glowHue.value.setRGB(...kit.glow)
+      if (clear) m.renderOrder = 4
+      o.all.push(m)
+    }
+    add(solid, false); add(glass, true)
+    return o
+  }
   // The revolver, the gaff and the hands come first; the rest follows without holding up the start.
   const ready = foundry.pack('hands').then(() => { const { table, arms: a, body: b } = keeper(get), skin = createSkin({ joints, table }); arms = mesh(a, skin); body = mesh(b, skin); for (const id of [1, 'gaff']) sets.set(id + ':0', make(id, false)) })
   const rest = ready.then(() => foundry.pack('arms')).then(async () => {
@@ -65,6 +87,11 @@ export function createHands({ scene, camera, hands, foundry }) {
       // One set of meshes: on the camera in first person, on his feet in third.
       if (third) { near.matrix.makeRotationY(look.yaw + me.kick_x).setPosition(me.x, me.y, me.z) } else near.matrix.copy(camera.matrixWorld); near.matrixWorldNeedsUpdate = true
       if (!hidden && arms) { reveal(arms); if (third) reveal(body); const o = show(id, gun.refit), glow = id === 7 ? .25 + gun.charge * .9 + clampPour(gun.b) * 5 : id === 8 ? gun.charge * 2.2 * (.7 + .3 * Math.sin(clock * 31) * Math.sin(clock * 17)) : id === 6 ? .3 + gun.mag / 8 : id === 9 ? gun.a * 2 : id === 10 ? .6 + .3 * Math.sin(clock * 1.3) : gun.mag ? .8 : .15
+        if (o?.ranges && o.mods !== gun.mods) {
+          o.mods = gun.mods
+          const range = o.ranges[o.mods & 3]
+          o.all[0].geometry.setDrawRange(range[0], range[1])
+        }
         if (o) for (const g of o.all) { const w = g.skin.own; w.focus.value = id === 16 ? state.me.aim : 0; w.glow.value = glow; w.etch.value = gun.refit ? 1.6 : 0; w.heat.value = (id === 4 || id === 11 || id === 17 || id === 20) ? Math.max(0, hot - .45) * 2.2 : 0 }
         if (pack.bones[76 * 12 + 11] || pack.bones[76 * 12]) show('gaff'); if (pack.bones[77 * 12 + 11]) show('tin'); if (pack.bones[78 * 12 + 11]) show('hook') }
       for (const o of visible) { o.castShadow = third; if (o.skin) o.skin.own.held.value = third ? 0 : 1 }

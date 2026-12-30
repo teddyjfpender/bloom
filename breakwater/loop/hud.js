@@ -2,20 +2,28 @@
 // nothing that the place itself already shows. The lines of the crosshair stand
 // exactly as far out as a round can stray.
 import * as T from 'three'
-import { guns } from '../data/guns.js'
+import { acceptsMod, capacity, EXTENDED, RAPID, guns } from '../data/guns.js'
 import { inks } from '../data/ink.js'
 import { doorNames, useOf } from '../data/uses.js'
-import { left as leavings, machines, oaths, refits, traps } from '../data/shop.js'
+import { left as leavings, machines, modEffect, mods, oaths, prices, refits, traps } from '../data/shop.js'
 import { deeds, steps } from '../data/lines.js'
 import { boat, inkMarks, leftMarks, tideMark, tideNames } from './signs.js'
 const el = (id, html = '') => { const d = document.createElement('div'); d.id = id; d.innerHTML = html; return d }
 export { doorNames }
 const steps50 = { 1: 'Swing the crane over', 2: 'Break the shackle', 3: 'Lift the prism', 4: 'Set the prism', 5: 'Open the hut', 6: 'Tap his sign', 7: 'Light the lamp', 8: 'Ring the bell', 9: 'Fire the flare', 10: 'Get aboard', 11: 'Take the page', 12: 'Take the key', 13: 'Take the part' }
 export const hauled = id => id === 20 ? 'Everything loaded' : id === 21 ? 'Carbide tins' : guns[id]?.name ?? ''
-// What the use button would do here, and why not. [what, reason, cost]
+const armName = a => a.refit ? refits[a.id] ?? guns[a.id].name : guns[a.id].name
+const badges = ['', mods[EXTENDED].mark, mods[RAPID].mark, mods[EXTENDED].mark + ' / ' + mods[RAPID].mark]
+// What the use button would do here, and why not. [what, reason, cost, target?]
 export function offerOf(state, sign = useOf(state)) {
   if (!state.me.use_kind) return
   const m = state.me, id = m.use_id, holds = state.arms[0].id === id || state.arms[1].id === id
+  if (m.use_kind === 28) {
+    const arm = state.arms[m.slot]
+    const why = arm.mods & id || m.use_why === 6 ? 'Fitted' : m.use_why === 23 ? 'Incompatible' :
+      m.stance >= 2 ? 'Stand up' : m.act === 3 ? 'Switching guns' : m.use_why === 1 ? `${m.use_cost - m.salvage} short` : null
+    return [mods[id].name, why, m.use_cost, armName(arm) || 'No weapon']
+  }
   const what = { 3: 'Board the window', 10: 'Throw the turbines', 12: `Refit ${guns[id]?.name}`, 20: holds ? `${guns[id]?.name} rounds` : guns[id]?.name, 21: `${m.use_cost === 250 ? 'Take' : 'Build'} ${guns[id]?.name}`, 22: inks[id - 1]?.name, 23: 'Rescue line', 24: 'Carbide tins', 25: 'Winch up a net', 26: traps[id], 30: `Open ${sign?.name ?? doorNames[id]}`, 31: 'Drop the bulkhead', 40: hauled(id), 50: id === 13 && sign?.name ? `Take the ${sign.name}` : steps50[id] }[m.use_kind]
   const why = [null, `${m.use_cost - m.salvage} short`, 'no current', `needs the ${machines[id]?.part}`, 'needs a storm strike', 'no bare skin left', 'full', 'in slack water', 'at ebb tide', 'needs the tower key', 'raise the bell first', 'sign Tam off first', 'from round 12', 'wait for Edda'][m.use_why]
   const timer = m.use_kind === 26 && m.use_why === 6
@@ -23,7 +31,17 @@ export function offerOf(state, sign = useOf(state)) {
   return what && [m.use_kind === 24 && m.use_why === 6 ? 'Tins' : what, reason, m.use_cost]
 }
 const verbs = { 20: 'Buy', 22: 'Ink', 23: 'Buy', 24: 'Buy', 26: 'Start', 40: 'Take' }
-const sub = state => { const m = state.me, id = m.use_id; return m.use_kind === 50 && id === 6 ? '–  · –  – –   (' + state.world.spare[4] + '/5)' : m.use_kind === 22 ? inks[id - 1]?.short : m.use_kind === 21 ? machines[id]?.line : '' }
+function fitting(arm, id, [what, why, cost, name], key) {
+  if (why === 'Fitted') return `${what}<small>Fitted to ${name} · ${modEffect(arm, id)}</small><u></u>`
+  const action = why ? '' : `<span>Hold</span><kbd>${key}</kbd>Fit `
+  const stats = acceptsMod(arm.id, id) ? ' · ' + modEffect(arm, id) : ''
+  return `${action}${why ? what : what.toLowerCase()}<b>${cost}</b><small>${name}${stats}${why ? `<em>${why}</em>` : ''}</small><u></u>`
+}
+const sub = state => {
+  const m = state.me, id = m.use_id
+  if (m.use_kind === 20 && id === 20 && !state.arms.some(a => a.id === id)) return `Three-round burst · ${guns[id].mag} rounds`
+  return m.use_kind === 50 && id === 6 ? '–  · –  – –   (' + state.world.spare[4] + '/5)' : m.use_kind === 22 ? inks[id - 1]?.short : m.use_kind === 21 ? machines[id]?.line : ''
+}
 const lessons = [['move', c => `<kbd>${c.move}</kbd>Move`], ['gaff', c => `<kbd>${c.gaff}</kbd>Boathook, up close`], ['fire', c => `<kbd>${c.aim}</kbd>Aim<kbd class="two">${c.fire}</kbd>Fire`], ['use', c => `Hold <kbd class="two">${c.use}</kbd>to buy, open and mend`], ['sprint', c => `<kbd>${c.sprint}</kbd>Run round them`]]
 export function createHud(root, { keep } = {}) {
   root.innerHTML = ''; const need = { cross: '<i class="dot"></i><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i>', block: '✕', tick: '<i></i><i></i><i></i><i></i>', round: '', tides: '', left: '', cash: '', gain: '', gun: '', other: '', belt: '', inks: '', luck: '', use: '', say: '', lesson: '', where: '', sense: '', chief: '<b></b><u><i></i><em></em></u>', task: '<b></b><u><i></i></u>', down: '<b></b><u><i></i></u>', streak: '', goal: '', words: '', deed: '', carry: '', fps: '' }, o = {}
@@ -40,8 +58,8 @@ export function createHud(root, { keep } = {}) {
     if (!sign || v.z >= 1 || v.z <= -1) v.set(0, 0, 0)
     const x = Math.max(pad, Math.min(width - pad, width * (.5 + v.x * .5)))
     let bottom = v.y
-    if (sign?.kind === 20 || sign?.kind === 30) {
-      const y = sign.kind === 20 ? sign.base + 1.22 : sign.y - .34
+    if (sign?.kind === 20 || sign?.kind === 28 || sign?.kind === 30) {
+      const y = sign.kind === 30 ? sign.y - .34 : sign.base + 1.22
       v.set(sign.x, y, sign.z).project(camera)
       if (v.z < 1 && v.z > -1) bottom = v.y
     }
@@ -63,10 +81,11 @@ export function createHud(root, { keep } = {}) {
     shout, fps: o.fps,
     // A line from the wireless. Off by a setting; the voice is still heard.
     subtitle(name, text, time) { if (keep && !keep.settings.subs) return; o.words.innerHTML = `<b>${name}</b>${text}`; speech = time },
-    reset() { blows = []; queue = []; mark = call = praise = speech = fired = 0; lag = 1; for (const k of ['say', 'deed', 'words']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
+    reset() { blows = []; queue = []; mark = call = praise = speech = fired = 0; lag = 1; for (const k of ['say', 'deed', 'words', 'gain']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
     step({ dt, state, me, events, look, camera, view, words, foes, fine }) {
       const { me: now, world: w } = state, over = w.over > 0, arm = state.arms[now.slot], g = guns[arm.id] ?? guns[1], other = state.arms[1 - now.slot], left = w.spare[0]
       for (const e of events) {
+        if (e.tag === 99) pop('✓ ' + mods[e.kind].name, 'upgrade')
         if (e.tag === 1) fired = .1; if (e.tag === 30 && e.a >= 0 && (mark < .16 || e.kind === 1)) { mark = .16; o.tick.className = e.kind === 1 ? 'head' : '' }
         if (e.tag === 31) { mark = .28; o.tick.className = 'kill' + (state.foes[e.who]?.lost & 16 ? ' head' : '') } if (e.tag === 50) blows.push({ x: e.nx, z: e.nz, t: 1.4 })
         if (e.tag === 80) { const s = { 1: ['Blackout', 'Every lamp is out. Trust none you see'], 2: ['Big Water', 'Get above it'], 3: ['The Hush', 'They cannot see. Walk'], 4: ['The Diver', 'Cut her hose'] }[w.special]; shout(`<i>${e.value}</i>${s?.[0] ?? ''}`, s?.[1] ?? ['The sea is out', '', 'The water is coming up', 'Get above the water'][e.kind], 3.6) }
@@ -90,7 +109,12 @@ export function createHud(root, { keep } = {}) {
       const slack = w.phase === 0; set('left', w.phase === 1 ? (w.left + w.alive > 5 ? `${w.left + w.alive}` : `${w.left + w.alive} left`) : slack && w.round ? `<b>${Math.max(0, Math.ceil(w.phase_t))}</b> hold <kbd>${words.tide}</kbd>` : slack ? 'They are coming' : '')
       set('cash', String(now.salvage)); o.cash.classList.toggle('double', (left & 255) === 4)
       // In the hand, on the back, on the belt.
-      const name = arm.refit ? refits[arm.id] : g.name, reload = now.act === 2, machine = g.machine; set('gun', !arm.id ? '' : machine ? `<b>${Math.floor(arm.mag)}</b><small>${name}</small><u><i style="width:${Math.round(Math.min(1, arm.charge) * 40) * 2.5}%"></i></u>` : `<b>${arm.mag}</b><span>${arm.reserve}</span><small>${name}${reload ? '' : arm.mag === 0 && arm.reserve ? ` <kbd>${words.reload}</kbd>` : ''}</small>`); o.gun.className = !machine && arm.mag <= Math.ceil(g.mag * .2) ? 'low' : ''
+      const name = armName(arm), machine = g.machine, badge = badges[arm.mods & 3]
+      const reload = now.act !== 2 && !arm.mag && arm.reserve ? ` <kbd>${words.reload}</kbd>` : ''
+      const fitted = badge ? `<i>+ ${badge}</i>` : ''
+      set('gun', !arm.id ? '' : machine ? `<b>${Math.floor(arm.mag)}</b><small>${name}</small><u><i style="width:${Math.round(Math.min(1, arm.charge) * 40) * 2.5}%"></i></u>` : `<b>${arm.mag}</b><span>${arm.reserve}</span><small>${name}${fitted}${reload}</small>`)
+      const style = (!machine && arm.mag <= Math.ceil(capacity(arm) * .2) ? 'low' : '') + (badge ? ' fitted' : '')
+      if (style !== o.gun.className) o.gun.className = style
       set('other', other.id ? `${other.refit ? refits[other.id] : guns[other.id].name}${guns[other.id].machine ? '' : ` ${other.mag + other.reserve}`}` : ''); set('belt', now.belts ? (now.belt === 1 ? `<kbd>${words.belt}</kbd>Line${now.line_cool > 0 ? ` ${Math.ceil(now.line_cool)}` : ''}` : `<kbd>${words.belt}</kbd>Tins ${now.tins}`) : ''); o.belt.classList.toggle('off', now.belt === 1 ? now.line_cool > 0 : !now.tins)
       set('inks', [...now.ink].filter(Boolean).map(i => inkMarks[i - 1]).join('')); set('luck', leftMarks[left & 255] ? `${leftMarks[left & 255]}<b>${Math.ceil((left >>> 8) / 60)}</b>` : ''); set('carry', now.carry ? 'Hands full' : '')
       set('streak', now.streak > 2 ? `<b>${now.streak}</b>${[...Array(8)].map((_, i) => `<i class="${i < now.streak % 8 || now.streak % 8 === 0 ? 'on' : ''}"></i>`).join('')}` : ''); if (now.streak > 2) o.streak.style.opacity = Math.min(1, now.streak_t)
@@ -100,10 +124,11 @@ export function createHud(root, { keep } = {}) {
       if (offer && !(now.down > 0)) {
         const [what, why, cost] = offer, more = sub(state), verb = verbs[now.use_kind]
         const button = now.use_kind === 50 && now.use_id === 6 ? '' : '<span>Hold</span>'
-        const html = `${button}<kbd>${words.use}</kbd>${verb ? verb + ' ' : ''}${what}${cost ? `<b>${cost}</b>` : ''}${why ? `<em>${why}</em>` : more ? `<small>${more}</small>` : ''}<u></u>`
+        const html = now.use_kind === 28 ? fitting(arm, now.use_id, offer, words.use) :
+          `${button}<kbd>${words.use}</kbd>${verb ? verb + ' ' : ''}${what}${cost ? `<b>${cost}</b>` : ''}${why ? `<em>${why}</em>` : more ? `<small>${more}</small>` : ''}<u></u>`
         if (html !== was.use || was.window !== innerWidth) {
           set('use', html)
-          o.use.className = why ? 'no' : ''
+          o.use.className = why === 'Fitted' ? 'fitted' : why ? 'no' : ''
           was.ticketWidth = o.use.offsetWidth
           was.window = innerWidth
         }
@@ -133,6 +158,10 @@ export function goalOf(state, keep) {
   const m = state.me, w = state.world, r = w.round, s = m.salvage, part = [5, 6, 7, 8, 9, 10].find(id => m.parts & 1 << id - 5)
   if (w.quest === 5 && r >= 10) return 'Tam is waiting. Open the hut'; if (w.quest === 6 && r >= 11) return 'Light the lamp'; if (w.boat === 1) return `${boat}Leave, or stay`
   if (r === 1 && !w.open) {
+    const arm = state.arms[m.slot]
+    if (!state.arms[1].id && s >= guns[20].price) return 'Picket by the generator gate'
+    if (acceptsMod(arm.id, EXTENDED) && !(arm.mods & EXTENDED) && s >= prices.mod[EXTENDED]) return 'Extended mags on the east wall'
+    if (arm.mods & EXTENDED && !(arm.mods & RAPID) && s >= prices.mod[RAPID]) return 'Rapid fire on the east wall'
     if (s >= 750) return 'Open the Boathouse'
     if (s >= guns[13].price && !state.arms[1].id && state.arms[0].id === 1) return 'Signal .45 by the generator gate'
     return 'Mend the shutter'

@@ -4,8 +4,18 @@
 // 1 how hard, 2 the day's own, 3 the second book), doors[11] oaths, inks[0] what
 // is in the pocket, spots[0].price the bulkhead.
 import { inks } from './ink.js'
-import { guns } from './guns.js'
-export const prices = { bench: 1500, tank: 4000, line: 750, tins: 200, haul: 800, bulkhead: 150, trap: [1000, 1000, 1250, 750, 1250, 750] }
+import { EXTENDED, RAPID, capacity, guns } from './guns.js'
+export const prices = { bench: 1500, tank: 4000, line: 750, tins: 200, haul: 800, bulkhead: 150, trap: [1000, 1000, 1250, 750, 1250, 750], mod: [0, 500, 750] }
+export const mods = {
+  [EXTENDED]: { name: 'Extended mags', mark: 'MAG' },
+  [RAPID]: { name: 'Rapid fire', mark: 'FAST' }
+}
+export function modEffect(arm, mod) {
+  const gun = guns[arm.id]
+  if (mod === RAPID) return '+' + Math.round((gun.boost - 1) * 100) + '% fire rate' + (arm.id === 20 ? ' · Hold fire to chain bursts' : '')
+  const extended = capacity({ id: arm.id, refit: arm.refit, mods: EXTENDED })
+  return (arm.mods & EXTENDED ? '' : capacity(arm) + ' → ') + extended + ' rounds'
+}
 // Weapons and machines by id, for the signs, the log and the prompts. guns.js has the numbers.
 export const machines = {
   5: { name: 'The Capstan', part: 'winch drum', line: 'Run a cable round them and pull it tight', room: 'Boathouse' },
@@ -48,7 +58,7 @@ export function daily(day = dayOf()) { const r = dice(day); return { day, seed: 
 // night: { wind 0..2, kit 0..3, day, oaths, tides, second }
 export function arrange(deck, { wind = 1, kit = 0, day = 0, oaths = 0, tides = [], second = false } = {}) {
   const w = winds[wind] ?? winds[1]
-  for (let i = 0; i < deck.spots_n; i++) { const s = deck.spots[i]; if (s.kind === 21) s.price = prices.bench; if (s.kind === 12) s.price = prices.tank; if (s.kind === 23) s.price = prices.line; if (s.kind === 24) s.price = prices.tins; if (s.kind === 25) s.price = prices.haul; if (s.kind === 26) s.price = prices.trap[s.id] }
+  for (let i = 0; i < deck.spots_n; i++) { const s = deck.spots[i]; if (s.kind === 21) s.price = prices.bench; if (s.kind === 12) s.price = prices.tank; if (s.kind === 23) s.price = prices.line; if (s.kind === 24) s.price = prices.tins; if (s.kind === 25) s.price = prices.haul; if (s.kind === 26) s.price = prices.trap[s.id]; if (s.kind === 28) s.price = prices.mod[s.id] }
   deck.spots[0].price = prices.bulkhead; deck.inks[0] = w.purse; inks.forEach((k, i) => { deck.inks[i + 1] = k.price })
   for (let i = 0; i < 20; i++) { const t = deck.tally[i]; t.hp *= w.hp; t.gap *= w.gap; t.run = Math.min(1, t.run * w.run); if (i > 2) t.turns += w.turns }
   for (let i = 0; i < 8; i++) { const k = deck.kin[i]; k.harm *= w.harm; k.windup *= w.windup }

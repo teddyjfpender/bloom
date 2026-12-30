@@ -69,6 +69,7 @@ export function createHorde({ scene, dead, foundry, deck, lens }) {
       pack.u.fill(0)
       sheet.fill(0)
       wounds.clear()
+      for (const mesh of root.children) mesh.visible = false
       near = nearest; mid = middle; offs.length = 0
       lay()
     },

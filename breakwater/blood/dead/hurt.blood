@@ -48,7 +48,7 @@ priv fn hurt_new(k: KinFoe) -> KinHurt {
 
 /// A blow is a push at a point. Its lever arm about the waist decides whether
 /// the trunk is thrown back, folds over it or twists away.
-priv fn hurt_take(k: KinFoe, face: f32, mut h: KinHurt) {
+priv fn hurt_take(k: KinFoe, face: f32, direct: bool, mut h: KinHurt) {
     let sn = std.f32.sin(face)
     let cs = std.f32.cos(face)
     let px = k.px
@@ -88,6 +88,9 @@ priv fn hurt_take(k: KinFoe, face: f32, mut h: KinHurt) {
     let thrown = v3(fx*2.6,1.5*force,fz*4.2)
     h.hav = h.hav.add(trail.lerp(thrown.add(v3(1.3*force,0.0,0.0)),a))
     h.hbv = h.hbv.add(trail.lerp(thrown.sub(v3(1.3*force,0.0,0.0)),b))
+    // A fallen neighbour can rock a runner. Only a real strike can hold
+    // it doubled over or on one knee, away from the target in the rules.
+    if !direct { return }
     // Two places are answered with the whole body. A belly is folded over and
     // held; a knee goes out from under and has to be found again. A second blow
     // keeps it there and does not start it over.
@@ -375,6 +378,7 @@ priv fn hurt_limp(blank: KinDoll, k: KinFoe, l: KinLife, bones: [KinFrame; 22], 
     d.kind = k.kind
     d.lost = k.lost
     d.sea = 0.0
+    d.wet = 0.0
     d.ground = [k.y; 20]
     d.glow = 0.0
     d.still = 0.0
@@ -385,6 +389,8 @@ priv fn hurt_limp(blank: KinDoll, k: KinFoe, l: KinLife, bones: [KinFrame; 22], 
     d.solid = [1.0; 20]
     d.plane = [0.0; 88]
     let blow = v3(k.jx,k.jy,k.jz)
+    let front = v3(std.f32.sin(l.face),0.0,std.f32.cos(l.face))
+    let leg = k.high > 0.0 && k.high < 0.45
     for i in 0..KNOTS {
         d.knot[i] = l.knot[i].mul(s).add(at)
         let limb = l.knot[i].sub(l.was[i]).mul(s/std.f32.max(dt,0.004))
@@ -392,8 +398,9 @@ priv fn hurt_limp(blank: KinDoll, k: KinFoe, l: KinLife, bones: [KinFrame; 22], 
         if fast > 6.0 { limb = limb.mul(6.0/fast) }
         // Struck low the legs are swept, struck high the shoulders are.
         let up = clamp01(l.knot[i].y/1.4)
-        let share = if k.high > 0.0 && k.high < 0.45 { 1.30-0.75*up } else { 0.55+0.70*up }
-        d.vel[i] = drift.mul(0.6).add(limb.mul(0.7)).add(v3(blow.x*share,blow.y*(0.8+0.3*up),blow.z*share))
+        let share = if leg { 1.30-0.75*up } else { 0.55+0.70*up }
+        let v = drift.mul(0.6).add(limb.mul(0.7)).add(v3(blow.x*share,blow.y*(0.8+0.3*up),blow.z*share))
+        d.vel[i] = if only > 3 { kin_buckle(v,i,front,k.build > 5.5,leg) } else { v }
     }
     for i in 0..LINKS {
         let (a,b,_) = kin_link(i)
@@ -751,14 +758,14 @@ priv fn hurt_jostle(mut m: Morgue, n: u32) {
             }
             if knock.length() > 1.2 {
                 let blow = k
-                let hard = std.f32.min(1.6,0.28*knock.length())/knock.length()
+                let hard = std.f32.min(0.8,0.16*knock.length())/knock.length()
                 blow.px = knock.x*hard
                 blow.py = 0.0
                 blow.pz = knock.z*hard
                 blow.high = std.f32.clamp(high,0.2,0.95)
                 blow.off = 0.0
                 let h = m.hurt[j]
-                hurt_take(blow,m.life[j].face,mut h)
+                hurt_take(blow,m.life[j].face,false,mut h)
                 m.hurt[j] = h
             }
         }

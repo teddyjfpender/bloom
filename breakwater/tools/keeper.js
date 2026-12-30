@@ -2,7 +2,7 @@
 // sees what a person would (nobody through walls), turns no faster than a thumb
 // and aims with a wobble. think() gives { move: [x, z] in the world, yaw, pitch, keys }.
 import { blocks, doors, edges, floors, floorAt, heightAt, spots } from '../data/map.js'
-import { guns } from '../data/guns.js'
+import { capacity, guns, RAPID } from '../data/guns.js'
 import { kin } from '../data/kin.js'
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), shut = (open, d) => d > 0 && !(open & 1 << d - 1)
 // Worked out once for each set of doors and tide, on quarter-metre squares.
@@ -23,11 +23,11 @@ export function sees(ax, az, bx, bz, open) { const d = Math.hypot(bx - ax, bz - 
   return true }
 // Pick once per run, using the caller's seeded dice. Start in the yard, then
 // open the passages to a preferred second rack. Numeric IDs include 13–20.
-const yardGuns = [2, 13, 18]
+const yardGuns = [2, 13, 18, 20]
 const routes = [['D1', 'D3', 3], ['D5', 4], ['D1', 14], ['D1', 'D3', 15],
-  ['D2', 'D7', 16], ['D5', 17], ['D6', 19], ['D2', 20]]
+  ['D2', 'D7', 16], ['D5', 17], ['D6', 19]]
 const pick = (list, dice) => list[Math.floor(dice() * list.length)]
-const automatic = arm => guns[arm.id]?.auto || arm.id === 20 && arm.refit
+const automatic = arm => guns[arm.id]?.auto || arm.id === 20 && (arm.refit || arm.mods & RAPID)
 function seeded(seed) {
   let n = seed | 0
   return () => ((n = Math.imul(n ^ n >>> 15, 0x2c1b3c6d) + 0x6d2b79f5 | 0) >>> 0) / 4294967296
@@ -121,8 +121,7 @@ export function createKeeper({ skill = .6, buys = true, seed, dice = seed === un
       }
       else if (near.length) { const f = near[0].f; aim[0] = Math.atan2(-(f.x - me.x), -(f.z - me.z)); aim[1] = 0 }
       else { aim[0] = me.yaw + .6 * dt; aim[1] = 0 }
-      const capacity = arm.refit ? gun.refit_mag : gun.mag
-      if (!target && arm.mag < (classic ? 4 : .65 * capacity) && arm.reserve && t % .5 < .1) keys.add('reload')
+      if (!target && arm.mag < (classic ? 4 : .65 * capacity(arm)) && arm.reserve && t % .5 < .1) keys.add('reload')
       const other = s.arms[1 - me.slot]
       if (arm.mag + arm.reserve === 0 && other.id && other.mag + other.reserve && t % .6 < .1) keys.add('swap')
       if (danger && press[0].d < 1.9 && press.length > 1 && me.sprint < .9 && t % 1.1 < .1) keys.add('slide')

@@ -4,7 +4,7 @@
 const s = text => text.trim().split(/\s+/).map(w => { const [name, kind] = w.split(':'), [, t, n] = /^([uf])(\d*)$/.exec(kind); return [name, t, +(n || 1)] })
 export const structs = {
   Input: s('seq:u held:u pressed:u view:u move_x:f move_y:f yaw:f pitch:f cam_x:f cam_y:f cam_z:f assist:f choice:u flags:u spare:u2'),
-  Arm: s('id:u refit:u mag:u reserve:u charge:f heat:f state:u t:f a:f b:f c:f d:f'),
+  Arm: s('id:u refit:u mag:u reserve:u charge:f heat:f state:u t:f a:f b:f c:f d:f mods:u'),
   Me: s('x:f y:f z:f vx:f vy:f vz:f yaw:f pitch:f eye:f ground:f wade:f stance:u air:u hp:f hp_max:f hurt:f hurt_yaw:f slide:f sprint:f mantle:f down:f act:u act_t:f act_len:f slot:u aim:f kick_x:f kick_y:f spread:f held_by:u target:u target_far:f muzzle_blocked:u salvage:u earned:u kills:u heads:u gaffs:u ink:u5 lifelines:u parts:u belt:u belts:u tins:u line_cool:f gaff_cool:f use_kind:u use_id:u use_cost:u use_k:f use_why:u streak:u streak_t:f carry:u stride:f dip:f target_foe:u spare:u2'),
   Foe: s('on:u kind:u state:u act:u u:f x:f y:f z:f yaw:f vx:f vy:f vz:f fwd:f side:f hp:f hp_max:f role:u lost:u plate:f wet:f shock:f burn:f slow:f tether:u seed:u size:f fresh:u fate:u blow_x:f blow_y:f blow_z:f nx:f ny:f nz:f nh:f hit_high:f hit_side:f reel:f look:f way:u'),
   Thing: s('on:u kind:u state:u owner:u ttl:f x:f y:f z:f vx:f vy:f vz:f a:f b:f c:f d:f link:u'),
@@ -17,7 +17,7 @@ export const structs = {
   Block: s('x0:f z0:f x1:f z1:f base:f top:f round:u'),
   Spot: s('kind:u id:u x:f z:f zone:u price:u'),
   Link: s('kind:u needs:u ax:f az:f bx:f bz:f'),
-  Gun: s('damage:f head:f rate:f mag:u reserve:u reload:f pellets:u cone:f kick:f pierce:u range:f fall:f fuel:f refit_damage:f refit_mag:u price:u auto:u single:u'),
+  Gun: s('damage:f head:f rate:f mag:u reserve:u reload:f pellets:u cone:f kick:f pierce:u range:f fall:f fuel:f refit_damage:f refit_mag:u price:u auto:u single:u extra:u boost:f'),
   Kin: s('hp:f walk:f run:f girth:f tall:f mass:f reach:f harm:f windup:f recover:f turn:f pay:u'),
   Tally: s('count:u alive:u gap:f hp:f lurch:f run:f tide:u special:u slip:u crier:u plater:u netter:u buoy:u lantern:u turns:u cutters:f'),
   // Packets of the drawing modules.

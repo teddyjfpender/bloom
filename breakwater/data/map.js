@@ -77,7 +77,8 @@ export const map = {
   { id: 'trap glass', at: [3.2, 8.5] }, { id: 'trap stator', at: [0, -9.5] }, { id: 'trap cradle', at: [-18.2, 4.4] }, { id: 'trap ice', at: [17, 21.4] }, { id: 'trap crane', at: [1, 30] }, { id: 'trap wave', at: [6, 28] },
   { id: 'gun signal', at: [-6.1, .8] }, { id: 'gun switchback', at: [-19, 1.8] }, { id: 'gun twins', at: [-26.3, -19.2] },
   { id: 'gun lookout', at: [21, -21.2] }, { id: 'gun riveter', at: [34.2, 5.5] }, { id: 'gun kite', at: [6.2, .8] },
-  { id: 'gun line', at: [21, 21.7] }, { id: 'gun picket', at: [-4, -20.2] }
+  { id: 'gun line', at: [21, 21.7] }, { id: 'gun picket', at: [-3.03, .8] },
+  { id: 'mod extended', mod: 1, at: [9.2, 8.64] }, { id: 'mod rapid', mod: 2, at: [9.2, 10.36] }
  ],
  rings: [[-9, 4, 5], [9, 1, 5], [0, 26, 5], [-30, 12, 4], [-16, 7, 4], [-22, -14, 4], [0, -14, 5], [17, -9.5, 7], [27, -10, 7], [19, 9, 5], [34, 5, 6], [22, 21, 3], [-1.5, 28.5, 7], [-22, 30, 5], [14, 30, 5], [-22, 18.5, 4], [-10.5, 22, 3]]
 }
@@ -130,8 +131,9 @@ export const blocks = map.blocks.map(b => { const box = b.box ?? [b.disc[0] - b.
 
 // Ways in first, in the order of map.spawns, so a spot's number is its place in that list.
 export const spots = [...map.spawns.map((s, i) => ({ name: s.id, kind: kinds[s.kind], id: i, at: s.at, price: 0 })),
-...map.places.map(p => { const [what, which] = p.id.split(' '); const [kind, id] = places[p.id] ? [places[p.id], 0] : what === 'gun' ? [20, guns[which]] : what === 'bench' ? [21, benches.indexOf(which) + 5] : what === 'ink' ? [22, inks.indexOf(which) + 1] : which === 'line' ? [23, 1] : which === 'tins' ? [24, 2] : what === 'haul' ? [25, hauls.indexOf(which)] : [26, traps.indexOf(which)]; return { name: p.id, kind, id, at: p.at, price: 0 } }),
-// Rings for the rescue line, last, so that no other number moves. price is the height over the floor in centimetres.
-...map.rings.map((r, i) => ({ name: 'ring' + i, kind: 27, id: i, at: [r[0], r[1]], price: Math.round(r[2] * 100) }))]
+...map.places.filter(p => !p.mod).map(p => { const [what, which] = p.id.split(' '); const [kind, id] = places[p.id] ? [places[p.id], 0] : what === 'gun' ? [20, guns[which]] : what === 'bench' ? [21, benches.indexOf(which) + 5] : what === 'ink' ? [22, inks.indexOf(which) + 1] : which === 'line' ? [23, 1] : which === 'tins' ? [24, 2] : what === 'haul' ? [25, hauls.indexOf(which)] : [26, traps.indexOf(which)]; return { name: p.id, kind, id, at: p.at, price: 0 } }),
+// Keep rescue-line indices stable. The ring price is the height above the floor in cm.
+...map.rings.map((r, i) => ({ name: 'ring' + i, kind: 27, id: i, at: [r[0], r[1]], price: Math.round(r[2] * 100) })),
+...map.places.filter(p => p.mod).map(p => ({ name: p.id, kind: 28, id: p.mod, at: p.at, price: 0 }))]
 for (const s of spots) s.zone = floors[floorAt(...s.at)].zone
 export const shutters = spots.filter(s => s.kind === 3)

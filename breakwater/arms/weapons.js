@@ -5,8 +5,11 @@ import { kinds as K } from './skin.js'
 const layers = ['plate', 'trim', 'under', 'steel', 'bone', 'ember', 'edge', 'glass']
 const stuff = (hue, rough, metal, kind) => ({ hue, rough, metal, kind })
 const S = {
+  parker: stuff([.119, .155, .163], .39, .86, K.steel),
+  cherry: stuff([.205, .072, .029], .41, 0, K.wood),
+  signal: stuff([.68, .063, .009], .41, .1, K.enamel),
   enamel: stuff([.98, .77, .36], .36, .12, K.enamel),
-  blued: stuff([.095, .118, .142], .33, .93, K.steel), grey: stuff([.21, .215, .22], .44, 1, K.steel), bright: stuff([.34, .33, .30], .36, .97, K.bright), brass: stuff([.62, .41, .15], .32, 1, K.brass), copper: stuff([.62, .27, .13], .30, 1, K.copper),
+  blued: stuff([.108, .133, .166], .29, .90, K.steel), grey: stuff([.21, .215, .22], .44, 1, K.steel), bright: stuff([.34, .33, .30], .36, .97, K.bright), brass: stuff([.62, .41, .15], .32, 1, K.brass), copper: stuff([.62, .27, .13], .30, 1, K.copper),
   walnut: stuff([.170, .075, .032], .44, 0, K.wood), ash: stuff([.34, .215, .105], .52, 0, K.wood), beech: stuff([.23, .125, .055], .50, 0, K.wood), leather: stuff([.075, .038, .020], .58, 0, K.leather), cord: stuff([.19, .145, .085], .86, 0, K.cord), rubber: stuff([.028, .028, .030], .62, 0, K.rubber),
   navy: stuff([.030, .055, .070], .46, 0, K.paint), sea: stuff([.055, .110, .100], .46, 0, K.paint), red: stuff([.32, .030, .018], .42, 0, K.paint), cream: stuff([.52, .47, .36], .5, 0, K.paint), olive: stuff([.075, .082, .060], .52, 0, K.paint), duck: stuff([.30, .36, .35], .50, .1, K.paint), shell: stuff([.36, .045, .026], .62, 0, K.paper), lead: stuff([.085, .088, .095], .55, .8, K.steel), ember: stuff([1, .5, .2], .5, 0, K.ember), glass: stuff([.10, .16, .15], .06, 0, K.glass)
 }
@@ -22,7 +25,7 @@ const sights = (y, rear, front, bone = 56, hood = true, peep = false) => [
 export const kits = {
   usual,
   gaff: { tint: { bone: S.ash, under: S.cord, steel: S.grey }, parts: [[344, 76]] },
-  1: { more: [[361, 57]], glow: [1, .32, .06], tint: { bone: S.walnut, plate: S.enamel }, parts: [trigger(-.028, -.006), [300, 56], [301, 57], [302, 58], [303, 59, { as: { edge: S.grey } }], ...cases, [347, 66]] },
+  1: { more: [[361, 57]], glow: [1, .32, .06], tint: { bone: S.walnut, plate: S.enamel }, parts: [trigger(-.028, -.006), [300, 56, { tag: 12 }], [301, 57, { tag: 12 }], [302, 58, { tag: 12 }], [303, 59, { as: { edge: S.bright } }], ...cases, [347, 66]] },
   2: { more: [[362, 56]], glow: [.35, .85, 1], tint: { bone: S.walnut, under: S.cord }, parts: [[305, 56], [306, 57, { as: { edge: S.grey } }], ...clip(58), trigger(-.028, .018), ...sights(.053, -.122, -.716)] },
   3: { more: [[363, 56, { as: { steel: S.copper } }]], glow: [.20, .75, .95], tint: { bone: S.beech, under: S.cord, steel: S.grey }, parts: [[310, 56], trigger(-.034, .028), ...sights(.048, .019, -.628, 56, false), [378, 56, { at: [0, .003, .053], scale: .76 }], [311, 57], [349, 58, { as: { under: S.shell } }]] },
   4: { more: [[364, 56]], glow: [1, .62, .18], tint: { plate: S.olive, bone: S.rubber, under: S.cord }, parts: [[314, 56], trigger(-.028, .008), ...sights(.047, .060, -.425, 56, true, true), [378, 56, { at: [0, .0185, .120] }], [315, 57], [316, 58]] },
@@ -36,7 +39,10 @@ export const kits = {
   // Every moving part on these kits is assembled in battery. That same rest
   // pose can hang on the armoury board without simulating a pair of hands.
   13: { glow: [1, .5, .11], tint: { steel: S.blued, bone: S.ash }, parts: [
-    [371, 56], [372, 57, { as: { steel: S.grey } }], ...sights(.0415, .030, -.139, 57, false),
+    [371, 56, { tag: 11, as: { bone: S.cherry } }], [372, 57, { tag: 11, as: { steel: S.parker } }],
+    [382, 56, { at: [-.014, -.005, .020], scale: .61, as: { steel: S.grey, plate: S.signal } }],
+    [303, 59, { at: [0, -.001, .038], turn: [.15, 0, 0], scale: .53, as: { edge: S.grey } }],
+    ...sights(.0415, .030, -.139, 57, false),
     [315, 58, { at: [0, -.014, .023], turn: [-.36, 0, Math.PI / 2], scale: .60 }], trigger(-.028, -.006)
   ] },
   14: { glow: [1, .70, .29], tint: { bone: S.beech, under: S.cord, steel: S.grey }, parts: [
@@ -83,14 +89,36 @@ export const kits = {
     [331, 66, { turn: [Math.PI / 2, 0, 0], stretch: [.18, .55, .18] }]
   ] },
   20: { glow: [.55, .82, 1], tint: { plate: S.sea, bone: S.beech, under: S.leather }, parts: [
-    [314, 56], trigger(-.028, .008), [315, 57, { at: [0, .011, -.132], turn: [-.12, 0, Math.PI / 2], scale: .74 }],
-    [316, 58, { at: [.016, .026, -.040] }], [378, 56, { at: [0, .0185, .120] }],
-    [311, 56, { at: [0, .016, -.245], only: ['bone'], stretch: [1, 1.04, .91] }],
-    ...sights(.051, .059, -.425)
+    [379, 56, { tag: 10 }], trigger(-.028, .008),
+    [380, 57, { at: [0, 0, .156], as: { steel: S.blued } }],
+    [316, 58, { at: [-.016, .019, -.114], turn: [0, 0, Math.PI], scale: .88 }],
+    [348, 58, { at: [.016, .017, .148], scale: .90 }],
+    [382, 59, { at: [-.023, .001, .059], only: ['steel'], as: { steel: S.blued } }],
+    [382, 59, { at: [-.026, .001, .059], only: ['plate'], as: { plate: S.signal } }],
+    ...sights(.083, .094, -.303, 56, true, true)
   ] },
   tin: { tint: { plate: S.cream, under: S.red }, parts: [[346, 77]] }, hook: { tint: { edge: S.bright }, parts: [[320, 78, { scale: .42 }]] }
 }
-const skin = stuff([.40, .235, .160], .50, 0, K.skin), nail = stuff([.50, .33, .25], .34, 0, K.nail), wool = stuff([.050, .066, .085], .92, 0, K.wool), oil = stuff([.225, .150, .028], .50, 0, K.oilskin), trouser = stuff([.060, .066, .070], .90, 0, K.cord), boot = stuff([.022, .022, .022], .40, 0, K.rubber)
+// Optional hardware is part of the held mesh. Bones 69 and 70 are
+// zeroed unless fitted. Racks use only the stock assemblies above.
+const collar = (at, scale) => [381, 70, { at, scale, as: { plate: S.red } }]
+const box = (at, stretch, turn) => [315, 69, { at, stretch, turn, only: ['steel'], as: { steel: S.parker } }]
+const tube = (at, stretch) => [375, 69, { at, stretch }]
+for (const [id, parts] of Object.entries({
+  1: [collar([0, .0285, -.115], 1)],
+  2: [collar([0, .0185, -.666], .88), box([0, -.018, -.048], [.22, 1.30, 1.72], [0, 0, Math.PI / 2])],
+  3: [collar([0, .0215, -.586], 1.08), tube([0, -.0085, -.540], [.80, .80, .225])],
+  4: [collar([0, .0185, -.399], 1.46), box([-.176, 0, 0], [.43, 1.02, 1.02])],
+  13: [collar([0, .022, -.098], 1.22), box([0, -.110, .059], [.235, .62, .64], [-.36, 0, Math.PI / 2])],
+  14: [collar([0, .0185, -.674], .92), tube([0, -.006, -.673], [.65, .65, .18])],
+  15: [collar([-.015, .018, -.365], 1.05), collar([.015, .018, -.365], 1.05)],
+  16: [collar([0, .0185, -.672], .91), box([0, -.018, -.048], [.25, 1.3, 1.74], [0, 0, Math.PI / 2])],
+  17: [collar([0, .0185, -.509], 1.82), box([-.108, .014, -.145], [.66, 3.7, 2.09], [0, 0, Math.PI / 2])],
+  18: [collar([0, .024, -.154], 1.62)],
+  19: [collar([0, .015, -.309], 2.02), tube([0, -.026, -.088], [1.45, .81, .60])],
+  20: [collar([0, .0185, -.342], 1.06), [380, 69, { at: [0, -.165, .133], turn: [.215, 0, 0], stretch: [1.02, .425, 1], as: { steel: S.blued } }]]
+})) kits[id].hardware = parts
+const skin = stuff([.305, .182, .141], .60, 0, K.skin), nail = stuff([.361, .193, .169], .48, 0, K.nail), wool = stuff([.050, .066, .085], .92, 0, K.wool), oil = stuff([.225, .150, .028], .50, 0, K.oilskin), trouser = stuff([.060, .066, .070], .90, 0, K.cord), boot = stuff([.022, .022, .022], .40, 0, K.rubber)
 // ---- putting them together ----
 const v = new T.Vector3(), e = new T.Euler()
 // list: { mesh, bone | rig(x, y, z) -> [a, b, weight], tag, at, scale, turn, mirror, stuff }
@@ -110,9 +138,9 @@ export function build(list) {
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('normal', new T.BufferAttribute(nor, 4, true)); g.setAttribute('wear', new T.BufferAttribute(wear, 2, true)); g.setAttribute('rig', new T.BufferAttribute(rig, 4)); g.setIndex(new T.BufferAttribute(index, 1)); return g
 }
 // A weapon's pieces as a list for build(), its glass apart, and the table of its stuffs.
-export function assemble(kit, get, refit) {
+export function assemble(kit, get, refit, held = false) {
   const table = [], solid = [], glass = [], slot = s => { let i = table.indexOf(s); if (i < 0) i = table.push(s) - 1; return i }
-  for (const [form, bone, o = {}] of [...kit.parts, ...refit && kit.more || []]) layers.forEach((name, l) => { if (o.only && !o.only.includes(name)) return; const mesh = get(form, l); if (!mesh) return; const s = o.as?.[name] ?? kit.tint?.[name] ?? usual[name]; (s.kind === K.glass ? glass : solid).push({ mesh, bone, tag: o.tag, at: o.at, scale: o.scale, stretch: o.stretch, turn: o.turn, stuff: slot(s) }) })
+  for (const [form, bone, o = {}] of [...kit.parts, ...refit && kit.more || [], ...held && kit.hardware || []]) layers.forEach((name, l) => { if (o.only && !o.only.includes(name)) return; const mesh = get(form, l); if (!mesh) return; const s = o.as?.[name] ?? kit.tint?.[name] ?? usual[name]; (s.kind === K.glass ? glass : solid).push({ mesh, bone, tag: o.tag, at: o.at, scale: o.scale, stretch: o.stretch, turn: o.turn, stuff: slot(s) }) })
   return { table, solid, glass }
 }
 // ---- the keeper ----
@@ -140,7 +168,7 @@ export function keeper(get) {
     arms.push({ mesh: get(350, 2), rig: handRig(b, left), mirror, stuff: 0, tag: 1 + side }, { mesh: get(350, 6), rig: handRig(b, left), mirror, stuff: 1, tag: 1 + side }, { mesh: get(351, 2), rig: elbow, mirror, stuff: 0, tag: 3 + side }, { mesh: get(352, 2), at: [0, 0, .25], rig: (x, y, z) => z < .30 ? [b, b + 1, step(z, .30, .19)] : [b, b, 0], mirror, stuff: 2, tag: 3 + side }) }
   // The wider cuff follows the bend. The compass itself stays rigid.
   for (const b of [0, 18]) arms.push({
-    mesh: get(353, 2), at: [0, 0, .009], stretch: [1.04, 1.06, 1.34], stuff: 3,
+    mesh: get(353, 2), at: [0, 0, .009], stretch: [1.04, 1.06, 1.34], tag: 5, stuff: 3,
     rig: (x, y, z) => [b + 2, b + 1, step(z, -.015, .024)]
   })
   arms.push({ mesh: get(353, 2), bone: 1, at: [0, 0, .026], stuff: 3 }, { mesh: get(353, 2), bone: 79, stuff: 3 }, { mesh: get(353, 1), bone: 79, stuff: 4 }, { mesh: get(353, 6), bone: 79, stuff: 5 })

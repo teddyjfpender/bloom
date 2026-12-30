@@ -4,9 +4,9 @@
 // say something else. The rules (blood/watch/shop.blood) still decide; the tests
 // stand at every one of these and compare.
 import { edges, floorAt, floors, heightAt, map, shutters, spots } from './map.js'
-import { guns } from './guns.js'
+import { acceptsMod, guns } from './guns.js'
 import { inks } from './ink.js'
-import { machines, prices, traps } from './shop.js'
+import { machines, mods, prices, traps } from './shop.js'
 // How a thing can stand. Each is a shape and a colour on its lamp, never a colour alone:
 // ready, a full round light. short, a ring: it costs more than you have. dark, a
 // bolt: the generator is off. lacks, a diamond: something else comes first.
@@ -67,6 +67,17 @@ for (const s of spots) {
         if (!a) return pay(q, gun.price)
         if (a.reserve >= gun.reserve) return { look: DONE, word: 'ROUNDS FULL' }
         return { ...pay(q, a.refit ? 4500 : gun.price / 2), word: 'ROUNDS' }
+      }
+    })
+  }
+  if (s.kind === 28) {
+    const mod = s.id, price = prices.mod[mod]
+    add({ ...base, sort: 'mod', up: 2.25, off: .17, name: mods[mod].name, verb: 'Fit', price,
+      now(q) {
+        const arm = q.arms[q.me.slot]
+        if (arm.mods & mod) return { look: DONE, word: 'FITTED' }
+        if (!acceptsMod(arm.id, mod)) return lack('SWITCH GUNS')
+        return pay(q, price)
       }
     })
   }

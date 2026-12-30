@@ -7,11 +7,11 @@ const row = (pack, form, voxel, ...names) => names.map(n => ({ pack, form, layer
 const fine = new Set([302, 324, 325, 348, 349, 306, 335, 307, 312, 317])
 const list = [
   // The keeper: hand, forearm, sleeve, strap, body.
-  ...row('hands', 350, .0011, 'under', 'edge'), ...row('hands', 351, .003, 'under'), ...row('hands', 352, .0026, 'under'), ...row('hands', 353, .0009, 'under', 'trim', 'glass', 'edge'),
+  ...row('hands', 350, .00088, 'under', 'edge'), ...row('hands', 351, .003, 'under'), ...row('hands', 352, .0026, 'under'), ...row('hands', 353, .0009, 'under', 'trim', 'glass', 'edge'),
   ...row('hands', 354, .0085, 'plate'), ...row('hands', 354, .0062, 'steel'), ...row('hands', 354, .010, 'under', 'bone', 'edge'), ...row('hands', 354, .006, 'trim'),
   // The gaff, the revolver and its rounds: everything the first minute needs.
   ...row('hands', 344, .0034, 'bone', 'under'), ...row('hands', 344, .0026, 'steel', 'edge'),
-  ...row('hands', 300, .00105, 'steel', 'bone', 'trim', 'edge'), ...row('hands', 301, .0010, 'steel', 'trim', 'edge', 'plate'), ...row('hands', 302, .0007, 'steel', 'edge'), ...row('hands', 303, .0006, 'edge'), ...row('hands', 347, .0004, 'trim', 'edge'),
+  ...row('hands', 300, .00098, 'steel', 'bone', 'trim', 'edge'), ...row('hands', 301, .00092, 'steel', 'trim', 'edge', 'plate'), ...row('hands', 302, .0007, 'steel', 'edge'), ...row('hands', 303, .0006, 'edge'), ...row('hands', 347, .0004, 'trim', 'edge'),
   ...row('arms', 305, .0019, 'bone', 'steel', 'under'), ...row('arms', 305, .0016, 'trim', 'edge'), ...row('arms', 306, .0009, 'edge'), ...row('arms', 348, .0005, 'trim', 'edge'),
   ...row('arms', 310, .0018, 'steel', 'bone', 'under'), ...row('arms', 310, .0016, 'trim', 'edge'), ...row('arms', 311, .0012, 'bone', 'edge'), ...row('arms', 349, .0006, 'trim', 'under'),
   ...row('arms', 314, .0014, 'plate', 'steel', 'bone', 'under', 'edge'), ...row('arms', 315, .0010, 'steel', 'trim'), ...row('arms', 316, .0007, 'edge'),
@@ -28,13 +28,18 @@ const list = [
   ...row('arms', 312, .00065, 'steel', 'plate', 'edge'),
   ...row('arms', 317, .00065, 'steel', 'trim'),
   ...row('arms', 371, .0017, 'steel', 'bone', 'trim', 'edge'),
-  ...row('arms', 372, .00145, 'steel', 'edge'),
+  ...row('arms', 372, .00118, 'steel', 'edge', 'trim'),
   ...row('arms', 373, .00225, 'steel', 'trim'),
   ...row('arms', 374, .0028, 'steel', 'bone', 'trim'),
   ...row('arms', 375, .0025, 'steel', 'trim'),
   ...row('arms', 376, .0023, 'steel', 'trim'),
   ...row('arms', 377, .0028, 'plate', 'steel', 'trim'),
   ...row('arms', 378, .00125, 'steel', 'trim'),
+  ...row('arms', 379, .0021, 'plate', 'steel', 'bone', 'under'),
+  ...row('arms', 379, .0015, 'trim', 'edge'),
+  ...row('arms', 380, .00182, 'steel', 'trim'),
+  ...row('hands', 381, .00127, 'trim', 'plate'),
+  ...row('arms', 382, .00097, 'plate', 'steel'),
   // What each refit adds.
   ...row('hands', 361, .0011, 'trim', 'ember', 'steel'), ...row('arms', 362, .0013, 'trim', 'ember', 'steel'), ...row('arms', 363, .0014, 'trim', 'ember', 'steel'), ...row('arms', 364, .0011, 'trim', 'edge', 'steel'), ...row('arms', 365, .0010, 'edge', 'trim', 'ember'), ...row('arms', 366, .0016, 'edge', 'trim', 'ember'), ...row('arms', 367, .0015, 'trim', 'ember'), ...row('arms', 368, .0015, 'trim', 'edge', 'ember'), ...row('arms', 369, .0015, 'trim', 'ember', 'steel'), ...row('arms', 370, .0014, 'trim', 'ember', 'edge')
 ]

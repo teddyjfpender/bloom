@@ -1,6 +1,6 @@
-// node breakwater/tools/late.mjs [round 1..20] [--wave] [--classic]
+// node breakwater/tools/late.mjs [round 1..20] [--wave] [--classic] [--fitted]
 // Compare the same targets first. --wave adds a moving bot under pressure.
-import { guns } from '../data/guns.js'
+import { acceptsMod, capacity, EXTENDED, guns, RAPID } from '../data/guns.js'
 import { tally } from '../data/tally.js'
 import { yard } from '../tests/yard.js'
 import { createKeeper, turnTo } from './keeper.js'
@@ -10,14 +10,22 @@ const round = Number(args.find(v => !v.startsWith('--')) ?? 13)
 if (!Number.isInteger(round) || round < 1 || round > tally.length) throw Error('Choose a round from 1 to 20')
 const hp = tally[round - 1].hp, classic = args.includes('--classic')
 const ids = guns.flatMap((g, id) => g.reserve && g.damage ? [id] : [])
+function equip(id, options) {
+  const r = yard(id, options), arm = r.s.arms[0]
+  if (args.includes('--fitted')) {
+    for (const mod of [EXTENDED, RAPID]) if (acceptsMod(id, mod)) arm.mods |= mod
+    arm.mag = capacity(arm)
+  }
+  return r
+}
 
 // A single Hand at the indicated health. Settle the sights, then hold
 // automatics or tap every 100 ms. The game's own cooldowns, reloads, pellet
 // spread, burn, stagger and knockdown apply. Zero means a first-shot kill.
 function kill(id, refit, distance, head, seed) {
-  const r = yard(id, { x: 8, z: 12, seed, refit })
+  const r = equip(id, { x: 8, z: 12, seed, refit })
   const f = r.foe(8, 12 - distance, { hp, hp_max: hp })
-  const hold = guns[id].auto || id === 20 && refit
+  const hold = guns[id].auto || id === 20 && (refit || r.s.arms[0].mods & RAPID)
   for (let tick = -24; tick < 480; tick++) {
     if (head) {
       const [x, y, z] = r.head(f)
@@ -37,7 +45,7 @@ function median(id, refit, distance, head = false) {
 // One fixed seed and starting point, a refitted gun with its normal supply,
 // no shopping and health replenished each tick. No changes to the enemies.
 function wave(id) {
-  const seed = 11, r = yard(id, { x: -2, z: 3, seed, refit: 1 })
+  const seed = 11, r = equip(id, { x: -2, z: 3, seed, refit: 1 })
   r.world.open = 31
   r.ask(3, round)
   const bot = createKeeper({ skill: .8, seed, buys: false, classic })
@@ -58,6 +66,7 @@ function wave(id) {
 }
 
 console.log(`Round ${round}, ${hp} HP. Median seconds from first shot across seeds 11, 22 and 33.`)
+if (args.includes('--fitted')) console.log('Extended Mags and Rapid Fire wherever compatible.')
 console.table(ids.map(id => ({
   gun: guns[id].name,
   '4m body': median(id, 0, 4),

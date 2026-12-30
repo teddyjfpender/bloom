@@ -242,7 +242,7 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
     // A blow bends the body away from it and the body springs back.
     let give = if big > 0.5 { if k.build > 4.5 { 0.30f32 } else { 0.50 } } else { 1.0 }
     // One that landed somewhere in particular is worked out in hurt.blood.
-    if k.high > 0.0 && k.fate < 0.5 { hurt_take(k,l.face,mut hurt) }
+    if k.high > 0.0 && k.fate < 0.5 { hurt_take(k,l.face,true,mut hurt) }
     else if k.fate < 0.5 { l.push = l.push.add(v3(k.jx*sn+k.jz*cs,0.0,k.jx*cs-k.jz*sn).mul(1.25*give)) }
     let h = dt*0.25
     for _ in 0..4u32 {

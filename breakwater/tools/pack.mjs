@@ -1,7 +1,12 @@
 // Packs castings for view/foundry.js, which opens them with design/casts.js. The
-// same form as that file writes, but no finer than fine: half a millimetre for a
-// wall takes a third off the download. Bodies and guns keep the full measure.
-const zig = n => n << 1 ^ n >> 31, SIDE = 512, fine = id => +id.split(':')[0] < 200 ? .0005 : 0
+// same wire format. Choose a sub-voxel grid for each group before delta
+// coding. The nearest hands and weapon parts use 25 micrometres per step.
+// Normals, wear, skin weights and triangle indices are unchanged.
+const zig = n => n << 1 ^ n >> 31, SIDE = 512
+const fine = id => {
+  const form = Number(id.split(':', 1)[0])
+  return form < 200 ? .0005 : form < 300 ? .000075 : .000025
+}
 export function pack(stamp, entries) {
   const parts = [], casts = entries.map(([id, m]) => {
     if (!m) return [id]

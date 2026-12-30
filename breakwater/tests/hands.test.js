@@ -6,7 +6,7 @@ import { stampOf, unpack } from '../../design/casts.js'
 import { assemble, keeper as player, kits } from '../arms/weapons.js'
 import { openForge } from '../view/cast.js'
 import { load, rooms } from '../abi.js'
-import { guns } from '../data/guns.js'
+import { acceptsMod, EXTENDED, RAPID, guns } from '../data/guns.js'
 // The arms by themselves: a keeper who can be put in any pose, one frame at a time.
 const code = new WebAssembly.Module(readFileSync(new URL('../wasm/hands.wasm', import.meta.url)))
 async function keeper(id, third = 0) {
@@ -27,7 +27,7 @@ test('nothing snaps: aim, shot, reload, blow, swap and run each move the hands s
     assert.ok(worst < .16, `${guns[id].name}: ${worst.toFixed(3)} m in one frame during ${when}`) }
 })
 
-const sights = new Map([[1, .0535], [2, .053], [3, .048], [4, .047], [13, .0415], [14, .053], [15, .047], [16, .081], [17, .053], [18, .056], [19, .052], [20, .051]])
+const sights = new Map([[1, .0535], [2, .053], [3, .048], [4, .047], [13, .0415], [14, .053], [15, .047], [16, .081], [17, .053], [18, .056], [19, .052], [20, .083]])
 const transform = (p, b, x, y, z) => [0, 4, 8].map(row => {
   const i = 12 * b + row
   return p.bones[i] * x + p.bones[i + 1] * y + p.bones[i + 2] * z + p.bones[i + 3]
@@ -129,33 +129,45 @@ test('each rig has its current Bloodshot casting, including every mobile action'
     assert.ok(solid.some(o => o.bone === 56), guns[id].name)
     assert.ok([...solid, ...glass].every(o => o.mesh.index.length && o.bone < 80))
     if (sights.has(id)) assert.ok(solid.some(o => o.bone === 68))
+    assert.ok(solid.every(o => o.bone !== 69 && o.bone !== 70), 'upgrades appeared on the wall')
+    const held = assemble(kits[id], get, true, true)
+    assert.ok(held.table.length <= 16, guns[id].name)
+    for (const [mod, bone] of [[EXTENDED, 69], [RAPID, 70]]) {
+      assert.equal(held.solid.some(o => o.bone === bone), acceptsMod(id, mod), guns[id].name)
+    }
+    if (id === 20) {
+      const mag = held.solid.find(o => o.bone === 57)
+      assert.ok(mag.at[2] > .12, 'Picket magazine belongs behind the trigger')
+    }
   }
 
   // Skin the right hand exactly as the vertex shader does, carry its points
-  // into the revolver's space, and ask the forge for signed surface distance.
-  const { p, step } = await keeper(1)
-  step(40)
-  const hand = player(get).arms[0], pts = hand.mesh.position, points = new Float32Array(pts.length), fingers = []
-  const base = transform(p, 56, 0, 0, 0), offset = 56 * 12
-  for (let i = 0; i < pts.length; i += 3) {
-    const x = pts[i], y = pts[i + 1], z = pts[i + 2]
-    const [a, b, weight] = hand.rig(x, y, z), first = transform(p, a, x, y, z), second = transform(p, b, x, y, z)
-    const t = Math.round(weight * 255) / 255
-    fingers.push(t < .5 ? a : b)
-    for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) {
-      points[i + j] += p.bones[offset + k * 4 + j] * (first[k] + (second[k] - first[k]) * t - base[k])
-    }
-  }
+  // into the weapon's space, and ask the forge for signed surface distance.
   const sculpt = openForge(new WebAssembly.Module(forge))
-  const frame = sculpt.feel({ form: 300 }, points)
-  for (let i = 0; i < points.length; i += 3) { points[i + 1] += .028; points[i + 2] += .006 }
-  const trigger = sculpt.feel({ form: 304 }, points)
-  for (const bone of [2, 5, 8, 11, 14, 17]) {
-    let gap = Infinity
-    for (let i = 0; i < fingers.length; i++) if (fingers[i] === bone) gap = Math.min(gap, bone === 5 ? trigger[i] : frame[i])
-    assert.ok(Math.abs(gap) < .003, `bone ${bone}, contact at ${(gap * 1000).toFixed(2)} mm`)
+  for (const [id, form, pin] of [[1, 300, .006], [13, 371, .006], [20, 379, -.008]]) {
+    const { p, step } = await keeper(id)
+    step(40)
+    const hand = player(get).arms[0], pts = hand.mesh.position, points = new Float32Array(pts.length), fingers = []
+    const base = transform(p, 56, 0, 0, 0), offset = 56 * 12
+    for (let i = 0; i < pts.length; i += 3) {
+      const x = pts[i], y = pts[i + 1], z = pts[i + 2]
+      const [a, b, weight] = hand.rig(x, y, z), first = transform(p, a, x, y, z), second = transform(p, b, x, y, z)
+      const t = Math.round(weight * 255) / 255
+      fingers.push(t < .5 ? a : b)
+      for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) {
+        points[i + j] += p.bones[offset + k * 4 + j] * (first[k] + (second[k] - first[k]) * t - base[k])
+      }
+    }
+    const frame = sculpt.feel({ form }, points)
+    for (let i = 0; i < points.length; i += 3) { points[i + 1] += .028; points[i + 2] += pin }
+    const trigger = sculpt.feel({ form: 304 }, points)
+    for (const bone of [2, 5, 8, 11, 14, 17]) {
+      let gap = Infinity
+      for (let i = 0; i < fingers.length; i++) if (fingers[i] === bone) gap = Math.min(gap, bone === 5 ? trigger[i] : frame[i])
+      assert.ok(Math.abs(gap) < .003, `${guns[id].name} bone ${bone}, contact at ${(gap * 1000).toFixed(2)} mm`)
+    }
+    assert.ok(Math.min(...frame, ...trigger) > -.003, guns[id].name)
   }
-  assert.ok(Math.min(...frame, ...trigger) > -.003, 'hand goes through the stock')
 })
 
 test('inspection rolls each weapon through two poses without slipping either wrist or touching the trigger', async () => {
@@ -174,6 +186,11 @@ test('inspection rolls each weapon through two poses without slipping either wri
         p.me.act_t = i / 60
         step()
         for (const [j, b] of held.entries()) assert.ok(Math.abs(far(at(b), at(56)) - grip[j]) < .0001, name)
+        if (id === 20 && !third) {
+          const forearm = transform(p, 1, 0, 0, .055)
+          const side = [0, 1, 2].reduce((s, i) => s + (forearm[i] - at(56)[i]) * p.bones[56 * 12 + i * 4], 0)
+          assert.ok(side > .045, 'the forearm crosses the magazine')
+        }
         for (const [j, b] of [2, 20].entries()) {
           assert.ok(far(at(b), previous[j]) < .04, name)
           assert.ok(far(at(b - 1), at(b)) < .00001, name)
@@ -228,7 +245,7 @@ test('interrupting an inspection restores the sight on the aim tick and the muzz
 })
 
 test('case ports follow the opening chambers, sliding action and separate Wreck Gun receivers', async () => {
-  for (const id of [1, 11, 13, 15, 18, 19]) {
+  for (const id of [1, 11, 13, 15, 18, 19, 20]) {
     const { p, step, far } = await keeper(id)
     step(20)
     p.me.act = 2
@@ -236,7 +253,7 @@ test('case ports follow the opening chambers, sliding action and separate Wreck 
     p.me.act_len = 1.4
     p.arms[0].mag = 0
     step(10)
-    const n = ({ 1: 6, 11: 2, 13: 1, 15: 2, 18: 1, 19: 4 })[id]
+    const n = ({ 1: 6, 11: 2, 13: 1, 15: 2, 18: 1, 19: 4, 20: 1 })[id]
     assert.equal(p.parts[60], n)
     for (let i = 0; i < n; i++) {
       const at = [...p.parts.slice(42 + i * 3, 45 + i * 3)]
@@ -247,10 +264,36 @@ test('case ports follow the opening chambers, sliding action and separate Wreck 
         13: [57, .013, .027, -.049],
         15: [57, i ? .015 : -.015, .018, -.020],
         18: [57, 0, .024, .010],
-        19: [57, i % 2 ? .012 : -.012, i < 2 ? .027 : .003, -.020]
+        19: [57, i % 2 ? .012 : -.012, i < 2 ? .027 : .003, -.020],
+        20: [56, .023, .017, .148]
       }[id]
       assert.ok(far(at, transform(p, ...expected)) < .0001, guns[id].name)
       if (!i) assert.ok(far(at, p.muzzle.slice(3, 6)) < .00001)
     }
+  }
+})
+
+test('upgrades ride their own mechanisms in both views and come off on the same tick', async () => {
+  for (const id of sights.keys()) for (const third of [0, 1]) {
+    const { p, step, at, far } = await keeper(id, third)
+    const matrix = b => p.bones.slice(b * 12, b * 12 + 12)
+    const box = ({ 4: 57, 13: 58, 17: 59, 19: 57, 20: 57 })[id] ?? 56
+    const barrel = [1, 13, 15, 18, 19].includes(id) ? 57 : 56
+    step(30)
+    const selector = transform(p, 59, -.023, .011, .042)
+    p.arms[0].mods = RAPID | (acceptsMod(id, EXTENDED) ? EXTENDED : 0)
+    step()
+    if (id === 20) assert.ok(far(selector, transform(p, 59, -.023, .011, .042)) > .02)
+    Object.assign(p.me, { act: 2, act_len: 1.45 })
+    for (let i = 0; i < 86; i++) {
+      p.me.act_t = i / 60
+      step()
+      if (p.arms[0].mods & EXTENDED) assert.deepEqual(matrix(69), matrix(box), guns[id].name)
+      assert.deepEqual(matrix(70), matrix(barrel), guns[id].name)
+      if (id === 20 && i === 31) assert.ok(far(at(69), at(56)) > .2)
+    }
+    p.arms[0].mods = 0
+    step()
+    for (const bone of [69, 70]) assert.ok(matrix(bone).every(x => !x), guns[id].name)
   }
 })

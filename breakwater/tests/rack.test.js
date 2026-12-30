@@ -32,7 +32,7 @@ test('a Picket tap commits three rounds, swapping cancels, Roll Call chains burs
   const quick=line(20); quick.s.arms[1].id=1; quick.s.arms[1].mag=6
   quick.tick(['fire']); quick.tick(['swap'])
   assert.equal(shots(quick.run(30)),0)
-  assert.equal(quick.s.arms[0].mag,23)
+  assert.equal(quick.s.arms[0].mag,guns[20].mag-1)
   const refit=line(20,1)
   assert.ok(shots(refit.run(55,['fire']))>=6)
 })

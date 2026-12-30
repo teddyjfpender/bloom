@@ -43,6 +43,46 @@ weapon bob, sprint zoom and flash effects while preserving the individual
 settings. The default shutter spans 0.42 of a frame at full strength and
 shortens during aim. Cuts and long stalls reset the history.
 
+## Fit out a Picket
+
+![The Picket rack by Generator Hall and the two gunsmith benches with both fittings installed.](frames/bench.jpg)
+
+Hold **F** or **R1** at the Picket rack beside the Generator Hall gate in
+Signal Yard. The rifle costs 750 salvage. Tap fire for a three-round burst.
+The third round leaves 133 ms after the first. Press **I** or **Create**
+to inspect the rear magazine, selector, sights and action.
+
+Face the two gunsmith signs on the east wall of the starting yard. Keep
+the Picket in hand and aim at the fitting you want. Each takes a quarter
+second to install. Neither bench needs power or a paid door.
+
+| Fitting | Salvage | Effect on the Picket |
+|---|---:|---|
+| Extended Mags | 500 | Loads 45 rounds instead of 30. Roll Call holds 57 instead of 42. |
+| Rapid Fire | 750 | Cycles 25% faster and chains bursts while the trigger is held. |
+
+With both fitted, a held trigger fires 12 rounds in the first second.
+Each fitting stays with that weapon through swaps and refits. Replacing
+the weapon or starting a new run clears its fittings. Nine guns accept
+Extended Mags and twelve accept Rapid Fire. The prompt explains any
+incompatibility before you spend salvage.
+
+At eight metres a single unmodified burst landed three 76-damage body
+hits against a 212 HP round-five Hand in all 12 test seeds. On a 428 HP
+round-thirteen Hand at nine metres the median time from first shot to
+kill was 0.45 s stock and 0.37 s with both fittings. These are controlled
+body shots with the sights already up.
+
+![Earlier and current first-person inspections of the Picket and Keeper’s Revolver.](frames/picket.jpg)
+
+The left column shows `ca5ca75`. On the right, the magazine sits behind
+the Picket's trigger and its extension moves with it during reload. The
+selector changes position with Rapid Fire. On the revolver, look for the
+front blade, barrel rib and the fingers curling around the grip. Contact
+tests measure firing-hand points against the Bloodshot surfaces of the
+Picket, revolver and Signal .45 to a 3 mm tolerance. The supporting hand
+has visual checks only.
+
 ## What changed in play
 
 ![Earlier build on the left and current work on the right. Draw, reload and first runner.](frames/yard.jpg)
@@ -63,6 +103,16 @@ same Stitcher burst after the fix. Peak hip height in the captured trace
 fell from 7.79 m to 0.66 m at 60 Hz. Hands or feet reached the ground within
 one second at 30, 60 and 90 Hz. The regression covers both rapid headshots
 and a rifle hit.
+
+![The same fatal hit after 17, 200 and 500 milliseconds. Earlier fall above, quicker collapse below.](frames/fall.jpg)
+
+The Hand above is walking at 2 m/s in Signal Yard. Half a second after the
+chest hit its shoulders were 1.05 m above the ground in `ca5ca75` and
+0.15 m in the new replay. The solver now applies full gravity, folds
+unsupported limbs on impact and lets the body settle on the surface.
+Across 832 scripted grounded deaths covering eight kinds, 13 seeds and
+eight impact patterns, the median torso collapse took 0.30 s, down from
+0.70 s. The 95th percentile fell from 1.33 s to 0.52 s.
 
 The [first-person dusk](frames/first.jpg) and [over-the-shoulder night](frames/shoulder.jpg)
 sheets approach the same four objects with the power off and 500 salvage.
@@ -108,45 +158,51 @@ the fights diverge, so the two scenes differ.
 
 | Browser measure | Earlier | Current |
 |---|---:|---:|
-| Live enemies across six observations | 23–29 | 26–28 |
+| Live enemies across six observations | 23–29 | 26–29 |
 | Frames per second | 60 | 60 |
-| Frame gap at the 95th percentile | 17.9 ms | 17.2 ms |
-| Worst frame gap | 19 ms | 23 ms |
+| Frame gap at the 95th percentile | 17.9 ms | 18.2 ms |
+| Worst frame gap | 19 ms | 19 ms |
 | Frame gaps over 34 ms | 0 | 0 |
-| JavaScript time, median | 2.3 ms | 2.4 ms |
-| Separate blocking pixel readback, median | 19.0 ms | 17.3 ms |
-| Triangles at final observation, whole frame | 4,062,909 | 1,199,152 |
+| JavaScript time, median | 2.3 ms | 2.8 ms |
+| Separate blocking pixel readback, median | 19.0 ms | 12.7 ms |
+| Triangles at final observation, whole frame | 4,062,909 | 467,822 |
 
-The third-person check with automatic resolution had 28–29 enemies, 60 FPS,
-a 17.7 ms 95th percentile and a 21 ms worst gap at load 3. Warm openings in
-these checks took about a second. Some cold runs during development took
-over four seconds on a busy machine. No guarantee applies to other GPUs or
-refresh rates. In a separate minute of play at load 3, the 3,295 frames
-after the first five seconds averaged 59.9 FPS. Two gaps exceeded 34 ms,
-with a worst gap of 80 ms. The brief’s worst-frame target remains open.
+In the third-person check with automatic resolution, the six enemy counts
+were 19, 23, 27, 28, 27 and 4. At load 4 the game averaged 60 FPS with a
+17.8 ms 95th percentile and a 19 ms worst gap. The final render scale
+was 57%. Warm openings took about a second. Some cold runs during
+development took over four seconds on a busy machine.
+
+In a separate minute of play at load 4, the 3,300 frames after the first
+five seconds averaged 59.9 FPS. Two gaps exceeded 34 ms, with a worst gap
+of 50 ms. The brief’s worst-frame target remains open. An earlier run
+during the graphics changes dropped to 48.2 FPS at fixed scale. The final
+shader uses separable weights and exact depth reads. Automatic detail can
+also reduce the cost of reconstructing high-density frames without resizing
+the canvas or HUD. Results will vary by encounter, GPU and refresh rate.
 
 - The island alone peaked at 338,813 submitted triangles in 30 draws by day
   and 318,214 in 29 by night across 11 views, including weather, water and
   shadow passes. Before culling, the same map exercise reached 3,284,344.
   A separate synthetic 24-Hand crowd reached 392,163 triangles including
   shadows. These are samples. Close groups and different mixes can cost more.
-- All eight cast packs and the baked light total 19,982,026 bytes. The light
+- All eight cast packs and the baked light total 19,754,792 bytes. The light
   test checks the map and lamp signature, forge stamps and size limit.
 - The patrol runs 36,000 steps in each camera mode. Each route covered
   3,759 m and 139 surfaces with zero unaccounted stops. It compares pushes
   against rasterised model triangles within 0.33 m. A player still needs to
   check visibility and readability on screen.
-- At 3024 × 1964 the paired shutter check changed 65,043 moving body pixels
+- At 3024 × 1964 the paired shutter check changed 65,036 moving body pixels
   and zero tagged first-person gun or protected centre pixels. Median
-  additional time in the final film pass was 0.087 ms. The shared work to
+  additional time in the final film pass was 0.25 ms. The shared work to
   generate motion vectors and accumulate history is outside that comparison.
 - The flash probe downsamples the WebGL canvas to 24 × 16 cells. It counts
   both directions of change in rolling seconds and checks saturated red
   separately. It excludes HTML overlays and is a regression tool, with no
-  medical certification. In 60 seconds the standard Stitcher test peaked at
-  one transition per rolling second. Comfort mode recorded zero for the
-  Stitcher over 60 seconds and the Wreck Gun over 45. All three recorded
-  zero saturated-red transitions.
+  medical certification. In separate 60-second runs, the standard Stitcher
+  and fully fitted Picket each peaked at two transitions per rolling second.
+  Comfort mode recorded zero for both over 60 seconds and for the Wreck
+  Gun over 45 seconds. All five recorded zero saturated-red transitions.
 
 ## Reproduce the checks
 
@@ -160,15 +216,20 @@ npm test
 npm run test:design
 npm run build
 node breakwater/tools/response.mjs           # optional argument is another checkout
+node breakwater/tools/falls.mjs              # optional argument is an earlier dead.wasm
 node breakwater/tools/drive.cjs shell
 node breakwater/tools/drive.cjs feel
+node breakwater/tools/drive.cjs upgrades
 QUERY='seed=11&share=.62' node breakwater/tools/drive.cjs load 10
 VIEW=1 QUERY=seed=11 node breakwater/tools/drive.cjs load 10
 QUERY=seed=11 node breakwater/tools/drive.cjs play 60 .8
 node breakwater/tools/flash.cjs 60
 CALM=1 SEED=77 node breakwater/tools/flash.cjs 60
-GUN=11 SEED=44 node breakwater/tools/flash.cjs 45
+CALM=1 GUN=11 SEED=44 node breakwater/tools/flash.cjs 45
+GUN=20 MODS=3 SEED=22 node breakwater/tools/flash.cjs 60
+CALM=1 GUN=20 MODS=3 SEED=22 node breakwater/tools/flash.cjs 60
 node breakwater/tools/late.mjs 13 --wave
+node breakwater/tools/late.mjs 13 --wave --fitted
 ROUND=1 POWER=0 node breakwater/tools/place.mjs /tmp/yard
 ROUND=15 POWER=0 node breakwater/tools/place.mjs /tmp/night
 node breakwater/tools/see.mjs /tmp/doors dusk 'door79,gun rifle,bench capstan,gun signal'

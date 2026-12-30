@@ -3,12 +3,12 @@
 // No DOM markers, additional lights, per-frame canvas painting or texture uploads.
 import * as T from 'three'
 import { uses, jamb, createKnown, leverState, signLine, OFF, READY, SHORT, DARK, LACKS, OPEN, DONE } from '../data/uses.js'
-import { hangGun } from './racks.js'
+import { fittings, hangGun, paintFittings } from './racks.js'
 const SIZE = 2048, W = 336, H = 132
 const family = '"Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", sans-serif'
-const heading = { door: 'PASSAGE', gun: 'ARMOURY', bench: 'WORKSHOP', trap: 'TRAP', ink: 'TATTOO', haul: 'SALVAGE', boat: 'LANDING', belt: 'SUPPLIES', window: 'REPAIR', tank: 'REFIT', story: 'STATION', power: 'GENERATOR', lever: '12 SEC' }
+const heading = { door: 'PASSAGE', gun: 'ARMOURY', mod: 'GUNSMITH', bench: 'WORKSHOP', trap: 'TRAP', ink: 'TATTOO', haul: 'SALVAGE', boat: 'LANDING', belt: 'SUPPLIES', window: 'REPAIR', tank: 'REFIT', story: 'STATION', power: 'GENERATOR', lever: '12 SEC' }
 const symbols = ['#000', '#ffbf60', '#ffcc7d', '#a9b7ae', '#94cccd', '#90edd0', '#84958c']
-const width = { door: 1.52, gun: 1.4, story: 1.05, bench: 1.48, tank: 1.44, window: 1.04, trap: 1.06, power: 1.56, lever: .54 }
+const width = { door: 1.52, gun: 1.4, mod: 1.56, story: 1.05, bench: 1.48, tank: 1.44, window: 1.04, trap: 1.06, power: 1.56, lever: .54 }
 const metal = [1380, 1476, 100, 80], wear = [0, 1680, 768, 170], rail = [0, 1880, 768, 112], lamp = i => [i * 112, 1460, 108, 108]
 const nothing = [2012, 2012, 1, 1], letters = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'-.&"
 const tint = symbols.map(hex => new T.Color(hex))
@@ -97,6 +97,7 @@ function paint() {
   }
   c.clearRect(x + 220, y, w - 440, h)
   for (let k = 0; k < 1400; k++) c.clearRect((k * 2.719 * k) % w, y + k * 1.73 % h, Math.sin(k * 5.1) * 18, 1 + k % 5)
+  paintFittings(c, shade, dot, family)
   const map = new T.CanvasTexture(card)
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 4
@@ -123,6 +124,7 @@ export function notices({ foundry, flares }) {
     const light = tile(u, -.34 * w, 0, .004, .27 * w, .27 * w)
     const type = Array.from({ length: 18 }, () => tile(u, 0, -.232 * h, .005, 0, h * .245))
     const board = { u, parent, face, light, type, w, area: title(u), line: null, look: -1 }
+    if (u.kind === 28) fittings(u, tile, metal)
     if (u.post) board.post = tile(u, 0, (u.base - u.y) / 2, -.046, .092, u.y - u.base)
     if (u.sort === 'door') {
       const high = u.base - u.y
@@ -158,14 +160,15 @@ export function notices({ foundry, flares }) {
     b.look = look
     b.line = line
     const visible = look && !(u.kind === 30 && look === DONE)
-    ink(face, visible ? b.area : nothing, dim[look])
-    ink(light, visible ? lamp(look) : nothing, look === READY ? 2.4 : look === SHORT ? 1.54 : dim[look])
+    const brightness = u.kind === 28 && look === DONE ? .62 : dim[look]
+    ink(face, visible ? b.area : nothing, brightness)
+    ink(light, visible ? lamp(look) : nothing, look === READY ? 2.4 : look === SHORT ? 1.54 : brightness)
     if (post !== undefined) ink(post, visible ? metal : nothing)
     if (b.seam !== undefined) ink(b.seam, visible ? [1400, 1500, 1, 1] : nothing, 16, tint[look])
     const step = Math.min(.057, .62 / line.length), k = Math.min(.062, step * 1.13)
     for (let i = 0; i < type.length; i++) {
       const id = type[i], n = visible && i < line.length ? letters.indexOf(line[i]) : -1
-      ink(id, n > 0 ? [33 * n, 1601, 32, 42] : nothing, 1.36 * dim[look], tint[look])
+      ink(id, n > 0 ? [33 * n, 1601, 32, 42] : nothing, 1.36 * brightness, tint[look])
       if (n <= 0) continue
       for (let j = 0; j < 4; j++) {
         const dx = w * (.122 + (i - (line.length - 1) / 2) * step + (j < 2 ? -.5 : .5) * k)

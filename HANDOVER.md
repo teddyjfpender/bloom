@@ -46,8 +46,8 @@ older than the source: rebuild, and recast the models, before judging anything.
 ### Breakwater, the WWII game
 
 Build and test from `codex/bloom-afterglow`. [Breakwater's notes](breakwater/README.md)
-cover the sprint and aim changes, the first pursuing Hand, eight additional weapons,
-island signs and lighting, and how to reproduce the checks. Use the following
+cover the sprint and aim changes, eight additional weapons, the Picket and its
+gunsmith fittings, faster collapses, island signs, lighting and the checks. Use the following
 snapshots only for historical reference. The table records where each stopped.
 
 | Branch | Piece | Where it stopped |

@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { guns } from '../data/guns.js'
+import { acceptsMod, guns, EXTENDED, RAPID } from '../data/guns.js'
 import { heightAt, spots } from '../data/map.js'
-import { prices } from '../data/shop.js'
+import { modEffect, prices } from '../data/shop.js'
 import { uses, ways, useOf, createKnown, leverState, signLine, READY, SHORT, DARK, LACKS, OPEN, DONE, OFF } from '../data/uses.js'
 import { offerOf } from '../loop/hud.js'
 import { start } from './rig.js'
 import { createLog } from '../loop/log.js'
+import { createVoice } from '../loop/voice.js'
 import { createBacking } from '../place/backing.js'
 import { packs } from '../place/castings.js'
 import { displayGun } from '../place/racks.js'
@@ -38,7 +39,7 @@ const make = money => {
 test('each purchase, window and both faces of every door match the offer made by the watch', () => {
   assert.equal(new Set(uses.map(u => u.key)).size, uses.length)
   assert.equal(ways.length, 18)
-  for (const s of spots) if ([3, 10, 12, 14, 20, 21, 22, 23, 24, 25, 26].includes(s.kind)) assert.ok(uses.some(u => u.key === s.name), s.name)
+  for (const s of spots) if ([3, 10, 12, 14, 20, 21, 22, 23, 24, 25, 26, 28].includes(s.kind)) assert.ok(uses.some(u => u.key === s.name), s.name)
   for (const u of uses) {
     if (u.kind === 50 || u.kind === 14) continue
     const r = make(0), { me, s, world } = r
@@ -46,6 +47,10 @@ test('each purchase, window and both faces of every door match the offer made by
     world.power = u.kind === 10 ? 0 : 1
     world.tank = 1
     me.parts = 63
+    if (u.kind === 28) {
+      s.arms[me.slot].id = 20
+      r.run(30) // Finish drawing the weapon before offering a fitting.
+    }
     by(r, u)
     const info = u.now(s)
     assert.equal(info.look, u.price ? SHORT : READY, u.key)
@@ -61,6 +66,75 @@ test('each purchase, window and both faces of every door match the offer made by
     assert.equal(cost, me.use_cost, u.key)
     if (u.kind === 30) assert.equal(what, 'Open ' + u.name)
   }
+})
+test('the yard gunsmith and the log follow the gun in hand, with power and gates off', () => {
+  const r = make(2000), { s, me, world } = r
+  const root = {}, log = createLog(root)
+  const gun = uses.find(u => u.key === 'gun picket')
+  const [mag, rate] = uses.filter(u => u.kind === 28)
+  assert.deepEqual([gun.price, mag.price, rate.price], [750, 500, 750])
+  assert.deepEqual([mag.id, rate.id], [EXTENDED, RAPID])
+  log.open(s)
+  assert.match(root.innerHTML, /Extended mags 500/)
+  assert.match(root.innerHTML, /Rapid fire 750/)
+  by(r, mag)
+  assert.equal(me.use_why, 23)
+  assert.equal(mag.now(s).look, LACKS)
+  assert.equal(offerOf(s)[3], guns[1].name)
+  by(r, gun)
+  r.run(45, ['use'])
+  r.tick()
+  const arm = s.arms[me.slot]
+  assert.equal(arm.id, 20)
+  assert.equal(modEffect(arm, EXTENDED), '30 → 45 rounds')
+  assert.match(modEffect(arm, RAPID), /25%.*chain bursts/)
+  for (const bench of [mag, rate]) {
+    by(r, bench)
+    assert.equal(bench.now(s).look, READY)
+    assert.deepEqual(offerOf(s), [bench.name, null, bench.price, 'Picket'])
+    const paid = r.run(30, ['use']).filter(e => e.tag === 99)
+    assert.equal(paid.length, 1)
+    assert.equal(paid[0].kind, bench.id)
+    r.tick()
+    assert.equal(bench.now(s).look, DONE)
+    assert.equal(offerOf(s)[1], 'Fitted')
+  }
+  assert.equal(me.salvage, 0)
+  assert.equal(world.power | world.open, 0)
+  log.open(s, { use: 'R1' })
+  assert.match(root.innerHTML, /Extended mags ✓/)
+  assert.match(root.innerHTML, /Rapid fire ✓/)
+  log.turn(2)
+  assert.match(root.innerHTML, /45 \/ 45 loaded/)
+  assert.match(root.innerHTML, /✓ Rapid fire/)
+  assert.match(root.innerHTML, /<kbd>R1<\/kbd>/)
+  r.tick(['swap'])
+  r.run(30)
+  assert.equal(s.arms[me.slot].id, 1)
+  assert.equal(mag.now(s).look, LACKS)
+  assert.equal(rate.now(s).look, SHORT)
+  assert.deepEqual(offerOf(s), [rate.name, '750 short', 750, guns[1].name])
+})
+test('each upgrade plate matches the rules on every base gun and refit', () => {
+  const r = make(2000)
+  for (const u of uses.filter(u => u.kind === 28)) for (const [id, g] of guns.entries()) {
+    if (!g?.name) continue
+    for (const refit of [0, 1]) {
+      Object.assign(r.s.arms[r.me.slot], { id, refit, mods: 0 })
+      by(r, u)
+      assert.equal(r.me.use_why, acceptsMod(id, u.id) ? 0 : 23, u.key + ' ' + g.name)
+      assert.equal(u.now(r.s).look, r.me.use_why ? LACKS : READY)
+    }
+  }
+})
+test('the keeper only calls out a shortfall when short of salvage', () => {
+  const r = make(0), voice = createVoice()
+  const offer = value => voice.step({ dt: 1 / 60, state: r.s, me: r.me, foes: [], events: [{ tag: 85, kind: 28, value }] })
+  offer(23)
+  offer(6)
+  assert.equal(voice.waiting, 0)
+  offer(1)
+  assert.equal(voice.waiting, 1)
 })
 test('refusals, cooldowns, repeat purchases and opened passages have distinct, current signs', () => {
   const r = make(5000), { s, world, me } = r, known = createKnown()

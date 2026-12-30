@@ -37,6 +37,7 @@ pub struct Arm {
     b: f32
     c: f32
     d: f32
+    mods: u32
 }
 
 @repr(C)
@@ -335,6 +336,8 @@ pub struct Gun {
     price: u32
     auto: u32
     single: u32
+    extra: u32
+    boost: f32
 }
 
 @repr(C)

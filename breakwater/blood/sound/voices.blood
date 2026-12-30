@@ -298,7 +298,11 @@ priv fn rack(mut p: SoundPack) {
     }
     if id == 167 {
         gun(mut p,1.17,0.83,91.0,0.15,1.67)
-        timber(mut p,0.039,710.0,0.2)
+        // The Picket cycles beside the ear. The short, bright return clears
+        // before the following round even on the faster action.
+        iron(mut p,0.016,1320.0,0.027,0.18)
+        timber(mut p,0.023,710.0,0.21)
+        iron(mut p,0.038,2270.0,0.013,0.12)
         walls(mut p,0.048,2,0.14,0.19)
     }
 }
