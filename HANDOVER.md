@@ -24,10 +24,11 @@ are in the lobby at `/`. Tests: `npm test` and `npm run test:design`.
 | Animation and impact frames, in Blood | `afterglow/studio/*.blood` |
 | Which map each world uses | `afterglow/maps.js`, `themes.js` |
 
-Blood needs its toolchain: run `. .toolchain/env.sh` before
-`sh design/forge/build.sh` or `sh afterglow/studio/build.sh`, then
-`node tools/cast.mjs` after changing a body or the scenery. The compiled
-files are committed, so playing needs none of this.
+After a change to Blood code run `sh design/forge/build.sh` or
+`sh afterglow/studio/build.sh`, and `node tools/cast.mjs` if a body or the
+scenery changed. They use the ignored `.toolchain` folder; a new clone has to
+fetch the compiler and Bloodshot first. The compiled files are committed, so
+playing needs none of this.
 
 ## In progress: `wip/` branches
 
