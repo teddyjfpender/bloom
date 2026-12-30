@@ -37,6 +37,7 @@ const ice = { stone: stone.ice }, finishes = { yard: {}, cellar: ice, cellarRamp
 export const panes = shutters.map((s, i) => { const [x, z] = s.at, e = edges.filter(e => !e.door && floors[e.floor].zone === s.zone).map(e => ({ e, d: Math.hypot(x - Math.min(e.box[2], Math.max(e.box[0], x)), z - Math.min(e.box[3], Math.max(e.box[1], z))) })).sort((a, b) => a.d - b.d)[0].e, h = heightAt(x, z); return { n: i, e, h, x: e.nx ? e.box[0] : x, z: e.nx ? z : e.box[1] } })
 
 // ---- walls ----
+const hung = map.places.filter(p => p.at).map(p => p.at)
 edges.forEach((e, i) => {
   const f = floors[e.floor], style = styles[f.id], [x0, z0, x1, z1] = e.box, yaw = Math.atan2(e.nx, e.nz), along = e.nx ? [z0, z1] : [x0, x1], line = e.nx ? x0 : z0, spot = (m, off = 0) => e.nx ? [line + e.nx * off, m] : [m, line + e.nz * off], pack = packOf[f.id]
   if (e.door) { // The leaf, and wall over it where the wall goes higher.
@@ -45,22 +46,24 @@ edges.forEach((e, i) => {
   if (!style) { // The reef and the slip are walled by the rock itself.
     const long = along[1] - along[0], many = Math.max(1, Math.round(long / 1.35)); for (let i = 0; i < many; i++) { const [x, z] = spot(along[0] + long * (i + .5) / many, -.72), tall = e.top - e.base; put('crag', x, Math.min(heightAt(...spot(along[0] + long * (i + .5) / many, .02)), e.base + 9) - .25, z, { yaw: Math.floor(dice() * 6) * Math.PI / 3, size: [.95, 1.75, i % 3], s: [1, span(.92, 1.12) * tall / 1.6, 1], pack, far: 1 }) } return }
   const [name, tall] = style, own = finishes[f.id] ?? {}, high = e.top - e.base
-  const run = (from, to, y, h) => { const long = to - from; if (long < .05) return; const many = Math.max(1, Math.round(long / 2)); for (let i = 0; i < many; i++) { const [x, z] = spot(from + long * (i + .5) / many); put(name, x, y, z, { yaw, size: [2, h, Math.floor(dice() * 3)], s: [long / many / 2, 1, 1], pack, ...own }) } }
+  // A passage stops just short, so that its end never lies in the face of the next room's wall.
+  if (/Steps|Passage|Run|Ramp|Stairs|Gate/.test(f.id)) { along[0] += .05; along[1] -= .05 }
+  const run = (from, to, y, h) => { const long = to - from; if (long < .05) return; const many = Math.max(1, Math.round(long / 2)); for (let i = 0; i < many; i++) { const [x, z] = spot(from + long * (i + .5) / many); put(name, x, y, z, { yaw, size: [2, h, name === 'concrete' && (i === 0 || i === many - 1) ? Math.floor(dice() * 2) : Math.floor(dice() * 3)], s: [long / many / 2, 1, 1], pack, ...own }) } }
   const sized = (from, to, y, h, cast) => { const at = list.length; run(from, to, y, cast); for (const o of list.slice(at)) o.s = [o.s[0], h / cast, o.s[2]] }
   let from = along[0]; for (const p of panes.filter(p => p.e === e).sort((a, b) => e.nx ? a.z - b.z : a.x - b.x)) { const m = e.nx ? p.z : p.x, [x, z] = spot(m); sized(from, m - .62, e.base, high, tall)
     put(name, x, p.h, z, { yaw, size: [1.24, .75, 0], pack, ...own }); put(name, x, p.h + 2.1, z, { yaw, size: [1.24, 1.5, 0], s: [1, (e.top - p.h - 2.1) / 1.5, 1], pack, ...own }); put('window', x, p.h, z, { yaw, pack, wood: wood.grey }); from = m + .62 }
   sized(from, along[1], e.base, high, tall)
-  if (name === 'concrete' && high > 3.3) for (let m = along[0] + 2; m < along[1] - 1; m += 4) { const [x, z] = spot(m); if (panes.some(p => p.e === e && Math.abs((e.nx ? p.z : p.x) - m) < 1.2)) continue; put('pier', x, e.base, z, { yaw, size: [0, 3.6, 0], pack }) }
+  if (name === 'concrete' && high > 3.3) for (let m = along[0] + 2; m < along[1] - 1; m += 4) { const [x, z] = spot(m); if (panes.some(p => p.e === e && Math.abs((e.nx ? p.z : p.x) - m) < 1.2) || hung.some(([a, b]) => Math.hypot(a - x, b - z) < 1.5)) continue; put('pier', x, e.base, z, { yaw, size: [0, 3.6, 0], pack }) }
 })
 
 // ---- roofs ----
-const gabled = (box, eave, rise, pack, { trusses = true, kind = i => 0, tint } = {}) => {
+const gabled = (box, eave, rise, pack, { trusses = true, kind = i => 0, torn } = {}) => {
   const [x0, z0, x1, z1] = box, half = (z1 - z0) / 2, zm = (z0 + z1) / 2, slope = Math.hypot(half, rise), drop = Math.atan2(rise, half), many = Math.round((x1 - x0 + .8) / 2), wide = (x1 - x0 + .8) / many
-  for (let i = 0; i < many; i++) for (const side of [0, 1]) put('roof', x0 - .4 + wide * (i + .5), eave + rise + .16, zm, { yaw: side * Math.PI, pitch: drop, size: [+(slope + .55).toFixed(2), kind(i, side), 0], s: [wide / 2, 1, 1], pack: 'yard', wood: wood.tar })
+  for (let i = 0; i < many; i++) for (const side of [0, 1]) put('roof', x0 - .4 + wide * (i + .5), eave + rise + .16, zm, { yaw: side * Math.PI, pitch: drop, size: [+(slope + .55).toFixed(2), kind(i, side), 0], s: [wide / 2, 1, 1], pack: 'yard', wood: wood.tar, id: torn?.(i, side) })
   if (trusses) for (let x = x0 + 2; x < x1; x += 4) put('truss', x, eave, zm, { yaw: Math.PI / 2, size: [2 * half, rise, 0], pack, wood: wood.tar })
 }
 { const b = floors.find(f => f.id === 'boathouse'), g = floors.find(f => f.id === 'generator'), m = floors.find(f => f.id === 'mess')
-  gabled(b.box, 3.8, 2.6, 'west', { kind: (i, s) => (i * 3 + s * 5) % 7 === 2 ? 2 : (i + s * 3) % 5 === 1 ? 1 : 0 }); gabled(g.box, 5.5, 2.6, 'north', { kind: (i, s) => (i + s * 2) % 6 === 1 ? 1 : 0 }); gabled(m.box, 3.55, 2.2, 'north', { trusses: false }) }
+  gabled(b.box, 3.8, 2.6, 'west', { torn: (i, s) => [[4, 0], [5, 0], [5, 1]].some(([a, b]) => a === i && b === s) ? `sheet${i}.${s}` : undefined, kind: (i, s) => (i * 3 + s * 5) % 7 === 2 ? 2 : (i + s * 3) % 5 === 1 ? 1 : 0 }); gabled(g.box, 5.5, 2.6, 'north', { kind: (i, s) => (i + s * 2) % 6 === 1 ? 1 : 0 }); gabled(m.box, 3.55, 2.2, 'north', { trusses: false }) }
 
 // ---- the lighthouse ----
 { const t = at('tower'), [x, z] = mid(t); put('tower', x, t.base, z, { far: 4, size: [0, 0, 0], stone: stone.lime, wood: wood.paint, tint: paint.green }); put('tower', x, t.base, z, { far: 4, size: [1, 0, 0], stone: stone.lime }); put('gallery', x, t.base, z, { far: 4, stone: stone.lime, tint: paint.black, lamp: 31 }); put('lens', x, t.base + 16.9, z, { tint: paint.ochre, size: [1, 0, 0], lamp: 31 }) }
@@ -76,12 +79,12 @@ for (const f of floors) { const name = ['cellar', 'cellarRamp', 'iceStairs', 'mo
 { const on = (name, id, o = {}) => { const k = at(id), [x, z] = mid(k); return put(name, x + (o.dx ?? 0), k.base + (o.up ?? 0), z + (o.dz ?? 0), o) }
   on('plinth', 'mast', { tint: paint.black }); on('mast', 'mast', { up: 1.33, size: [8.95, 0, 0], tint: paint.cream, far: 2 }); on('lamphead', 'mast', { up: 11.05, tint: paint.black, lamp: 30, id: 'harbour', far: 2 })
   on('winch', 'boatWinch', { tint: paint.green }); on('stores', 'stores', { tint: 0x4d5138, wood: wood.grey }); on('wing', 'seaplaneWing', { tint: 0x8c8872, wood: wood.oiled, yaw: .04 })
-  on('boat', 'cradleBoat', { pack: 'west', tint: 0xa7a798, wood: wood.paint }); on('table', 'longTable', { pack: 'north', tint: 0xb9b6a6, wood: wood.oiled }); on('stove', 'stove', { pack: 'north', yaw: Math.PI / 2, stone: stone.brick, lamp: 9 })
+  on('boat', 'cradleBoat', { pack: 'west', size: [1, 0, 0], tint: 0xc4c4b2, wood: wood.paint, id: 'boat' }); on('boat', 'cradleBoat', { pack: 'west', size: [2, 0, 0], wood: wood.tar }); on('table', 'longTable', { pack: 'north', tint: 0xb9b6a6, wood: wood.oiled }); on('stove', 'stove', { pack: 'north', yaw: Math.PI / 2, stone: stone.brick, lamp: 9 })
   for (const [id, n] of [['turbineWest', 0], ['turbineEast', 1]]) { on('turbine', id, { pack: 'north', tint: paint.green, yaw: n ? Math.PI : 0 }); on('wheel', id, { pack: 'north', tint: 0x7a2f1c, up: 1.42, dz: n ? -1.27 : 1.27, yaw: Math.PI / 2, s: .84, id: 'wheel' + n }) }
   on('hut', 'wirelessHut', { pack: 'east', wood: wood.tar, lamp: 14 }); on('tank', 'oilTank', { pack: 'east', tint: 0x5c2a1a, stone: 0 }); for (let i = 0; i < 4; i++) on('ice', 'iceStacks', { dx: i * 2 - 3, size: [i % 2, 0, 0], yaw: i > 1 ? Math.PI : 0, pack: 'south', stone: stone.ice, tint: 0x6a5b40 })
   on('crane', 'crane', { pack: 'south', tint: paint.ochre, lamp: 21, far: 2 }); on('jib', 'crane', { pack: 'south', up: 4.12, tint: paint.ochre, id: 'jib', far: 3 }); on('hook', 'crane', { pack: 'south', up: 4.97, dz: 9.05, tint: paint.black, id: 'hook', far: 2 })
   on('moleHut', 'moleHutWest', { pack: 'south', yaw: Math.PI, wood: wood.paint, tint: paint.green }); on('moleHut', 'moleHutEast', { pack: 'south', yaw: Math.PI, size: [1, 0, 0], wood: wood.paint, tint: 0xa8792c }); on('wreck', 'wreckBow', { pack: 'west', tint: 0x3a3526, far: 2 })
-  for (const x of [-5.2, 5.2]) put('chimney', x, 0, -21.95, { s: [1.1, 1.32, 1.1], stone: stone.brick, far: 3 }) }
+  for (const x of [-5.2, 5.2]) put('chimney', x, 0, -21.95, { s: [1.1, 1.32, 1.1], stone: stone.brick, far: 3, id: x < 0 ? 'stack' : undefined }) }
 
 // ---- lamps ----
 lamps.forEach((l, i) => { const kind = ['pendant', 'wall', 'post'].indexOf(l.fitting); if (kind < 0) return; const f = floors[floorAt(l.x, l.z)]; put('fitting', l.x, l.y, l.z, { yaw: l.yaw, size: [kind, 0, 0], tint: kind ? paint.black : paint.green, lamp: Math.min(29, i + 1), pack: packOf[f?.id] ?? 'yard' }) })
@@ -112,7 +115,7 @@ for (const x of [-16.0, -21.6, -24.0]) wall('bunk', x, -8.1, { tint: 0x5b5e52, w
 // Hall.
 wall('pipes', -7.9, -10.2, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', 7.9, -11.2, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', -4.4, -20.9, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('pipes', 4.4, -20.9, { up: 3.3, size: [4, 0, 0], tint: 0x7a2f1c }); wall('shelf', -7.9, -17.6, { size: [1, 0, 0], tint: paint.green }); wall('shelf', 7.9, -11.6, { tint: 0x7a6a48, wood: wood.oiled }); cask(7.6, -7.45, 1); cask(-3.4, -20.5, 1); cask(-7.55, -7.5, 1, 2)
 // Terrace, court, cellar and mole.
-set('pole', 26.9, -14.6, .3, { size: [7.5, 0, 0], lamp: 30, far: 2 }); set('pole', 15.0, -16.2 - 4.6, .3, { size: [9, 0, 0], lamp: 30, far: 2 }); set('pole', 27.3, -21.4, .3, { size: [9, 0, 0], lamp: 30, far: 2 }); set('bags', 17.2, -21.6, 0, { tint: 0x7d7354 }); set('bags', 24.9, -21.6, 0, { tint: 0x7d7354 }); set('bags', 27.6, -17, Math.PI / 2, { tint: 0x7d7354 }); cask(24.1, -13.9, 2, .2); cask(14.45, -12.4, 1)
+set('pole', 26.9, -14.6, .3, { size: [7.5, 0, 0], lamp: 30, far: 2, id: 'aerial' }); set('pole', 15.0, -16.2 - 4.6, .3, { size: [9, 0, 0], lamp: 30, far: 2 }); set('pole', 27.3, -21.4, .3, { size: [9, 0, 0], lamp: 30, far: 2 }); set('bags', 17.2, -21.6, 0, { tint: 0x7d7354 }); set('bags', 24.9, -21.6, 0, { tint: 0x7d7354 }); set('bags', 27.6, -17, Math.PI / 2, { tint: 0x7d7354 }); cask(24.1, -13.9, 2, .2); cask(14.45, -12.4, 1)
 cask(15.5, 9.55, 1); cask(16.15, 9.5, 1, 1); cask(19.4, 9.5, 0); wall('ringbuoy', 34.9, 5.4, { up: .55, tint: 0x9c3d22 }); set('coil', 34.4, -.9, 0, { tint: 0x7f6a42 }); set('anchor', 32.4, 9.65, 0, {}); cask(34.5, 3.6, 2, .1); set('bags', 29.6, -3.6, 0, { tint: 0x7d7354 })
 for (const x of [17.5, 26.6]) set('props', x, 15.5, Math.PI / 2, { size: [4.4, 2.9, 0], pack: 'south', wood: wood.tar, s: [.8, 1, 1] }); cask(14.5, 19.8, 0); cask(14.5, 20.5, 0, 1); cask(29.4, 15.9, 2, .1); cask(29.4, 15.9, 3, -.1, { up: .59 }); wall('shelf', 19.4, 13.6, { tint: 0x7a6a48, wood: wood.grey })
 for (let x = -30; x <= 30; x += 7.5) { set('bollard', x, 32.55); if (Math.abs(x) > 4 && Math.abs(x + 18) > 3) set('bollard', x, 27.45) } wall('ringbuoy', -8, 32.9, { up: .55, tint: 0x9c3d22 }); wall('ringbuoy', 22, 32.9, { up: .55, tint: 0x9c3d22 }); cask(-20.5, 32.4, 1); cask(-19.9, 32.5, 1, 1); cask(10.8, 32.45, 2); set('coil', 19, 32.4, 0, { tint: 0x7f6a42 }); set('coil', -29.5, 27.7, 0, { tint: 0x7f6a42 }); wall('net', -14, 32.95, { up: -1.2 })

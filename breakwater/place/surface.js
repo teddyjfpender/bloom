@@ -70,9 +70,9 @@ const recipes = `
   else if(layer==2){ // Timber, by which way it runs.
     float axis=vWear.w; vec3 g=axis<.25?q.yzx:axis<.75?q.zxy:q.xyz; vec3 long_=vec3(g.x*58.,g.y*58.,g.z*2.6); float ring=n31(long_+4.*n31(g*vec3(9.,9.,.8))),fibre=n31(long_*vec3(2.6,2.6,1.6)),knot=smoothstep(.80,.95,n31(vec3(g.xy*6.,g.z*3.)));
     Leaf a=leaf(q,bare,3.,.5); float each=h31(floor(vec3(g.xy*4.4,1.)+.5)); poros=.8;
-    vec3 raw=woodOf==1?mix(vec3(.105,.096,.082),vec3(.265,.240,.198),ring):woodOf==3?mix(vec3(.085,.043,.020),vec3(.235,.130,.062),ring):mix(vec3(.032,.024,.018),vec3(.125,.088,.056),ring); raw*=(.62+.5*each)*(.65+.6*tone)*(.8+.4*fibre);
+    vec3 raw=woodOf==1?mix(vec3(.120,.108,.092),vec3(.300,.272,.225),ring):woodOf==3?mix(vec3(.085,.043,.020),vec3(.235,.130,.062),ring):mix(vec3(.032,.024,.018),vec3(.125,.088,.056),ring); raw*=(.62+.5*each)*(.65+.6*tone)*(.8+.4*fibre);
     colour=mix(raw,raw*.35,knot); rough=.80-.18*float(woodOf==3)+.2*(fibre-.5); height=(ring*.0011+fibre*.0007); slope=a.slope*.35;
-    if(woodOf==2){ float field=edge*.8+(a.tone-.5)*1.4+(ring-.5)*.75+(broad-.5)*.7,chip=smoothstep(.14,.22,field); colour=mix(tint*(.62+.55*tone),raw*1.3,chip); rough=mix(.52,.86,chip); height*=mix(.35,1.,chip); height-=.0006*chip; }
+    if(woodOf==2){ float field=edge*.8+(a.tone-.5)*1.4+(ring-.5)*.75+(broad-.5)*.7,chip=smoothstep(.27,.35,field); colour=mix(tint*(.62+.55*tone),raw*1.3,chip); rough=mix(.52,.86,chip); height*=mix(.35,1.,chip); height-=.0006*chip; }
     float rub=smoothstep(.2,.6,edge+(ring-.5)*.4); colour=mix(colour,colour*1.7+vec3(.018,.014,.010),rub*.6); colour=mix(colour,vec3(.022,.018,.014),smoothstep(.72,.35,cavity)*.7); }
   else if(layer==4){ // Rope, net, canvas, wool.
     Leaf a=leaf(q,bare,5.,.10); float fold=fbm(q*vec3(7.,3.,7.)); colour=mix(tint,tint*1.5,a.tone)*(.42+.75*tone)*(.70+.5*fold); rough=.93; slope=a.slope*.9; height=fold*.004; poros=1.; colour=mix(colour,colour*1.6+.01,smoothstep(.2,.6,edge)*.5); }
@@ -102,7 +102,7 @@ export const lampHue = { value: Array.from({ length: paletteSize }, () => new T.
 // One material for every sculpted piece: which layer, which finish and which
 // lamp come with the points and the piece.
 export function sculpted({ batched = true, ...o } = {}) {
-  const m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .9, metalness: 0, ...o })
+  const m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .9, metalness: 0, ...o }); m.userData.lift = 1.75
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, hall, grain, { lampHue })
     s.vertexShader = wearing + '\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>

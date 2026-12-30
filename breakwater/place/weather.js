@@ -35,8 +35,8 @@ export function createWeather({ scene, lens, camera }) {
       void main(){ // Three depths: near drops are long and few, far ones many and fine.
         float deep=seed.w<.16?0.:seed.w<.5?1.:2.,size=deep<.5?7.:deep<1.5?18.:42.,fall=deep<.5?11.5:13.; vec3 way=normalize(vec3(wind.x*2.6,-fall,wind.y*2.6)),box=vec3(size,deep<1.5?12.:20.,size);
         vec3 p=seed.xyz*box+way*(now*fall*(.92+.16*seed.w)); p=mod(p-eyeAt,box)-box*.5; p.y+=deep<1.5?1.5:5.; p+=eyeAt; vec4 lid=roofAt(p.xz); float show=p.y>max(lid.x,lid.z)-.05?1.:0.; if(seed.w>.35+.65*storm&&seed.x>.55) show=0.;
-        float long_=(deep<.5?.34:deep<1.5?.52:1.0)*(.7+.6*seed.y); vec3 to=normalize(p-eyeAt),side=normalize(cross(way,to)); float far=length(p-eyeAt),w=max(deep<.5?.0024:.0034,far*.00075); vec3 at_=p+side*position.x*w-way*position.y*long_;
-        u=vec2(position.x,position.y); a=(deep<.5?.20:deep<1.5?.25:.20)*(.45+.55*storm)*smoothstep(.4,1.2,far)*show; hue=litBy(p); gl_Position=show>.5?projectionMatrix*viewMatrix*vec4(at_,1.):vec4(2.,2.,2.,1.); }`,
+        float long_=(deep<.5?.34:deep<1.5?.52:1.0)*(.7+.6*seed.y); vec3 to=normalize(p-eyeAt),side=normalize(cross(way,to)); float far=length(p-eyeAt),w=clamp(far*.00062,.0009,.02); vec3 at_=p+side*position.x*w-way*position.y*long_;
+        u=vec2(position.x,position.y); a=(deep<.5?.20:deep<1.5?.25:.20)*(.45+.55*storm)*smoothstep(.8,2.2,far)*show; hue=litBy(p); gl_Position=show>.5?projectionMatrix*viewMatrix*vec4(at_,1.):vec4(2.,2.,2.,1.); }`,
     fragmentShader: 'varying vec3 hue; varying vec2 u; varying float a; void main(){ float k=(1.-u.x*u.x)*smoothstep(0.,.25,u.y)*smoothstep(1.,.5,u.y)*a; gl_FragColor=vec4(hue*k*1.5,k*.30); }' })); rain.frustumCulled = false; rain.renderOrder = 6; rain.name = 'rain'; scene.add(rain)
   // ---- where drops land ----
   const M = 900, dropG = quad(); dropG.setAttribute('seed', dice(M, 4)); dropG.instanceCount = M
@@ -46,8 +46,8 @@ export function createWeather({ scene, lens, camera }) {
       void main(){ float beat=now*(2.6+1.4*seed.w)+seed.z*17.,n=floor(beat); age=fract(beat); vec2 q=vec2(hash(vec2(seed.x*91.,n)),hash(vec2(seed.y*77.,n+3.)))*26.-13.; q=mod(q-eyeAt.xz,26.)-13.+eyeAt.xz; vec4 lid=roofAt(q); float y=max(lid.z,tideAt),show=lid.y*step(-8.,y)*step(seed.w,.35+.65*storm); vec3 p=vec3(q.x,y+.004,q.y); float far=length(p-eyeAt); if(far>13.) show=0.;
         float s=(.030+.030*seed.y)*(.6+.8*age); vec3 to=normalize(eyeAt-p),side=normalize(vec3(to.z,0.,-to.x)); kind=seed.x; u=position.xy; hue=litBy(p+vec3(0.,.2,0.)); vec3 at_=p+side*position.x*s+vec3(0.,position.y*s*(1.5-.4*age),0.); gl_Position=show>.5?projectionMatrix*viewMatrix*vec4(at_,1.):vec4(2.,2.,2.,1.); }`,
     fragmentShader: `varying vec3 hue; varying vec2 u; varying float age,kind;
-      void main(){ // A crown: a ring of threads leaning out, breaking into beads.
-        float lean=u.x*(1.15-.35*u.y),t=abs(fract(lean*3.5+kind*7.)-.5)*2.,h=.35+.6*sin(age*3.1416)*(1.-.45*abs(lean)),line=smoothstep(.55,.15,t)*smoothstep(h,h-.22,u.y)*step(abs(lean),1.); float bead=smoothstep(.20,.05,length(vec2(t*.28,u.y-h-.08))); float k=(line*.55+bead)*(1.-age)*.62; gl_FragColor=vec4(hue*k*1.35,k*.35); }` })); burst.frustumCulled = false; burst.renderOrder = 5; burst.name = 'splashes'; scene.add(burst)
+      void main(){ // A flat ring running out, and a few beads thrown up from the middle of it.
+        float r=length(vec2(u.x,(u.y-.16)*3.2)),ring=exp(-pow((r-age*.95)*7.,2.))*step(u.y,.5),k=ring*.55; for(int i=0;i<4;i++){ float f=float(i),a_=(fract(sin(kind*91.+f*7.3)*43.7)-.5)*1.5,v=.75+.35*fract(kind*17.+f*.37); vec2 b=vec2(a_*age,.12+v*age*(1.35-age)*1.25); k+=smoothstep(.075,.02,length((u-b)*vec2(1.,1.25)))*.8; } k*=(1.-age)*(1.-age)*.75; gl_FragColor=vec4(hue*k*1.3,k*.35); }` })); burst.frustumCulled = false; burst.renderOrder = 5; burst.name = 'splashes'; scene.add(burst)
   let slow = 0; const weather = {
     hear() {},
     step({ dt, state, events, calm }) {

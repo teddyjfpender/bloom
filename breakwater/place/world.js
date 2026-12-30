@@ -10,6 +10,7 @@ import { floorMesh, groundMaterial, rockMesh } from './land.js'
 import { layGrain, sculpted } from './surface.js'
 import { open } from './open.js'
 import { createSigns } from './signs.js'
+import { createWorks } from './works.js'
 const at = new T.Object3D(), tone = new T.Vector4(), hue = new T.Color()
 export function matrixOf(o, out = new T.Matrix4()) { at.position.set(...o.at); at.rotation.set(...o.turn, 'YXZ'); at.scale.set(...o.s); at.updateMatrix(); return out.copy(at.matrix) }
 // All the layers of a piece sewn into one, each point marked with its layer and,
@@ -44,16 +45,17 @@ export function createWorld(ctx) {
   const m4 = new T.Matrix4(), nil = new T.Matrix4().makeScale(0, 0, 0); let boards = -1, count = 0, tide = -1
   const place = (bit, change) => { const b = bits[bit]; if (!b) return false; const o = b.o, c = { ...o, at: [...o.at], turn: [...o.turn], s: [...o.s] }; change(c); b.batch.setMatrixAt(b.id, matrixOf(c, m4)); return true }
   const doors = edges.map((e, i) => ({ e, i })).filter(d => d.e.door).map(d => ({ ...d, k: -1 }))
+  const works = createWorks(ctx, { place, bits }); root.add(works.root)
   const world = {
     root, ready: started, rest, bits, batches, place, signs,
-    hear(events) { signs.hear?.(events) },
+    hear() {},
     step(f) {
       const { dt, state, water } = f, w = state.world; if (count !== batches.length) { count = batches.length; boards = -1; for (const d of doors) d.k = -1 }
       // Near pieces in full, far ones from the coarse copy: a few looked at each frame.
       const eye = camera.position; for (const s of batches) { const n = Math.ceil(s.kept.length / 12); for (let i = 0; i < n; i++) { const p = s.kept[s.turn = (s.turn + 1) % s.kept.length], d = Math.hypot(p.x - eye.x, (p.y - eye.y) * .7, p.z - eye.z), wide = d / p.o.far + (p.now ? 1 : 0), want = wide > 17 ? 2 : wide > 7.5 ? 1 : 0; if (want !== p.now) { p.now = want; s.b.setGeometryIdAt(p.id, p.ids[want]) } } }
       if (w.boards !== boards) { boards = w.boards; for (const p of panes) for (let k = 0; k < 5; k++) { const have = boards >> p.n * 3 & 7; place(`board${p.n}.${k}`, c => { if (k >= have) c.s = [0, 0, 0] }) } }
       for (const d of doors) { const bit = 1 << d.e.door - 1, want = w.open & bit && !(w.shut & bit) ? 1 : 0; if (d.k === want) continue; d.k = d.k < 0 ? want : Math.abs(want - d.k) < .002 ? want : d.k + (want - d.k) * (1 - Math.exp(-(dt || .016) * 4)); const wide = Math.max(d.e.box[2] - d.e.box[0], d.e.box[3] - d.e.box[1]); place('door' + d.i, c => { if (d.e.nx) c.at[2] += (wide - .1) * d.k; else c.at[0] += (wide - .1) * d.k; if (d.k > .995) c.s = [0, 0, 0] }) }
-      signs.step(f)
+      works.step(f, count); signs.step(f)
     }
   }
   return world
