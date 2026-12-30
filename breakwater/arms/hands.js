@@ -4,7 +4,7 @@
 import * as T from 'three'
 import { createRoom, createSkin, room } from './skin.js'
 import { assemble, build, keeper, kits } from './weapons.js'
-export function createHands({ scene, camera, hands, foundry }) {
+export function createHands({ scene, camera, hands, foundry, lens }) {
   const { pack, run } = hands, raw = new Float32Array(3 * 80 * 4), joints = new T.DataTexture(raw, 3, 80, T.RGBAFormat, T.FloatType), about = createRoom(scene), near = new T.Group(), far = new T.Group(), sets = new Map(), muzzle = new T.Vector3(), port = new T.Vector3()
   joints.needsUpdate = true; scene.add(far, near); near.matrixAutoUpdate = false
   let since = 9, snapped = 9, thrown = 9, yaw = 0, pitch = 0, arms, body, hot = 0, bloody = 0, messy = 0, wash = 0
@@ -13,7 +13,9 @@ export function createHands({ scene, camera, hands, foundry }) {
   function make(id, refit) { const kit = kits[id], { table, solid, glass } = assemble(kit, get, refit), o = { all: [] }; if (!solid.length) return null; const add = (list, clear) => { if (!list.length) return; const skin = createSkin({ joints, table, glass: clear }), m = mesh(list, skin); if (kit.glow) skin.own.glowHue.value.setRGB(...kit.glow); if (clear) m.renderOrder = 4; o.all.push(m) }; add(solid, false); add(glass, true); return o }
   // The revolver, the gaff and the hands come first; the rest follows without holding up the start.
   const ready = foundry.pack('hands').then(() => { const { table, arms: a, body: b } = keeper(get), skin = createSkin({ joints, table }); arms = mesh(a, skin); body = mesh(b, skin); for (const id of [1, 'gaff']) sets.set(id + ':0', make(id, false)) })
-  const rest = ready.then(() => foundry.pack('arms')).then(async () => { for (const id of Object.keys(kits).filter(k => kits[k].parts)) for (const r of [0, 1]) { const k = id + ':' + r; if (sets.has(k) || r && isNaN(+id)) continue; const o = make(id, !!r); if (o) sets.set(k, o); await new Promise(ok => setTimeout(ok, 12)) } })
+  const rest = ready.then(() => foundry.pack('arms')).then(async () => { for (const id of Object.keys(kits).filter(k => kits[k].parts)) for (const r of [0, 1]) { const k = id + ':' + r; if (sets.has(k) || r && isNaN(+id)) continue; const o = make(id, !!r); if (o) sets.set(k, o); await new Promise(ok => setTimeout(ok, 12)) }
+    // Glass is first seen in a fight, so its shaders are made now.
+    await lens?.compile() })
   const show = (id, refit) => { const o = sets.get(id + ':' + (refit ? 1 : 0)) ?? sets.get(id + ':0'); if (o) for (const m of o.all) m.visible = true; return o }
   return {
     // Where the barrel ends and where a case leaves, in the world, as drawn this frame.

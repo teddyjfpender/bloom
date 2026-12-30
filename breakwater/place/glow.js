@@ -48,7 +48,7 @@ Air airAt(vec3 p){ Air a; vec4 span=texelFetch(hallSpan,planCell(p.xz),0),lid=ro
   vec2 q=(clamp(p.xz,span.xz,span.yw)-vec2(${grid.x.toFixed(1)},${grid.z.toFixed(1)})+.5)/vec2(${nx}.,${nz}.);
   vec4 r0=mix(hallRow(q,lo,0.),hallRow(q,lo+1.,0.),k),r1=mix(hallRow(q,lo,1.),hallRow(q,lo+1.,1.),k),r2=mix(hallRow(q,lo,2.),hallRow(q,lo+1.,2.),k),r3=mix(hallRow(q,lo,3.),hallRow(q,lo+1.,3.),k);
   a.mean=r0.rgb; a.open=r0.a; a.x=r1.rgb; a.y=r2.rgb; a.z=r3.rgb; a.seen=mix(hallRow(q,lo,4.),hallRow(q,lo+1.,4.),k); return a; }
-vec3 airFrom(Air a,vec3 n){ return max(a.mean+a.x*n.x+a.y*n.y+a.z*n.z,a.mean*.12); }
+vec3 airFrom(Air a,vec3 n){ return max(a.mean+a.x*n.x+a.y*n.y+a.z*n.z,a.mean*.42)+vec3(.0032,.0040,.0046); }
 float fireFade(float d,float r){ float k=clamp(1.-pow(d/r,4.),0.,1.); return k*k/max(pow(d,1.7),.06); }
 // What the sky looks like that way, without its clouds.
 vec3 skyThat(vec3 d){ float s=max(dot(d,skyDir),0.); return mix(skyLow,skyHigh,smoothstep(-.02,.55,d.y))+skyGlow*(exp(-abs(d.y-.03)*7.)*(.30+1.7*s*s*s)); }

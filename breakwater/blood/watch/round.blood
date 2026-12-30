@@ -116,6 +116,11 @@ pub fn round_spot_for(mut w: Watch, kind: u32) -> u32 {
             let sees = (-dx*std.f32.sin(me.yaw)-dz*std.f32.cos(me.yaw))/d > 0.6
             if sees && pass == 0 && (p.kind == 2 || p.kind == 4) && clear_line(w,v3(me.x,me.y+1.6,me.z),v3(p.x,floor_at(w,p.x,p.z)+1.0,p.z)) { continue }
             let score = -0.05*std.f32.abs(way-16.0)+0.9*(dx*w.round.side_x+dz*w.round.side_z)/d+0.8*roll(mut w)
+            // The Diver and the Buoys come out of the sea: her hose has to lie where it can be cut.
+            if kind == 7 || kind == 5 {
+                if p.kind == 5 { score += 3.0 }
+                if water_at(w,p.x,p.z) > 0.15 { score += 2.0 }
+            }
             if i == w.round.last { score -= 1.3 }
             if score > top {
                 top = score
@@ -278,8 +283,15 @@ priv fn round_clear(mut w: Watch) {
     // The water moves now, while there is time to get out of its way.
     let t = w.deck.tally[round_row(r+1)].tide
     if t != w.s.world.tide && !quest_holds_tide(w) { tide_turn(mut w,t) }
-    // A box of cartridges washes up each slack, so the revolver is never truly out.
-    for k in 0..2u32 { if w.s.arms[k].id == 1 { w.s.arms[k].reserve = std.num.min<u32>(48,w.s.arms[k].reserve+18) } }
+    // Something washes up each slack, so nobody is ever left with nothing to fire:
+    // eighteen for the revolver, one magazine for a gun off the wall.
+    for k in 0..2u32 {
+        let a = w.s.arms[k]
+        if a.id == 0 || a.id > 4 { continue }
+        let g = w.deck.guns[a.id]
+        let more = a.reserve+(if a.id == 1 { 18 } else { g.mag })
+        if a.reserve < g.reserve { w.s.arms[k].reserve = std.num.min<u32>(g.reserve,more) }
+    }
 }
 /// Three oaths of six that have not been sworn.
 priv fn oath_ask(mut w: Watch) {

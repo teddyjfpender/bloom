@@ -34,7 +34,7 @@ const gather = view + dither + `uniform float veil; uniform vec3 burst,keyDir; u
 // steps along each ray, noisy, blurred when used.
 const mist = view + dither + reach + `uniform vec3 eye; uniform mat3 turn; uniform vec4 beamAt,beamWay; uniform float thick;
   void main(){ vec3 ray=turn*seen(at); float far=min(length(ray),46.); vec3 v=normalize(ray),sum=vec3(0.); float g=grit(gl_FragCoord.xy),near=min(far,24.),stepped=near/8.,t=stepped*g;
-    if(hallOn>.5) for(int i=0;i<8;i++,t+=stepped){ vec3 p=eye+v*t; Air a=airAt(p); vec3 lit=a.mean*mix(.16,.05,clamp(a.open*1.4,0.,1.)); for(int f=0;f<${FIRES};f++) lit+=fireHue[f]*(min(fireFade(length(fireAt[f].xyz-p),fireAt[f].w),.28)*a.seen[f]*.20);
+    if(hallOn>.5) for(int i=0;i<8;i++,t+=stepped){ vec3 p=eye+v*t; Air a=airAt(p); vec3 lit=a.mean*mix(.06,.04,clamp(a.open*1.4,0.,1.)); for(int f=0;f<${FIRES};f++) lit+=fireHue[f]*(min(fireFade(length(fireAt[f].xyz-p),fireAt[f].w),.28)*a.seen[f]*.10);
       vec3 w=p*.5+vec3(now*.35,-now*.03,now*.16); float drift=.6+.4*sin(w.x+1.7*sin(w.z*.9))*sin(w.z*1.3+w.y+sin(w.x*.7)); sum+=lit*(drift*stepped*smoothstep(1.2,7.,t)*thick); }
     if(beamAt.w>.01){ // Where the ray runs inside the lamp's cone.
       float s2=far/14.,u=s2*g; for(int i=0;i<14;i++,u+=s2){ vec3 p=eye+v*u,d=p-beamAt.xyz; float l=length(d),c=dot(d/l,beamWay.xyz); if(c<beamWay.w) continue; vec4 lid=roofAt(p.xz); if(p.y<lid.x) continue; float edge=smoothstep(beamWay.w,1.-(1.-beamWay.w)*.45,c); sum+=vec3(1.,.80,.50)*(beamAt.w*edge*s2*thick*(1.+.9*storm)*1.7/(6.+l*l*.13)); } }

@@ -40,8 +40,8 @@ priv fn glass(mut w: Watch, fresh: bool) {
     w.traps.x += (tx-w.traps.x)/far*step
     w.traps.z += (tz-w.traps.z)/far*step
     // The page draws it from these two: centimetres, 20000 added.
-    w.s.world.spare[5] = (w.traps.x*100.0+20000.0).to_u32()
-    w.s.world.spare[6] = (w.traps.z*100.0+20000.0).to_u32()
+    w.s.world.spare[7] = (w.traps.x*100.0+20000.0).to_u32()
+    w.s.world.spare[8] = (w.traps.z*100.0+20000.0).to_u32()
     w.s.world.sweep = std.f32.atan2(w.traps.x,w.traps.z-8.5)
     w.traps.beat[0] = w.traps.beat[0]-DT
     if w.traps.beat[0] > 0.0 { return }
@@ -145,7 +145,7 @@ pub fn traps_step(mut w: Watch) {
             if w.s.world.trap_t[i] <= 0.0 { w.s.world.trap_t[i] = if i == 5 { 4.0 } else { TRAP_RUN } }
             w.traps.beat[i] = 0.0
             emit(mut w,said(64,NOBODY,i,w.s.world.trap_t[i],0.0,0.0,0.0))
-            if i == 5 { wave_call(mut w,0,1.4) }
+            if i == 5 { w.traps.beat[5] = 1.0 }
         }
         w.traps.was[i] = now
         if now == 0 { continue }
@@ -156,7 +156,14 @@ pub fn traps_step(mut w: Watch) {
                 2 => cradle(mut w)
                 3 => freeze(mut w)
                 4 => hook(mut w)
-                _ => {}
+                // If one is already on its way, this one follows it.
+                _ => if w.traps.beat[5] > 0.0 {
+                    w.s.world.trap_t[5] = 4.0
+                    if w.tide.run < 0.0 && w.tide.told == 0 {
+                        wave_call(mut w,0,1.4)
+                        w.traps.beat[5] = 0.0
+                    }
+                }
             }
         }
         w.s.world.trap_t[i] = w.s.world.trap_t[i]-DT

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { blocks, edges, floors, heightAt } from '../data/map.js'
@@ -55,4 +56,9 @@ test('no corner is safe: wherever a back is put to a wall, it is found and struc
   const safe = []; for (const fl of floors) { if (fl.h0 !== fl.h1 || fl.hole) continue; const [a, b, c, d] = fl.box; if (c - a < 3 || d - b < 3) continue; for (const [x, z] of [[a + .33, b + .33], [c - .33, b + .33], [a + .33, d - .33], [c - .33, d - .33]]) {
     const r = start(9); r.world.open = 0x1ff; r.ask(3, 5); put(r, x, z); r.run(30); if (Math.hypot(r.me.x - x, r.me.z - z) > 1.5 || blocks.some(b => x > b.box[0] && x < b.box[2] && z > b.box[1] && z < b.box[3])) continue; const px = r.me.x, pz = r.me.z; let hit = 0; for (let i = 0; i < 60 * 45 && !hit; i++) { r.me.x = px; r.me.z = pz; r.me.vx = r.me.vz = 0; r.me.hp = 100; hit = r.tick().filter(e => e.tag === 50).length } if (!hit) safe.push(`${fl.id} ${px.toFixed(1)},${pz.toFixed(1)}`) } }
   assert.deepEqual(safe, [])
+})
+test('the Diver, killed as a player kills her, leaves the key; and no two owners write to one spare word', () => {
+  const r = start(3); r.world.open = 0x1ff; r.ask(3, 10); for (let i = 0; i < 60 * 140 && !r.world.boss; i++) { r.me.hp = 100; r.tick(); if (i % 30 === 0 && !r.world.boss) sweep(r) } r.run(200); const her = r.s.foes[r.world.boss - 1]; assert.equal(her.kind, 7)
+  let fell = false; for (let i = 0; i < 60 * 40 && !fell; i++) { r.me.hp = 100; her.hp = Math.min(her.hp, 2); const [x, y, z] = r.head(her); const d = Math.max(.1, Math.hypot(her.x - r.me.x, her.z - r.me.z)); r.me.x = her.x + (r.me.x - her.x) / d * 4; r.me.z = her.z + (r.me.z - her.z) / d * 4; r.face(x, z, y); r.s.arms[0].reserve = 48; fell = r.tick(i % 20 < 2 ? ['fire'] : []).some(e => e.tag === 31 && her.state === 8) } assert.ok(fell, 'a shot finishes her'); r.run(3); assert.equal(r.world.boss, 0); assert.equal(r.s.things[87].on, 1, 'the key lies there')
+  const src = f => readFileSync(new URL('../blood/watch/' + f, import.meta.url), 'utf8'); assert.ok(!/world\.spare\[[0-6]\]/.test(src('traps.blood')), "0 to 6 are the rules' own")
 })

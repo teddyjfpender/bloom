@@ -228,7 +228,7 @@ pub struct World {
     boards: u32
     turn_x: f32
     turn_z: f32
-    spare: [u32; 7]
+    spare: [u32; 9]
 }
 
 @repr(C)

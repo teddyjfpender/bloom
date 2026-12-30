@@ -235,7 +235,7 @@ priv fn body_move(mut w: Watch) {
     w.legs.quiet += DT
     w.s.me.hurt = std.f32.max(0.0,w.s.me.hurt-DT*1.6)
     w.legs.mercy = std.f32.max(0.0,w.legs.mercy-DT)
-    if w.legs.quiet > 4.0 && w.s.me.down <= 0.0 { w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+45.0*DT) }
+    if w.legs.quiet > 3.2 && w.s.me.down <= 0.0 { w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+45.0*DT) }
     // The view's kick is a stiff spring: up at once, home in a third of a second.
     w.legs.kick_vx += (-190.0*w.s.me.kick_x-23.0*w.legs.kick_vx)*DT
     w.legs.kick_vy += (-190.0*w.s.me.kick_y-23.0*w.legs.kick_vy)*DT

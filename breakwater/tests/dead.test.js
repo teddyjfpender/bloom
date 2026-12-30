@@ -22,6 +22,13 @@ test('no blow lands without a warning of at least half a second, and never two o
   fight(9, 60, (r, ev, i) => { for (const e of ev) if (e.tag === 33) warned.set(e.who, i); const hurt = ev.filter(e => e.tag === 50 && e.kind === 0); blows += hurt.length; if (hurt.length > 1) both++; if (hurt.length && ![...warned.values()].some(t => i - t >= 30 && i - t < 140)) bare++ }, { fire: false, walk: false })
   assert.ok(blows > 5); assert.equal(bare, 0); assert.equal(both, 0)
 })
+test('no corner of the island is safe to stand in', () => {
+  for (const [x, z] of [[-33.68, 32.68], [34.68, 9.7], [-9.7, 16.7], [9.7, .3], [-14.32, -19.68]]) {
+    const r = start(3); r.world.open = 511; r.ask(3, 6); r.me.x = x; r.me.z = z; let hurt = 0
+    for (let i = 0; i < 60 * 60 && hurt < 3; i++) { r.me.hp = 100; for (const e of r.tick()) if (e.tag === 50 && e.kind !== 2) hurt++ }
+    assert.ok(hurt >= 3, `${hurt} blows at ${x}, ${z}`)
+  }
+})
 test('a net or a pair of hands lets go again in under two seconds', () => {
   let held = 0, most = 0, times = 0
   for (const seed of [7, 17, 27]) { held = 0; fight(7, 60, r => { if (r.me.held_by) { if (!held) times++; held++; most = Math.max(most, held) } else held = 0 }, { seed, fire: false, walk: false }) }
@@ -42,7 +49,7 @@ test('the Diver: bullets do nothing, her hose can be cut, then she can be hurt, 
 })
 test('a Plater stops rounds in front and not behind', () => {
   let front = 0, back = 0, nf = 0, nb = 0
-  for (const seed of [6, 16, 26, 36]) fight(6, 60, (r, ev) => { for (const e of ev) if (e.tag === 30 && e.kind === 0 && e.a === 1 && r.s.foes[e.who].kind === 3) { if (e.b) { front += e.value; nf++ } else { back += e.value; nb++ } } }, { seed })
+  for (const seed of [6, 16, 26, 36]) fight(6, 120, (r, ev) => { for (const e of ev) if (e.tag === 30 && e.kind === 0 && e.a === 1 && r.s.foes[e.who].kind === 3) { if (e.b) { front += e.value; nf++ } else { back += e.value; nb++ } } }, { seed })
   if (nf && nb) assert.ok(front / nf < back / nb * .5, `${front / nf} against ${back / nb}`); assert.ok(nf + nb > 0, 'somebody shot one')
 })
 test('the same fight twice is the same fight', () => { const a = fight(8, 30).r.hash(), b = fight(8, 30).r.hash(); assert.equal(a, b) })

@@ -205,6 +205,11 @@ pub fn frame_stand(f: Foe) -> Post {
     if f.state == 0 && f.act == 16 { return post_mix(p,post_of(p.y-0.04,0.08,0.12,0.30,0.0,-0.10),0.8) }
     if f.state == 0 && f.act == 15 && f.way != 4 {
         // Hanging by its hands, then bent over the edge, then down off it.
+        if f.way == 1 || f.way == 3 {
+            // Folded low over the wall, so that its head clears the window.
+            let over = frame_soft(f.u/0.42)*(1.0-frame_soft((f.u-0.76)/0.22))
+            return post_mix(p,post_of(p.y-0.08,0.02,0.50,0.55,0.0,-0.20),over)
+        }
         let k = frame_soft(f.u/0.5)*(1.0-frame_soft((f.u-0.78)/0.22))
         return post_mix(p,post_of(p.y-0.10,0.02,0.40,0.50,0.0,-0.20),k)
     }

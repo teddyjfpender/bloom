@@ -520,11 +520,11 @@ Thing (16 words)
   on:u@0 kind:u@1 state:u@2 owner:u@3 ttl:f@4 x:f@5 y:f@6 z:f@7 vx:f@8 vy:f@9 vz:f@10 a:f@11 b:f@12 c:f@13 d:f@14 link:u@15
 Cable (104 words)
   on:u@0 kind:u@1 count:u@2 state:u@3 tension:f@4 length:f@5 spin:f@6 spare:f@7 node:f96@8
-World (62 words)
+World (64 words)
   round:u@0 phase:u@1 phase_t:f@2 clock:f@3 left:u@4 alive:u@5 tide:u@6 next:u3@7 special:u@10 water:f@11 water_to:f@12 storm:f@13
   wind_x:f@14 wind_z:f@15 sweep:f@16 power:u@17 open:u@18 shut:u@19 shut_t:f@20 trap:u6@21 trap_t:f6@27 haul_at:u@33 haul_t:f@34
   haul_a:u@35 haul_b:u@36 tank:f@37 crane:f@38 crane_to:f@39 quest:u@40 quest_bits:u@41 quest_t:f@42 boss:u@43 boss_phase:u@44
-  bolt_t:f@45 bolt_x:f@46 bolt_z:f@47 boat:u@48 boat_t:f@49 over:u@50 night:u@51 boards:u@52 turn_x:f@53 turn_z:f@54 spare:u7@55
+  bolt_t:f@45 bolt_x:f@46 bolt_z:f@47 boat:u@48 boat_t:f@49 over:u@50 night:u@51 boards:u@52 turn_x:f@53 turn_z:f@54 spare:u9@55
 Event (12 words)
   tag:u@0 who:u@1 kind:u@2 value:f@3 x:f@4 y:f@5 z:f@6 nx:f@7 ny:f@8 nz:f@9 a:f@10 b:f@11
 Floor (12 words)
@@ -556,7 +556,7 @@ Stain (12 words)
 ```
 
 ```text
-State (6262 words)
+State (6264 words)
   @0 input: Input
   @16 me: Me
   @79 arms: [Arm; 2]
@@ -564,8 +564,8 @@ State (6262 words)
   @1383 things: [Thing; 96]
   @2919 cables: [Cable; 2]
   @3127 world: World
-  @3189 event_count: u32
-  @3190 events: [Event; 256]
+  @3191 event_count: u32
+  @3192 events: [Event; 256]
 Deck (3921 words)
   @0 seed: u32
   @1 floors_n: u32

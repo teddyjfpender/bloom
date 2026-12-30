@@ -4,6 +4,8 @@
 const layers = { plate: 0, trim: 1, under: 2, steel: 3, bone: 4, ember: 5, edge: 6, glass: 7 }
 const row = (pack, form, voxel, ...names) => names.map(n => ({ pack, form, layer: layers[n], voxel }))
 // Most of the arms can be cut a little coarser than their table says and not show it.
+// The horn's bell and the rifle's sight are too thin to be cut any coarser than this.
+const thin = new Set([305, 334])
 const fine = new Set([302, 324, 325, 348, 349, 306, 335])
 const list = [
   // The keeper: hand, forearm, sleeve, strap, body.
@@ -25,4 +27,4 @@ const list = [
   // What each refit adds.
   ...row('hands', 361, .0011, 'trim', 'ember', 'steel'), ...row('arms', 362, .0013, 'trim', 'ember', 'steel'), ...row('arms', 363, .0014, 'trim', 'ember', 'steel'), ...row('arms', 364, .0011, 'trim', 'edge', 'steel'), ...row('arms', 365, .0010, 'edge', 'trim', 'ember'), ...row('arms', 366, .0016, 'edge', 'trim', 'ember'), ...row('arms', 367, .0015, 'trim', 'ember'), ...row('arms', 368, .0015, 'trim', 'edge', 'ember'), ...row('arms', 369, .0015, 'trim', 'ember', 'steel'), ...row('arms', 370, .0014, 'trim', 'ember', 'edge')
 ]
-export const castings = list.map(c => c.pack === 'arms' && !fine.has(c.form) ? { ...c, voxel: +(c.voxel * (c.form > 317 && c.form < 341 ? 1.65 : 1.45)).toFixed(5) } : c)
+export const castings = list.map(c => c.pack === 'arms' && !fine.has(c.form) ? { ...c, voxel: +(c.voxel * (thin.has(c.form) ? 1.3 : c.form > 317 && c.form < 341 ? 1.95 : 1.7)).toFixed(5) } : c)
