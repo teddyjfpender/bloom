@@ -259,7 +259,6 @@ export function createLookout(map) {
   // For tests and tools: how much of a body is lost from where the camera is now,
   // and how much of the picture's width solid blocks fill.
   const check = { lost(f) { const o = place(q, faced, tilt), kind = kinds[f.kind], g = { x: f.x, z: f.z, h: kind.tall * 1.6, r: kind.body }, n = lost(o, was[0], was[1], g), kept = girth; girth = 1e-6; const edge = lost(o, was[0], was[1], g) > .5; girth = kept; return { n, edge } },
-    plan: () => ({ ...plan }), q: () => q, goal(f) { const kind = kinds[f.kind]; return lost(place(goal, faced, tilt), was[0], was[1], { x: f.x, z: f.z, h: kind.tall * 1.6, r: kind.body }) },
     stone() { const o = place(q, faced, tilt), deep = Math.hypot(was[0] - o.ex, was[1] - o.ez) - .8; return blocks.reduce((n, b, i) => n + filled(b, o, deep) * (1 - sides[i]), 0) } }
   const p_ = { x: 0, z: 0 }, near_ = { x: 0, z: 0, h: 0, r: 0 }, goal_ = { x: 0, y: 0, z: 0, up: 0, side: 0, far: 0 }
   return { cast, ride, blocks, reset() { q = null; laid = -1; was = null; plan = tries[0]; kill = chair = null; sides.fill(0) } }
