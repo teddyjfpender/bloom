@@ -1,0 +1,16 @@
+/// How each hand lies on each thing it holds. Written by breakwater/tools/grip.mjs,
+/// which closes the hand on the sculpture itself: change tools/holds.mjs and run it.
+/// `at` is the hand in the space of the part held; `bend` is four fingers of fan,
+/// knuckle, middle, end, then the thumb's across, base, middle, end.
+namespace breakwater
+
+pub const REV_GRIP: u32 = 0
+pub const REV_READY: u32 = 1
+
+pub fn hold_of(n: u32) -> Grip {
+    match n {
+        0 => Grip { at: pose(0.0304,-0.0183,0.1108,-0.4078,0.0197,-1.4147), bend: [-0.2472,-0.0208,1.7086,1.1274,0.0000,0.6500,1.7250,0.8637,0.0300,0.9250,1.3750,0.6312,0.0700,0.5250,0.8250,0.9588,0.6099,-0.2729,0.0800,0.9750] }
+        1 => Grip { at: pose(0.0304,-0.0183,0.1108,-0.4078,0.0197,-1.4142), bend: [-0.2500,-0.1200,0.6431,1.1500,0.0000,0.6500,1.7250,0.8637,0.0300,0.9250,1.3750,0.6562,0.0700,0.5500,0.7250,1.1138,0.8335,-0.0707,0.0800,0.7000] }
+        _ => hold_of(0)
+    }
+}
