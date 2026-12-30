@@ -7,7 +7,7 @@ import { clockText, createHud, guide } from './hud.js'
 import { takeControls } from './controls.js'
 import { resolve } from './schema.js'
 import { boons, toNextRank } from './run.js'
-import { addNight, nightLine, readNights } from './nights.js'
+import { addNight, helpLine, nightLine, readNights } from './nights.js'
 import { deeds, defeatLine, endings, modifiers, secondWatch, secretLine, seedFor, steady, whyYouFell } from './campaign.js'
 import { compileStudio } from '../afterglow/studio/generate.js'
 import { profiles } from '../afterglow/preferences.js'
@@ -59,7 +59,7 @@ function setMode(name) {
   el('description').textContent = { intro: about[chosen] + ' Seven lamps, one night, and something knocking.', pause: '', end: won ? `${close.line} ${p.tale.answered > 5 ? secretLine : ''}` : whyYouFell(p.last) }[name] ?? ''
   put('how', won ? toNextRank(p) : lost ? 'Standing up again keeps your upgrades and lowers your rank.' : '')
   put('stats', name === 'intro' || name === 'loading' ? '' : [tally(p), night.dated && `Tonight's best ${dayBest(night.day).toLocaleString('en-US')}`, lost && `Nights lost ${chalk(falls)}`, name === 'end' && ways.length && ways.join(', ')].filter(Boolean).join('  ·  '))
-  put('news', first ? `New: ${secondWatch.name}. More are still on the road. Five ways to change the night are in the menu too.` : lost && count('nights') === 1 && !p.retries ? 'From the next night on, the hunts move about the minster and you choose the way.' : '')
+  put('news', first ? `New: ${secondWatch.name}. More are still on the road. Five ways to change the night are in the menu too.` : lost && count('nights') === 1 && !p.retries ? 'From the next night on, the hunts move about the minster and you choose the way.' : lost ? helpLine(count('owed')) : '')
   // The last few nights, for whoever wants to look back.
   const past = readNights(recall('log')); el('past').hidden = name !== 'intro' || !past.length; if (name !== 'intro') looking(false); el('nights').replaceChildren(...past.slice(0, 6).map(o => { const row = document.createElement('div'); row.append(...nightLine(o).map(t => { const s = document.createElement('span'); s.textContent = t; return s })); return row }))
   el('goals').hidden = name !== 'intro' && !won; showGoals(); el('vows').hidden = name !== 'intro'; for (const b of el('vows').children) { b.hidden = b.dataset.open && !recall('won'); b.setAttribute('aria-pressed', String(list('extras').includes(b.dataset.id))); if (b.dataset.id === 'tonight') { const top = dayBest(today()); b.textContent = `Tonight's vigil${top ? `  ·  best ${top.toLocaleString('en-US')}` : ''}` } }

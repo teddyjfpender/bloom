@@ -2,6 +2,7 @@
 // where they are put and fall when told to.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { asides } from '../nights.js'
 import { createDeeds, createNight, createPace, createVoice, deeds, defeatLine, defeats, endings, hints, lessons, missions, modifiers, rulesOf, script, secondWatch, secretLine, seedFor, speakers, steady, whyYouFell } from '../campaign.js'
 const words = t => t.trim().split(/\s+/).length, boons = Array.from({ length: 14 }, (_, i) => ({ id: 'b' + i, name: 'B', line: 'l' }))
 // The five places, as the map lane lays them out.
@@ -29,8 +30,8 @@ function world(options = {}, { seed = 3, plan = map, slots = 20, gate } = {}) {
 const whole = (options, more) => { const w = world(options, more); w.until(() => w.s.over, 900); return w }
 
 test('every word on screen is short, plain and ours', () => {
-  const said = [...Object.values(script.first), ...Object.values(script.second)]; for (const [who, text] of said) { assert.ok(speakers[who]); assert.ok(words(text) <= 8, text); assert.match(text, /[.!?]$/) }
-  assert.deepEqual(Object.keys(script.first), Object.keys(script.second)); assert.equal(new Set(said.map(l => l[1])).size, said.length, 'nothing is said twice')
+  const said = [...Object.values(script).flatMap(o => Object.values(o)), ...Object.values(asides)]; for (const [who, text] of said) { assert.ok(speakers[who]); assert.ok(words(text) <= 8, text); assert.match(text, /[.!?]$/) }
+  for (const o of Object.values(script)) assert.deepEqual(Object.keys(o), Object.keys(script.first)); assert.equal(new Set(said.map(l => l[1])).size, said.length, 'nothing is said twice')
   for (const m of missions) { assert.ok(words(m.line) <= 8, m.line); if (m.go) assert.ok(words(m.go) <= 8, m.go) } for (const t of [...defeats, ...Object.values(hints), secretLine]) assert.ok(words(t) <= 8, t)
   const k = { move: 'WASD', strike: 'E', parry: 'R', dash: 'Space', special: 'Q' }; for (const l of lessons) for (const pad of [true, false]) assert.ok(words(l.say({ ...k, pad })) <= 9, l.id)
   const every = JSON.stringify([script, missions, defeats, modifiers, secondWatch, steady, endings, Object.values(deeds).flat().map(d => d.line), lessons.map(l => l.say(k)), ['rake', 'x'].map(whyYouFell)]); assert.doesNotMatch(every, /marine|emperor|chaos|doom|slayer|imp\b|zombie|heretic|codex|evenstar|undefined/i)
@@ -120,3 +121,43 @@ test('a line is heard out before the next stage begins, and never said twice', (
   const known = w.s.tale.said, n = w.of('voice').length; w.night.begin(1, { said: known }); w.step(8); assert.equal(w.of('voice').length, n)
 })
 test('the last ringer leaves his bell and comes to you', () => { const w = world(); w.night.begin(5); const up = w.live().filter(f => f.vow); assert.equal(up.length, 3); w.fell(up[0]); w.fell(up[1]); w.step(1); assert.ok(up[2].post); w.step(6); assert.equal(up[2].post, null); assert.ok(up[2].rush) })
+
+// ---- Nights that differ
+const choosing = pick => w => i => { const { tale } = w.s; if (tale.phase === 'walk' && tale.ways) { const o = pick(tale.ways, w); Object.assign(w.s, { x: o.x, z: o.z }) } else w.slay()(i) }
+test('a varied night still does every mission once, each on ground of its own', () => {
+  const seen = new Set(), first = new Set()
+  for (let seed = 1; seed < 40; seed++) for (const side of [0, 1]) {
+    const w = world({ vary: true, nights: 5, seed }); w.until(() => w.s.over, 900, choosing(ways => ways[side])(w)); const v = w.of('vesper'), works = w.s.tale.road.order; assert.equal(w.s.over, 'won')
+    assert.deepEqual([...works].sort(), [1, 2, 3, 4, 5, 6, 7]); assert.equal(works[0], 1); assert.equal(works[6], 7); assert.deepEqual([...v.map(e => e.land)].sort(), [1, 2, 3, 4, 5, 6, 7]); assert.equal(v.find((_, i) => works[i] === 3).land, 3); assert.equal(v.find((_, i) => works[i] === 5).land, 5)
+    assert.ok(works.indexOf(6) > 2 && works.indexOf(5) > 1, 'nothing hard comes at the start: ' + works); assert.deepEqual(v.map(e => e.before.length), [0, 1, 2, 3, 4, 5, 6]); seen.add(v.map((e, i) => works[i] + '@' + e.land).join()); first.add(works[1])
+  }
+  assert.ok(seen.size > 30, `${seen.size} different nights`); assert.ok(first.size > 1)
+})
+test('a night that is not varied runs exactly as written', () => { const w = whole({ nights: 3 }); assert.deepEqual(w.s.tale.road.order, [1, 2, 3, 4, 5, 6, 7]); assert.ok(w.of('vesper').every(e => e.land === e.n)); for (const t of ['elite', 'thief', 'letin', 'pound']) assert.equal(w.of(t).length, 0); assert.ok(!w.heard.some(e => e.type === 'voice' && ['road'].includes(e.who))) })
+test('standing in one of two ways picks it, and running through it does not', () => {
+  const at = () => { const w = world({ vary: true, nights: 5, seed: 7 }); w.until(() => w.s.tale.phase === 'walk'); assert.equal(w.s.tale.ways.length, 2); assert.notEqual(w.s.tale.ways[0].deals, w.s.tale.ways[1].deals); return w }
+  const w = at(), [, b] = w.s.tale.ways; w.s.speed = 0; Object.assign(w.s, { x: b.x, z: b.z }); w.step(7.5); assert.equal(w.s.stage, 2); assert.equal(w.s.work, b.work)
+  const o = at(), [, c] = o.s.tale.ways; o.s.speed = 5.4; o.step(6, () => Object.assign(o.s, { x: 14, z: 21 })); Object.assign(o.s, { x: c.x, z: c.z }); o.step(1.3); Object.assign(o.s, { x: 14, z: 21 }); o.step(1); assert.equal(o.s.stage, 1); o.step(20); assert.equal(o.s.stage, 2, 'and it never waits for ever')
+})
+test('somebody outside: stay and they wait, step off and they are let in for good', () => {
+  const night = act => { const w = world({ vary: true, nights: 1, seed: 11 }); w.until(() => w.of('voice').some(e => e.id === 'plea'), 900); assert.match(w.s.goal.line, /Step off/); act(w); return w }
+  const shut = night(w => w.step(14, i => w.slay()(i))); assert.equal(shut.of('letin').length, 0); assert.ok(!shut.s.tale.guest); shut.until(() => shut.s.over, 900); assert.ok(shut.of('voice').some(e => e.id === 'after'))
+  const open = night(w => { const k = w.s.goal.progress; w.step(3, () => { w.s.x = 0; w.s.z = -5 }); assert.equal(w.of('letin').length, 1); assert.ok(w.s.goal.progress < k); assert.equal(w.of('retreat').length, 0) }), n = open.healed.length
+  open.until(() => open.s.over, 900); assert.ok(open.s.tale.guest); assert.ok(open.healed.length > n, 'their lamp mends'); assert.ok(open.of('voice').some(e => e.id === 'eight')); assert.equal(open.of('voice').filter(e => e.id === 'plea').length, 1)
+})
+test('a thief caught is worth a second upgrade, and one that gets away is worth none', () => {
+  const night = caught => { for (let seed = 1; seed < 200; seed++) { const w = world({ vary: true, nights: 5, seed }); if (w.s.tale.event?.kind !== 'thief') continue; w.until(() => w.of('thief').length || w.s.stage === 7, 900); if (!w.of('thief').length) continue; const f = w.s.foes.find(f => f.thief), had = w.s.boons.length; assert.ok(f.mark); if (!caught) f.stolen = true; w.fell(f); w.step(.1); assert.equal(w.of('caught').length, +caught); w.until(() => w.s.stage === 7, 900); return w.s.boons.length } }
+  assert.equal(night(true), 7); assert.equal(night(false), 6)
+})
+test('the bargain puts a lamp out by hand, halves the next stage and makes the Prior stronger', () => {
+  let w; for (let seed = 1; !w; seed++) { const o = world({ vary: true, nights: 5, seed }); if (o.s.tale.event?.kind === 'bargain') { o.until(() => o.s.tale.bargain, 900); w = o } }
+  const n = w.s.stage, k = w.s.land, [x, z] = map.braziers[k - 1]; Object.assign(w.s, { x, z }); w.step(.1); assert.equal(w.s.tale.hint, hints.bargain); assert.ok(w.s.tale.heavy); w.tell('swing', { clip: 'slash' }); assert.ok(w.s.tale.burning.includes(k)); w.tell('swing', { clip: 'cleave' }); assert.ok(!w.s.tale.burning.includes(k)); assert.ok(w.s.tale.debt); assert.equal(w.healed.at(-1), 35)
+  w.until(() => w.s.stage > n && w.of('knock').at(-1).at > w.of('snuff')[0].at, 900); assert.equal(w.of('knock').at(-1).n, n, 'they notice that one is missing'); w.until(() => w.s.stage === 7, 900); assert.ok(w.s.boss.max > 11); w.until(() => w.s.over, 900); assert.equal(w.s.tale.burning.length, 7, 'every lamp burns in the morning')
+})
+test('those below help whoever keeps falling, and only against the Prior', () => {
+  const pushes = owed => { const w = world({ owed }); w.night.begin(7); for (let p = 1; p < 4; p++) { w.s.boss.phase = p; w.step(24, () => { w.s.boss.reel = 0 }) } return w.of('pound').length }
+  assert.deepEqual([0, 1, 2, 5, 99].map(pushes), [0, 1, 2, 5, 5]); const w = world({ owed: 3 }); w.until(() => w.of('lamp').length); assert.ok(Math.abs(w.healed[0] - 21) < 1e-6); assert.equal(world().healed.length, 0)
+})
+test('an earned way to start gives its upgrade first and one card fewer', () => {
+  const w = world({ gift: 'b3' }); assert.deepEqual(w.s.boons, ['b3']); w.until(() => w.s.stage === 2); assert.equal(w.of('offer').length, 0); w.until(() => w.s.over, 900); assert.equal(w.s.boons.length, 6); assert.equal(world({ gift: 'nothing' }).s.boons.length, 0)
+})
