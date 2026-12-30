@@ -644,6 +644,23 @@ SeaPack (67080 words)
   @16968 height: [f32; 16704]
   @33672 foam: [f32; 16704]
   @50376 blood: [f32; 16704]
+EyePack (302 words)
+  @0 dt: f32
+  @1 calm: u32
+  @2 sway: f32
+  @3 third: f32
+  @4 turn: f32
+  @5 near: f32
+  @6 fresh: u32
+  @7 spare: u32
+  @8 me: Me
+  @71 hits_n: u32
+  @72 hits: [Event; 16]
+  @264 at: [f32; 3]
+  @267 roll: f32
+  @268 wide: f32
+  @269 rush: f32
+  @270 mind: [f32; 32]
 ```
 
 **Codes.**

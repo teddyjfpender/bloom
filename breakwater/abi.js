@@ -32,7 +32,8 @@ export const packs = {
   DeadPack: [['count', 'u', 1], ['dt', 'f', 1], ['water', 'f', 1], ['calm', 'u', 1], ['eye', 'f', 4], ['foes', 'Foe', 32], ['hits_n', 'u', 1], ['hits', 'Event', 64], ['floors_n', 'u', 1], ['blocks_n', 'u', 1], ['floors', 'Floor', 32], ['blocks', 'Block', 48], ['first', 'u', 8], ['many', 'u', 8], ['gore_n', 'u', 1], ['gore', 'Gore', 64], ['marks', 'Mark', 32], ['rows', 'f', 26496]],
   HandsPack: [['dt', 'f', 1], ['third', 'u', 1], ['water', 'f', 1], ['ground', 'f', 1], ['me', 'Me', 1], ['arms', 'Arm', 2], ['cables', 'Cable', 2], ['eye', 'f', 6], ['bones', 'f', 960], ['parts', 'f', 256], ['muzzle', 'f', 8]],
   SprayPack: [['dt', 'f', 1], ['task', 'u', 1], ['water', 'f', 1], ['gore_n', 'u', 1], ['motes_n', 'u', 1], ['stains_n', 'u', 1], ['wind', 'f', 2], ['floors_n', 'u', 1], ['walls_n', 'u', 1], ['floors', 'Floor', 32], ['walls', 'Wall', 160], ['gore', 'Gore', 128], ['motes', 'Mote', 3072], ['stains', 'Stain', 512]],
-  SeaPack: [['dt', 'f', 1], ['clock', 'f', 1], ['water', 'f', 1], ['storm', 'f', 1], ['wind', 'f', 2], ['pokes_n', 'u', 1], ['spare', 'u', 1], ['pokes', 'f', 256], ['ground', 'f', 16704], ['height', 'f', 16704], ['foam', 'f', 16704], ['blood', 'f', 16704]]
+  SeaPack: [['dt', 'f', 1], ['clock', 'f', 1], ['water', 'f', 1], ['storm', 'f', 1], ['wind', 'f', 2], ['pokes_n', 'u', 1], ['spare', 'u', 1], ['pokes', 'f', 256], ['ground', 'f', 16704], ['height', 'f', 16704], ['foam', 'f', 16704], ['blood', 'f', 16704]],
+  EyePack: [['dt', 'f', 1], ['calm', 'u', 1], ['sway', 'f', 1], ['third', 'f', 1], ['turn', 'f', 1], ['near', 'f', 1], ['fresh', 'u', 1], ['spare', 'u', 1], ['me', 'Me', 1], ['hits_n', 'u', 1], ['hits', 'Event', 16], ['at', 'f', 3], ['roll', 'f', 1], ['wide', 'f', 1], ['rush', 'f', 1], ['mind', 'f', 32]]
 }
 export const wide = kind => structs[kind] ? structs[kind].reduce((n, f) => n + f[2], 0) : 1
 export const sizeOf = pack => packs[pack].reduce((n, [, kind, count]) => n + wide(kind) * count, 0)

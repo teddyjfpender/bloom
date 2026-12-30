@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compile the game's Blood to Wasm: sh breakwater/build.sh [watch dead hands spray sea forge sound]
+# Compile the game's Blood to Wasm: sh breakwater/build.sh [watch dead hands spray sea eye forge sound]
 # Run `. .toolchain/env.sh` first where there is one; it says where the compiler is.
 set -eu
 cd "$(dirname "$0")/.."
@@ -17,7 +17,7 @@ one() { # name, exports, files
   (cd "$out" && "${BLOOD:-blood}" build "$space.$(echo "$symbols" | sed 's/^"\([a-z_]*\)".*/\1/')" --db "$out/cache" --target wasm32-unknown-unknown --emit cdylib --opt 3 -o out.wasm)
   mv "$out/out.wasm" "breakwater/wasm/$name.wasm"; chmod 644 "breakwater/wasm/$name.wasm"
 }
-[ $# -gt 0 ] || set -- watch dead hands spray sea forge sound
+[ $# -gt 0 ] || set -- watch dead hands spray sea eye forge sound
 for name in "$@"; do
   case $name in
     watch) one watch '"tick", "boot", "ask", "watch_words", "head_at"' abi.blood dead/frame.blood $(cd breakwater/blood && ls watch/*.blood) ;;
@@ -25,6 +25,7 @@ for name in "$@"; do
     hands) one hands '"hands"' abi.blood $(cd breakwater/blood && ls hands/*.blood) ;;
     spray) one spray '"spray"' abi.blood $(cd breakwater/blood && ls spray/*.blood) ;;
     sea) one sea '"sea"' abi.blood $(cd breakwater/blood && ls sea/*.blood) ;;
+    eye) one eye '"eye"' abi.blood $(cd breakwater/blood && ls eye/*.blood) ;;
     sound) one sound '"voice"' $(cd breakwater/blood && ls sound/*.blood) ;;
     forge) one forge '"sculpt", "feel"' $(cd breakwater/blood && ls forge/*.blood) ;;
     *) echo "No module called $name" >&2; exit 1 ;;

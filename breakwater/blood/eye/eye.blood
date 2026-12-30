@@ -1,0 +1,127 @@
+/// What a running body does to the head on top of it. The rules say where the
+/// player is and what happened to him; this says how the eye rides that: footfalls,
+/// the lean into a turn, the lag behind a start and a stop, the give of the knees,
+/// the knock of a blow and how wide the view opens with speed.
+///
+/// Two rules keep it kind and true. It never turns the view up, down or sideways,
+/// so the middle of the picture stays the line of fire: it only moves the eye a few
+/// centimetres (the rules fire from where it was) and rolls it about its own middle.
+/// And everything is a spring with a stop, so nothing can build up.
+namespace breakwater
+
+@inline priv fn clamp01(x: f32) -> f32 { std.f32.clamp(x,0.0,1.0) }
+@inline priv fn mix(a: f32, b: f32, t: f32) -> f32 { a+(b-a)*t }
+@inline priv fn near(a: f32, b: f32, rate: f32, dt: f32) -> f32 { a+(b-a)*(1.0-std.f32.exp(-rate*dt)) }
+@inline priv fn ease(t: f32) -> f32 { let k = clamp01(t)
+    k*k*(3.0-2.0*k) }
+
+/// One step of a spring, exact enough at any frame rate: x and v live side by side
+/// in the mind. stiff in radians a second, damp 1 for no swing back.
+priv fn spring(mut p: EyePack, at: u32, to: f32, stiff: f32, damp: f32) -> f32 {
+    let n = std.num.max<u32>(1,(p.dt*240.0).to_u32()+1)
+    let h = p.dt/n.to_f32()
+    for _ in 0..n {
+        p.mind[at+1] += ((to-p.mind[at])*stiff*stiff-2.0*damp*stiff*p.mind[at+1])*h
+        p.mind[at] += p.mind[at+1]*h
+    }
+    p.mind[at]
+}
+
+// mind: 0 run 0..1, 1 walk 0..1, 2 3 lag across, 4 5 lag ahead, 6 7 knees, 8 9 roll of
+// a knock, 10 11 how wide, 12 13 the shove aside, 14 last stride, 15 16 last speed
+// across and ahead, 17 the lean, 18 slide 0..1, 19 rush, 20 was stance.
+@export("eye")
+pub fn eye(mut p: EyePack) {
+    let me = p.me
+    let dt = std.f32.clamp(p.dt,0.0005,0.05)
+    p.dt = dt
+    if p.fresh > 0 {
+        for i in 0..32u32 { p.mind[i] = 0.0 }
+        p.mind[14] = me.stride
+        p.fresh = 0
+    }
+    let sy = std.f32.sin(me.yaw)
+    let cy = std.f32.cos(me.yaw)
+    let across = me.vx*cy-me.vz*sy
+    let ahead = -(me.vx*sy+me.vz*cy)
+    let v = std.f32.sqrt(me.vx*me.vx+me.vz*me.vz)
+    let steady = 1.0-0.88*ease(me.aim)
+    let feet = me.air == 0 && me.stance < 2
+    let running = if feet && v > 5.2 { clamp01((v-5.2)/1.2) } else { 0.0f32 }
+    // Up quickly, down slowly: a run starts at once and is run off.
+    p.mind[0] = near(p.mind[0],running,if running > p.mind[0] { 13.0 } else { 8.0 },dt)
+    p.mind[1] = near(p.mind[1],if feet { clamp01(v/4.6) } else { 0.0 },12.0,dt)
+    p.mind[18] = near(p.mind[18],if me.stance == 2 { 1.0 } else { 0.0 },if me.stance == 2 { 22.0 } else { 11.0 },dt)
+    let run = p.mind[0]
+    let walk = p.mind[1]
+    let slide = p.mind[18]
+
+    // Footfalls. The head is lowest just after the boot lands and floats between.
+    let turn = me.stride*std.f32.PI
+    let sink = std.f32.sin(turn)
+    let up = (std.f32.abs(sink)-0.62)*mix(0.009,0.030,run)*walk
+    let side = std.f32.cos(turn)*mix(0.006,0.021,run)*walk
+    let tip = std.f32.cos(turn)*mix(0.0010,0.0068,run)*walk
+    // Each landing knocks the knees, harder at a run.
+    if std.f32.floor(me.stride) > std.f32.floor(p.mind[14]) && walk > 0.3 { p.mind[7] -= mix(0.03,0.17,run) }
+    p.mind[14] = me.stride
+
+    // The head is left behind by a start and carried on past a stop.
+    let hx = across-p.mind[15]
+    let hz = ahead-p.mind[16]
+    p.mind[15] = across
+    p.mind[16] = ahead
+    if std.f32.abs(hx) < 3.0 && std.f32.abs(p.turn) < 9.0 { p.mind[3] -= hx*0.075 }
+    if std.f32.abs(hz) < 3.0 { p.mind[5] -= hz*0.075 }
+    let lag_x = std.f32.clamp(spring(mut p,2,0.0,15.0,0.62),-0.05,0.05)
+    let lag_z = std.f32.clamp(spring(mut p,4,0.0,14.0,0.60),-0.06,0.06)
+
+    // What happened to him since the last frame.
+    for i in 0..std.num.min<u32>(16,p.hits_n) {
+        let e = p.hits[i]
+        // Which side it came from, as he sees it.
+        let from = e.nx*cy-e.nz*sy
+        let way = if from >= 0.0 { 1.0f32 } else { -1.0 }
+        if e.tag == 50 {
+            // The blow throws the head away from it.
+            p.mind[9] += way*(0.55+0.35*std.f32.abs(from))
+            p.mind[13] -= way*0.62
+            p.mind[7] -= 0.35
+        }
+        // One that missed: he flinches from it, no more.
+        if e.tag == 59 {
+            p.mind[9] += way*0.26
+            p.mind[13] -= way*0.36
+            p.mind[7] -= 0.12
+        }
+        if e.tag == 55 {
+            p.mind[7] -= std.f32.min(1.5,e.value*0.20)
+            p.mind[9] += (if std.f32.floor(me.stride)%2.0 < 1.0 { 0.07f32 } else { -0.07 })
+        }
+        if e.tag == 56 { p.mind[7] -= 0.30 }
+        if e.tag == 54 { p.mind[7] += 0.22 }
+        // Shot, seen from behind the gun: a pat, since the gun does the talking.
+        if e.tag == 1 && e.a == 0.0 { p.mind[5] -= 0.10*steady+0.04 }
+    }
+    let knees = std.f32.clamp(spring(mut p,6,0.0,19.0,0.58),-0.13,0.05)
+    let knock = std.f32.clamp(spring(mut p,8,0.0,17.0,0.42),-0.055,0.055)
+    let shove = std.f32.clamp(spring(mut p,12,0.0,15.0,0.62),-0.06,0.06)
+
+    // He leans into a turn like anyone who runs, more the faster; and a slide lies over.
+    let want = std.f32.clamp(p.turn*0.0062*(0.35+run*1.1),-0.030,0.030)-across*0.0034+(if me.stance == 2 { 0.055f32 } else { 0.0 })
+    p.mind[17] = near(p.mind[17],want*steady,10.0,dt)
+
+    // The view opens with speed: past its mark on the first stride, wider in a slide.
+    let open = if me.stance == 2 { 1.45f32 } else { if me.air > 0 && v > 5.2 { 1.0 } else { running } }
+    let wide = std.f32.clamp(spring(mut p,10,open*(1.0-me.aim),if open > p.mind[10] { 17.0 } else { 9.5 },0.72),-0.1,1.7)
+
+    let k = p.sway*(if p.calm > 0 { 0.0f32 } else { 1.0 })*mix(1.0,0.45,p.third)
+    p.at[0] = std.f32.clamp((side*steady+lag_x+shove)*k,-0.09,0.09)
+    p.at[1] = std.f32.clamp((up*steady+knees)*k,-0.13,0.06)
+    p.at[2] = std.f32.clamp(-lag_z*k,-0.07,0.07)
+    p.roll = std.f32.clamp((tip*steady+p.mind[17]+knock)*k,-0.085,0.085)
+    p.wide = if p.calm > 0 { 0.0 } else { wide*8.5*std.f32.min(1.0,0.4+0.6*p.sway) }
+    // How hard the air goes by, for the wind in the ears and the rain.
+    p.mind[19] = near(p.mind[19],clamp01((v-3.6)/3.4),6.0,dt)
+    p.rush = clamp01(p.mind[19]+slide*0.3)
+}

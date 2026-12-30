@@ -78,8 +78,13 @@ pub fn arms_look(w: Watch) -> (V3,V3) {
     let p = std.f32.clamp(i.pitch+w.s.me.kick_y,-1.54,1.54)
     let c = std.f32.cos(p)
     let dir = v3(-std.f32.sin(a)*c,std.f32.sin(p),-std.f32.cos(a)*c)
-    if i.view == 1 { return (v3(i.cam_x,i.cam_y,i.cam_z),dir) }
-    (v3(w.s.me.x,w.s.me.y+w.s.me.eye-w.s.me.dip,w.s.me.z),dir)
+    let cam = v3(i.cam_x,i.cam_y,i.cam_z)
+    if i.view == 1 { return (cam,dir) }
+    // The head rides a few centimetres off its place at a run: the round goes from
+    // where the player was looking, or the cross would lie by that much.
+    let head = v3(w.s.me.x,w.s.me.y+w.s.me.eye-w.s.me.dip,w.s.me.z)
+    let off = (cam.x-head.x)*(cam.x-head.x)+(cam.y-head.y)*(cam.y-head.y)+(cam.z-head.z)*(cam.z-head.z)
+    (if off < 0.09 { cam } else { head },dir)
 }
 /// Where the barrel ends, for the flash and the smoke. Rounds do not care.
 pub fn arms_muzzle(w: Watch) -> V3 {
@@ -321,7 +326,8 @@ pub fn arms_step(mut w: Watch) {
     w.arms.raise = if running { 0.1 } else { std.f32.max(0.0,w.arms.raise-DT) }
     // Four of the machines use the second trigger for something else.
     let sights = arm.id < CAPSTAN || arm.id == LAMPLIGHTER || arm.id == FOGHORN || arm.id == WRECK
-    let sight = on(w,AIM) && up && w.s.me.stance != 2 && !running && sights
+    // The sights come up as a slide runs out, so it can end in a shot.
+    let sight = on(w,AIM) && up && (w.s.me.stance != 2 || w.s.me.slide < 0.25) && !running && sights
     w.s.me.aim = toward(w.s.me.aim,if sight { 1.0 } else { 0.0 },DT/0.15)
 
     // How wide a round may stray. The crosshair is drawn exactly this wide.

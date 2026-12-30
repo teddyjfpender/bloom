@@ -15,7 +15,7 @@ export function labels(onPad, id = '') {
 }
 // live(): the game is running. settings(): the player's saved ones. onPage(name): view, log or pause was pressed.
 export function takeControls(canvas, { live, settings, onPage, onLost }) {
-  const down = new Set(), look = { yaw: 0, pitch: 0 }; let latched = 0, wheel = false, was = 0, onPad = false, id = '', mine = null, running = false, quiet = true, device = null, lock = false, gripped = 0
+  const down = new Set(), look = { yaw: 0, pitch: 0 }; let latched = 0, spun = 0, wheel = false, was = 0, onPad = false, id = '', mine = null, running = false, quiet = true, device = null, lock = false, gripped = 0
   const say = (pad, name = '') => { onPad = pad; id = name }, clear = () => { down.clear(); latched = 0; running = false; quiet = true }
   const turn = (x, y) => { const s = settings(); look.yaw -= x; look.pitch = Math.max(-1.45, Math.min(1.45, look.pitch - (s.invert ? -y : y))) }
   addEventListener('keydown', e => { if (e.metaKey) return; if (page[e.code] && (live() || e.code === 'Tab' && document.body.dataset.view === 'log')) { e.preventDefault(); if (!e.repeat) onPage(page[e.code]); return } if (!live()) return
@@ -33,7 +33,7 @@ export function takeControls(canvas, { live, settings, onPage, onLost }) {
     if (!at) { if (mine !== null && onPad) { say(false); mine = null; clear(); if (live()) onLost() } return null }
     if (mine !== at.p.index) { mine = at.p.index; was = 0 } device = at.p; if (busy(at)) say(true, at.p.id); return at
   }
-  const stick = (x, y, dead) => { const d = Math.hypot(x, y); if (d <= dead) return [0, 0, 0]; const k = Math.min(1, (d - dead) / (.96 - dead)); return [x / d, y / d, k] }
+  const stick = (x, y, dead) => { const d = Math.hypot(x, y); if (d <= dead) return [0, 0, 0]; const k = Math.min(1, (d - dead) / (.92 - dead)); return [x / d, y / d, k] }
   return {
     look, clear, grab, labels: () => labels(onPad, id), get onPad() { return onPad },
     rumble(ms, strong, weak) { if (onPad && settings().rumble) try { device?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch?.(() => {}) } catch { } },
@@ -42,7 +42,8 @@ export function takeControls(canvas, { live, settings, onPage, onLost }) {
     sample(dt, target = { on: false, slip: 0 }, help = 1) {
       const s = settings(), o = pad(), playing = live(); let bits = 0, x = 0, y = 0, edge = 0
       if (o) {
-        const b = o.raw.buttons, logic = s.pad.map(i => b[i] ?? 0); let now = 0; b.forEach((v, i) => { const k = i < 16 ? logic[i] : v; if (k > (was & 1 << i ? .15 : .3)) now |= 1 << i })
+        const b = o.raw.buttons, logic = s.pad.map(i => b[i] ?? 0); let now = 0; b.forEach((v, i) => { const k = i < 16 ? logic[i] : v; // The triggers answer in the first fifth of their travel.
+          if (k > (was & 1 << i ? .10 : i === 6 || i === 7 ? .18 : .3)) now |= 1 << i })
         const [mx, my, m] = stick(o.raw.axes[0], o.raw.axes[1], s.deadzone / 100 + .04), [lx, ly, l] = stick(o.raw.axes[2], o.raw.axes[3], s.deadzone / 100)
         if (!live() && m > .5) now |= 1 << (Math.abs(mx) > Math.abs(my) ? mx > 0 ? 15 : 14 : my > 0 ? 13 : 12)
         edge = now & ~was; was = now
@@ -52,9 +53,11 @@ export function takeControls(canvas, { live, settings, onPage, onLost }) {
           pads.forEach((name, i) => { if (!(now & 1 << i) || !name) return; if (name === 'swap' && target.slack) return; if (held[name]) bits |= held[name]; else if (edge & 1 << i) { if (name === 'run') running = !running; else if (name !== 'pause' && name !== 'log' && name !== 'view') return; else onPage(name) } })
           // △ does one thing in a fight. In slack water a tap still changes weapon, and holding it calls the tide.
           if (target.slack) { if (now & 8) { gripped += dt; if (gripped > .18) bits |= held.tide } else { if (gripped > 0 && gripped < .3) latched |= held.swap; gripped = 0 } } else gripped = 0
-          if (m < .5 || my > -.2) running = false; if (running) bits |= held.sprint; x += mx * m; y -= my * m
-          // Slow near the middle to aim, quick at the rim to turn round.
-          const gain = l * (.25 + .75 * l * l) * s.stickSpeed / 100 * (bits & held.aim ? s.ads / 100 : 1) * (target.on ? 1 - .35 * help : 1); turn(lx * gain * 4.1 * dt, ly * gain * 2.5 * dt)
+          if (m < .5 || my > -.2) running = false; if (running) bits |= held.sprint; const fast = Math.min(1, m * 1.12); x += mx * fast; y -= my * fast
+          // Slow near the middle to aim, quick at the rim to turn round, and quicker still
+          // when it is held there: a whole turn about takes six tenths of a second.
+          spun = l > .93 && Math.abs(lx) > .6 && !(bits & held.aim) ? Math.min(1, spun + dt / .14) : 0
+          const gain = l * (.30 + .70 * l ** 1.7) * s.stickSpeed / 100 * (bits & held.aim ? s.ads / 100 : 1) * (target.on ? 1 - .35 * help : 1); turn(lx * gain * (4.1 + 1.7 * spun) * dt, ly * gain * 2.5 * dt)
           // The view goes a little with whoever is in the crosshair, only while a stick is in use.
           if (target.on && (l || m)) look.yaw += Math.max(-.21, Math.min(.21, target.slip * .55)) * help * dt
         }

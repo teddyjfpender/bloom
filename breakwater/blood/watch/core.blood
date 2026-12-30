@@ -43,7 +43,7 @@ pub struct LegsMind {
     to_y: f32, to_z: f32, leap: f32, slide_x: f32
     slide_z: f32, puff: f32, tired: u32, walked: f32
     crouch: u32, quiet: f32, mercy: f32, kick_vx: f32, kick_vy: f32
-    push_x: f32, push_z: f32
+    push_x: f32, push_z: f32, burst: f32, dash: f32
 }
 
 /// Everything the rules remember. The page only reads the first part.
@@ -132,6 +132,20 @@ pub fn hurt_me(mut w: Watch, amount: f32, from: V3, kind: u32) {
         w.s.me.down = 12.0
         emit(mut w,said(51,NOBODY,0,12.0,w.s.me.x,w.s.me.y,w.s.me.z))
     } else { over(mut w,1) }
+}
+/// A blow that went by close enough to feel. from is whose it was. The view gives
+/// a little, through the same spring as a shot, so the cross moves with it.
+pub fn near_miss(mut w: Watch, who: u32, from: V3) {
+    if w.s.world.over > 0 || w.s.me.down > 0.0 { return }
+    let dx = from.x-w.s.me.x
+    let dz = from.z-w.s.me.z
+    let far = std.f32.max(0.01,hyp2(dx,dz))
+    let side = dx/far*std.f32.cos(w.s.me.yaw)-dz/far*std.f32.sin(w.s.me.yaw)
+    w.legs.kick_vx += side*0.22
+    let e = said(59,who,0,far,from.x,from.y,from.z)
+    e.nx = dx/far
+    e.nz = dz/far
+    emit(mut w,e)
 }
 /// Back on your feet, one lifeline poorer.
 pub fn get_up(mut w: Watch) {
@@ -302,6 +316,7 @@ priv fn body_move(mut w: Watch) {
         if speed > 4.4 && grounded && depth < 0.5 && w.legs.puff <= 0.0 {
             w.s.me.stance = 2
             w.s.me.slide = 0.55
+            w.legs.dash = std.f32.max(8.8,speed+1.7)
             w.legs.slide_x = w.s.me.vx/speed
             w.legs.slide_z = w.s.me.vz/speed
             w.legs.puff = 0.95
@@ -314,7 +329,11 @@ priv fn body_move(mut w: Watch) {
 
     let pace = 4.6f32
     if my < -0.2 { pace = mix(4.6,3.4,clamp01(-my)) } else { if std.f32.abs(mx) > 0.6 { pace = 4.3 } }
-    if sprinting { pace = 6.4 }
+    // A run starts with a burst, a third of a second of it, and settles.
+    if sprinting {
+        w.legs.burst = std.f32.max(0.0,w.legs.burst-DT)
+        pace = 6.7+0.7*clamp01(w.legs.burst/0.2)
+    } else { w.legs.burst = std.f32.min(0.35,w.legs.burst+DT*0.5) }
     if w.s.me.aim > 0.0 { pace = mix(pace,2.9,w.s.me.aim) }
     if w.legs.crouch > 0 { pace = 2.2 }
     if w.s.me.down > 0.0 { pace = 1.0 }
@@ -329,7 +348,9 @@ priv fn body_move(mut w: Watch) {
     if w.s.me.stance == 2 {
         w.s.me.slide = w.s.me.slide-DT
         let k = clamp01(w.s.me.slide/0.55)
-        let v = mix(4.9,8.2,k*(2.0-k))*drag
+        // Out of the blocks at a leap, and if he means to go on running it never drops
+        // below a run, so a slide is a way of going fast and not a stop.
+        let v = mix(if on(w,SPRINT) && my > 0.35 { 6.9f32 } else { 4.9 },w.legs.dash,k*(2.0-k))*drag
         // A little steering, so a slide can be bent round a body.
         w.legs.slide_x += wx*DT*1.6
         w.legs.slide_z += wz*DT*1.6
@@ -345,7 +366,9 @@ priv fn body_move(mut w: Watch) {
     } else {
         // Off at once, and a beat longer to stop: that beat is the weight.
         let slow = hyp2(tx,tz) < speed-0.05
-        let grip = if grounded { if slow { 26.0f32 } else { 44.0 } } else { 9.0 }
+        // Turning right round bites harder still, so a change of mind is quick.
+        let turned = wx*w.s.me.vx+wz*w.s.me.vz < 0.0 && push > 0.3
+        let grip = if grounded { if turned { 58.0f32 } else { if slow { 26.0 } else { 52.0 } } } else { 12.0 }
         let ex = tx-w.s.me.vx
         let ez = tz-w.s.me.vz
         let e = hyp2(ex,ez)

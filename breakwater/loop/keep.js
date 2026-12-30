@@ -4,8 +4,8 @@
 import { deeds, rankOf, steps } from '../data/lines.js'
 import { dayOf } from '../data/shop.js'
 const slot = 'bloom.breakwater.v1'
-export const choices = { view: [0, 1], blood: ['full', 'less', 'brine'], help: [0, 25, 50, 75, 100], words: ['normal', 'large'], subs: [true, false], wind: [0, 1, 2], kit: [0, 1, 2, 3] }
-const settings = { view: 0, blood: 'full', help: 50, words: 'normal', subs: true, wind: 1, kit: 0 }, num = (v, d = 0) => Number.isFinite(v) && v >= 0 ? v : d
+export const choices = { view: [0, 1], blood: ['full', 'less', 'brine'], help: [0, 25, 50, 75, 100], words: ['normal', 'large'], subs: [true, false], wind: [0, 1, 2], kit: [0, 1, 2, 3], blur: [0, 50, 100, 150], sway: [0, 50, 100] }
+const settings = { view: 0, blood: 'full', help: 50, words: 'normal', subs: true, wind: 1, kit: 0, blur: 100, sway: 100 }, num = (v, d = 0) => Number.isFinite(v) && v >= 0 ? v : d
 export function createKeep(storage) {
   let data = {}; try { data = JSON.parse(storage?.getItem(slot) || '{}') ?? {} } catch { }
   const own = { ...settings }; for (const k in choices) if (choices[k].includes(data.settings?.[k])) own[k] = data.settings[k]

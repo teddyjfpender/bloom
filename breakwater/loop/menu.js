@@ -14,7 +14,8 @@ export const options = [
   ['view', 'Camera', choices.view, v => ['First person', 'Third person'][v], 1], ['invert', 'Look up and down', [false, true], v => v ? 'Inverted' : 'Normal'], ['stickSpeed', 'Stick speed', [60, 80, 100, 125, 150, 200], v => v + '%'],
   ['ads', 'Speed while aiming', [30, 40, 54, 70, 85, 100], v => v + '%'], ['mouse', 'Mouse speed', [50, 75, 100, 125, 150, 200], v => v + '%'], ['help', 'Aim help on a pad', choices.help, v => v ? v + '%' : 'Off', 1],
   ['fov', 'Field of view', [50, 57, 64, 72, 82], v => wide(v) + '°'], ['volume', 'Sound', [0, 20, 40, 55, 70, 85, 100], v => v ? v + '%' : 'Off'], ['rumble', 'Rumble', [false, true], v => v ? 'On' : 'Off'],
-  ['blood', 'Blood', choices.blood, v => ({ full: 'Full', less: 'Less', brine: 'Dark water' })[v], 1], ['steady', 'Comfort mode', [false, true], v => v ? 'No flashes, no shake' : 'Off'], ['subs', 'Words for the wireless', choices.subs, v => v ? 'Shown' : 'Hidden', 1],
+  ['blood', 'Blood', choices.blood, v => ({ full: 'Full', less: 'Less', brine: 'Dark water' })[v], 1], ['steady', 'Comfort mode', [false, true], v => v ? 'No flashes, shake or blur' : 'Off'], ['subs', 'Words for the wireless', choices.subs, v => v ? 'Shown' : 'Hidden', 1],
+  ['blur', 'Motion blur', choices.blur, v => ({ 0: 'Off', 50: 'Light', 100: 'Normal', 150: 'Strong' })[v], 1], ['sway', 'Head movement', choices.sway, v => v ? v + '%' : 'Off', 1],
   ['words', 'Size of words', choices.words, v => v === 'large' ? 'Large' : 'Normal', 1]
 ]
 export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestart, onChange, onLog, onChoose }) {

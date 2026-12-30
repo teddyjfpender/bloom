@@ -542,3 +542,23 @@ pub struct SeaPack {
     foam: [f32; 16704]
     blood: [f32; 16704]
 }
+
+@repr(C)
+pub struct EyePack {
+    dt: f32
+    calm: u32
+    sway: f32
+    third: f32
+    turn: f32
+    near: f32
+    fresh: u32
+    spare: u32
+    me: Me
+    hits_n: u32
+    hits: [Event; 16]
+    at: [f32; 3]
+    roll: f32
+    wide: f32
+    rush: f32
+    mind: [f32; 32]
+}
