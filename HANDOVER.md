@@ -36,27 +36,44 @@ scenery changed. They use the ignored `.toolchain` folder; a new clone has to
 fetch the compiler and Bloodshot first. The compiled files are committed, so
 playing needs none of this.
 
-## In progress: `wip/` branches
+## Paused: `wip/` branches
 
-Each is a snapshot of one piece, saved about every 40 minutes and not tested
-as a whole. A branch appears once that piece has something to save. While a
-piece is unfinished its branch may lack regenerated files in `design/casts`.
+All agent work was stopped on 30 December 2026 at about 11:40, some of it half
+way through. Everything they had written is saved here. **None of these branches
+has been tested as a whole.** Where Blood code changed, the compiled files may be
+older than the source: rebuild, and recast the models, before judging anything.
 
-| Branch | Piece |
-|---|---|
-| `wip/moves` | A tap move and a hold move on every button |
-| `wip/frames` | Impact frames that hold for longer |
-| `wip/boons` | Upgrades that visibly change a move, built on `moves` |
-| `wip/clash` | Heavier, richer contact between suit and enemies, built on `moves` |
-| `wip/power` | Those four joined |
-| `wip/eye` | A camera that does not jump or catch on walls |
-| `wip/return` | More variety between nights |
-| `wip/close` | Close-up detail, executions, a mood for each stage |
-| `wip/gold` | Those three joined |
-| `wip/siege` | The WWII world as its own siege game, in `breakwater/` |
-| `wip/solid`, `wip/signs`, `wip/grip` | WWII: no unseen blockers, clear doors and prices, better gun animation; joined in `wip/feel` |
-| `wip/rush`, `wip/speed`, `wip/armoury` | WWII: faster and heavier enemies, motion blur and movement, more guns; everything joined in `wip/onslaught` |
-| `wip/place`, `wip/dead`, `wip/arms`, `wip/loop` | Its map, enemies, weapons and systems |
+### Breakwater, the WWII game
 
-Next: join `power` and `gold`, test, and bring the result to
-`codex/bloom-afterglow`. Then the same for `onslaught`.
+Start from `wip/loop`: map, enemies, weapons and systems in one game, newer than
+the version on `codex/bloom-afterglow`. Then bring in the others.
+
+| Branch | Piece | Where it stopped |
+|---|---|---|
+| `wip/loop` | Everything joined, with later fixes | Joined; last balance numbers changed but not checked |
+| `wip/place`, `wip/dead`, `wip/arms` | Map and light, enemies, weapons and hands | Finished, and already inside `wip/loop` |
+| `wip/solid` | Nobody stuck on something unseen | Half done: collision data, shapes and checking tools written |
+| `wip/signs` | Clear doors, prices and prompts | Half done: marks, prompts and a test written |
+| `wip/grip` | Better gun animation | Early: hand-hold data and tools; the animation is not rebuilt |
+| `wip/speed` | Motion blur, camera and movement | Early: camera and movement started |
+| `wip/armoury` | More guns | Early: rules and data started; not yet a finished gun |
+| `wip/rush` | Faster enemies that break and fall properly | Not started: only measuring had been done |
+| `wip/siege` | The first design and core | Kept for its notes; superseded by `wip/loop` |
+
+Next: finish `solid`, `signs` and `grip`, then `rush`, `speed` and `armoury`, in the
+order given in [the brief](breakwater/BRIEF.md). `solid`, `signs`, `speed` and `armoury`
+change some of the same files, so join them one at a time and test between.
+
+### Ashen Vigil
+
+| Branch | Piece | Where it stopped |
+|---|---|---|
+| `wip/gold` | Steadier camera, nights that vary, close-up detail | Joined; the final judging was not finished |
+| `wip/eye`, `wip/return`, `wip/close` | Those three separately | Finished, and already inside `wip/gold` |
+| `wip/frames` | Impact frames that hold for longer | Finished |
+| `wip/moves` | A tap move and a hold move on every button | Nearly finished; last balance changes not checked |
+| `wip/boons` | Upgrades that visibly change a move | Not started, apart from a measuring tool |
+| (none) | Heavier contact between suit and enemies | Not started |
+
+Next: finish `moves`, build the upgrades and the heavier contact on it, add `frames`,
+then join with `gold`. Keep `design/aim.js`: it is what makes rounds land on the crosshair.
