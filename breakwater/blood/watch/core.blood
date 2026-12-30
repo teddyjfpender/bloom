@@ -542,6 +542,8 @@ pub fn tick(mut w: Watch) {
     shop_step(mut w)
     quest_step(mut w)
     round_step(mut w)
+    // Include arrivals on this tick and the specials still in the queue.
+    w.s.world.remaining = w.s.world.left+w.round.owed+dead_alive(w)
     w.ticks += 1
 }
 

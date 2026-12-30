@@ -2,7 +2,7 @@
 
 Play the WWII siege at `/breakwater` or use the WWII card in the lobby. Start in
 the Signal Yard. The first Hand can sprint, so keep moving. Look for the
-illuminated racks on the wall by Generator Hall. The Signal .45 costs 350
+illuminated racks on the wall by Generator Hall. On the classic racks the Signal .45 costs 350
 salvage. The Boathouse and Boat Rifle are on the west wall.
 
 ```sh
@@ -19,6 +19,64 @@ To review a weapon, zombie or location, run `npm run design` and open
 [Breakwater in the design studio](http://127.0.0.1:47936/design/?game=breakwater).
 [Studio instructions](../design/README.md#breakwater) cover animation controls,
 playtesting and feedback pinned to individual frames.
+
+## Read the next attack
+
+![The first runner climbs the marked wall in Signal Yard. Entrance captions are set to All nearby.](frames/entrance.jpg)
+
+Learn the red and ivory chevrons. The island has **22 fixed entrances**
+at 12 wall climbs, six boarded windows and four tidal inlets. Open the log
+with **Tab** or **D-pad down** to see all of them as red triangles. When
+starting in the yard, watch the high wall between the lighthouse and the mast.
+
+Listen for a scrape, rattling boards or a splash. The warning comes from
+the entrance before the body crosses it. **Settings → Entrance captions**
+defaults to **Behind you**. Choose **All nearby** for directions even when
+facing an entrance, or **Off**. The arrow stays with the sound as you turn.
+It expires after 1.25 seconds.
+
+- New arrivals need a reachable entrance at least eight metres away.
+  Watch the tide. Slips only enter where water covers the inlet.
+- A Crier can call in a weakened runner after a nearby death. It uses
+  the same warning and climb as other Hands. The counter includes queued
+  specialists as well as the enemies already on the island.
+- When one ordinary enemy remains at least ten metres away for five seconds,
+  listen for a groan. With subtitles on, the round counter briefly names the
+  nearest room. The hint follows the sound every seven seconds if the enemy
+  stays distant. A wounded crawler keeps its own speed.
+- Sidestep a Hand once its shoulder drops into the swing. Slips commit to
+  their leap during the coil. Solid cover can stop both attacks.
+
+## Choose a weapon
+
+![The Armoury with six modern starters and the classic revolver.](frames/modern.jpg)
+
+Open **Armoury** on the title screen. Use the arrow keys or D-pad and
+confirm a weapon, or click a card. The game remembers it separately from
+your starting kit. Pick **Keeper’s Revolver** for the original racks.
+The daily challenge **Tonight’s tide** always uses that classic set.
+
+A modern starter changes six wall racks for the night. Kestrel starts
+with full reserves. The other five start with one spare magazine. Hold
+**F** or **R1** at a matching rack to refill ammunition for half the
+listed price. All six take Extended Mags and Rapid Fire.
+
+| Weapon | What to try | Rack | Salvage |
+|---|---|---|---:|
+| Kestrel | Aim the reflex pistol in 83 ms | Generator Hall gate | 400 |
+| Vectorline | Strafe with the suppressed PDW | Lighthouse Court | 1,100 |
+| Meridian | Aim and pause a quarter second between bursts for a precise first shot | Generator Hall gate | 950 |
+| Osprey | Line up three targets in the 2.6× scope | Radio Terrace | 1,450 |
+| Bastion | Crouch to steady the 72-round belt gun | Lighthouse Court | 1,950 |
+| Barrage | Aim the automatic shotgun to tighten its pattern | Mess | 1,450 |
+
+For a round-13 Hand (428 HP) at nine metres, the median time from
+first hit to kill with an aimed Meridian was 0.48 s stock and 0.38 s
+with Extended Mags and Rapid Fire. Osprey killed with one head hit.
+The Barrage took 0.25 s for body shots at four metres and 0.95 s at nine.
+These controlled trials used seeds 11, 22 and 33.
+
+![Meridian in hand at its illuminated ammunition rack.](frames/meridian.jpg)
 
 ## Controls
 
@@ -69,7 +127,9 @@ Settings → Keyboard & mouse and Settings → Controller swap conflicting
 bindings. The pad inherits the lobby profile until you edit it here. The
 island logbook saves local layouts. Comfort mode disables motion blur, shake,
 weapon bob, sprint zoom and flash effects while preserving the individual
-settings. The default shutter spans 0.42 of a frame at full strength and
+settings. Comfort mode also softens highlights and removes film grain,
+the red damage tint and colour separation. The health bar and directional
+markers still show damage. The default shutter spans 0.42 of a frame at full strength and
 shortens during aim. Cuts and long stalls reset the history.
 
 ## Fit out a Picket
@@ -102,8 +162,8 @@ or a paid door. Release the buy button before changing your selection.
 
 With Extended mags and Rapid fire fitted, a held trigger fires 12 rounds in the first second.
 Each fitting stays with that weapon through swaps and refits. Replacing
-the weapon or starting a new run clears its fittings. Nine guns accept
-Extended Mags and twelve accept Rapid Fire. The prompt explains any
+the weapon or starting a new run clears its fittings. Fifteen guns accept
+Extended Mags and eighteen accept Rapid Fire. The prompt explains any
 incompatibility before you spend salvage.
 
 At eight metres a single unmodified burst landed three 76-damage body
@@ -216,8 +276,8 @@ and one short mist puff. Multiple hits can overlap.
 The first two pairs show the revolver at rest and on the 25th reload frame.
 The bottom pair follows the first Hand. At 3.88 seconds from a direct round
 start on seed 11 it was 15.65 m away at 1.33 m/s in the earlier build and
-4.31 m away at 6.67 m/s in the new one. With eight seeds and a stationary
-keeper, the first warning averaged 4.03 seconds, down from 14.13. The normal
+4.31 m away at 6.67 m/s in the first movement revision. The current route
+starts on the striped wall between the lighthouse and mast. The normal
 opening also has a four-second preparation period. A Hand gives 0.60 s of
 warning before a strike.
 
@@ -271,57 +331,67 @@ At default sensitivity a full right-stick turn covers 90° in 15 steps
 (250 ms). The 67 ms corner result measures movement after a heading
 change. The trigger can interrupt a sprint, slide, inspection or reload.
 Partially loaded rounds stay loaded. Weapon weight changes sight and
-recovery time. The Lookout has a 2.15× sight. Each weapon keeps its own cooldown when the player changes slots.
+recovery time. The Lookout has a 2.15× sight and the Osprey has a 2.6×
+sight. Each weapon keeps its own cooldown when the player changes slots.
+
+### Wave pacing
+
+The `pressure` check plays rounds 1, 2, 3, 5, 8 and 12 for twelve seeds
+each. The bot carries a fitted Picket, recovers health and reserve ammo
+each tick, and has all doors open from round five. All 72 waves cleared
+within the 150-second cutoff. The 1,650 entrance events used all 22
+locations. The closest entrance was 8.21 m away at the time of the call.
+
+A Slip previously stranded on the flooded reef can swim out via the wreck
+ramp. The longest round 12 in this sample took 104 seconds. The longest
+gap between the last two kills was 20.7 seconds in round eight, when the
+bot ran away from a wounded crawler. The crawler called out three times.
 
 ### Zombie visibility
 
-A Crier can revive a Hand after the renderer has reused its old slot.
-The first frame now starts from that Hand’s fallen pose if it is still
-nearby, or from a grounded pose at the revival point. An interrupted
-attack also gives the fall its own timer. The renderer checks each
-skeleton before computing the crowd’s detail levels. It can use the
-same living enemy’s last good pose for one frame.
+The `arrival` browser check follows the first Hand from its entrance
+warning into pursuit. It reads rendered body pixels in the scene buffer,
+excluding shadows. The warning frame had zero body pixels. The climb,
+crossing, landing and chase had 2,145, 2,513, 3,149 and 3,374 respectively.
 
-The `visibility` browser check keeps two Hands in view and raises a
-third between them. It counts pixels from each body in the scene
-buffer, excluding shadows. On `4d164be`, all three counts dropped to
-zero on the first frame of the rise and stayed there through frame 120.
-The fixed build showed all three at every sample from the rise onward.
+The `visibility` check also exercises an old failure by forcing a rise
+in a reused enemy slot between two visible Hands. All three bodies
+remain visible across the rise. This is a synthetic animation test.
+A live Crier calls a new runner through an entrance.
 
 For a longer check, `soak.mjs` starts on round 13 and replenishes the bot's
-health and ammunition. In all 1,484,083 samples with at least one attached
-joint in view, the renderer submitted a visible body for that enemy. This
-check examines draw lists. The shorter browser check reads rendered pixels.
+health and ammunition. In all 1,684,437 samples with at least one attached
+joint in view, including arrivals, the renderer submitted a body for that
+enemy. This check examines draw lists. The browser checks read pixels.
 
 | Seed | Simulated time | Last round | Kills | In-view samples |
 |---|---:|---:|---:|---:|
-| 13 | 23 min 20 s | 20 | 645 | 412,537 |
-| 29 | 30 min | 22 | 748 | 515,565 |
-| 71 | 30 min | 23 | 810 | 555,981 |
+| 13 | 23 min 20 s | 22 | 738 | 423,397 |
+| 29 | 30 min | 24 | 851 | 672,297 |
+| 71 | 30 min | 24 | 815 | 588,743 |
 
 ### Rendering and verification
 
 The table uses headless Chromium with Metal, 1512 × 982 CSS pixels,
 device scale 2, automatic resolution and seed 11. The browser runs at
 60 Hz. Each crowd test starts round 13, waits for 24 live enemies,
-gives the renderer five seconds to settle and samples 15 or 90 seconds.
-The keeper moves, so the route, draw counts and visibility can differ.
+gives the renderer five seconds to settle and measures frame gaps
+with capture disabled. The keeper moves, so the route, draw counts and
+visibility can differ. The enemy count is sampled every 2.5 seconds.
 
 | Camera and test | Live enemies | FPS | 95th percentile | Worst gap | Gaps over 34 ms |
 |---|---:|---:|---:|---:|---:|
-| First person, crowd, 15 s | 27–28 | 60.0 | 17.5 ms | 19 ms | 0 |
-| First person, crowd, 90 s | 24–29 | 59.6 | 17.3 ms | 67 ms | 2 |
-| Third person, crowd, 15 s | 26–28 | 60.0 | 18.0 ms | 19 ms | 0 |
-| Third person, 15 s repeat | 28–29 | 59.5 | 17.5 ms | 34 ms | 0 |
-| First person, minute from round one | 0–5 | 59.9 | 18.6 ms | 50 ms | 2 |
+| First person, revolver on `4e70ec0`, 15 s | 24–28 | 60.0 | 17.6 ms | 19 ms | 0 |
+| First person, revolver, 15 s | 27–28 | 60.0 | 18.3 ms | 19 ms | 0 |
+| First person, Bastion, 30 s | 20–28 | 60.0 | 17.9 ms | 19 ms | 0 |
+| First person, Meridian, 45 s | 28 | 60.0 | 17.9 ms | 19 ms | 0 |
+| Third person, Osprey, 15 s | 23–28 | 60.0 | 17.6 ms | 19 ms | 0 |
 
-These runs had screenshot capture disabled. The crowd runs opened in
-about one second. In the 90-second run, 99% of the frame gaps were at
-most 17.7 ms. The median gap was 16.7 ms across 5,370 frames.
-In separate runs with screenshots enabled, first person
-held 60 FPS with a 19 ms worst gap. Third person averaged 59.7 FPS with
-one 83 ms gap. Another 100 seconds of instrumented play showed one
-51 ms gap after warm-up. The 34 ms worst-frame target remains open.
+Each run ended at 62% render scale. The median frame gap was 16.7 ms.
+These short tests exclude loading and weapon selection. The browser
+reported tasks of 55–59 ms during warm-up on the three modern runs.
+Earlier tests over longer intervals and with screenshots recorded gaps
+up to 83 ms. The 34 ms worst-frame target remains open.
 
 - Across 11 island views the peak was 333,289 triangles in the powered
   starting yard run and 314,143 in the unpowered round-eight run. Both
@@ -343,12 +413,14 @@ one 83 ms gap. Another 100 seconds of instrumented play showed one
 - The flash probe downsamples the WebGL canvas to 24 × 16 cells. It counts
   both directions of change in rolling seconds and checks saturated red
   separately. It excludes HTML overlays and is a regression tool, with no
-  medical certification. Before the posture fix, a close attacker could
-  fill the picture and trigger this check even with flash effects off.
-  In four 60-second runs the standard Stitcher peaked at two transitions
-  in a rolling second and a Picket with all ten fittings peaked at three.
-  Comfort mode recorded zero with the fully fitted Picket and Wreck Gun.
-  All four recorded zero saturated-red transitions.
+  medical certification. A crowded melee in an earlier Comfort run produced
+  one transition affecting 28% of the picture. After softening highlights
+  and removing damage tint, colour separation and film grain in Comfort,
+  six 60-second runs with the modern guns recorded zero such transitions.
+  The standard runs peaked at three for Kestrel and two for each other
+  modern gun and Picket. All 13 runs recorded zero saturated-red changes.
+  Tests used seed 22, round 9 and all compatible fittings. The game still
+  carries a flashing-light warning.
 
 ## Reproduce the checks
 
@@ -365,15 +437,22 @@ node breakwater/tools/response.mjs           # optional argument is another chec
 node breakwater/tools/falls.mjs              # optional argument is an earlier dead.wasm
 node breakwater/tools/drive.cjs shell
 node breakwater/tools/drive.cjs controls
+node breakwater/tools/drive.cjs arrival
+node breakwater/tools/drive.cjs modern
+node breakwater/tools/armoury.mjs           # rebuild the seven starter previews
 ROUND=0 POWER=1 node breakwater/tools/place.mjs
 ROUND=8 POWER=0 node breakwater/tools/place.mjs
 node breakwater/tools/drive.cjs feel
 SIZE=1280x800 SCALE=1 QUERY='seed=11&share=.8' node breakwater/tools/drive.cjs visibility
+node breakwater/tools/pressure.mjs          # optional number of seeds followed by round numbers
 node breakwater/tools/soak.mjs              # optional seconds and seed, defaults 1400 13
 node breakwater/tools/drive.cjs upgrades
 QUERY='seed=11&share=.62' node breakwater/tools/drive.cjs load 15
 QUERY=seed=11 node breakwater/tools/drive.cjs load 15
 VIEW=1 QUERY=seed=11 node breakwater/tools/drive.cjs load 15
+GUN=25 QUERY=seed=11 node breakwater/tools/drive.cjs load 30
+GUN=23 QUERY=seed=11 node breakwater/tools/drive.cjs load 45
+GUN=24 VIEW=1 QUERY=seed=11 node breakwater/tools/drive.cjs load 15
 QUERY=seed=11 node breakwater/tools/drive.cjs load 90
 QUERY=seed=11 node breakwater/tools/drive.cjs play 60 .8
 SEED=77 node breakwater/tools/flash.cjs 60
@@ -382,6 +461,9 @@ CALM=1 GUN=11 SEED=44 node breakwater/tools/flash.cjs 60
 CALM=1 GUN=11 SEED=17 node breakwater/tools/flash.cjs 55
 GUN=20 MODS=1023 SEED=22 node breakwater/tools/flash.cjs 60
 CALM=1 GUN=20 MODS=1023 SEED=22 node breakwater/tools/flash.cjs 60
+GUN=22 MODS=1023 SEED=22 node breakwater/tools/flash.cjs 60 9
+GUN=26 MODS=895 SEED=22 node breakwater/tools/flash.cjs 60 9
+CALM=1 GUN=23 MODS=1023 SEED=22 node breakwater/tools/flash.cjs 60 9
 node breakwater/tools/late.mjs 13 --wave
 node breakwater/tools/late.mjs 13 --wave --fitted
 ROUND=1 POWER=0 node breakwater/tools/place.mjs /tmp/yard

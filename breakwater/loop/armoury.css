@@ -1,0 +1,64 @@
+/* The arm locker can be reached with one downward move from Start. */
+#menu .intro #armoury{
+  grid-column:1/-1;display:flex;align-items:center;flex-direction:row;
+  justify-content:flex-start;gap:12px;min-height:54px;padding:6px 12px 6px 16px;
+  background:linear-gradient(100deg,#224247 0,#172e31 50%,#173339);border-left:3px solid var(--sea)
+}
+#armoury img{width:96px;height:43px;object-fit:contain;filter:drop-shadow(0 3px 3px #0009)}
+#armoury .locker-label{color:var(--sea)}
+#armoury small{margin-left:auto;color:var(--bone)}
+#armoury svg{width:20px;flex:none;color:var(--amber)}
+#menu:has(.grid.armoury){
+  justify-content:safe center;align-items:center;gap:14px;
+  background:radial-gradient(ellipse at 55% 42%,#152d30da,#071215f7 85%)
+}
+#menu:has(.armoury) header,.grid.armoury{width:min(1030px,100%)}
+#menu:has(.armoury) h1{font-size:clamp(36px,6vh,64px)}
+#menu:has(.armoury) #line{max-width:100%;font-size:calc(16px*var(--k));margin-top:6px}
+.grid.armoury{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.armoury button{grid-column:auto;position:relative;background:#152529}
+.armoury button[aria-pressed=true]{background:#1b3938;box-shadow:inset 0 0 0 2px var(--sea)}
+.armoury button[aria-pressed=true]:after{
+  content:'';position:absolute;right:17px;top:15px;width:12px;height:7px;
+  border:solid var(--sea);border-width:0 0 3px 3px;transform:rotate(-45deg)
+}
+.armoury .weapon{padding:14px 18px;gap:3px}
+.armoury .category,.armoury .figures{
+  color:var(--sea);font:700 calc(12px*var(--k)) var(--text);letter-spacing:.11em;text-transform:uppercase
+}
+.armoury .weapon img{
+  align-self:stretch;width:100%;height:clamp(74px,12vh,116px);object-fit:contain;
+  background:radial-gradient(ellipse,#9abfca3d,transparent 73%);filter:drop-shadow(0 6px 4px #0009)
+}
+.armoury strong{font:700 calc(26px*var(--k))/1.1 var(--slab);color:var(--bone)}
+.armoury .figures{
+  display:flex;width:100%;justify-content:space-between;flex-wrap:wrap;gap:6px;
+  padding-top:8px;margin-top:6px;border-top:1px solid #d8eeec27;
+  color:var(--dim);letter-spacing:.04em;font-size:calc(11px*var(--k))
+}
+.armoury b{font:700 calc(18px*var(--k)) var(--fig);color:var(--amber)}
+.armoury .classic{grid-column:span 2;flex-direction:row;align-items:center;justify-content:flex-start;gap:18px;padding-right:36px}
+.armoury .classic img{width:96px;height:46px;object-fit:contain}
+.armoury .classic small{display:block;margin-top:3px}
+.armoury #back{text-align:center;align-items:center}
+.armoury .issue{grid-column:1/-1;color:var(--dim);margin:0;font-size:calc(14px*var(--k))}
+.legend .entry:before{clip-path:polygon(50% 0,100% 100%,0 100%);border-radius:0;background:#ff8676}
+@media(max-height:780px){
+  #menu:has(.intro){gap:12px}
+  #menu:has(.intro) h1{font-size:clamp(36px,7.5vh,60px)}
+  #menu:has(.armoury){gap:10px;padding-block:20px}
+  .armoury .weapon{padding:10px 14px}
+}
+@media(max-width:960px){
+  .grid.armoury{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .armoury .classic{grid-column:span 1}
+  .armoury .classic img{width:62px}
+}
+@media(max-width:620px){
+  #menu .intro #armoury{gap:9px;padding-inline:10px;flex-wrap:wrap}
+  #armoury img{width:58px}
+  #armoury small{order:4;width:100%;margin:0}
+  #armoury svg{margin-left:auto}
+  .grid.armoury{grid-template-columns:minmax(0,1fr)}
+  .armoury .weapon img{height:102px}
+}

@@ -101,7 +101,7 @@ test('a live runner struck in the leg goes down before the recovery animation', 
   assert.ok(p.rows[11] > 7)
 })
 
-test('a Crier can raise a Hand directly into recovery in an empty or reused slot', () => {
+test('the studio can pose a recovering Hand in an empty or reused slot', () => {
   for (const reused of [false, true]) for (const missed of [1, 0, 4]) {
     const { p, run } = morgue(code, deck), i = 20, o = i * 368, f = p.foes[i]
     p.water = -1.6

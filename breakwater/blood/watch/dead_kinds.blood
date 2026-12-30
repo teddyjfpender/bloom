@@ -38,7 +38,6 @@ pub fn kind_begin(w: Watch, mut f: Foe, mut s: Soul) {
     s.cool = if f.kind == 3 || f.kind == 4 { 1.1 } else { 3.0 }
     if f.kind == 3 { f.plate = 1.0 }
     if f.kind == 5 { f.look = 1.6 }
-    if f.kind == 6 && w.s.world.special == 1 { f.act = 9 }
     f.hp = f.hp_max
 }
 
@@ -71,7 +70,7 @@ pub fn dead_floor(mut w: Watch, i: u32, dx: f32, dz: f32, v: f32) {
 /// Is there a straight, level, unbroken way of this length ahead?
 priv fn clear_way(w: Watch, f: Foe, yaw: f32, far: f32) -> bool { nav_line(w,f.x,f.z,f.x+std.f32.sin(yaw)*far,f.z+std.f32.cos(yaw)*far) }
 
-/// Bring everyone within r running, and one who fell whole back on its feet.
+/// Rally nearby Hands and call one replacement if somebody fell here.
 priv fn crier_call(mut w: Watch, i: u32) {
     let f = w.s.foes[i]
     let run = w.deck.kin[0].run
@@ -94,32 +93,17 @@ priv fn crier_call(mut w: Watch, i: u32) {
     }
     if best != NONE { dead_rise(mut w,best) }
 }
-/// Up again where it fell, with half the life it had.
+/// The Crier can call back a weakened Hand, but it has to climb in
+/// like any other reinforcement. A corpse may already have slid or
+/// disappeared, so never place a new actor at its old simulation point.
 priv fn dead_rise(mut w: Watch, k: u32) {
-    let c = w.dead.fell[k]
-    w.dead.fell[k].t = 0.0
-    for o in 0..FOES { let g = w.s.foes[o]
-        if living(g) && hyp2(g.x-c.x,g.z-c.z) < 0.7 { return } }
-    let spot = w.dead.soul[0].spot
-    if spot == NONE { spot = 0 }
+    let spot = round_spot_for(mut w,0)
+    if spot == NONE { return }
     let i = dead_enter(mut w,0,spot)
     if i == NONE { return }
-    let f = w.s.foes[i]
-    f.x = c.x
-    f.y = floor_at(w,c.x,c.z)
-    f.z = c.z
-    f.seed = c.seed
-    f.size = c.size
-    f.yaw = c.yaw
-    f.state = 7
-    f.act = 0
-    f.way = 6
-    f.u = 1.0
-    f.hp = f.hp*0.6
-    f.nx = c.nx
-    f.nz = c.nz
+    w.dead.fell[k].t = 0.0
+    w.s.foes[i].hp *= 0.6
     w.dead.soul[i].pace = w.deck.kin[0].run*0.9
-    w.s.foes[i] = f
 }
 /// A Buoy goes up: brine for the player, far worse for the dead.
 pub fn buoy_burst(mut w: Watch, i: u32) {
@@ -183,19 +167,23 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                 return false }
             if f.state == 2 {
                 f.u += DT/up
-                dead_drive(mut f,mut s,body.mass,0.0,0.0,face,body.turn,14.0)
+                // Read the keeper's line while coiled. Take the turn out
+                // before leaving the ground. No new aim on the launch tick.
+                let lead = std.f32.min(0.26,d*0.06)
+                let target = std.f32.atan2(dx+me.vx*lead,dz+me.vz*lead)
+                let turn = body.turn*strike_turn(f.u,0.75)
+                let sx = std.f32.sin(f.yaw)
+                let sz = std.f32.cos(f.yaw)
+                let reach = std.f32.clamp((dx*sx+dz*sz)/0.40,5.0,10.0)
+                let push = frame_soft((f.u-0.77)/0.15)
+                let v = reach*push
+                dead_drive(mut f,mut s,body.mass,sx*v,sz*v,target,turn,14.0+68.0*push)
                 if f.u >= 1.0 {
-                    // Off the ground, at where you are about to be.
                     f.state = 3
-                    let ax = dx+me.vx*0.30
-                    let az = dz+me.vz*0.30
-                    let far = std.f32.max(0.2,hyp2(ax,az))
-                    let v = std.f32.clamp(far/0.42,5.0,10.0)
-                    f.vx = ax/far*v
-                    f.vz = az/far*v
-                    f.yaw = std.f32.atan2(ax,az)
+                    s.force_x = 0.0
+                    s.force_z = 0.0
                     s.landed = 1000
-                    emit(mut w,said(35,i,0,v,f.x,f.y+0.6,f.z))
+                    emit(mut w,said(35,i,0,hyp2(f.vx,f.vz),f.x,f.y+0.6,f.z))
                 }
                 w.s.foes[i] = f
                 w.dead.soul[i] = s
@@ -203,7 +191,8 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
             }
             if f.state == 3 {
                 f.u += DT/down
-                if s.landed == 1000 && f.u < 1.5 && d < 1.05 && level && me.stance != 2 {
+                if s.landed == 1000 && f.u < 1.5 && level && me.stance != 2
+                    && strike_reaches(dx,dz,f.yaw,1.05,0.24) && clear_line(w,v3(f.x,f.y+0.65,f.z),v3(me.x,me.y+0.80,me.z)) {
                     s.landed = 0
                     w.s.foes[i] = f
                     w.dead.soul[i] = s
@@ -303,12 +292,13 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                     let ox = o.x-f.x
                     let oz = o.z-f.z
                     let m = std.f32.max(0.05,hyp2(ox,oz))
-                    if m < 1.05 && ox*sx+oz*sz > 0.0 {
+                    if m < 1.05 && ox*sx+oz*sz > 0.0 && std.f32.abs(o.y-f.y) < 1.5 && clear_line(w,v3(f.x,f.y+1.1,f.z),v3(o.x,o.y+0.9,o.z)) {
                         let side = if ox*sz-oz*sx > 0.0 { 1.0f32 } else { -1.0 }
                         dead_floor(mut w,k,0.6*sx+0.8*side*sz,0.6*sz-0.8*side*sx,4.6)
                     }
                 }
-                if s.landed == 1000 && d < 1.15 && level && (dx*sx+dz*sz) > 0.0 {
+                if s.landed == 1000 && level && strike_reaches(dx,dz,s.turn,1.15,0.46)
+                    && clear_line(w,v3(f.x,f.y+1.20,f.z),v3(me.x,me.y+1.0,me.z)) {
                     s.landed = 0
                     f.u = std.f32.max(f.u,1.62)
                     w.s.foes[i] = f
@@ -413,7 +403,6 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                 // Lure for up to three seconds, then walk in under the
                 // light. A keeper circling beyond the reveal radius could
                 // otherwise strand this enemy for an entire round.
-                if far >= 16.0 && s.cool > 0.0 { s.cool = 3.0 }
                 if far < 16.0 && far > 7.0 && s.cool > 0.0 {
                     dead_drive(mut f,mut s,body.mass,0.0,0.0,face,1.2,6.0)
                     s.stuck = 0.0
@@ -503,7 +492,7 @@ pub fn missile_step(mut w: Watch) {
         let d = hyp2(me.x-nx,me.z-nz)
         // Low in a slide it goes over.
         let low = me.stance == 2 && o.kind == 8
-        if d < wide && ny > me.y-0.1 && ny < me.y+2.0 && !low {
+        if d < wide && ny > me.y-0.1 && ny < me.y+2.0 && !low && !hits_wall && clear_line(w,v3(nx,ny,nz),v3(me.x,me.y+1.0,me.z)) {
             if o.kind == 8 {
                 w.dead.snare = 1.6
                 w.dead.snared_by = o.owner
@@ -516,10 +505,11 @@ pub fn missile_step(mut w: Watch) {
                 landed = true
             }
         }
-        if o.state == 0 { for j in 0..FOES {
+        if !hits_wall && o.state == 0 { for j in 0..FOES {
             let f = w.s.foes[j]
             if j == o.owner || !living(f) || f.state == 0 || o.a < 0.10 { continue }
             if hyp2(f.x-nx,f.z-nz) > wide*0.7 || ny < f.y || ny > f.y+2.0 { continue }
+            if !clear_line(w,v3(nx,ny,nz),v3(f.x,f.y+0.9,f.z)) { continue }
             let v = std.f32.max(0.1,hyp2(o.vx,o.vz))
             dead_floor(mut w,j,o.vx/v,o.vz/v,3.0)
             if o.kind != 8 { let _ = dead_hurt(mut w,j,Blow { how: 6, part: 0, damage: 400.0, at: v3(nx,ny,nz), dir: v3(o.vx/v,0.0,o.vz/v), push: 4.0, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 }) }

@@ -8,12 +8,16 @@ import { createReflections } from './reflections.js'
 import * as T from 'three'
 import { preserveMotion } from '../../afterglow/shutter.js'
 import { floorAt, floors } from '../data/map.js'
+import { guns, modern } from '../data/guns.js'
 // Kinds of stuff. The first eight are the forge's own layers.
 export const kinds = { paint: 0, brass: 1, cord: 2, steel: 3, wood: 4, ember: 5, bright: 6, glass: 7, skin: 8, wool: 9, oilskin: 10, rubber: 11, leather: 12, nail: 13, copper: 14, paper: 15, enamel: 16 }
 const size = 48, specks = (() => { const d = new Uint8Array(size ** 3); let q = 977; for (let i = 0; i < d.length; i++) d[i] = (q = q * 16807 % 2147483647) >> 9; const t = new T.Data3DTexture(d, size, size, size); t.format = T.RedFormat; t.minFilter = t.magFilter = T.LinearFilter; t.wrapS = t.wrapT = t.wrapR = T.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t })()
 // The foundry die and old sailors' marks share one sheet, drawn once.
 const inks = () => {
-  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 2048; c.height = 128; g.lineCap = g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = g.fillStyle = '#fff'
+  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 2048; c.height = 128; g.lineCap = g.lineJoin = 'round'; g.lineWidth = 5
+  g.fillStyle = '#000'
+  g.fillRect(0, 0, c.width, c.height)
+  g.strokeStyle = g.fillStyle = '#f00'
   const at = (n, f) => { g.save(); g.translate(n * 128 + 64, 64); f(); g.restore() }, path = (s, fill) => { const p = new Path2D(s); fill ? g.fill(p) : g.stroke(p) }
   at(0, () => {
     path('M-49-15L-32 0L-49 15L-57 7M-49-15L-57-7M-59 0H-34')
@@ -60,6 +64,24 @@ const inks = () => {
     g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 31, 0, Math.PI * 2); g.stroke()
   })
   at(15, () => { g.font = 'bold 27px monospace'; g.textAlign = 'center'; g.fillText('No. 472', 0, 8) })
+  // Green is independent of the red die layer. The new receiver markings
+  // and sight controls share its existing mip chain and sampler.
+  g.globalCompositeOperation = 'lighter'
+  g.strokeStyle = g.fillStyle = '#0f0'
+  g.lineCap = 'butt'
+  modern.forEach((id,i) => at(i, () => {
+    g.lineWidth = 4
+    path('M-56 -28H28M34 -28H47M52 -28H57')
+    g.textAlign = 'center'
+    g.font = '900 28px sans-serif'
+    g.fillText(guns[id].name.toUpperCase(),0,0,114)
+    g.font = 'bold 16px monospace'
+    g.fillText('BW  /  ' + id + '·04',0,23,113)
+  }))
+  at(7, () => {
+    g.lineWidth = 4
+    path('M-51 0H-32M32 0H51M41 -10V10M-18 -13H18V13H-18Z')
+  })
   const t = new T.CanvasTexture(c); t.anisotropy = 4; return t
 }
 export const room = { north: { value: new T.Vector2(0, -1) }, contacts: { value: new Float32Array(16 * 4) }, specks: { value: specks }, skyHue: { value: new T.Color(.1, .13, .15) }, landHue: { value: new T.Color(.04, .04, .035) }, lampHue: { value: new T.Color(.5, .3, .12) }, moonHue: { value: new T.Color(.5, .5, .5) }, moonDir: { value: new T.Vector3(0, 1, 0) }, inside: { value: 0 }, armsNow: { value: 0 }, wet: { value: .6 }, gore: { value: new T.Vector2() }, ink: { value: new Float32Array(5) }, inkMap: { value: null } }
@@ -128,6 +150,7 @@ const looks = `
     vec3 corrected=d+clamp(p-harbourEye,vec3(-.92),vec3(.92))*min(.72,inv);
     return textureLod(harbourView,bearing(normalize(corrected)),lod);
   }
+  uniform vec4 stamp;
   uniform vec4 hue[16]; uniform vec4 way[16]; uniform vec3 glowHue; uniform float wet,glow,etch,heat; uniform int fitted; uniform vec2 north; uniform vec2 gore; uniform float ink[5]; uniform sampler2D inkMap;
   varying vec3 rest,seen_; varying vec3 worn; flat varying float stuff; flat varying float carried; varying vec3 plain;
 ${air}
@@ -299,6 +322,24 @@ const paintIt = `
     tint=mix(tint,mix(vec3(.73,.59,.39),vec3(.91,.84,.68),scale_),ink_);
     rough+=.145*ink_; metal*=1.-.6*ink_; lift-=.00010*ink_;
   }
+  if(w_.w>.5&&abs(plain.x)>.63){
+    vec2 uv=(q.zy-stamp.zy)/stamp.w;
+    uv.x*=-sign(plain.x);
+    if(max(abs(uv.x),abs(uv.y))<.5){
+      float ink_=texture2D(inkMap,vec2((stamp.x+.5+uv.x)/16.,.5+uv.y)).g;
+      vec3 dye=h.g>.2?vec3(.018,.024,.026):vec3(.72,.76,.73);
+      tint=mix(tint,dye,ink_*(.69+.21*c));
+      rough+=.13*ink_; lift-=.00011*ink_;
+    }
+  }
+  if(w_.w<0.&&plain.z>.78){
+    vec2 uv=(q.xy+vec2(0.,w_.w))/w_.z;
+    if(max(abs(uv.x),abs(uv.y))<.5){
+      float level=texture2D(inkMap,vec2((7.5+uv.x)/16.,.5+uv.y)).g;
+      tint=mix(tint,vec3(.46,.51,.52),level*.78);
+      lit+=level*.045; lift-=level*.00016;
+    }
+  }
   // A refit is cut into the metal and does not let the light out all at once.
   if(etch>0.&&(k==3||k==1||k==0)&&stuff<8.&&(carried<.5||carried>=10.)){ float w1=q.y*1500.+sin(q.z*260.+q.x*90.)*2.6+sin(q.z*97.)*1.5+q.x*420.,cut=smoothstep(.13,.03,abs(fract(w1/6.2832)-.5))*smoothstep(.50,.56,sp(vec3(q.z*34.,q.y*40.,2.))+.25*(sp(vec3(q.z*140.,q.y*120.,5.))-.5))*smoothstep(.6,.9,shade); lit+=glowHue*etch*cut*(.35+.35*sin(armsNow*1.7-q.z*30.)); tint=mix(tint,tint*.18,cut*.9); }
   tint*=mix(k==13?.84:.27,1.,shade)*(1.-.16*seam);
@@ -310,13 +351,17 @@ const paintIt = `
   rough=clamp(rough,.12,1.);`
 // room: { hue: [[r,g,b,rough] x16], way: [[metal, kind] x16] }
 export function createSkin({ joints, table, glass = false }) {
-  const own = { harbourView: { value: surroundings.texture }, harbourEye: { value: surroundings.origin }, fitted: { value: 0 }, joints: { value: joints }, held: { value: 0 }, focus: { value: 0 }, hue: { value: Array.from({ length: 16 }, (_, i) => new T.Vector4(...table[i]?.hue ?? [.1, .1, .1], table[i]?.rough ?? .5)) }, way: { value: Array.from({ length: 16 }, (_, i) => new T.Vector4(table[i]?.metal ?? 0, table[i]?.kind ?? 0, 0, 0)) }, glow: { value: 0 }, glowHue: { value: new T.Color(1, .6, .2) }, etch: { value: 0 }, heat: { value: 0 } }
+  const own = { harbourView: { value: surroundings.texture }, harbourEye: { value: surroundings.origin }, fitted: { value: 0 }, joints: { value: joints }, held: { value: 0 }, focus: { value: 0 }, hue: { value: Array.from({ length: 16 }, (_, i) => new T.Vector4(...table[i]?.hue ?? [.1, .1, .1], table[i]?.rough ?? .5)) }, way: { value: Array.from({ length: 16 }, (_, i) => new T.Vector4(table[i]?.metal ?? 0, table[i]?.kind ?? 0, table[i]?.reticle ?? table[i]?.controls?.[0] ?? 0, table[i]?.stamp ? 1 : table[i]?.controls?.[1] ?? 0)) }, glow: { value: 0 }, glowHue: { value: new T.Color(1, .6, .2) }, etch: { value: 0 }, heat: { value: 0 } }
+  own.stamp = { value: new T.Vector4(...table.find(o => o.stamp)?.stamp ?? [0,0,0,1]) }
   const m = new T.MeshStandardMaterial({ roughness: .5, metalness: 0, transparent: glass, depthWrite: !glass, side: glass ? T.DoubleSide : T.FrontSide })
   if (glass) preserveMotion(m)
   const rigged = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + bones).replace('#include <begin_vertex>', 'mat4 carried_=carry(); vec3 transformed=(carried_*vec4(position,1.)).xyz; rest=position; worn=wear; stuff=mod(rig.w,16.); carried=floor(rig.w/16.); plain=normal;') }
   m.onBeforeCompile = s => { Object.assign(s.uniforms, room, own); rigged(s)
     s.vertexShader = s.vertexShader.replace('mat4 carried_=carry();', 'mat4 carried_=skinMatrix_;').replace('#include <beginnormal_vertex>', 'mat4 skinMatrix_=carry(); vec3 objectNormal=mat3(skinMatrix_)*normal;').replace('#include <project_vertex>', `#include <project_vertex>
       seen_=-mvPosition.xyz;
+      // View ray in the optical frame. A collimated mark is visible
+      // only where the eye lies inside the window, not painted on it.
+      ${glass ? 'if(carried==15.) plain=mvPosition.xyz*mat3(modelViewMatrix)*mat3(carried_);' : ''}
       worn.x*=nearby(transformed,objectNormal);
       if(held>.5) {
         // At eye relief the optics relay the objective to the eyepiece. Match
@@ -421,6 +466,30 @@ export function createSkin({ joints, table, glass = false }) {
     if (glass) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `
       float edge_=1.-abs(dot(normal,normalize(seen_)));
       diffuseColor.a=clamp(.10+.75*pow(edge_,2.5)+.35*glow*edge_,0.,.95);
+      if(carried==15.){
+        // Angular reticles share the bore's axis during recoil, with
+        // the targeting dot itself occupying a fraction of the aperture.
+        vec2 sight=plain.xy/max(.08,-plain.z);
+        float a=max(.00045,max(fwidth(sight.x),fwidth(sight.y)));
+        float r=length(sight), dotSize=max(.00195,.82*a);
+        float dot_=1.-smoothstep(dotSize-.45*a,dotSize+.55*a,r);
+        float style=w_.z, pip=0., gap=min(abs(sight.x),abs(sight.y));
+        if(style==2.||style==5.){
+          float radius=style==2.?.011:.019;
+          pip=(1.-smoothstep(.00053,.00053+a,abs(r-radius)))*smoothstep(.002,.004,gap);
+        } else if(style==3.) {
+          float chevron=abs(abs(sight.x)+sight.y+.005);
+          pip=(1.-smoothstep(.0007,.0007+a,chevron))*(1.-smoothstep(.005,.006,abs(sight.x)));
+        } else if(style==4.) {
+          pip=(1.-smoothstep(.00061,.00061+a,gap))*smoothstep(.006,.009,r)*(1.-smoothstep(.017,.019,r));
+        }
+        float mark_=max(dot_,.84*pip)*smoothstep(.08,.15,-plain.z);
+        vec3 laser=(fitted&64)!=0 ? vec3(.16,1.,.59) : glowHue;
+        vec3 film=vec3(.012,.043,.055)+min(outgoingLight,vec3(.6))*.35;
+        outgoingLight=mix(film,laser*(1.3+dot_*1.4),mark_);
+        diffuseColor.a=mix(.045+.37*edge_,.98,mark_);
+        if(!gl_FrontFacing) discard;
+      }
       if(carried==9.){
         vec2 lens=abs((rest.xy-vec2(0.,.081))/.0188);
         float r=length(lens),a=max(fwidth(lens.x),fwidth(lens.y));

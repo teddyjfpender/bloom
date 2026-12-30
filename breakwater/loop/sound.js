@@ -9,6 +9,8 @@ export const RATE = 32000
 export const bank = {
   shot1: [1, 3], shot2: [2, 2], shot3: [3, 2], shot4: [4, 4], shot5: [5, 1], shot6: [6, 2], shot7: [7, 1], shot8: [8, 2], shot9: [9, 1], shot10: [10, 1], shot11: [11, 3],
   shot13: [160, 3], shot14: [161, 2], shot15: [162, 2], shot16: [163, 2], shot17: [164, 4], shot18: [165, 2], shot19: [166, 2], shot20: [167, 3],
+  shot21: [168, 3], shot22: [169, 4], shot23: [170, 3], shot24: [171, 3], shot25: [172, 4], shot26: [173, 3],
+  ledge: [174, 3], sill: [175, 3], tide: [176, 3],
   dry: [12, 2], round: [13, 3], clip: [14, 2], shut: [15, 2], bolt: [16, 2], draw: [17, 2], brass: [18, 3],
   swing: [20, 3], thud: [21, 4], skull: [22, 3], cut: [23, 3], body: [24, 3], tear: [25, 2], snap: [26, 2],
   moan: [30, 5], windup: [31, 4], run: [32, 4], die: [33, 3], breath: [34, 1], call: [35, 1], gurgle: [36, 2], scrape: [37, 1], net: [38, 1], swell: [39, 1], burst: [40, 1], knock: [41, 1], gasp: [42, 1],
@@ -21,7 +23,7 @@ export const bank = {
   bow: [130, 1], keys: [131, 1], drum: [132, 2], hull: [133, 2], chain: [134, 2], choir: [135, 1], brassy: [136, 1], tick: [137, 2]
 }
 // What must be there before the first shot; the rest follows within a second.
-const first = ['shot1', 'dry', 'round', 'shut', 'draw', 'swing', 'thud', 'skull', 'cut', 'body', 'windup', 'moan', 'step', 'hurt', 'coin', 'horn', 'sea', 'wind', 'move', 'pick']
+const first = ['shot1', 'dry', 'round', 'shut', 'draw', 'swing', 'thud', 'skull', 'cut', 'body', 'windup', 'moan', 'ledge', 'sill', 'tide', 'step', 'hurt', 'coin', 'horn', 'sea', 'wind', 'move', 'pick']
 // rooms: the sound card's own rate, which the browser insists on for echoes.
 export function jobs(rooms = RATE) {
   const list = []; for (const [name, [id, many, arg = 0]] of Object.entries(bank)) for (let k = 0; k < many; k++) list.push({ key: name + k, id, seed: id * 131 + k * 7 + 3, arg })
@@ -57,8 +59,8 @@ export function createSound() {
     const b = buffer ?? pickOf(name); if (!b || ctx?.state !== 'running') return null; const s = ctx.createBufferSource(), v = gain(loud, typeof to === 'string' ? g[to] : to); s.buffer = b; s.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary); s.connect(v); s.start(ctx.currentTime + at); live.add(s); s.onended = () => { live.delete(s); v.disconnect() }; return { s, v }
   }
   // One that comes from somewhere. true: panned by ear shape, for what must be placed.
-  function from(name, x, y, z, { to = 'dead', loud = 1, rate = 1, near = 2.4, sure = false, vary = .06, at = 0 } = {}) {
-    if (ctx?.state !== 'running' || !sure && live.size > 44) return null; const b = pickOf(name); if (!b) return null; const d = Math.hypot(x - ear.x, z - ear.z); if (d > 60) return null
+  function from(name, x, y, z, { to = 'dead', loud = 1, rate = 1, near = 2.4, sure = false, vary = .06, at = 0, range = 60 } = {}) {
+    if (ctx?.state !== 'running' || !sure && live.size > 44) return null; const b = pickOf(name); if (!b) return null; const d = Math.hypot(x - ear.x, z - ear.z); if (d > range) return null
     const p = ctx.createPanner(), s = ctx.createBufferSource(), v = ctx.createGain(); p.panningModel = sure && d > .8 ? 'HRTF' : 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = near; p.rolloffFactor = 1.1; p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; v.gain.value = loud; s.buffer = b; s.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary)
     // Air takes the top off what is far away.
     const f = d > 9 ? filter('lowpass', Math.max(900, 15000 / (1 + (d / 14) ** 2)), v) : null; s.connect(f ?? v); v.connect(p); p.connect(g[to]); s.start(ctx.currentTime + at); live.add(s); s.onended = () => { live.delete(s); p.disconnect() }; return { s, v, p }
@@ -72,10 +74,32 @@ export function createSound() {
   const again = (key, gap) => { const t = ctx.currentTime; if (t - (lately.get(key) ?? -9) < gap) return false; lately.set(key, t); return true }
   // Loud things push the music and the weather down for a moment, so that they are loud.
   const duck = (depth, time) => { for (const n of [g.music, g.bed]) { const v = n.gain, base = n === g.music ? .55 : .8, t = ctx.currentTime; v.cancelScheduledValues(t); v.setValueAtTime(v.value, t); v.linearRampToValueAtTime(base * depth, t + .02); v.setTargetAtTime(base, t + .06, time) } }
-  const ear = { x: 0, y: 0, z: 0 }, big = { 2: 1, 3: 1, 9: 1, 15: 1, 16: 1 }
+  const ear = { x: 0, y: 0, z: 0 }, big = { 2: 1, 3: 1, 9: 1, 15: 1, 16: 1, 24: 1, 26: 1 }
+  const report = {
+    1: .9, 2: 1, 3: 1, 4: .62, 11: .8, 15: 1, 16: 1, 17: .67, 20: .72,
+    21: .8, 22: .52, 23: .68, 24: .94, 25: .63, 26: .87
+  }
   const ground = (x, z) => roomOf(x, z) === 1 && zoneRoof(x, z).id !== 'generator' ? 'plank' : zoneRoof(x, z)?.id === 'generator' ? 'plate' : 'step'
   const hear = {
-    1(e) { const id = e.kind || 1; if (e.a) return; play('shot' + id, { loud: { 1: .9, 2: 1, 3: 1, 4: .62, 11: .8, 15: 1, 16: 1, 17: .67, 20: .72 }[id] ?? .85, vary: .04 }); duck(big[id] ? .35 : .6, big[id] ? .35 : .14); if (id === 2) play('bolt', { at: .34, loud: .5 }); if (id < 5 || id === 11 || id === 13 || id === 14 || id === 16 || id === 17 || id === 20) play('brass', { at: .42 + Math.random() * .2, loud: .16 }) },
+    1(e) {
+      if (e.a) return
+      const id = e.kind || 1
+      play('shot' + id, { loud: report[id] ?? .85, vary: id >= 21 ? .027 : .04 })
+      // Keep the suppressed report quiet in the mix as well as at source.
+      if (id !== 22) duck(big[id] ? .35 : .6, big[id] ? .35 : .14)
+      if (id === 2) play('bolt', { at: .34, loud: .5 })
+      if (id >= 21 && id <= 26) {
+        // One landing per casing. Short rapid bursts share the later
+        // tinkles instead of scheduling a new audio source for each.
+        if (id === 26) play('plank', { at: .51, rate: 1.36, loud: .11 })
+        else if (again('case', .096)) {
+          const pitch = id <= 22 ? 1.17 : id === 24 || id === 25 ? .83 : 1.03
+          play('brass', { at: .49 + Math.random() * .12, rate: pitch, loud: id === 22 ? .085 : .135 })
+        }
+      } else if (id < 5 || id === 11 || id === 13 || id === 14 || id === 16 || id === 17 || id === 20) {
+        play('brass', { at: .42 + Math.random() * .2, loud: .16 })
+      }
+    },
     2() { play('dry', { loud: .6 }) }, 3(e) { play(e.kind === 1 ? 'round' : e.kind === 2 ? 'shut' : e.kind === 5 ? 'clip' : 'draw', { loud: .5 }) }, 4() { play('draw', { loud: .45 }) }, 5() { play('swing', { loud: .5 }) },
     6(e) { if (e.kind === 9) from('thud', e.x, e.y, e.z); else play('shot5', { loud: .8 }) }, 7(e) { play('cut', { loud: 1 }); play('stake', { rate: .7, loud: .9 }); if (e.value > 0) from('tear', e.x, e.y, e.z, { loud: 1.2, sure: true }); duck(.3, .3) },
     8(e) { from('swell', e.x, e.y, e.z, { rate: 1.8, loud: .5 }) }, 9(e) { if (e.kind === 55) from('stake', e.x, e.y, e.z, { loud: .4 }); else play('leap', { loud: .6 }) }, 10(e) { if (e.kind === 1) { play('shot7', { loud: .9 }); duck(.35, .4) } }, 11(e) { from('stake', e.x, e.y, e.z, { to: 'place' }); if (e.value) from('splash', e.x, e.y, e.z, { loud: .5 }) },
@@ -87,7 +111,19 @@ export function createSound() {
     // The one that matters: he is about to strike.
     33(e, f) { const foe = f.state.foes[e.who], kind = foe?.kind ?? 0, name = ['windup', 'gurgle', 'breath', 'scrape', 'net', 'swell', 'windup', 'gasp'][kind] ?? 'windup'; from(name, e.x, e.y, e.z, { loud: kind === 7 ? 1.6 : 1.25, near: 4.5, sure: true, rate: (kind === 7 ? .7 : 1) / (foe?.size || 1) }) },
     34(e) { from('call', e.x, e.y + 1.6, e.z, { loud: 1.7, near: 9, sure: true }); duck(.4, .8) }, 35(e) { from('leap', e.x, e.y, e.z, { sure: true, near: 5 }); from('gurgle', e.x, e.y, e.z, { rate: 1.6, sure: true }) }, 36(e) { from('slam', e.x, e.y, e.z, { to: 'place', near: 6 }) }, 37(e) { from('swing', e.x, e.y, e.z, { near: 5, sure: true, rate: .7 }) }, 38(e) { from('burst', e.x, e.y, e.z, { to: 'place', near: 7, loud: 1.3 }); duck(.35, .4) }, 39(e) { from('moan', e.x, e.y + 1.5, e.z, { rate: 1.2 }) },
-    40(e) { from(['splash', 'step', 'slam', 'board', 'body', 'splash'][e.kind] ?? 'body', e.x, e.y, e.z, { to: 'place', loud: .7 }) }, 41(e) { from('batter', e.x, e.y + 1, e.z, { to: 'place', loud: 1, near: 3.4 }) }, 42(e) { from('board', e.x, e.y + 1, e.z, { to: 'place', loud: 1, near: 4 }) }, 43(e) { from('gasp', e.x, e.y + 2, e.z, { near: 9, sure: true, loud: 1.4 }); duck(.3, 1) }, 44(e) { from('knock', e.x, e.y + 2, e.z, { near: 12, loud: 1.5, sure: true }) }, 45() { play('turn', { to: 'place', rate: .8, loud: .35 }) },
+    40(e, distance) {
+      if (!again('entry', .115)) return
+      const wet = e.kind === 5, boards = e.kind === 3
+      const name = wet ? 'tide' : boards ? 'sill' : 'ledge'
+      const height = wet ? .36 : boards ? 1.12 : .82
+      // One panner carries both the surface contact and the breath. The
+      // louder attack warning keeps priority even when the room is busy.
+      if (from(name, e.x, e.y + height, e.z, {
+        to: 'place', loud: wet ? .78 : .71, near: 4.6, sure: distance < 18, vary: .045
+      })) lately.set('entry' + e.value, ctx.currentTime)
+    },
+    41(e) { from('batter', e.x, e.y + 1, e.z, { to: 'place', loud: 1, near: 3.4 }) }, 42(e) { from('board', e.x, e.y + 1, e.z, { to: 'place', loud: 1, near: 4 }) }, 43(e) { from('gasp', e.x, e.y + 2, e.z, { near: 9, sure: true, loud: 1.4 }); duck(.3, 1) }, 44(e) { from('knock', e.x, e.y + 2, e.z, { near: 12, loud: 1.5, sure: true }) }, 45() { play('turn', { to: 'place', rate: .8, loud: .35 }) },
+    46(e) { from('moan', e.x, e.y, e.z, { sure: true, near: 11, range: 90, loud: 1.05, rate: .83 }) },
     50(e) { play('hurt', { loud: Math.min(1.2, .6 + e.value / 60) }); duck(.3, .5) }, 51() { play('down', { loud: 1 }); duck(.15, 2) }, 52() { play('up', { loud: 1 }) }, 53(e) { play(f0.wade > .06 ? 'wade' : ground(f0.x, f0.z), { loud: .20 }) }, 54() { play('leap', { loud: .25 }) }, 55(e) { play('land', { loud: Math.min(.8, .2 + e.value * .07) }) }, 56() { play('slide', { loud: .45 }) }, 57(e) { from('splash', e.x, e.y, e.z, { to: 'place', loud: .6 }) }, 58(e) { if (again('stone', .03)) from('stake', e.x, e.y, e.z, { to: 'place', loud: .4, rate: 1.6 + Math.random() * .5 }) },
     60() { play('wave', { to: 'place', loud: .35, rate: .6 }) }, 61() { play('draws', { to: 'place', loud: .8 }) }, 62(e) { play('wave', { to: 'place', loud: 1 }); duck(.4, 1) }, 63(e) { const far = Math.hypot(e.x - ear.x, e.z - ear.z); if (far < 8) play('strike', { to: 'place', loud: 1 }); play('thunder', { to: 'place', loud: far < 14 ? 1 : .55, at: Math.min(2.4, far / 60) }) }, 64(e) { from(['part', 'arc', 'winch', 'gasp', 'winch', 'draws'][e.kind] ?? 'power', e.x, e.y, e.z, { to: 'place', near: 7, loud: 1 }) }, 65() { play('dark', { to: 'place', loud: .25, rate: 1.4 }) }, 66(e) { from('power', e.x, e.y, e.z, { to: 'place', near: 12, loud: 1.2 }) }, 67(e) { from('slam', e.x, e.y, e.z, { to: 'place', near: 12, loud: 1.2 }) },
     80(e, f) { const s = f.state.world.special; if (s === 3) return; play('horn', { to: 'place', loud: .8, vary: 0 }); if (s === 1) play('dark', { to: 'place', loud: .9, at: 1.1 }) }, 81() { play('slack', { to: 'place', loud: .5, vary: 0 }) }, 82(e) { from('turn', e.x, 4, e.z, { to: 'place', loud: 1.6, near: 18, sure: true, vary: 0 }) }, 83(e) { if (e.kind === 14) from('knock', e.x, 3, e.z, { near: 14, loud: 1.7, sure: true }); else if (e.kind > 19) from('left', e.x, e.y, e.z, { to: 'place', near: 5 }); else if (e.kind === 2) play('draws', { to: 'place', loud: 1 }); else if (e.kind === 4) play('knock', { to: 'place', loud: .7, rate: .8 }) },
@@ -100,7 +136,7 @@ export function createSound() {
     },
     96(e) { play(e.kind === 2 ? 'strike' : e.kind === 4 ? 'slack' : 'turn', { to: 'place', loud: .6, rate: e.kind === 2 ? 1.5 : 1.2, vary: 0 }) }, 98() { play('deed', { to: 'menu', loud: .55, vary: 0 }) }
   }
-  let f0 = { x: 0, z: 0, wade: 0 }, whine = null
+  let f0 = { x: 0, z: 0, wade: 0 }, whine = null, lastClock = 0
   const api = {
     prepare() { prepare(); if (ctx) ask() }, wake() { api.prepare(); ctx?.resume?.() }, volume(v) { level = v; if (g) g.out.gain.setTargetAtTime(v, ctx.currentTime, .02) }, ready: () => ctx?.state === 'running', loaded: () => kept.size, play: (n, o) => play(n, o), count: () => live.size,
     // While a menu or the log is up: the world drops away, the tune stays.
@@ -113,7 +149,18 @@ export function createSound() {
     step(f) {
       if (ctx?.state !== 'running') return; const { me, state, look, events, foes } = f, w = state.world, dt = Math.max(.001, f.dt), l = ctx.listener, cy = Math.cos(look.yaw), sy = Math.sin(look.yaw); f0 = me; ear.x = me.x; ear.z = me.z
       if (l.positionX) { const t = ctx.currentTime; l.positionX.setValueAtTime(me.x, t); l.positionY.setValueAtTime(me.y + 1.6, t); l.positionZ.setValueAtTime(me.z, t); l.forwardX.setValueAtTime(-sy, t); l.forwardY.setValueAtTime(0, t); l.forwardZ.setValueAtTime(-cy, t) } else { l.setPosition(me.x, me.y + 1.6, me.z); l.setOrientation(-sy, 0, -cy, 0, 1, 0) }
-      for (const e of events) hear[e.tag]?.(e, f)
+      if (w.clock < lastClock) lately.clear()
+      lastClock = w.clock
+      // New arrivals may share a tick or an opening. Prioritise the
+      // closest distinct entrance without delaying or stacking warnings.
+      let entry, distance = 31
+      for (const e of events) {
+        if (e.tag !== 40) { hear[e.tag]?.(e, f); continue }
+        if (ctx.currentTime - (lately.get('entry' + e.value) ?? -9) < .85) continue
+        const d = Math.hypot(e.x - ear.x, e.z - ear.z)
+        if (d < distance) { entry = e; distance = d }
+      }
+      if (entry) hear[40](entry, distance)
       // Their feet and throats. A shuffle a stride, from the few who are nearest; nobody comes up behind without them.
       const near = []; let close = 0, runs = 0; for (const o of foes) { if (o.state === 8 || o.state === 0) continue; const d = Math.hypot(o.x - me.x, o.z - me.z); if (d < 22) near.push({ o, d }); if (d < 12) { close++; if (Math.hypot(o.vx, o.vz) > 4) runs++ } } near.sort((a, b) => a.d - b.d)
       for (const [i, { o, d }] of near.slice(0, 7).entries()) {

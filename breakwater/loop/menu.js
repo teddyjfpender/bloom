@@ -6,6 +6,7 @@ import { deeds, rankOf } from '../data/lines.js'
 import { guns } from '../data/guns.js'
 import { daily, kits, oaths, winds } from '../data/shop.js'
 import { choices } from './keep.js'
+import { armoury, locker } from './armoury.js'
 import { controlPanel, nextStyle, livePad, padIcon } from './controller.js'
 import { initial, allowed, commands } from './bindings.js'
 import { buttonNames, physicalKey, remap } from '../../afterglow/preferences.js'
@@ -19,6 +20,7 @@ export const options = [
   ['ads', 'Speed while aiming', [30, 40, 54, 70, 85, 100], v => v + '%'], ['mouse', 'Mouse speed', [50, 75, 100, 125, 150, 200], v => v + '%'], ['help', 'Aim help on a pad', choices.help, v => v ? v + '%' : 'Off', 1],
   ['fov', 'Field of view', [50, 57, 64, 72, 82], v => wide(v) + '°'], ['volume', 'Sound', [0, 20, 40, 55, 70, 85, 100], v => v ? v + '%' : 'Off'], ['rumble', 'Rumble', [false, true], v => v ? 'On' : 'Off'],
   ['blood', 'Blood', choices.blood, v => ({ full: 'Full', less: 'Less', brine: 'Dark water' })[v], 1], ['steady', 'Comfort mode', [false, true], v => v ? 'No flashes, no shake' : 'Off'], ['subs', 'Words for the wireless', choices.subs, v => v ? 'Shown' : 'Hidden', 1],
+  ['entries', 'Entrance captions', choices.entries, v => ({ behind: 'Behind you', nearby: 'All nearby', off: 'Off' })[v], 1],
   ['words', 'Size of words', choices.words, v => v === 'large' ? 'Large' : 'Normal', 1],
   ['blur', 'Motion blur', [0, 25, 50, 75, 100, 125, 150], percent],
   ['shake', 'Camera shake', choices.shake, percent, 1], ['bob', 'Weapon bob', choices.bob, percent, 1],
@@ -65,8 +67,9 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
   const pages = {
     loading: () => b('start', told.go || 'Loading', '', 'big', 'disabled'),
     intro: () => { const day = daily(), left = keep.count; return b('start', 'Take the watch', keep.best[own.wind] ? `Best, ${winds[own.wind].name}: round ${keep.best[own.wind]}` : 'Outpost 44. Night one', 'big') + b('day', "Tonight's tide", keep.dayDone ? `Stood today: round ${keep.dayRound}` : `${oaths[Math.log2(day.oaths)].name}. ${kits[day.kit].name}`, 'side')
-      + head('How hard it blows') + winds.map((w, i) => b('wind' + i, w.name, w.line, own.wind === i ? 'on third' : 'third', `aria-pressed="${own.wind === i}"`)).join('') + head('What you came with') + kits.map((k, i) => b('kit' + i, k.name, k.line, own.kit === i ? 'on' : '', `aria-pressed="${own.kit === i}"`)).join('') + gap
+      + locker(own.weapon) + head('How hard it blows') + winds.map((w, i) => b('wind' + i, w.name, w.line, own.wind === i ? 'on third' : 'third', `aria-pressed="${own.wind === i}"`)).join('') + head('What you came with') + kits.map((k, i) => b('kit' + i, k.name, k.line, own.kit === i ? 'on' : '', `aria-pressed="${own.kit === i}"`)).join('') + gap
       + '<div class="menu-tools">' + b('book', "Keeper's log", `${left} of 24 deeds`) + b('records', 'Records', keep.nights ? `${keep.nights} nights` : 'None yet') + guide() + b('settings', 'Settings') + b('lobby', 'Leave') + '</div>' },
+    armoury: () => armoury(own.weapon),
     settings: () => b('keyboard','Keyboard & mouse','Edit bindings','third') + b('controller','Controller',controller() ? 'Connected · Edit buttons' : 'Connect or edit buttons','third') + b('back','Back','','third')
       + options.map(o => locked(o[0]) ? b('set-' + o[0], o[1], 'Off · Comfort mode', 'third', 'disabled') : b('set-' + o[0], o[1], o[3](valueOf(o)), 'third')).join(''),
     keyboard: () => controlsGrid(false), controller: () => controlsGrid(true),
@@ -97,7 +100,7 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
     paint(at)
     if (at) document.activeElement?.scrollIntoView?.({ block: 'nearest' })
   }
-  const heads = { settings: ['Settings', ''], records: ['Records', ''], intro: ['Breakwater', 'Hold the light station. What the sea took comes back with every tide.'], pause: ['Paused', ''] }
+  const heads = { armoury: ['Armoury', 'Choose a starting weapon. Any modern choice equips six racks across the island.'], settings: ['Settings', ''], records: ['Records', ''], intro: ['Breakwater', 'Hold the light station. Watch the striped walls and boarded windows.'], pause: ['Paused', ''] }
   function sub(name) { back = page; title(...heads[name]); go(name) } function title(a, c = '') { root.querySelector('h1').textContent = a; $('line').textContent = c }
   function leave() {
     const from = page
@@ -113,6 +116,21 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
   // Leaving a night in the middle is asked twice, on the same button.
   const sure = (id, then) => { if (page !== 'pause' || armed === id) { armed = ''; then() } else { armed = id; paint(id) } }
   const press = id => {
+    if (id === 'armoury') {
+      back = page
+      title(...heads.armoury)
+      return go('armoury', 'equip-' + (own.weapon ?? 1))
+    }
+    if (page === 'armoury' && id.startsWith('equip-')) {
+      const weapon = Number(id.slice(6))
+      if (!choices.weapon.includes(weapon)) return
+      own.weapon = weapon
+      keep.save()
+      sound?.play?.('pick', { to: 'menu', loud: .5 })
+      onChange('weapon')
+      title(...heads.intro)
+      return go('intro', 'start')
+    }
     if (id === 'test-pad') return testPad(!testing)
     if (id === 'controls') return bindings('controller')
     if (id === 'keyboard' || id === 'controller') return bindings(id)
@@ -173,7 +191,7 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
     back() {
       if (capture) cancel()
       else if (testing) testPad(false)
-      else if (inGuide() || page === 'settings' || page === 'records') leave()
+      else if (inGuide() || page === 'settings' || page === 'records' || page === 'armoury') leave()
       else if (page === 'pause' || page === 'details') onStart()
       else if (page === 'end') api.show('intro')
     },

@@ -2,11 +2,12 @@
 // stood, deeds, pages, and which lines have been heard. Nothing kept here makes
 // anyone stronger.
 import { deeds, rankOf, steps } from '../data/lines.js'
+import { modern } from '../data/guns.js'
 import { dayOf } from '../data/shop.js'
 import { layout } from './bindings.js'
 const slot = 'bloom.breakwater.v1'
-export const choices = { shake: [0,25,50,75,100], bob: [0,25,50,75,100], surge: [0,50,100], view: [0, 1], blood: ['full', 'less', 'brine'], help: [0, 25, 50, 75, 100], words: ['normal', 'large'], subs: [true, false], wind: [0, 1, 2], kit: [0, 1, 2, 3] }
-const settings = { shake: 100, bob: 100, surge: 100, view: 0, blood: 'full', help: 50, words: 'normal', subs: true, wind: 1, kit: 0 }, num = (v, d = 0) => Number.isFinite(v) && v >= 0 ? v : d
+export const choices = { shake: [0,25,50,75,100], bob: [0,25,50,75,100], surge: [0,50,100], view: [0, 1], blood: ['full', 'less', 'brine'], help: [0, 25, 50, 75, 100], words: ['normal', 'large'], subs: [true, false], wind: [0, 1, 2], kit: [0, 1, 2, 3], weapon: [1, ...modern], entries: ['behind', 'nearby', 'off'] }
+const settings = { shake: 100, bob: 100, surge: 100, view: 0, blood: 'full', help: 50, words: 'normal', subs: true, wind: 1, kit: 0, weapon: 1, entries: 'behind' }, num = (v, d = 0) => Number.isFinite(v) && v >= 0 ? v : d
 export function createKeep(storage) {
   let data = {}; try { data = JSON.parse(storage?.getItem(slot) || '{}') ?? {} } catch { }
   const own = { ...settings }; for (const k in choices) if (choices[k].includes(data.settings?.[k])) own[k] = data.settings[k]

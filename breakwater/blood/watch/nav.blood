@@ -30,6 +30,7 @@ pub struct NavMind {
     job: u32, cursor: u32, queued: u32, spare: u32
     used: u32, turns: u32, ready: u32, runs: u32
     soon_x: f32, soon_z: f32
+    rescue: u32
 }
 
 @inline pub fn cell_of(x: f32, z: f32) -> u32 {
@@ -79,9 +80,11 @@ pub fn nav_boot(mut w: Watch) {
 }
 /// Can a body stand on this square now?
 @inline pub fn nav_walk(w: Watch, c: u32) -> bool {
+    w.s.world.water-w.nav.high[c] <= DEEP && nav_open(w,c)
+}
+@inline priv fn nav_open(w: Watch, c: u32) -> bool {
     let a = w.nav.area[c]
     if a == 0 || w.nav.free[c] < 0.3 { return false }
-    if w.s.world.water-w.nav.high[c] > DEEP { return false }
     !door_shut(w,w.deck.floors[a-1].door)
 }
 @inline priv fn is_low(w: Watch, c: u32) -> bool {
@@ -110,6 +113,18 @@ priv fn nav_begin(mut w: Watch, kind: u32, x: f32, z: f32) {
     w.nav.queued = 0
     w.nav.cursor = 0
     w.nav.job = kind
+    // Only extend the ordinary field when someone actually needs an
+    // exit. Ambushers and new arrivals must still use walkable routes.
+    w.nav.rescue = 0
+    if kind == 1 {
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            if living(f) && f.state != 0 && w.s.world.water-w.nav.high[cell_of(f.x,f.z)] > DEEP {
+                w.nav.rescue = 1
+                break
+            }
+        }
+    }
     // The squares round the goal, so that one with its back to a wall is found too.
     let at = cell_of(x,z)
     for j in 0..3u32 {
@@ -126,7 +141,12 @@ priv fn nav_begin(mut w: Watch, kind: u32, x: f32, z: f32) {
     }
 }
 priv fn nav_relax(mut w: Watch, from: u32, c: u32, d: f32, step: f32) {
-    if !nav_walk(w,c) { return }
+    if !nav_open(w,c) { return }
+    // Grow backwards from shore into flooded cells, never across the
+    // water back onto dry ground. That would send dry walkers into it.
+    if w.s.world.water-w.nav.high[c] > DEEP {
+        if w.nav.rescue == 0 { return }
+    } else if w.nav.rescue > 0 && w.s.world.water-w.nav.high[from] > DEEP { return }
     let rise = std.f32.abs(w.nav.high[c]-w.nav.high[from])
     let cost = step*(1.0+1.6*clamp01((0.8-w.nav.free[c])*2.0))
     if rise > 0.42 {
@@ -259,6 +279,7 @@ priv fn nav_down(w: Watch, field: u32, c: u32) -> u32 {
             if (col == 0 && i == 0) || col+i > COLS || (i == 1 && j == 1) { continue }
             let at = (row+j-1)*COLS+col+i-1
             if i != 1 && j != 1 && (!nav_walk(w,row*COLS+col+i-1) || !nav_walk(w,(row+j-1)*COLS+col)) { continue }
+            if w.s.world.water-w.nav.high[c] <= DEEP && w.s.world.water-w.nav.high[at] > DEEP { continue }
             let d = nav_far(w,field,at)
             if d >= AWAY { continue }
             let fair = if i != 1 && j != 1 && own < AWAY { own+(d-own)*0.7071 } else { d }

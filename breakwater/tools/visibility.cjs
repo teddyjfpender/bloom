@@ -1,4 +1,4 @@
-// The first two Hands stay in view while a Crier raises a third. Count actual
+// Keep two Hands in view while a third starts a recovery pose. Count actual
 // actor pixels in the scene buffer, where scenery and shadows have positive alpha.
 const assert = require('node:assert/strict')
 

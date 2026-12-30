@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { acceptsMod, guns, EXTENDED, RAPID, BANDOLIER, modRows, modStation, reserveCapacity } from '../data/guns.js'
 import { heightAt, spots } from '../data/map.js'
 import { mods, modEffect, prices } from '../data/shop.js'
-import { uses, ways, useOf, createKnown, leverState, signLine, READY, SHORT, DARK, LACKS, OPEN, DONE, OFF } from '../data/uses.js'
+import { uses, alternatives, ways, useOf, createKnown, leverState, signLine, READY, SHORT, DARK, LACKS, OPEN, DONE, OFF } from '../data/uses.js'
 import { createVitals, fittedBadge, offerOf } from '../loop/hud.js'
 import { start } from './rig.js'
 import { createLog } from '../loop/log.js'
@@ -281,7 +281,7 @@ test('pending or missing packs retain visible walls and working door leaves, the
 
 test('every gun on sale has a three-dimensional casting that fits its lit rack', () => {
   const made = new Map(['hands', 'arms'].flatMap(pack => unpack(gunzipSync(readFileSync(new URL('../casts/' + pack + '.bin', import.meta.url)))).casts))
-  for (const u of uses.filter(u => u.kind === 20)) {
+  for (const u of [...uses.filter(u => u.kind === 20), ...alternatives.values()]) {
     const mesh = displayGun(u.id, (...a) => made.get(keyOf(...a)))
     assert.ok(mesh?.index.count > 500, u.name)
     const extent = mesh.boundingBox.max

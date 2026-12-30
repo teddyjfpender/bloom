@@ -35,7 +35,7 @@ test('what the use button would do is said in a few words, with a reason when it
 })
 test('lines are short, everybody named is somebody, and there is something to say for every round to twenty', () => {
   for (const l of lines) assert.ok(l.say.split(/\s+/).filter(w => /\w/.test(w)).length <= 12, l.say); for (let r = 1; r <= 20; r++) assert.ok(lines.some(l => l.on === 'round:' + r || l.on === 'cleared:' + r), 'round ' + r)
-  assert.equal(deeds.length, 24); assert.equal(pages.length, 6); assert.equal(steps.length, 7); assert.equal(oaths.length, 6); assert.equal(kits.length, 4); assert.equal(winds.length, 3); assert.equal(rankOf(1), 'Washed out'); assert.equal(rankOf(40), 'Old Keeper'); assert.equal(guns.filter(g => g.name).length, 19)
+  assert.equal(deeds.length, 24); assert.equal(pages.length, 6); assert.equal(steps.length, 7); assert.equal(oaths.length, 6); assert.equal(kits.length, 4); assert.equal(winds.length, 3); assert.equal(rankOf(1), 'Washed out'); assert.equal(rankOf(40), 'Old Keeper'); assert.equal(guns.filter(g => g.name).length, 25)
 })
 test('one voice at a time, what matters first, and other words on another night', () => {
   const said = [], keep = createKeep(store()), v = createVoice({ keep, sound: { speak: () => 2 }, hud: { subtitle: (n, t) => said.push(t) } }), { s } = start(4), f = (events = [], dt = .1) => v.step({ dt, state: s, events, me: s.me, foes: [] })
@@ -43,6 +43,6 @@ test('one voice at a time, what matters first, and other words on another night'
   const first = said[0]; v.reset(); said.length = 0; f([{ tag: 80, value: 1 }]); for (let i = 0; i < 12; i++) f(); assert.notEqual(said[0], first)
 })
 test('a night is tallied by what did the killing, and ends with a reason to go again', () => {
-  const k = createKeep(store()), n = createNight(k), { s } = start(5); assert.deepEqual(n.start(), { wind: 1, kit: 0, second: false }); s.arms[0].id = 1; n.hear([{ tag: 31, kind: 1 }, { tag: 31, kind: 1 }, { tag: 31, kind: 2 }, { tag: 31, kind: 5 }, { tag: 93, kind: 2 }], s); k.deed(4); s.world.over = 1; s.world.round = 4; s.world.quest = 1
+  const k = createKeep(store()), n = createNight(k), { s } = start(5); assert.deepEqual(n.start(), { wind: 1, kit: 0, weapon: 1, second: false }); s.arms[0].id = 1; n.hear([{ tag: 31, kind: 1 }, { tag: 31, kind: 1 }, { tag: 31, kind: 2 }, { tag: 31, kind: 5 }, { tag: 93, kind: 2 }], s); k.deed(4); s.world.over = 1; s.world.round = 4; s.world.quest = 1
   const e = n.end(s, 'x'); assert.deepEqual(k.arms, { 0: 1, 1: 2, 12: 1 }); assert.equal(k.pages, 2); assert.deepEqual(e.fresh, [4]); assert.match(e.next, /Round 5/); s.world.spare[1] = 1; s.world.spare[2] = 1 | 4 << 8 | 5 << 16; assert.deepEqual(n.answers(s), [1, 4, 5]); assert.equal(n.start(daily(20270101)).day, 20270101)
 })

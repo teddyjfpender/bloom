@@ -83,6 +83,9 @@ export function probeClearance(parts, me, world, yaw, pitch) {
   parts[101] = distance(list, open, boards, x - c * .04, y - .07, z + s * .04, dx, dy, dz)
 }
 
+// Accumulate barrel heat per shot. A sustained belt or shotgun burst
+// heats the muzzle visibly, while a single shot stays below the threshold.
+const heatPerShot = { 4: .035, 11: .02, 17: .05, 20: .05, 22: .03, 23: .055, 25: .047, 26: .092 }
 export function createHands({ scene, camera, hands, foundry, blood = () => 'full' }) {
   const { pack, run } = hands, raw = new Float32Array(3 * 80 * 4), joints = new T.DataTexture(raw, 3, 80, T.RGBAFormat, T.FloatType), about = createRoom(scene), near = new T.Group(), visible = [], sets = new Map(), muzzle = new T.Vector3(), port = new T.Vector3(), ports = Array.from({ length: 6 }, () => new T.Vector3())
   joints.needsUpdate = true; scene.add(near); near.matrixAutoUpdate = false
@@ -145,7 +148,7 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
       pack.parts[25] = calm ? 0 : bob
       for (const e of events) {
         if (e.tag === 2) pack.parts[24] = 1
-        if (e.tag === 1 && !e.a || [6, 13, 14, 18].includes(e.tag) && e.kind !== 9 || e.tag === 9 && [2, 3, 11, 12].includes(e.kind)) { since = 0; hot = Math.min(1, hot + (gun.id === 4 ? .035 : gun.id === 11 ? .02 : .05)) } if (e.tag === 3 && e.kind === 5) snapped = 0; if (e.tag === 9 && e.kind === 5) thrown = 0
+        if (e.tag === 1 && !e.a || [6, 13, 14, 18].includes(e.tag) && e.kind !== 9 || e.tag === 9 && [2, 3, 11, 12].includes(e.kind)) { since = 0; hot = Math.min(1, hot + (heatPerShot[gun.id] ?? 0)) } if (e.tag === 3 && e.kind === 5) snapped = 0; if (e.tag === 9 && e.kind === 5) thrown = 0
         if (e.tag >= 30 && e.tag <= 35) { const f = state.foes[e.who], d = f ? Math.hypot(f.x - me.x, f.z - me.z) : 9; if (d < 3) { bloody = Math.min(1, bloody + .10 * (1 - d / 3.4)); messy = Math.min(.8, messy + .05 * (1 - d / 3.4)) } } if (e.tag === 50) bloody = Math.min(1, bloody + .12) }
       // The rain and the sea take it off again.
       wash = me.wade > .7 ? .25 : .010; bloody = Math.max(0, bloody - dt * wash); messy = Math.max(0, messy - dt * wash); hot = Math.max(0, hot - dt * .16)
@@ -162,7 +165,14 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
       if (!hidden && arms) { reveal(arms); if (third) reveal(body); const o = show(id, gun.refit), glow = id === 7 ? .25 + gun.charge * .9 + clampPour(gun.b) * 5 : id === 8 ? gun.charge * 2.2 * (.7 + .3 * Math.sin(clock * 31) * Math.sin(clock * 17)) : id === 6 ? .3 + gun.mag / 8 : id === 9 ? gun.a * 2 : id === 10 ? .6 + .3 * Math.sin(clock * 1.3) : gun.mag ? .8 : .15
         o?.fit?.(gun.mods)
         arms.skin.own.fitted.value = gun.mods
-        if (o) for (const g of o.all) { const w = g.skin.own; w.fitted.value = gun.mods; w.focus.value = id === 16 ? state.me.aim : 0; w.glow.value = glow; w.etch.value = gun.refit ? 1.6 : 0; w.heat.value = (id === 4 || id === 11 || id === 17 || id === 20) ? Math.max(0, hot - .45) * 2.2 : 0 }
+        if (o) for (const g of o.all) {
+          const w = g.skin.own
+          w.fitted.value = gun.mods
+          w.focus.value = id === 16 || id >= 21 && id <= 26 ? state.me.aim : 0
+          w.glow.value = glow
+          w.etch.value = gun.refit ? 1.6 : 0
+          w.heat.value = Math.max(0, hot - .45) * 2.2
+        }
         if (pack.bones[76 * 12 + 11] || pack.bones[76 * 12]) show('gaff'); if (pack.bones[77 * 12 + 11]) show('tin'); if (pack.bones[78 * 12 + 11]) show('hook') }
       for (const o of visible) { o.castShadow = third; if (o.skin) o.skin.own.held.value = third ? 0 : 1 }
       // Project world north (-Z) onto the wrist compass, including roll

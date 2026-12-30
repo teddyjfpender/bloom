@@ -25,12 +25,26 @@ export const guns = [
   { name: 'Riveter', damage: 43, head: 1.75, rate: 13, mag: 60, reserve: 180, reload: 2.95, pellets: 1, cone: .016, kick: .012, pierce: 2, range: 65, fall: 21, refit_damage: 2.1, refit_mag: 90, price: 1800, single: 0, auto: 1 },
   { name: 'Red Kite', damage: 95, head: 1.5, rate: 1, mag: 1, reserve: 15, reload: .9, pellets: 1, cone: 0, kick: .05, pierce: 1, range: 39, fall: 20, refit_damage: 2, refit_mag: 1, price: 650 },
   { name: 'Line Gun', damage: 158, head: 1.7, rate: 1.75, mag: 4, reserve: 28, reload: .35, pellets: 1, cone: 0, kick: .057, pierce: 2, range: 42, fall: 24, refit_damage: 2.4, refit_mag: 6, price: 1200, single: 1 },
-  { name: 'Picket', damage: 76, head: 2.35, rate: 15, mag: 30, reserve: 180, reload: 1.45, pellets: 1, cone: .006, kick: .0105, pierce: 1, range: 63, fall: 27, refit_damage: 2.25, refit_mag: 42, price: 750 }
+  { name: 'Picket', damage: 76, head: 2.35, rate: 15, mag: 30, reserve: 180, reload: 1.45, pellets: 1, cone: .006, kick: .0105, pierce: 1, range: 63, fall: 27, refit_damage: 2.25, refit_mag: 42, price: 750 },
+  // Modern issue. A rack keeps its physical location and changes its stock
+  // at the start of the night. The classic and daily decks stay independent.
+  { name: 'Kestrel', role: 'Reflex pistol', rack: 13, damage: 77, head: 2.8, rate: 7, mag: 15, reserve: 90, reload: 1.05, pellets: 1, cone: .003, kick: .026, pierce: 1, range: 46, fall: 15, refit_damage: 2.35, refit_mag: 22, price: 400 },
+  { name: 'Vectorline', role: 'Suppressed PDW', rack: 4, damage: 44, head: 2, rate: 16, mag: 32, reserve: 224, reload: 1.33, pellets: 1, cone: .010, kick: .007, pierce: 1, range: 45, fall: 12, refit_damage: 2.25, refit_mag: 48, price: 1100, auto: 1 },
+  { name: 'Meridian', role: 'Assault rifle', rack: 20, damage: 73, head: 2.35, rate: 10.5, mag: 30, reserve: 180, reload: 1.41, pellets: 1, cone: .004, kick: .0125, pierce: 1, range: 76, fall: 34, refit_damage: 2.25, refit_mag: 42, price: 950, auto: 1 },
+  { name: 'Osprey', role: 'Marksman rifle', rack: 16, damage: 210, head: 3.6, rate: 3.8, mag: 10, reserve: 70, reload: 1.62, pellets: 1, cone: .001, kick: .045, pierce: 3, range: 110, fall: 75, refit_damage: 2.35, refit_mag: 16, price: 1450 },
+  { name: 'Bastion', role: 'Belt-fed LMG', rack: 17, damage: 64, head: 1.85, rate: 12, mag: 72, reserve: 216, reload: 2.68, pellets: 1, cone: .014, kick: .015, pierce: 2, range: 77, fall: 28, refit_damage: 2.15, refit_mag: 96, price: 1950, auto: 1 },
+  { name: 'Barrage', role: 'Auto shotgun', rack: 3, damage: 34, head: 1.45, rate: 4.25, mag: 8, reserve: 56, reload: 1.68, pellets: 8, cone: .084, kick: .052, pierce: 1, range: 21, fall: 6, refit_damage: 2.25, refit_mag: 12, price: 1450, auto: 1 }
 ].map((g,id) => ({
   ...none, ...g,
-  extra: ({ 2: 4, 3: 3, 4: 16, 13: 4, 14: 5, 16: 3, 17: 30, 19: 2, 20: 15 })[id] ?? 0,
-  boost: (id >= 1 && id <= 4 || id >= 13 && id <= 20) ? 1.25 : 1
+  extra: ({ 2: 4, 3: 3, 4: 16, 13: 4, 14: 5, 16: 3, 17: 30, 19: 2, 20: 15, 21: 7, 22: 16, 23: 15, 24: 5, 25: 36, 26: 4 })[id] ?? 0,
+  boost: (id >= 1 && id <= 4 || id >= 13 && id <= 26) ? 1.25 : 1
 }))
+
+export const modern = guns.flatMap((g, id) => g.rack ? [id] : [])
+export const replacement = Object.fromEntries(modern.map(id => [guns[id].rack, id]))
+export const modernNight = world => !!(world?.spare?.[6] >>> 8)
+export const scoped = id => id === 16 || id === 24
+export const zoomFor = id => id === 24 ? 1.6 : id === 16 ? 1.15 : .28
 
 // These rows also feed the Blood shop, shooting and reload rules.
 export const EXTENDED = 1, RAPID = 2, RELOAD = 4, BRAKE = 8, BANDOLIER = 16

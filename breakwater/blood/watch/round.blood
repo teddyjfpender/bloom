@@ -10,7 +10,7 @@ pub struct RoundMind {
     /// Those with a trade of their own still to come, by kind; when the next may; how many are owed.
     due: [u32; 8]
     trade: f32, owed: u32, boss_in: u32, boss_hp: f32
-    dull: f32, swift: u32, kills: u32, spare: u32
+    dull: f32, swift: u32, kills: u32, alone: u32
 }
 
 /// Which row of the table a round uses: after 20 the ten tides from 11 come round again.
@@ -52,6 +52,7 @@ pub fn round_begin(mut w: Watch, r: u32) {
     w.round.trade = 5.0
     w.round.boss_in = 0
     w.round.dull = 0.0
+    w.round.alone = 0
     w.shop.dropped = 0
     w.shop.given = 0
     // Past twenty, one more of each trade every ten rounds.
@@ -68,6 +69,7 @@ pub fn round_begin(mut w: Watch, r: u32) {
         w.round.owed += w.round.due[k]
     }
     if row.special == 4 { w.round.owed += 1 }
+    w.s.world.remaining = w.s.world.left+w.round.owed+dead_alive(w)
     round_side(mut w)
     round_next(mut w)
     if w.s.world.tide != row.tide { tide_turn(mut w,row.tide) }
@@ -83,10 +85,9 @@ priv fn round_side(mut w: Watch) {
     w.s.world.turn_z = w.round.side_z
 }
 /// Which way in to use next: one the player can be reached from, not on top of
-/// him, not in plain sight unless its climb can be seen from the start.
+/// them. Only marked climbs, repairable windows and flooded sluices.
 pub fn round_spot(mut w: Watch) -> u32 { round_spot_for(mut w,0) }
-/// The same for a kind that is particular: 1 comes by water only, 7 out of the
-/// sea or over its edge, 3 and 4 and 7 not through a window or a pipe, 6 far off.
+/// Slips require water. Heavy enemies need an open ledge.
 pub fn round_spot_for(mut w: Watch, kind: u32) -> u32 {
     let me = w.s.me
     let best = NONE
@@ -96,16 +97,21 @@ pub fn round_spot_for(mut w: Watch, kind: u32) -> u32 {
         if best != NONE { break }
         for i in 0..w.deck.spots_n {
             let p = w.deck.spots[i]
-            if p.kind > 5 { continue }
-            if kind == 1 && (p.kind != 5 || water_at(w,p.x,p.z) < 0.05) { continue }
-            if (kind == 3 || kind == 4 || kind == 7) && (p.kind == 3 || p.kind == 2) { continue }
-            if kind == 7 && p.kind == 4 { continue }
+            if p.kind != 1 && p.kind != 3 && p.kind != 5 { continue }
+            // Never rise through a dry floor. Swimmers cannot enter a
+            // room from water that has drained away since the last tide.
+            if p.kind == 5 {
+                let deep = water_at(w,p.x,p.z)
+                if deep < 0.28 || deep > DEEP || (kind != 1 && kind != 5) { continue }
+            }
+            if kind == 1 && p.kind != 5 { continue }
+            if (kind == 3 || kind == 4 || kind == 7) && p.kind != 1 { continue }
             let dx = p.x-me.x
             let dz = p.z-me.z
             let d = std.f32.max(0.1,hyp2(dx,dz))
             let way = nav_far(w,1,cell_of(p.x,p.z))
             let near = if kind == 6 || kind == 7 { 14.0f32 } else { 9.0 }
-            if way > 75.0 || d < (if pass == 0 { near } else { 6.0 }) || d > 42.0 { continue }
+            if way > 75.0 || d < (if pass == 0 { near } else { 8.0 }) || d > 42.0 { continue }
             if w.s.world.clock-w.dead.used[i] < 1.5 { continue }
             let taken = false
             for k in 0..FOES {
@@ -113,20 +119,23 @@ pub fn round_spot_for(mut w: Watch, kind: u32) -> u32 {
                 if living(f) && ((f.state == 0 && w.dead.soul[k].spot == i) || hyp2(f.x-p.x,f.z-p.z) < 0.8) { taken = true }
             }
             if taken { continue }
-            let sees = (-dx*std.f32.sin(me.yaw)-dz*std.f32.cos(me.yaw))/d > 0.6
-            if sees && pass == 0 && (p.kind == 2 || p.kind == 4) && clear_line(w,v3(me.x,me.y+1.6,me.z),v3(p.x,floor_at(w,p.x,p.z)+1.0,p.z)) { continue }
             let score = -0.05*std.f32.abs(way-16.0)+0.9*(dx*w.round.side_x+dz*w.round.side_z)/d+0.8*roll(mut w)
+            // Give slow enemies a route they can actually finish. A Buoy
+            // taking the long way around a locked hall can cost half a minute.
+            if kind > 1 && kind < 7 { score -= 0.22*std.f32.max(0.0,way-18.0) }
             // Chargers and net throwers need a clear approach. Prefer the
             // side the player is running towards, beyond the melee.
             if kind == 3 || kind == 4 {
                 score += 0.15*(dx*me.vx+dz*me.vz)/d-0.12*std.f32.abs(way-12.0)
                 if d < 16.0 && nav_line(w,p.x,p.z,me.x,me.z) { score += 1.5 }
             }
-            // The Diver and the Buoys come out of the sea: her hose has to lie where it can be cut.
+            // Buoys prefer a flooded inlet. The Diver climbs over the
+            // quay so that her hose lands within reach.
             if kind == 7 || kind == 5 {
                 if p.kind == 5 { score += 3.0 }
                 if water_at(w,p.x,p.z) > 0.15 { score += 2.0 }
             }
+            if way > 26.0 { score -= 0.12*(way-26.0) }
             if i == w.round.last { score -= 1.3 }
             if score > top {
                 top = score
@@ -224,7 +233,7 @@ priv fn round_send(mut w: Watch, cap: u32, gap: f32) -> bool {
     w.round.gap = w.round.gap-DT
     if w.round.gap > 0.0 || w.s.world.alive >= cap { return false }
     // The very first comes over the rocks, straight ahead of where you start.
-    let first = w.s.world.round == 1 && w.round.sent == 0 && hyp2(w.s.me.x-9.2,w.s.me.z-9.5) > 9.0
+    let first = w.s.world.round == 1 && w.round.sent == 0 && hyp2(w.s.me.x-w.deck.spots[3].x,w.s.me.z-w.deck.spots[3].z) > 9.0
     let spot = if first { 3u32 } else { round_spot(mut w) }
     if spot == NONE || dead_enter(mut w,0,spot) == NONE {
         w.round.gap = 0.25
@@ -318,8 +327,31 @@ priv fn oath_ask(mut w: Watch) {
     w.s.world.spare[CHOICE] = 1
 }
 
+/// A distant last crawler can take a long time to cross the island. Give
+/// the keeper a sound to follow without moving or speeding up the body.
+priv fn round_listen(mut w: Watch) {
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) { continue }
+        if f.state == 0 || f.kind == 7 || hyp2(f.x-w.s.me.x,f.z-w.s.me.z) < 10.0 {
+            w.round.alone = 0
+            return
+        }
+        w.round.alone += 1
+        if w.round.alone == 300 || w.round.alone == 720 {
+            let high = if f.state == 6 || f.state == 7 { 0.35f32 } else { w.deck.kin[f.kind].tall*f.size*0.8 }
+            emit(mut w,said(46,i,f.kind,0.0,f.x,f.y+high,f.z))
+            w.round.alone = 300
+        }
+        return
+    }
+}
+
 pub fn round_step(mut w: Watch) {
     w.s.world.alive = dead_alive(w)
+    let tail = w.s.world.phase == 1 && w.s.world.left+w.round.owed == 0 && w.s.world.alive <= 4
+    w.round.dull = if tail { w.round.dull+DT } else { 0.0 }
+    if tail && w.s.world.alive == 1 { round_listen(mut w) } else { w.round.alone = 0 }
     deeds_step(mut w)
     boss_step(mut w)
     // Sworn not to mend: only blood closes a wound.

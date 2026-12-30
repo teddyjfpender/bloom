@@ -63,7 +63,7 @@ for (; tick < ticks && !world.over; tick++) {
   peak = Math.max(peak,world.alive)
   for (let i=0; i<s.foes.length; i++) {
     const f = s.foes[i]
-    if (!f.on || f.state===0 || f.state===8) continue
+    if (!f.on || f.state===8) continue
     poses++
     const row = i*368
     assert.ok(p.rows[row+354]>0 && p.rows[row+352]===f.kind,`wrong pose at tick ${tick}, slot ${i}`)

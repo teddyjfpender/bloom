@@ -100,33 +100,51 @@ test('a rifle hit or rapid headshots beside the mast cannot launch a runner off 
     r.input.pitch = -.065
     r.run(11)
     r.ask(3, 4)
-    // Strafe alongside the mast. The runner brushes the vertical face of
-    // its 1.1 m plinth, with one shoulder above the lip and hips below.
-    for (let tick = 0; tick < 240; tick++) {
-      if (tick >= 68 && f.on) {
-        r.face(f.x, f.z, f.y + (id === 2 ? .8 : 1.19))
+    // Strafe past the mast. Use the actual crossing of the plinth to fire,
+    // so a change in entrance duration doesn't move the shot up the lane.
+    let shots = 0, firing = false
+    for (let tick = 0; tick < 300; tick++) {
+      if (f.on && f.state !== 0) {
+        if (id === 2) r.face(f.x, f.z, f.y + .8)
+        else {
+          const [x, y, z] = r.head(f)
+          r.face(x, z, y)
+        }
         r.input.yaw -= r.me.kick_x
         r.input.pitch -= r.me.kick_y
       }
-      if (tick === 194 && id === 2) f.hp = 1
-      const keys = tick < 185 ? [] : tick < 194 ? ['aim'] : ['aim', 'fire']
-      const events = r.tick(keys, [tick < 50 ? 0 : tick < 115 ? -.55 : tick < 199 ? .55 : 0, 0])
+      if (!firing && f.state === 1 && f.x < .4) {
+        assert.ok(f.vx < -6, 'the first shot catches a sprinting Hand')
+        if (id === 2) f.hp = 1
+        firing = true
+      }
+      const keys = firing ? ['aim', 'fire'] : f.state === 1 && f.x < 4 ? ['aim'] : []
+      const events = r.tick(keys, [tick < 50 ? 0 : tick < 115 ? -.55 : r.me.z < 6.65 ? .55 : 0, 0])
       p.foes[0].u.set(f.u.subarray(f.at, r.s.foes[1].at), p.foes[0].at)
       p.water = r.world.water
       const hits = events.filter(e => e.who === 0 && e.tag === 30)
+      for (const hit of hits) {
+        assert.equal(hit.kind, id === 2 ? 0 : 1)
+        shots++
+      }
       p.hits_n = hits.length
       hits.forEach((e, i) => Object.assign(p.hits[i], e))
       run()
       if (f.state === 8) break
     }
+    assert.ok(id === 2 ? shots === 1 : shots >= 2)
     assert.equal(f.fate, id === 2 ? 1 : 4)
     assert.ok(Math.abs(f.x) < 2 && f.z > 6.2 && f.z < 6.5)
     assert.equal(p.rows[body + 354], 1)
+    p.hits_n = 0
+    let shoulder = -Infinity
     for (let t = 0; t <= 60; t++) {
       if (t > 0) run()
       const hips = p.rows[body + 7], chest = p.rows[body + 23]
+      shoulder = Math.max(shoulder, p.rows[body + 3 * 16 + 11], p.rows[body + 5 * 16 + 11])
       assert.ok(hips < 1.2 && chest < 1.4, `gun ${id}, tick ${t}, heights ${hips}, ${chest}`)
     }
+    assert.ok(shoulder > 6.45, 'a shoulder brushes the plinth at z = 6.5')
     assert.ok(p.rows[body + 7] < .4 && p.rows[body + 23] < .5, 'grounded after one second')
   }
 })

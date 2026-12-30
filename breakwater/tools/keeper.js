@@ -2,7 +2,7 @@
 // sees what a person would (nobody through walls), turns no faster than a thumb
 // and aims with a wobble. think() gives { move: [x, z] in the world, yaw, pitch, keys }.
 import { blocks, doors, edges, floors, floorAt, heightAt, spots } from '../data/map.js'
-import { capacity, guns, RAPID } from '../data/guns.js'
+import { capacity, guns, RAPID, scoped } from '../data/guns.js'
 import { kin } from '../data/kin.js'
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), shut = (open, d) => d > 0 && !(open & 1 << d - 1)
 // Worked out once for each set of doors and tide, on quarter-metre squares.
@@ -111,7 +111,7 @@ export function createKeeper({ skill = .6, buys = true, seed, dice = seed === un
         aim[0] = Math.atan2(-(x - me.x), -(z - me.z)) + wobble[0]; aim[1] = Math.atan2(f.y + high * f.size - .02 - me.y - me.eye, Math.hypot(x - me.x, z - me.z)) + wobble[1]
         if (d < 1.9 && (near[1]?.d ?? 9) > 1.6 || d < 1.5) { if (dice() < .1 + skill * .2) keys.add('gaff') }
         else if (!keys.has('sprint')) {
-          if (d > 6 && skill > .4 || !classic && arm.id === 16) keys.add('aim')
+          if (d > 6 && skill > .4 || !classic && scoped(arm.id)) keys.add('aim')
           const ready = classic ? me.target >= (d < 6 ? 2 : 3) : me.target >= 2 && d <= (gun.range || 26)
           if (ready && t > fireAt) {
             keys.add('fire')

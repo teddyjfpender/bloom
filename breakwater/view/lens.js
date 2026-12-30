@@ -102,12 +102,20 @@ const develop = velocity + `varying vec2 at; uniform sampler2D from,glowing; uni
   ${developMotion}
   void main(){ vec3 c=developPixel(at);
     c+=texture2D(glowing,at).rgb*glow; float l=dot(c,vec3(.3,.6,.1)); c+=air*.014*exp(-l*14.); c=curve(c*exposure/.6); c=clamp(c,0.,1.)*.975; c=mix(1.055*pow(c,vec3(1./2.4))-.055,c*12.92,vec3(lessThan(c,vec3(.0031308)))); gl_FragColor=vec4(c,1.); }`
-const grade = { uniforms: { tDiffuse: { value: null }, clock: { value: 0 }, hurt: { value: 0 }, tinge: { value: new T.Vector3(1, 1, 1) }, pale: { value: 0 } }, vertexShader,
-  fragmentShader: `varying vec2 at; uniform sampler2D tDiffuse; uniform float clock,hurt,pale; uniform vec3 tinge;
-    void main(){ vec2 c=at-.5; float r=dot(c,c); vec2 o=c*r*(.0022+.02*hurt); vec3 p=vec3(texture2D(tDiffuse,at+o).r,texture2D(tDiffuse,at).g,texture2D(tDiffuse,at-o).b);
+const grade = { uniforms: { tDiffuse: { value: null }, clock: { value: 0 }, hurt: { value: 0 }, comfort: { value: false }, tinge: { value: new T.Vector3(1, 1, 1) }, pale: { value: 0 } }, vertexShader,
+  fragmentShader: `varying vec2 at; uniform sampler2D tDiffuse; uniform float clock,hurt,pale; uniform bool comfort; uniform vec3 tinge;
+    void main(){ vec2 c=at-.5; float r=dot(c,c); vec2 o=comfort?vec2(0.):c*r*(.0022+.02*hurt); vec3 p=vec3(texture2D(tDiffuse,at+o).r,texture2D(tDiffuse,at).g,texture2D(tDiffuse,at-o).b);
       float l=dot(p,vec3(.3,.59,.11)); // The colour of the place, and how much of it the dark has taken. Red is what is left.
       p=mix(vec3(l),p,1.06*(1.-pale*(1.-smoothstep(.12,.5,p.r-max(p.g,p.b)))))*tinge; p=mix(p*vec3(.92,.99,1.07),p*vec3(1.045,1.,.95),smoothstep(.05,.6,l)); p=mix(p,p*p*(3.-2.*p),.26); p*=1.-.7*r; p=mix(p,p*vec3(1.1,.30,.22)+vec3(.10,0.,0.),hurt*smoothstep(.06,.5,r));
-      p+=(fract(sin(dot(gl_FragCoord.xy+fract(clock)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.016*(1.-l*.6);
+      if(comfort){
+        // Subdue bright surfaces uncovered by a close swing. A soft
+        // shoulder preserves shadow detail and hue without frame history.
+        p=clamp(p,0.,1.);
+        float shoulder=max(0.,max(p.r,max(p.g,p.b))-.36);
+        p*=1.-.52*shoulder*shoulder;
+      }else{
+        p+=(fract(sin(dot(gl_FragCoord.xy+fract(clock)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.016*(1.-l*.6);
+      }
       // At arm's length a wet wound or an impact print can fill the view.
       // After all effects, keep G+B >= .95 R in display space. Even an
       // equal split leaves headroom below 80% red after linearisation.
@@ -162,7 +170,7 @@ export function createLens(renderer, scene, camera) {
     },
     sharper: 1,
     // hurt 0 to 1. cast: the grade's tint, three numbers. pale: how much colour the dark takes.
-    render({ glow = .5, hurt = 0, dt = 0, blur = 0, aim = 0, keyDir = null, cast = null, pale = 0, clock = 0 } = {}) {
+    render({ glow = .5, hurt = 0, calm = false, dt = 0, blur = 0, aim = 0, keyDir = null, cast = null, pale = 0, clock = 0 } = {}) {
       tick++; const u = blend.material.uniforms, size = eye.size.value; if (dt > .055 || from.distanceToSquared(camera.position) > 4 || facing.angleTo(camera.quaternion) > .6) held = 0; from.copy(camera.position); facing.copy(camera.quaternion)
       const p = camera.projectionMatrix, e = p.elements; straight.multiplyMatrices(p, camera.matrixWorldInverse); u.steady.value.copy(p)
       const [jx, jy] = held ? spots[tick % 16] : [0, 0]; e[8] -= jx * 2 / size.x; e[9] -= jy * 2 / size.y; camera.projectionMatrixInverse.copy(p).invert(); u.shake.value.set(jx, jy)
@@ -174,9 +182,9 @@ export function createLens(renderer, scene, camera) {
       film.material.uniforms.shutter.value = held ? shutterFraction(dt, .42 * blur * (1 - .66 * aim)) : 0
       u.keep.value = held; u.past.value = history[turnOf].texture; u.wasSeen.value.copy(seenFrom); u.toWorld.value.copy(camera.matrixWorld); turnOf ^= 1; paint(blend, history[turnOf]); held = 1; seenFrom.copy(straight)
       const clear = renderer.autoClear; renderer.autoClear = false; let source = history[turnOf]; glows.forEach((t, i) => { const d = down.material.uniforms; d.from.value = source.texture; d.px.value.set(.5 / source.width, .5 / source.height); d.cut.value = i ? 0 : 1.1; paint(down, t); source = t }); for (let i = glows.length - 1; i > 0; i--) { up.material.uniforms.from.value = glows[i].texture; up.material.uniforms.px.value.set(.5 / glows[i].width, .5 / glows[i].height); paint(up, glows[i - 1]) } renderer.autoClear = clear
-      const f = film.material.uniforms; f.from.value = history[turnOf].texture; f.glow.value = glow * .28; f.exposure.value = renderer.toneMappingExposure; f.crisp.value = lens.sharper < .95 ? .85 : .35; paint(film, print[0]); let done = 0
+      const f = film.material.uniforms; f.from.value = history[turnOf].texture; f.glow.value = glow * (calm ? .10 : .28); f.exposure.value = renderer.toneMappingExposure; f.crisp.value = lens.sharper < .95 ? .85 : .35; paint(film, print[0]); let done = 0
       for (const pass of lens.after) if (pass.active()) { pass.render(print[done], print[done ^= 1], camera) }
-      const g = last.material.uniforms; g.tDiffuse.value = print[done].texture; if (cast) g.tinge.value.fromArray(cast); g.pale.value = pale; g.clock.value = clock; g.hurt.value = hurt; paint(last, null)
+      const g = last.material.uniforms; g.tDiffuse.value = print[done].texture; if (cast) g.tinge.value.fromArray(cast); g.pale.value = pale; g.clock.value = clock; g.hurt.value = calm ? 0 : hurt; g.comfort.value = calm; paint(last, null)
       camera.updateProjectionMatrix()
     }
   }

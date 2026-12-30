@@ -5,14 +5,16 @@
 //   node breakwater/tools/drive.cjs look                      pictures from set places, both views
 //   node breakwater/tools/drive.cjs controls                  guide, hot-plug, remap, station details and purchase
 //   node breakwater/tools/drive.cjs feel                      live controls, response and shutter pixel checks
+//   node breakwater/tools/drive.cjs arrival                   count visible pixels on the first real vault
 //   node breakwater/tools/drive.cjs visibility                check body pixels before, during and after revival
+//   node breakwater/tools/drive.cjs modern                    choose, aim, fire and verify swapped weapons on the walls
 //   node breakwater/tools/drive.cjs upgrades                  buy and fit the Picket with keys and a simulated pad
 //   node breakwater/tools/drive.cjs shell                     menu, pause, map, death and start over, by pad and keys
-// OUT=folder keeps the pictures. VIEW=1 plays in third person. SIZE=1512x982 SCALE=2.
+// GUN=23 starts a normal night with the Meridian. OUT=folder keeps the pictures. VIEW=1 plays in third person. SIZE=1512x982 SCALE=2.
 const { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'); let chromium; for (const from of ['playwright', process.env.PLAYWRIGHT].filter(Boolean)) try { chromium = require(from).chromium; break } catch { } if (!chromium) throw Error('Set PLAYWRIGHT to the folder of the playwright package')
 const [what = 'play', secs = what === 'load' ? 15 : 40, skill = .7] = process.argv.slice(2), root = path.join(__dirname, '../..'), out = process.env.OUT, view = +(process.env.VIEW ?? 0), [w, h] = (process.env.SIZE ?? '1512x982').split('x').map(Number), scale = +(process.env.SCALE ?? 2), query = process.env.QUERY ?? ''
-const inPage = v => {
-  localStorage.setItem('bloom.breakwater.v1', JSON.stringify({ settings: { view: v } })); const pad = { id: 'DualSense Wireless Controller (Vendor: 054c Product: 0ce6)', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [pad]; window.pad = pad; window.press = (i, on) => { pad.buttons[i] = { pressed: !!on, value: +!!on } }
+const inPage = ({view,weapon}) => {
+  localStorage.setItem('bloom.breakwater.v1', JSON.stringify({ settings: { view, weapon } })); const pad = { id: 'DualSense Wireless Controller (Vendor: 054c Product: 0ce6)', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [pad]; window.pad = pad; window.press = (i, on) => { pad.buttons[i] = { pressed: !!on, value: +!!on } }
   window.long = []; try { new PerformanceObserver(l => { for (const e of l.getEntries()) window.long.push([Math.round(e.startTime), Math.round(e.duration)]) }).observe({ entryTypes: ['longtask'] }) } catch { }
   const buttons = { fire: 7, aim: 6, jump: 0, slide: 1, reload: 2, swap: 3, use: 5, gaff: 11 }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
   window.drive = async ({ skill, god, buys = true }) => {
@@ -31,13 +33,15 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
   const stop = async code => { await browser?.close().catch(() => {}); server.kill(); process.exit(code) }; setTimeout(() => { console.log('Took too long'); stop(1) }, (+secs + 90) * 1000).unref()
   try {
     const exe = process.env.CHROMIUM || path.join(os.homedir(), 'Library/Caches/ms-playwright/chromium_headless_shell-1228/chrome-headless-shell-mac-arm64/chrome-headless-shell'); browser = await chromium.launch({ ...fs.existsSync(exe) && { executablePath: exe }, args: ['--use-angle=metal'] })
-    const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: scale }); page.on('pageerror', e => errors.push(String(e))); page.on('console', m => { if (['error', 'warning'].includes(m.type())) errors.push(m.text().slice(0, 600)) }); await page.route('**/breakwater/tools/*.js', r => r.fulfill({ path: path.join(root, new URL(r.request().url()).pathname), contentType: 'text/javascript' })); await page.addInitScript(inPage, view)
+    const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: scale }); page.on('pageerror', e => errors.push(String(e))); page.on('console', m => { if (['error', 'warning'].includes(m.type())) errors.push(m.text().slice(0, 600)) }); await page.route('**/breakwater/tools/*.js', r => r.fulfill({ path: path.join(root, new URL(r.request().url()).pathname), contentType: 'text/javascript' })); await page.addInitScript(inPage, {view, weapon: +(process.env.GUN ?? 1)})
     const shot = async name => { if (out) { fs.mkdirSync(out, { recursive: true }); await page.screenshot({ path: path.join(out, name + '.jpg'), type: 'jpeg', quality: 80, scale: 'css' }) } }, t0 = Date.now(), body = () => page.evaluate(() => document.body.dataset.view), rest = ms => page.waitForTimeout(ms), tap = async i => { await page.evaluate(i => press(i, true), i); await rest(130); await page.evaluate(i => press(i, false), i); await rest(130) }
     await page.goto(`${url}/breakwater?${query}`); await page.waitForFunction(() => document.documentElement.dataset.ready || /not start/.test(document.getElementById('start')?.textContent), null, { timeout: 60000 }); console.log(`ready ${await page.evaluate(() => document.documentElement.dataset.ready)} ms after opening (${Date.now() - t0} by the clock); load ${os.loadavg()[0].toFixed(0)}`); await shot('menu')
     console.log('startup ms', await page.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').filter(m => m.name.startsWith('island-')).map(m => [m.name.slice(7), Math.round(m.startTime)]))))
     if (what === 'controls') await require('./controls.cjs')({ page, tap, shot })
     if (what === 'feel') await require('./feel.cjs')({ page, tap, shot, rest })
+    if (what === 'arrival') await require('./arrival.cjs')({ page, tap, shot })
     if (what === 'visibility') await require('./visibility.cjs')({ page, tap, shot })
+    if (what === 'modern') await require('./modern.cjs')({ page, tap, shot, rest })
     if (what === 'upgrades') await require('./upgrades.cjs')({ page, shot })
     if (what === 'play') {
       await tap(0)
@@ -78,6 +82,7 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
         }))
         if (t === 5) await shot('load')
       }
+      console.log('equipped',await page.evaluate(() => bw.state.arms[bw.state.me.slot].id))
       console.log('dead at each look', n.join(' '), '| drawn', JSON.stringify(await page.evaluate(() => ({ ...bw.lens.frame, share: +bw.share().toFixed(2) }))), '| load', os.loadavg()[0].toFixed(0))
       console.log(sum(await page.evaluate(() => loadFrames)))
       // Other programs share the graphics card, so also ask how long one frame takes from start to pixels, and how short that ever is.

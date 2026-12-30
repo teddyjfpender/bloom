@@ -2,10 +2,10 @@
 // map, with what is worth walking to; her pages and the Long Call; the deeds;
 // and what is on you.
 import { blocks, floors, map, spots } from '../data/map.js'
-import { acceptsMod, capacity, EXTENDED, RAPID, guns, modRows, modPrices, reserveCapacity } from '../data/guns.js'
+import { acceptsMod, capacity, EXTENDED, RAPID, guns, modernNight, replacement, modRows, modPrices, reserveCapacity } from '../data/guns.js'
 import { uses, ways, READY, DONE, signLine } from '../data/uses.js'
 import { inks } from '../data/ink.js'
-import { machines, modEffect, mods, oaths, refits } from '../data/shop.js'
+import { machines, modEffect, mods, oaths, refits, refitEffects } from '../data/shop.js'
 import { deeds, pages, steps } from '../data/lines.js'
 import { inkMarks } from './signs.js'
 const stations = uses.filter(u => u.kind === 28)
@@ -19,7 +19,10 @@ export function createLog(root, { keep, sound } = {}) {
     const w = state.world, o = w.open & ~w.shut, me = state.me, live = w.clock > 0, box = (b, fill, more = '') => `<rect x="${b[0]}" y="${b[1]}" width="${b[2] - b[0]}" height="${b[3] - b[1]}" fill="${fill}" ${more}/>`, shut = f => f.door && !(o & 1 << f.door - 1), dot = (x, z, c, t, dy = -1) => `<circle cx="${x}" cy="${z}" r=".55" fill="${c}"/><text x="${x}" y="${z + dy}" class="s">${t}</text>`, has = id => state.arms[0].id === id || state.arms[1].id === id, inked = new Set(me.ink)
     // The place names stand clear of the things sold there.
     const names = map.floors.filter(f => f.box).map(f => `<text x="${(f.box[0] + f.box[2]) / 2}" y="${(f.box[1] + f.box[3]) / 2 + (f.id === 'yard' ? 5.2 : f.id === 'mole' ? 1.6 : .5)}" class="n">${f.name}</text>`).join('')
-    const marks = spots.map(s => { const [x, z] = s.at; return s.kind === 20 ? dot(x, z, '#ffbf5e', guns[s.id].name, s.id === 20 || s.id === 15 ? 1.65 : -1) : s.kind === 21 ? dot(x, z, me.parts & 1 << s.id - 5 ? '#ff7a5c' : has(s.id) ? '#efe9da' : '#8fa6a3', guns[s.id].name, s.id === 5 ? -1 : 1.6) : s.kind === 22 && !inked.has(s.id) ? dot(x, z, '#7fd4c4', inks[s.id - 1].name, x > 0 && z < 0 || s.id === 4 || s.id === 1 ? 1.6 : -1) : s.kind === 12 ? dot(x, z, w.tank >= 1 ? '#ff7a5c' : '#8fa6a3', 'Refit') : s.kind === 10 && !w.power ? dot(x, z, '#ff7a5c', 'Turbines', 1.7) : s.kind === 14 && w.boat ? dot(x, z, '#ff7a5c', 'Boat') : s.kind === 25 ? dot(x, z, '#8fa6a3', 'Net', 1.6) : '' }).join('')
+    const modern = modernNight(w)
+    const entries = map.spawns.map(({ kind, at: [x,z] }) =>
+      `<path transform="translate(${x} ${z})" fill="#ff8676" stroke="#151a1b" stroke-width=".17" d="M0 -.85 .8 .62H-.8Z"><title>${kind === 'water' ? 'Tidal entrance' : kind === 'shutter' ? 'Boarded window' : 'Sea wall'}</title></path>`).join('')
+    const marks = spots.map(s => { const [x, z] = s.at; return s.kind === 20 ? dot(x, z, '#ffbf5e', guns[modern && replacement[s.id] || s.id].name, s.id === 20 || s.id === 15 ? 1.65 : -1) : s.kind === 21 ? dot(x, z, me.parts & 1 << s.id - 5 ? '#ff7a5c' : has(s.id) ? '#efe9da' : '#8fa6a3', guns[s.id].name, s.id === 5 ? -1 : 1.6) : s.kind === 22 && !inked.has(s.id) ? dot(x, z, '#7fd4c4', inks[s.id - 1].name, x > 0 && z < 0 || s.id === 4 || s.id === 1 ? 1.6 : -1) : s.kind === 12 ? dot(x, z, w.tank >= 1 ? '#ff7a5c' : '#8fa6a3', 'Refit') : s.kind === 10 && !w.power ? dot(x, z, '#ff7a5c', 'Turbines', 1.7) : s.kind === 14 && w.boat ? dot(x, z, '#ff7a5c', 'Boat') : s.kind === 25 ? dot(x, z, '#8fa6a3', 'Net', 1.6) : '' }).join('')
     const fittings = stations.map(u => {
       const [x, z] = u.at, status = u.now(state)
       const label = mods[status.mod].name + (status.look === DONE ? ' ✓' : ' ' + modPrices[status.mod])
@@ -34,7 +37,7 @@ export function createLog(root, { keep, sound } = {}) {
       const [a, b, c, d] = floors.find(f => f.door === u.id).box
       return line + `<text x="${(a + c) / 2}" y="${(b + d) / 2 + .43}" class="fare${ready ? '' : ' locked'}">${status.time ? status.time + 's' : u.price}</text>`
     }).join('')
-    return `<svg viewBox="-39.5 -25 79 60" role="img" aria-label="Map">${floors.filter(f => !f.reach).map(f => { const wet = Math.max(0, w.water - Math.min(f.h0, f.h1 ?? f.h0)); return box(f.box, shut(f) ? '#33261d' : wet > .85 ? '#0f3038' : wet > .05 ? '#22505a' : '#3a4a4c', 'stroke="#0d1719" stroke-width=".25"') }).join('')}${blocks.map(b => b.round ? `<circle cx="${(b.box[0] + b.box[2]) / 2}" cy="${(b.box[1] + b.box[3]) / 2}" r="${(b.box[2] - b.box[0]) / 2}" fill="#647779"/>` : box(b.box, '#647779')).join('')}${routes}${names}${marks}${fittings}${live ? `<g transform="translate(${me.x} ${me.z}) rotate(${-me.yaw * 180 / Math.PI})"><circle r="1.7" fill="#fff3"/><path d="M0 -1.4L.95 1 0 .5-.95 1Z" fill="#fff"/></g>` : ''}</svg><ul class="legend"><li class="gun">Guns</li><li class="upgrade">Upgrades</li><li class="ink">Tattoos</li><li class="iron">Machines</li><li class="now">Ready now</li><li class="door">Can open</li><li class="closed">Locked</li></ul>`
+    return `<svg viewBox="-39.5 -25 79 60" role="img" aria-label="Map">${floors.filter(f => !f.reach).map(f => { const wet = Math.max(0, w.water - Math.min(f.h0, f.h1 ?? f.h0)); return box(f.box, shut(f) ? '#33261d' : wet > .85 ? '#0f3038' : wet > .05 ? '#22505a' : '#3a4a4c', 'stroke="#0d1719" stroke-width=".25"') }).join('')}${blocks.map(b => b.round ? `<circle cx="${(b.box[0] + b.box[2]) / 2}" cy="${(b.box[1] + b.box[3]) / 2}" r="${(b.box[2] - b.box[0]) / 2}" fill="#647779"/>` : box(b.box, '#647779')).join('')}${routes}${entries}${names}${marks}${fittings}${live ? `<g transform="translate(${me.x} ${me.z}) rotate(${-me.yaw * 180 / Math.PI})"><circle r="1.7" fill="#fff3"/><path d="M0 -1.4L.95 1 0 .5-.95 1Z" fill="#fff"/></g>` : ''}</svg><ul class="legend"><li class="entry">Enemy entrances</li><li class="gun">Guns</li><li class="upgrade">Upgrades</li><li class="ink">Tattoos</li><li class="iron">Machines</li><li class="now">Ready now</li><li class="door">Can open</li><li class="closed">Locked</li></ul>`
   }
   function story() {
     const w = state.world, known = keep.pages, found = w.quest_bits & 63, all = known | found, q = Math.min(7, w.quest), now = steps[q]
@@ -57,10 +60,11 @@ export function createLog(root, { keep, sound } = {}) {
       }).join('')
     }
     const inventory = arms.map((a, i) => {
-      const mode = a.id === 20 ? a.refit || a.mods & RAPID ? 'Hold fire to chain bursts' : 'Three-round burst' : ''
+      const mode = a.id === 20 ? a.refit || a.mods & RAPID ? 'Hold fire to chain bursts' : 'Three-round burst' : guns[a.id]?.role ?? ''
       const ammo = machines[a.id]?.line ?? `${a.mag} / ${capacity(a)} loaded · ${a.reserve} / ${reserveCapacity(a)} spare`
+      const special = a.refit && refitEffects[a.id] ? `<p>${refitEffects[a.id]}</p>` : ''
       const equipped = i && a.mods ? '<p class="fitted">✓ ' + modRows.flat().filter(bit => a.mods & bit).map(bit => mods[bit].name).join(' · ') + '</p>' : ''
-      return `<article><h3>${a.refit && refits[a.id] ? refits[a.id] + ' · ' : ''}${guns[a.id].name}</h3><p>${ammo}${mode ? ' · ' + mode : ''}</p>${equipped}</article>`
+      return `<article><h3>${a.refit && refits[a.id] ? refits[a.id] + ' · ' : ''}${guns[a.id].name}</h3><p>${ammo}${mode ? ' · ' + mode : ''}</p>${special}${equipped}</article>`
     })
     return `<div><h2>In hand</h2>${inventory[0] ?? ''}
       <article class="yard"><h3>Gunsmith · Signal Yard, east wall</h3><p><kbd>${words.change ?? 'G'}</kbd>Cycle <span>Hold <kbd>${words.use ?? 'F'}</kbd>Fit to this gun</span></p></article>

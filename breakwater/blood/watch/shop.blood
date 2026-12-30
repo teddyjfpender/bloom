@@ -23,6 +23,7 @@ pub struct ShopMind {
 /// is up: 1 an oath, 2 the ending. 2 its three answers, a byte each. 3 oaths
 /// sworn, a bit each. 4 what has been tapped on the key. 5 what quest_t counts.
 /// 6 how the night was set: bits 0 to 1 how hard, 2 the day's own night, 3 the second book.
+/// Bits 8 to 15 hold the modern starting gun or zero for classic nights.
 pub const LEFT: u32 = 0
 pub const CHOICE: u32 = 1
 pub const ANSWERS: u32 = 2
@@ -41,7 +42,7 @@ pub fn earn(mut w: Watch, n: u32, how: u32) {
 /// Is there a current in the wires? Not in a blackout.
 @inline pub fn powered(w: Watch) -> bool { w.s.world.power > 0 && !(w.s.world.special == 1 && w.s.world.phase != 0) }
 /// Every kill goes through here. how is the Blow's.
-pub fn pay(mut w: Watch, i: u32, how: u32) {
+pub fn pay(mut w: Watch, i: u32, how: u32, entering: bool) {
     let f = w.s.foes[i]
     w.s.me.kills += 1
     let base = w.deck.kin[f.kind].pay
@@ -69,7 +70,12 @@ pub fn pay(mut w: Watch, i: u32, how: u32) {
     w.s.me.streak_t = 3.2
     w.shop.tick_kills = if w.shop.tick_how == how { w.shop.tick_kills+1 } else { 1 }
     w.shop.tick_how = how
-    if w.s.me.streak%8 == 0 && w.shop.given < 2 && f.kind != 7 { left_behind(mut w,f.x,f.z) }
+    if w.s.me.streak%8 == 0 && w.shop.given < 2 && f.kind != 7 {
+        // A kill mid-vault must drop the supply inside the wall. The
+        // approach can be over open sea or on the far side of a shutter.
+        let s = w.dead.soul[i]
+        if entering { left_behind(mut w,s.to_x,s.to_z) } else { left_behind(mut w,f.x,f.z) }
+    }
     if how == 2 && sworn(w,2) { w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+20.0) }
     deeds_kill(mut w,i,how)
     if w.s.me.down > 0.0 { back_up(mut w) }
@@ -193,7 +199,7 @@ priv fn offer(mut w: Watch, kind: u32, id: u32, cost: u32, why: u32) {
 @inline priv fn carries(w: Watch, id: u32) -> u32 { if w.s.arms[0].id == id { 0 } else { if w.s.arms[1].id == id { 1 } else { NONE } } }
 /// A weapon is only in the game once its row in data/guns.js has been written.
 @inline priv fn wall_arm(id: u32) -> bool { (id > 0 && id <= 4) || id >= 13 }
-@inline pub fn made(w: Watch, id: u32) -> bool { id < 24 && id != 12 && w.deck.guns[id].rate > 0.0 }
+@inline pub fn made(w: Watch, id: u32) -> bool { id < 27 && id != 12 && w.deck.guns[id].rate > 0.0 }
 /// The two selected fittings belong to their benches. Ownership and
 /// compatibility always refer to the gun currently in hand.
 priv fn fitting_offer(mut w: Watch, bit: u32) -> bool {

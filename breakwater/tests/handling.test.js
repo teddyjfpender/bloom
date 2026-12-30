@@ -62,7 +62,7 @@ function joint(p, b, out = new Matrix4()) {
 
 test('reloads fold the elbow, keep both sleeve seams attached and turn the wrist continuously', async () => {
   for (const id of receivers) for (const third of [0, 1]) for (const mods of [0, 4]) {
-    const side = [2, 14, 16].includes(id) ? 0 : 18
+    const side = [2, 14, 16, 24].includes(id) ? 0 : 18
     const name = guns[id].name + ' camera ' + third + ' mods ' + mods
     const bend = []
     let previous, peak = 0, swing = 0, shoulder
@@ -80,7 +80,7 @@ test('reloads fold the elbow, keep both sleeve seams attached and turn the wrist
       if (previous) {
         peak = Math.max(peak, wrist.distanceTo(previous.wrist))
         assert.ok(orientation.angleTo(previous.orientation) < .57, name + ' wrist flip')
-        if (id === 20 || id === 4) assert.ok(base.distanceTo(previous.base) < .055, name + ' shoulder snap')
+        if ([4, 20, 22, 23, 26].includes(id)) assert.ok(base.distanceTo(previous.base) < .055, name + ' shoulder snap')
       }
       previous = { wrist, orientation, base }
     })
@@ -151,7 +151,7 @@ function contactField([form, bone, offset = {}], filter) {
 
 test('the reaching hand and both sleeves clear the actual receiver during the exchange', async () => {
   for (const id of receivers) for (const third of [0, 1]) {
-    const side = [2, 14, 16].includes(id) ? 0 : 18
+    const side = [2, 14, 16, 24].includes(id) ? 0 : 18
     const stock = kits[id].parts.find(([, b]) => b === 56)
     const field = contactField(stock, b => b % 18 < 2 || (b >= side && b < side + 18))
     await cycle(id, third, 0, (p, frame) => {
@@ -161,16 +161,16 @@ test('the reaching hand and both sleeves clear the actual receiver during the ex
   }
 })
 
-test('the Picket support hand wraps the actual box and clears it on the way to the charging handle', async () => {
-  const kit = kits[20]
-  for (const third of [0, 1]) for (const mods of [0, 1, 4, 5]) {
+test('bullpup and side feed hands clear the box and its extension before grabbing the handle', async () => {
+  for (const id of [20, 22, 23, 26]) for (const third of [0, 1]) for (const mods of [0, 1, 4, 5]) {
+    const kit = kits[id]
     const parts = [kit.parts.find(([, b]) => b === 57)]
     if (mods & 1) parts.push(kit.hardware.find(([, b]) => b === 69))
     const fields = parts.map(part => contactField(part, b => b >= 18))
-    await cycle(20, third, mods, p => {
+    await cycle(id, third, mods, p => {
       for (const field of fields) field.sample(p)
     })
-    fields.forEach((field, i) => field.verify('Picket camera ' + third + ' mods ' + mods, i === fields.length - 1))
+    fields.forEach((field, i) => field.verify(guns[id].name + ' camera ' + third + ' mods ' + mods, i === fields.length - 1))
   }
 })
 
@@ -215,5 +215,14 @@ test('the lever, pump, hinged fore-end and belt clear the fingers as they move',
       await cycle(id, 0, 0, p => field.sample(p), fire)
       field.verify(guns[id].name + (fire ? ' cycle' : ' reload'), true)
     }
+  }
+})
+
+test('the Osprey carrier clears the thumb on recoil and during a charger exchange', async () => {
+  const bolt = kits[24].parts.find(([form, bone]) => form === 306 && bone === 57)
+  for (const fire of [false, true]) for (const mods of [0, 6]) {
+    const field = contactField(bolt, b => b >= 2 && b < 18)
+    await cycle(24, 0, mods, p => field.sample(p), fire)
+    field.verify('Osprey ' + (fire ? 'shot' : 'reload') + ' mods ' + mods)
   }
 })

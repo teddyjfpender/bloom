@@ -9,6 +9,11 @@ priv fn kin_tread(pack: DeadPack, k: KinFoe, x: f32, z: f32) -> f32 {
     std.f32.clamp((y-k.y)/k.scale,-0.34,0.40)
 }
 
+/// Swipes, lunges, hammer fists, charges and grabs have moving feet.
+@inline priv fn kin_melee(k: KinFoe) -> bool {
+    k.build < 5.5 && (k.act == 1.0 || k.act == 2.0 || k.act == 3.0 || k.act == 4.0 || k.act == 11.0)
+}
+
 /// Hold the support foot through a stride and step in place when stopped.
 priv fn kin_plant(mut l: KinLife, k: KinFoe, mut p: KinPose, free: f32, slip: V3, dt: f32, pack: DeadPack) -> f32 {
     let root = KinFrame { x: v3(std.f32.cos(l.face),0.0,-std.f32.sin(l.face)), y: v3(0.0,1.0,0.0), z: v3(std.f32.sin(l.face),0.0,std.f32.cos(l.face)), o: v3(k.x/k.scale,0.0,k.z/k.scale) }
@@ -18,7 +23,7 @@ priv fn kin_plant(mut l: KinLife, k: KinFoe, mut p: KinPose, free: f32, slip: V3
     let rush = hyp2(slip.x,slip.z)
     let time = (match k.build.to_u32() { 1 => 0.17f32, 4 => 0.30, 5 => 0.42, 6 => 0.17, _ => 0.24 })/(1.0+0.45*rush+1.2*clamp01(k.u*2.0)*(if k.act > 0.5 { 1.0 } else { 0.0 }))
     let slack = if beast { 0.13f32 } else { 0.12 }
-    let boots = !beast && k.build != 1.0 && k.act == 0.0 && !hurt_crawls(k) && k.down == 0.0
+    let boots = !beast && k.build != 1.0 && (k.act == 0.0 || kin_melee(k)) && !hurt_crawls(k) && k.down == 0.0
     let walking = (boots || (beast && k.act == 0.0)) && p.air < 0.25
     let moving = walking && free > 0.01
     let sole_y = if beast { 0.009f32 } else { 0.080 }
@@ -309,7 +314,7 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
         let slip = measured.sub(own)
         // The displayed gait lags actual ground velocity as the muscles
         // build force. Only the residual beyond both estimates is a shove.
-        if k.act == 0.0 && f.state == 1 {
+        if f.state == 1 || f.state == 2 || f.state == 3 || f.state == 5 {
             let ground = measured.sub(v3(f.vx*cs-f.vz*sn,0.0,f.vx*sn+f.vz*cs).mul(1.0/k.scale))
             if ground.length() < slip.length() { slip = ground }
         }
@@ -350,7 +355,7 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
     if fresh { l.stride = reach }
     else { l.stride += std.f32.clamp(reach-l.stride,-6.0*dt,7.5*dt) }
     // Use the ground actually covered, except for a collision or teleport.
-    let distance = if !fresh && k.act == 0.0 && travel > 0.0001 && travel < 10.0*dt && l.slip.length() < 0.6 { travel } else { v*dt }
+    let distance = if !fresh && (k.act == 0.0 || kin_melee(k)) && travel > 0.0001 && travel < 10.0*dt && l.slip.length() < 0.6 { travel } else { v*dt }
     l.phase += distance/stride
     let thump = 0.0f32
     let beats = if beast { 4u32 } else { 2 }
@@ -359,7 +364,17 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
         if std.f32.floor(l.phase+c) > std.f32.floor(before+c) { thump += clamp01(v*1.4)*(0.6+0.25*v)*(if beast { 0.6 } else { 1.0 }) }
     }
     l.phase -= std.f32.floor(l.phase)
-    let want = hurt_gait(k,l,kin_act(k,l,kin_roam(k,l)))
+    let roam = kin_roam(k,l)
+    let work = kin_act(k,l,roam)
+    if kin_melee(k) {
+        // Keep stepping under a moving shoulder. Give the legs back to
+        // the attack pose when planted or airborne.
+        let steps = kin_soft(v,0.08,if k.act == 3.0 { 0.55 } else { 0.70 })*(1.0-kin_soft(work.air,0.02,0.40))
+        work.fa = work.fa.lerp(roam.fa,steps)
+        work.fb = work.fb.lerp(roam.fb,steps)
+        work.toe = work.toe.lerp(roam.toe,steps)
+    }
+    let want = hurt_gait(k,l,work)
     // Coming from another act, start where the body is and let the gap close.
     let key = k.act
     if fresh { l.gone = 0.0; l.hair = [0.0; 12]; l.ground = [0.0; 4] }

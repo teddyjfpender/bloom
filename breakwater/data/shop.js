@@ -1,10 +1,10 @@
 // Prices, and how a night is set up: how hard, which kit, the day's own tides.
 // arrange() writes it all into the Deck before the rules read it, in the places
 // the tables leave free: doors[9] kit, doors[10] how the night was set (bits 0 to
-// 1 how hard, 2 the day's own, 3 the second book), doors[11] oaths, inks[0] what
+// 1 how hard, 2 the day's own, 3 the second book, 8 to 15 the modern starter), doors[11] oaths, inks[0] what
 // is in the pocket, spots[0].price the bulkhead.
 import { inks } from './ink.js'
-import { EXTENDED, RAPID, RELOAD, BRAKE, BANDOLIER, MATCH, QUICKDRAW, PENETRATOR, STOCK, HOLLOW, capacity, reserveCapacity, modPrices, guns } from './guns.js'
+import { EXTENDED, RAPID, RELOAD, BRAKE, BANDOLIER, MATCH, QUICKDRAW, PENETRATOR, STOCK, HOLLOW, capacity, reserveCapacity, modPrices, guns, modern, replacement } from './guns.js'
 export const prices = { bench: 1500, tank: 4000, line: 750, tins: 200, haul: 800, bulkhead: 150, trap: [1000, 1000, 1250, 750, 1250, 750], mod: modPrices }
 export const mods = {
   [EXTENDED]: { name: 'Extended mags', mark: 'MAG' },
@@ -43,7 +43,15 @@ export const machines = {
 }
 export const names = Object.fromEntries(guns.flatMap((gun, id) => id ? [[id, gun.name]] : []))
 export const refits = { 1: 'Fair Warning', 2: 'Long Sounding', 3: 'Double Tide', 4: 'Bootlace', 5: 'Keelhaul', 6: 'North', 7: 'High Noon', 8: 'Black Squall', 9: 'Undertone', 10: 'Moonpull',
-  13: 'Last Word', 14: 'Return Ticket', 15: 'Broadside', 16: 'Dead Reckoning', 17: 'Hot Iron', 18: 'Mayday', 19: 'Harbour Chain', 20: 'Roll Call' }
+  13: 'Last Word', 14: 'Return Ticket', 15: 'Broadside', 16: 'Dead Reckoning', 17: 'Hot Iron', 18: 'Mayday', 19: 'Harbour Chain', 20: 'Roll Call', 21: 'Double Take', 22: 'Hush', 23: 'Zenith', 24: 'Sightline', 25: 'Cinder Belt', 26: 'Break Point' }
+export const refitEffects = {
+  21: 'Head hits feed a round from reserve into the magazine.',
+  22: 'Every sixth round staggers a standing target.',
+  23: 'Every third round interrupts a standing target.',
+  24: 'At full aim a bullet can pass through the entire crowd.',
+  25: 'Sustained fire ignites dry targets.',
+  26: 'Close hits throw targets back. A hard wall impact can finish them.'
+}
 export const traps = ['Burning Glass', 'Stator', 'Cradle', 'Deep Freeze', 'The Hook', 'Sea Valve']
 export const left = { 1: ['Cartridges', 'Everything loaded'], 2: ['Black bottle', 'Every blow kills'], 3: ['Undertow', 'The sea takes them'], 4: ["Paymaster's bag", 'Double pay'] }
 // Four ways to begin, none better than another.
@@ -72,12 +80,19 @@ const dice = n => () => { n = n + 0x6D2B79F5 | 0; let t = Math.imul(n ^ n >>> 15
 export const dayOf = (d = new Date()) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()
 export function daily(day = dayOf()) { const r = dice(day); return { day, seed: day, wind: 1, kit: Math.floor(r() * 4), oaths: 1 << Math.floor(r() * 6), tides: [2, 3, 5, 6, 8].map(row => [row, r() < .5 ? 1 : 2]) } }
 // night: { wind 0..2, kit 0..3, day, oaths, tides, second }
-export function arrange(deck, { wind = 1, kit = 0, day = 0, oaths = 0, tides = [], second = false } = {}) {
+export function arrange(deck, { wind = 1, kit = 0, day = 0, oaths = 0, tides = [], second = false, weapon = 1 } = {}) {
   const w = winds[wind] ?? winds[1]
   for (let i = 0; i < deck.spots_n; i++) { const s = deck.spots[i]; if (s.kind === 21) s.price = prices.bench; if (s.kind === 12) s.price = prices.tank; if (s.kind === 23) s.price = prices.line; if (s.kind === 24) s.price = prices.tins; if (s.kind === 25) s.price = prices.haul; if (s.kind === 26) s.price = prices.trap[s.id]; if (s.kind === 28) s.price = prices.mod[s.id] }
+  const issue = !day && modern.includes(weapon) ? weapon : 0
+  if (issue) for (let i = 0; i < deck.spots_n; i++) {
+    const s = deck.spots[i]
+    if (s.kind !== 20 || !replacement[s.id]) continue
+    s.id = replacement[s.id]
+    s.price = guns[s.id].price
+  }
   deck.spots[0].price = prices.bulkhead; deck.inks[0] = w.purse; inks.forEach((k, i) => { deck.inks[i + 1] = k.price })
   for (let i = 0; i < 20; i++) { const t = deck.tally[i]; t.hp *= w.hp; t.gap *= w.gap; t.run = Math.min(1, t.run * w.run); if (i > 2) t.turns += w.turns }
   for (let i = 0; i < 8; i++) { const k = deck.kin[i]; k.harm *= w.harm; k.windup *= w.windup }
   for (const [row, tide] of tides) deck.tally[row].tide = tide
-  deck.doors[9] = kit; deck.doors[10] = wind | (day ? 4 : 0) | (second ? 8 : 0); deck.doors[11] = oaths; return deck
+  deck.doors[9] = kit; deck.doors[10] = wind | (day ? 4 : 0) | (second ? 8 : 0) | issue << 8; deck.doors[11] = oaths; return deck
 }

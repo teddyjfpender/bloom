@@ -2,7 +2,7 @@
 // spends salvage, moves an item or starts a hold on the player's behalf.
 import { acceptsMod, capacity, guns, modRows, modStation, reserveCapacity } from '../data/guns.js'
 import { inks } from '../data/ink.js'
-import { machines, modEffect, mods, prices, refits } from '../data/shop.js'
+import { machines, modEffect, mods, prices, refits, refitEffects } from '../data/shop.js'
 import { iconPath, useFor } from '../data/uses.js'
 import { hasDetails } from './bindings.js'
 import { offerOf } from './hud.js'
@@ -43,7 +43,7 @@ function weapon(state, id) {
     stats([['Loaded',carried.mag],['Reserve',carried.reserve],['Full reserve',reserveCapacity(carried)]])
   const choice = state.arms.every(a => a.id) ? 'Replaces ' + guns[state.arms[state.me.slot].id].name : 'Fills the spare slot'
   const action = id === 20 ? 'Three-round burst' : g.auto ? 'Automatic' : 'Single shot'
-  return `<p>${action} · ${choice}</p>` + stats([
+  return `<p>${g.role ? g.role + ' · ' : ''}${action} · ${choice}</p>` + stats([
     ['Damage',g.pellets > 1 ? g.damage + ' × ' + g.pellets : g.damage],['Capacity',g.mag],
     ['Reserve',g.reserve],[g.single ? 'Per round' : 'Reload',g.reload + ' s']
   ])
@@ -64,7 +64,8 @@ function description(state, target, words) {
     case 28: return fittings(arm,id,target,words)
     case 12: {
       const gun = guns[arm.id]
-      return `<p>Refit as ${refits[arm.id] ?? gun.name}</p>` + (gun.reserve ? stats([
+      return `<p>Refit as ${refits[arm.id] ?? gun.name}</p>` +
+        (refitEffects[arm.id] ? `<p>${refitEffects[arm.id]}</p>` : '') + (gun.reserve ? stats([
         ['Damage', '×' + gun.refit_damage],['Capacity',capacity({ id:arm.id, mods:arm.mods, refit:1 })]
       ]) : '')
     }

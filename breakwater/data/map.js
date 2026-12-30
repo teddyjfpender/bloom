@@ -55,16 +55,18 @@ export const map = {
   { id: 'ledgeTerrace', kind: 'drop', from: [16, -9.3], to: [16, -3.5] },
   { id: 'ledgeYard', kind: 'drop', from: [15.4, 8], to: [9.5, 8] }
  ],
+ // Only entrances with physical scenery. The third spot is the yard window
+ // and the first runner climbs the east wall just south of the gunsmith.
  spawns: [
   { id: 'yardWall', kind: 'climb', at: [-6, 16.4] }, { id: 'yardWall2', kind: 'climb', at: [6, 16.4] },
-  { id: 'yardDrain', kind: 'hatch', at: [-9, 1.2] }, { id: 'yardRocks', kind: 'climb', at: [9.2, 9.5] }, { id: 'yardStore', kind: 'shutter', at: [-9.3, 14.8] },
-  { id: 'slipGate', kind: 'water', at: [-28.5, 14.2] }, { id: 'boatWindow', kind: 'shutter', at: [-29.2, 8] }, { id: 'boatRafters', kind: 'drop', at: [-15.5, 2] },
-  { id: 'messWindow', kind: 'shutter', at: [-29.2, -12] }, { id: 'messWindow2', kind: 'shutter', at: [-19, -19.2] }, { id: 'messHatch', kind: 'hatch', at: [-16, -9.5] },
-  { id: 'hallWindow', kind: 'shutter', at: [-7.2, -19.5] }, { id: 'hallWindow2', kind: 'shutter', at: [7.2, -8.5] }, { id: 'hallDuct', kind: 'drop', at: [0, -8.4] },
+  { id: 'yardStore', kind: 'shutter', at: [-9.3, 14.8] }, { id: 'yardRocks', kind: 'climb', at: [9.2, 6.7] },
+  { id: 'slipGate', kind: 'water', at: [-28.5, 14.2] }, { id: 'boatWindow', kind: 'shutter', at: [-29.2, 8] },
+  { id: 'messWindow', kind: 'shutter', at: [-29.2, -12] }, { id: 'messWindow2', kind: 'shutter', at: [-19, -19.2] },
+  { id: 'hallWindow', kind: 'shutter', at: [-7.2, -19.5] }, { id: 'hallWindow2', kind: 'shutter', at: [7.2, -8.5] },
   { id: 'terraceCliff', kind: 'climb', at: [27.2, -12] }, { id: 'terraceCliff2', kind: 'climb', at: [16, -21.2] },
   { id: 'courtSea', kind: 'climb', at: [34.2, 1] }, { id: 'courtSea2', kind: 'climb', at: [31, -3.2] }, { id: 'courtRocks', kind: 'climb', at: [16, 0.5] },
-  { id: 'cellarChute', kind: 'drop', at: [15, 21.5] }, { id: 'cellarSluice', kind: 'water', at: [29.2, 18] },
-  { id: 'moleSouth', kind: 'climb', at: [-12, 32.2] }, { id: 'moleSouth2', kind: 'climb', at: [8, 32.2] }, { id: 'moleEast', kind: 'climb', at: [32, 29] }, { id: 'moleWest', kind: 'climb', at: [-32, 31] },
+  { id: 'cellarSluice', kind: 'water', at: [29.2, 18] },
+  { id: 'moleSouth', kind: 'climb', at: [-12, 32.2] }, { id: 'moleSouth2', kind: 'climb', at: [8, 32.2] }, { id: 'moleEast', kind: 'climb', at: [33.2, 29] }, { id: 'moleWest', kind: 'climb', at: [-33.2, 31] },
   { id: 'reefWest', kind: 'water', at: [-31, 20.5] }, { id: 'reefEast', kind: 'water', at: [-11, 21] }
  ],
  places: [

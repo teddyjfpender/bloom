@@ -15,6 +15,7 @@ import { open } from './open.js'
 import { createSigns } from './signs.js'
 import { createWorks } from './works.js'
 import { createBacking } from './backing.js'
+import { createBreaches } from './breaches.js'
 import { createDetailView, detailRanges, detailOf, sortPieces } from './detail.js'
 const at = new T.Object3D(), tone = new T.Vector4(), hue = new T.Color()
 export function matrixOf(o, out = new T.Matrix4()) { at.position.set(...o.at); at.rotation.set(...o.turn, 'YXZ'); at.scale.set(...o.s); at.updateMatrix(); return out.copy(at.matrix) }
@@ -56,7 +57,8 @@ export function createWorld(ctx) {
   const { scene, renderer, foundry, camera } = ctx, root = new T.Group(), kit = sculpted(); scene.add(root)
   const land = groundMaterial(), floor = patches(floorMesh(), land, 10), rock = patches(rockMesh(), land, 8); for (const m of [floor, rock]) { m.receiveShadow = true; m.castShadow = m === rock; m.frustumCulled = false; root.add(m) } floor.name = 'floor'; rock.name = 'rock'
   const batches = [], bits = {}, backing = createBacking(), sight = createSight(), select = createDetailView(camera, sight)
-  root.add(backing.root)
+  const breaches = createBreaches()
+  root.add(backing.root, breaches.root)
   // One pack of castings, laid out.
   function lay(list, name) {
     const shapes = new Map(); let vs = 0, is = 0
@@ -125,7 +127,7 @@ export function createWorld(ctx) {
   const doors = ways.map(u => ({ u, k: -1 }))
   const works = createWorks(ctx, { place, bits }); root.add(works.root)
   const world = {
-    root, ready: started, rest, bits, batches, place, signs, backing,
+    root, ready: started, rest, bits, batches, place, signs, backing, breaches,
     hear() {},
     step(f) {
       const { dt, state } = f, w = state.world; backing.step(w); if (count !== batches.length) { count = batches.length; boards = -1; for (const d of doors) d.k = -1 }
@@ -154,7 +156,7 @@ export function createWorld(ctx) {
         if (leaf) leaf.batch.setVisibleAt(leaf.id, d.k < 1)
       }
       sight.update(camera.position, w, sliding)
-      works.step(f, count); signs.step(f); select(batches)
+      works.step(f, count); signs.step(f); breaches.step(f); select(batches)
     }
   }
   return world

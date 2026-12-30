@@ -2,24 +2,17 @@
 // pump and magazine never move. Fuse nearby points within each metal or wood
 // layer once. Preserve the forge’s wear, normals and surface finish.
 import * as T from 'three'
-import { assemble, kits } from '../arms/weapons.js'
-import { EXTENDED } from '../data/guns.js'
-const rest = {
-  2: { 56: [0, 0, 0], 57: [0, .0185, .01] },
-  3: { 56: [0, 0, 0], 57: [0, 0, -.3] },
-  4: { 56: [0, 0, 0], 57: [-.022, .0185, -.15], 58: [.016, .026, -.04] }
-}
+import { staticKit, kits, partGeometry } from '../arms/weapons.js'
+import { EXTENDED, guns } from '../data/guns.js'
 export function displayGun(id, get) {
   if (!kits[id]) return null
-  const { solid, table } = assemble(kits[id], get, false)
+  const { solid, table } = staticKit(id, get)
   const pos = [], colors = [], sheen = [], normals = [], tris = [], far = []
   const v = new T.Vector3(), rotation = new T.Euler()
-  for (const { mesh, bone, stuff, scale = 1, stretch = [1, 1, 1], at = [0, 0, 0], turn } of solid) {
-    // No loose rounds or shells from the other hand.
-    if (id < 5 && bone === 58 && id !== 4 || bone === 66 || bone === 67) continue
-    const joint = rest[id]?.[bone] ?? [0, 0, 0]
+  for (const part of solid) {
+    const { stuff, scale = 1, stretch = [1, 1, 1], at = [0, 0, 0], turn } = part
     if (turn) rotation.set(...turn)
-    const { position, index, normal, wear } = mesh, { hue, metal, rough } = table[stuff]
+    const { position, index, normal, wear } = partGeometry(part), { hue, metal, rough } = table[stuff]
     const cells = new Map(), outline = new Map()
     const ids = new Uint32Array(position.length / 3), reduced = new Uint32Array(ids.length)
     for (let i = 0; i < position.length; i += 3) {
@@ -30,7 +23,7 @@ export function displayGun(id, get) {
       const distant = Math.round(x * 87) + 256 * Math.round(y * 87) + 65536 * Math.round(z * 87)
       if (!cells.has(cell)) {
         cells.set(cell, pos.length / 3)
-        pos.push(-z - at[2] - joint[2], y + at[1] + joint[1], x + at[0] + joint[0])
+        pos.push(-z - at[2], y + at[1], x + at[0])
         const j = i / 3, shade = .5 + .52 * wear[2 * j] / 255
         const edge = Math.max(0, wear[2 * j + 1] / 127.5 - 1.24) * .19 * metal
         colors.push(hue[0] * shade + edge, hue[1] * shade + edge, hue[2] * shade + edge)
@@ -59,6 +52,8 @@ export function displayGun(id, get) {
   g.userData.reduced = far
   g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
   g.setAttribute('finish_', new T.Float32BufferAttribute(sheen, 3))
+  // Face the selector, belt feed and magazine release into the room.
+  if (guns[id].rack) g.rotateY(Math.PI)
   g.center()
   const scale = Math.min(1.8, 1.24 / (g.boundingBox.max.x - g.boundingBox.min.x), .58 / (g.boundingBox.max.y - g.boundingBox.min.y))
   // Wide side-feeding magazines stay inside the keeper's wall clearance.

@@ -71,7 +71,7 @@ test('the packed sights stay clear of the hands, action and fittings at full aim
   Object.assign(p.me, { hp: 100, hp_max: 100, eye: 1.62, aim: 1 })
   p.dt = 1 / 60
   p.water = -3
-  for (const id of [1, 2, 3, 4, 13, 14, 15, 16, 17, 18, 19, 20]) for (const refit of [0, 1]) {
+  for (const id of [1, 2, 3, 4, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]) for (const refit of [0, 1]) {
     const { solid, glass } = assemble(kits[id], get, refit, true)
     const gun = draw(solid), fit = fittings(gun.geometry, solid)
     const all = modRows.flat().reduce((bits, bit) => acceptsMod(id, bit) ? bits | bit : bits, 0)
@@ -87,21 +87,26 @@ test('the packed sights stay clear of the hands, action and fittings at full aim
       const centre = sample(0, 0)
       // Sample the field either side of and just above the front bead.
       // The scope must instead show an uninterrupted central field.
-      const field = id === 16 ? [centre, ...ring(.02, 16), ...ring(.04, 32)] :
+      const scope = id === 16 || id === 24
+      const optic = scope || id >= 21
+      const field = scope ? [centre, ...ring(.02, 16), ...ring(.04, 32)] :
+        optic ? [centre, ...ring(.02, 16)] :
         [sample(-.006, 0), sample(.006, 0), sample(-.004, .005), sample(0, .005), sample(.004, .005)]
-      const rays = id === 16 ? field : [centre, ...field]
+      const rays = optic ? field : [centre, ...field]
       gun.trace(rays)
       hands.trace(rays)
       for (const r of field) assert.equal(r.part, undefined, `${label} blocked at ${r.ray.direction.toArray()} by ${r.part}`)
-      if (id === 16) {
+      if (optic) {
         const lens = draw(glass)
         lens.pose(p.bones)
         lens.trace(field, true)
         for (const r of field) assert.equal(r.part, '324:0', label + ' missing reticle glass')
+      } else assert.equal(centre.part, id === 1 ? '301:0' : '307:0', label + ' lost the front bead')
+      if (scope) {
         const rim = ring(.11, 8)
         gun.trace(rim)
         for (const r of rim) assert.match(r.part, /^376:/, label + ' missing eyepiece rim')
-      } else assert.equal(centre.part, id === 1 ? '301:0' : '307:0', label + ' lost the front bead')
+      }
       if (id === 20) {
         const sides = [sample(-.022, 0), sample(.022, 0)]
         gun.trace(sides)

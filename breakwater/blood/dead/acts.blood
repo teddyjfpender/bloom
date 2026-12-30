@@ -147,6 +147,9 @@ priv fn act_on(roam: KinPose, p: Post) -> KinPose {
 priv fn kin_act(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
     let act = k.act.to_u32()
     if act == 0 { return roam }
+    // A flooded sluice has no ledge to grab. Keep the Slip's swimming
+    // gait and the Buoy's floating pose as they break the surface.
+    if act == 12 && k.way == 5.0 { return roam }
     if act == 12 { return act_climb(k,l,roam) }
     if act == 13 { return act_batter(k,l,roam) }
     if act == 14 { return act_drop(k,l,roam) }
@@ -188,9 +191,17 @@ priv fn kin_act(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
             b.spine.y = (if both_up { -0.15 } else { -0.40 })*sp
             b.spine.z = 0.16*sp
             b.neck.z = -0.14*sp
-            let rake = if cross_ { v3(-0.17*sp,0.10,0.48) } else { v3(0.02*sp,0.03,0.54) }
+            // Meet the keeper on the impact beat. A hand already on the
+            // opposite side of a turned torso has missed by a forearm.
+            // Rotate across the body only on the follow-through.
+            let follow = frame_soft((u-0.98)/0.25)
+            let catch = v3(0.22*sp,if cross_ { 0.21 } else { 0.27 },0.66)
+            let rake = catch.lerp(v3(-0.09*sp,0.04,0.48),follow)
+            b.hipr.y *= 0.35+0.65*follow
+            b.spine.y *= 0.35+0.65*follow
             let tail = if both_up { v3(-0.02*sp,-0.06,0.50) } else { v3(-0.44*sp,0.06,-0.20) }
-            if s > 0.0 { b.ha = rake; b.hb = tail; b.wa = v3(0.85,0.0,0.0); b.wb = v3(-0.3,0.0,0.0) } else { b.hb = rake; b.ha = tail; b.wb = v3(0.85,0.0,0.0); b.wa = v3(-0.3,0.0,0.0) }
+            let curl = v3(0.12+0.73*follow,0.0,0.0)
+            if s > 0.0 { b.ha = rake; b.hb = tail; b.wa = curl; b.wb = v3(-0.3,0.0,0.0) } else { b.hb = rake; b.ha = tail; b.wb = curl; b.wa = v3(-0.3,0.0,0.0) }
             // The leg on that side goes with it, unless it is running.
             let near = if s > 0.0 { a.fa } else { a.fb }
             near.z = std.f32.lerp(near.z,-0.24,still)
@@ -438,7 +449,7 @@ priv fn kin_act(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
     if act == 1 {
         // Lead with the elbow before the ribs turn. Sweep the wrist over
         // the shoulder, carry it past centre and let the hand trail back.
-        let strike = frame_soft((u-0.64)/0.37)
+        let strike = frame_soft((u-0.64)/0.33)
         let active = frame_soft(u/0.61)*(1.0-frame_soft((u-1.30)/0.66))
         let arc = 0.76*strike*(1.0-strike)*active
         p.ha = roam.ha.lerp(a.ha.lerp(b.ha,strike),active)

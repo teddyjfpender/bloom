@@ -4,7 +4,7 @@
 // say something else. The rules (blood/watch/shop.blood) still decide; the tests
 // stand at every one of these and compare.
 import { edges, floorAt, floors, heightAt, map, shutters, spots } from './map.js'
-import { acceptsMod, guns, modStation, reserveCapacity } from './guns.js'
+import { acceptsMod, guns, modernNight, replacement, modStation, reserveCapacity } from './guns.js'
 import { inks } from './ink.js'
 import { machines, mods, prices, traps } from './shop.js'
 // How a thing can stand. Each is a shape and a colour on its lamp, never a colour alone:
@@ -60,19 +60,20 @@ edges.forEach((e, i) => {
     now: s => s.world.shut >>> id - 1 & 1 ? busy('SHUT', s.world.shut_t) : s.world.open >>> id - 1 & 1 ? { look: DONE, word: 'OPEN' } : pay(s, map.doors['D' + id]) })
 })
 // ---- everything that hangs on a wall or stands on the floor ----
+function gunOffer(id) {
+  const gun = guns[id]
+  return { id, name: gun.name, price: gun.price,
+    now(q) {
+      const a = carried(q, id)
+      if (!a) return pay(q, gun.price)
+      if (a.reserve >= reserveCapacity(a)) return { look: DONE, word: 'ROUNDS FULL' }
+      return { ...pay(q, a.refit ? 4500 : gun.price / 2), word: 'ROUNDS' }
+    }
+  }
+}
 for (const s of spots) {
   const at = s.at, key = s.name, base = { key, kind: s.kind, id: s.id, at }
-  if (s.kind === 20) {
-    const gun = guns[s.id]
-    add({ ...base, sort: 'gun', up: 2.25, off: .17, name: gun.name, verb: 'Buy', price: gun.price,
-      now(q) {
-        const a = carried(q, s.id)
-        if (!a) return pay(q, gun.price)
-        if (a.reserve >= reserveCapacity(a)) return { look: DONE, word: 'ROUNDS FULL' }
-        return { ...pay(q, a.refit ? 4500 : gun.price / 2), word: 'ROUNDS' }
-      }
-    })
-  }
+  if (s.kind === 20) add({ ...base, sort: 'gun', up: 2.25, off: .17, verb: 'Buy', ...gunOffer(s.id) })
   if (s.kind === 28) {
     const station = s.id
     add({ ...base, sort: 'mod', up: 2.25, off: .17, name: mods[station].name, verb: 'Fit', price: prices.mod[station],
@@ -129,6 +130,12 @@ story(5, 'hut door', 20.75, -13, 'Wireless hut', '', q => bit(q, 16) ? { look: D
 story(8, 'bell', 30.5, 8.3, 'Merrow bell', '', q => !bit(q, 11) ? { look: OFF } : bit(q, 17) ? { look: DONE, word: 'RUNG' } : q.world.phase !== 3 ? lack('LAMP FIRST') : q.world.boss && q.foes[q.world.boss - 1].state && Math.hypot(q.foes[q.world.boss - 1].x - 27, q.foes[q.world.boss - 1].z - 3) < 9 ? { look: READY, word: 'RING IT' } : lack(whyWord[13]), { x: 30.5, z: 8.76, nx: 0, nz: -1, free: true, up: 1.55 })
 ;[[-28, 20.4], [-24, 19.2], [-20, 20.4]].forEach(([x, z], k) => story(2, 'shackle' + k, x, z, 'Shackle', '', q => !bit(q, 18) || bit(q, 11) || q.world.spare[5] === 2 ? { look: OFF } : bit(q, 8 + k) ? { look: DONE, word: 'BROKEN' } : { look: READY, word: 'BREAK IT' }, { x, z: z - .1, nx: 0, nz: 1, free: true, post: true, up: 1.7 }))
 export const uses = list
+// Keep both decks immutable so studio playtests, dailies and ordinary
+// nights can alternate without rewriting any of the island's signs.
+export const alternatives = new Map(uses.filter(u => u.kind === 20 && replacement[u.id])
+  .map(u => [u, { ...u, ...gunOffer(replacement[u.id]) }]))
+const modernUses = uses.map(u => alternatives.get(u) ?? u)
+export const usesFor = world => modernNight(world) ? modernUses : uses
 // What the signs must remember that the rules keep to themselves: machines built
 // once, and how many lives have been sold. Watch it every frame.
 export function createKnown() {
@@ -184,7 +191,7 @@ export function useOf(s) {
   const kind = m.use_kind === 31 ? 30 : m.use_kind === 50 && (id === 9 || id === 10) ? 14 : m.use_kind
   const match = kind === 28 ? modStation(id) : kind === 50 && id === 7 ? 4 : kind === 50 && id === 6 ? 5 : id
   let near, best = Infinity
-  for (const u of uses) {
+  for (const u of usesFor(s.world)) {
     if (u.kind !== kind || kind !== 12 && kind !== 14 && match !== u.id) continue
     const dx = u.at[0] - m.x, dz = u.at[1] - m.z, d = dx * dx + dz * dz
     if (d < best) { best = d; near = u }

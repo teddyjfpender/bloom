@@ -3,7 +3,7 @@
 import * as T from 'three'
 import { held, load, rooms } from '../../breakwater/abi.js'
 import { packDeck } from '../../breakwater/data/deck.js'
-import { acceptsMod, capacity, guns, modDeck, RELOAD, reserveCapacity } from '../../breakwater/data/guns.js'
+import { acceptsMod, capacity, guns, modDeck, RELOAD, reserveCapacity, zoomFor } from '../../breakwater/data/guns.js'
 import { heightAt } from '../../breakwater/data/map.js'
 import { refits } from '../../breakwater/data/shop.js'
 import { createHands } from '../../breakwater/arms/hands.js'
@@ -92,7 +92,7 @@ function partsFor(mesh, list, forms) {
   let end = 0
   for (const item of list) {
     end += item.mesh.position.length / 3
-    spans.push({ end, ...forms.get(item.mesh) })
+    spans.push({ end, ...forms.get(item.mesh.source ?? item.mesh) })
   }
   for (let i = 0; i < position.count; i++) {
     const b = rig.getZ(i) > 127 ? rig.getY(i) : rig.getX(i)
@@ -240,7 +240,7 @@ export async function createWeapons({ scene, camera, renderer, foundry }) {
   }
   const seek = weaponTimeline(watch, args => {
     const { me, state, dt, look } = args
-    eye.step(dt, me, look, { zoom: 1 + (state.arms[0].id === 16 ? 1.15 : .28) * me.aim })
+    eye.step(dt, me, look, { zoom: 1 + zoomFor(state.arms[0].id) * me.aim })
     // Anchor the eye to the studio plinth during a run.
     player.position.set(0, 1.6, 0)
     player.updateMatrixWorld()
@@ -286,7 +286,8 @@ export async function createWeapons({ scene, camera, renderer, foundry }) {
           if (v.focus === 'grip') aim.set(0, -.04, 0)
           else {
             const rear = { 2: -.122, 3: .019, 4: .06, 16: .05, 20: .094 }
-            aim.set(0, arm.id === 16 || arm.id === 20 ? .08 : .05, rear[arm.id] ?? 0)
+            const sight = { 16: .08, 20: .08, 21: .055, 22: .072, 23: .096, 24: .081, 25: .082, 26: .073 }
+            aim.set(0, sight[arm.id] ?? .05, rear[arm.id] ?? 0)
           }
           actor.place(56, aim)
         }

@@ -56,7 +56,7 @@ Tam's lines change by round and by what you have found. Samples, to keep the ton
 
 | Rounds | What it feels like | What the player should be deciding |
 |---|---|---|
-| 1 to 2 | Quiet, close, slow dead. The yard only | Gaff for salvage, or save the bullets? Which first door? |
+| 1 to 2 | One early runner, then a mix of gaits in the yard | Gaff for salvage, or save the bullets? Which first door? |
 | 3 to 4 | First flood. Something moves in the water. A voice makes them run | Power early, or a gun first? |
 | 5 | **Blackout**, sea bed bare | Is that a lamp or a lure? Risk the reef for page 3? |
 | 6 to 7 | Platers and nets. Your route stops being safe | First machine; first tattoo; which loop is home? |
@@ -101,7 +101,7 @@ At once counts ordinary dead. Up to four specials and the boss come on top, so 2
 - **Big Water.** A wave crosses the mole every 14 s from a side the spray shows 2.5 s ahead. It takes the dead and you. Being in cover or above 1 m is safe. Boathouse 0.8 m deep.
 - **The Hush.** The horn is silent. The dead cannot see; they come to sound. Gunfire, sprinting and the Foghorn pull them for 12 m to 30 m. Walking and the gaff do not. You can empty a round almost unseen, or build one great crowd and end it in one stroke.
 
-**Breathing space.** Slack water lasts 24 s (14 s before round 2). Nothing spawns. Mending, buying, carrying and story happen here. Hold △ for 0.6 s to call the tide early; every 5 s you give up pays 40 salvage. Slack cannot be stretched, and the last two dead of a round always come to you or, if stuck for 6 s, are moved to the nearest way in out of sight, so nobody hunts a straggler and nobody keeps one as a pet.
+**Breathing space.** Slack water lasts 24 s (14 s before round 2). Nothing spawns. Mending, buying, carrying and story happen here. Hold △ for 0.6 s to call the tide early; every 5 s you give up pays 40 salvage. The last few Hands close faster over distance. Only a distant, stuck enemy out of sight can try another entrance. A tethered or nearby attacker stays where you can see it.
 
 **Pressure within a round.** First half comes from one side, a 4 s hole, then the *turn*: a horn note from another side, then the larger half from there. Specials arrive just after the turn, never two new kinds in the same 6 s.
 
@@ -163,6 +163,8 @@ Hits pay nothing, so feeding bullets into a crowd is never a job. *Checked*: at 
 
 You carry **two** weapons, the gaff, and one tool on the belt. Six machines, six places, each run on something other than bullets, so each makes you stand somewhere different. Base numbers go in `data/guns.js`; health is in the table above.
 
+The Armoury chooses the first weapon independently of the pocket kit. The revolver and the daily challenge use classic racks. Selecting any of 21–26 also replaces the corresponding six wall guns for that run. Kestrel starts with full reserves, the other five with one spare magazine. The table gives full reserves at the rack. All six accept Extended Mags and Rapid Fire.
+
 | id | Name | What it is | Numbers | Refit |
 |---|---|---|---|---|
 | 1 `revolver` | **Keeper's Revolver** | Start. Break-top six-shot; loads round by round and can be stopped | 55, head ×2.5, 4 a second, 6 / 48 | *Fair Warning*: every sixth shot is a flare that burns 8 m |
@@ -184,6 +186,12 @@ You carry **two** weapons, the gaff, and one tool on the belt. Six machines, six
 | 18 | **Red Kite**, 650 | Flare gun in the Signal Yard | 95, 1 / 15 | *Mayday* ignites a group and holds the lane for 5.5 s |
 | 19 | **Line Gun**, 1,200 | Stake thrower in the Ice Cellar | 158, 4 / 28 | *Harbour Chain* pins neighbours too |
 | 20 | **Picket**, 750 | Three-round bursts, 15 rounds/s within each burst, beside the Generator Hall gate in Signal Yard | 76, head ×2.35, 30 / 180 | *Roll Call* chains bursts and staggers on the third shot |
+| 21 | **Kestrel**, 400 | Reflex pistol at the Signal .45 rack | 77, head ×2.8, 15 / 90 | *Double Take* feeds a round from reserve on a head hit |
+| 22 | **Vectorline**, 1,100 | Suppressed PDW at the Stitcher rack, accurate on the move | 44, 16 a second, 32 / 224 | *Hush* staggers on every sixth round |
+| 23 | **Meridian**, 950 | Automatic bullpup at the Picket rack, precise first shot when settled | 73, head ×2.35, 30 / 180 | *Zenith* interrupts on every third round |
+| 24 | **Osprey**, 1,450 | Semi-automatic marksman rifle at the Lookout rack, 2.6× scope | 210, head ×3.6, 10 / 70 | *Sightline* pierces an entire line at full aim |
+| 25 | **Bastion**, 1,950 | Belt gun at the Riveter rack, brace by crouching | 64, 12 a second, 72 / 216 | *Cinder Belt* ignites dry targets after sustained fire |
+| 26 | **Barrage**, 1,450 | Automatic shotgun at the Slam Gun rack, tighter spread when aimed | 8 × 34, 8 / 56 | *Break Point* throws close targets into walls |
 | - | **The gaff** | Melee, always there: a boathook. Swing 0.62 s, 130; crouched it hooks legs and drops them | | |
 | - | **Rescue line** (belt) | Movement: hook any white ring within 16 m and fly to it in 0.5 to 0.9 s, or hook a body and yank it to you, open to the gaff. Ready again in 6 s | | |
 | - | **Carbide tins** (belt) | Dry: a hard bang, 260 within 2.5 m. In water: a gas cloud that drifts 4 m and lights from any flame or spark, 380 | | |
@@ -227,9 +235,9 @@ All in work clothes gone to rags, swollen, barnacled, kelp-haired, eyes like wet
 
 | Kind (id) | Body and walk | Tactic | Tell | Answer |
 |---|---|---|---|---|
-| **Hand** (0) | 1.75 m. Three gaits: wade 1.4 m/s, lurch 2.9, run 5.3 (5.9 from round 14). Twelve looks: heads, coats, hair, missing parts | Fills space, takes a turn, or goes round to cut you off | Shoulder drops, breath rattles, 0.55 s | Head; leave the gap you see |
-| **Slip** (1) | 2.2 m long, limbs like eels. Crawls 3.1, swims 7.5 unseen but for a wake | Only from water. Leaps at your back, runs back to the wet | V of ripples, gurgle, coils 0.7 s | Get out of the water, or hit him in the air |
-| **Crier** (2) | Tall, thin, ribs open like a gull's | Keeps 14 m or more, behind others. His call makes every dead within 18 m run and raises one that fell whole | Ribs spread, indrawn breath 1.2 s | Throat, or a counter note, before the breath ends |
+| **Hand** (0) | 1.75 m. Three gaits: walk 1.65 m/s, lurch 3.55, run 7 (7.25 from round 14). Twelve looks: heads, coats, hair, missing parts | Fills space, takes a turn, or goes round to cut you off | Shoulder drops, breath rattles, 0.60 s | Head; leave the gap you see |
+| **Slip** (1) | 2.2 m long, limbs like eels. Crawls 3.1, swims 7.5 with its ridge breaking the surface | Only from water. Leaps at your back, runs back to the wet | V of ripples, gurgle, coils 0.7 s | Get out of the water, or hit him in the air |
+| **Crier** (2) | Tall, thin, ribs open like a gull's | Keeps 14 m or more, behind others. His call rallies Hands within 18 m. A recent death can bring a new runner with 60% health through a marked entrance | Ribs spread, indrawn breath 1.2 s | Throat, or a counter note, before the breath ends |
 | **Plater** (3) | 2.1 m, ship's plate grown into him. 1.9, charge 6.5 | Others walk in his lee. Stands on lines, shuts doorways | Scrapes one foot, 0.9 s | Back and knees; make him charge into stone; strip him |
 | **Netter** (4) | Wide, dragging a weighted net | Throws it to hold you 1.6 s, then hauls you towards the water | Two turns overhead, 1.0 s | Slide under, or put a Hand between you; a caught Hand is his problem |
 | **Buoy** (5) | Swollen with gas, bobs on the flood or drifts at 3 m on a rope of gut | Drifts to where you are going. Bursts in brine: 40 and two seconds half blind | Creaks, swells for 0.8 s when within 2.5 m | Burst him over *them*: 300 to the dead |
@@ -249,7 +257,9 @@ At round 20 there are two hoses. In the quest's last pulse she climbs the tower 
 - **It learns.** Go round the same loop the same way twice without a kill and Tam says "They're going round the other way"; for that round cutters wait at the next door of *that* loop and *that* direction. Turning, crossing the yard or making kills clears it. So a good runner changes loops; a lazy one is boxed in.
 - **A runner gains on your run and loses to your sprint.** Backpedal at 4.25 m/s, run at 5.15, aim at 3.55 and sprint at 8.4 for 5 s with a full refill in 3 s. A slide starts at 10.3 m/s and lasts up to 0.47 s. Wade at half speed in 0.8 m of water. The Hand has a base run of 7 m/s and the Slip 7.5.
 - **No perches.** Anywhere you can stand they can reach, within 3 s: they climb blocks under 1.3 m, and pull at your ankles on anything higher.
-- **Fair ways in.** Never within 9 m, never in view unless climbing or breaking through where you can see it start. A blow from behind needs its sound first.
+- **Entrances.** The 22 marked entrances include 12 climbs, six boarded windows and four tidal inlets. The director looks for a reachable entrance at least 9 m away (14 m for Lanterns and the Diver), relaxing to 8 m if necessary. An occupied entrance stays closed and each has a 1.5 s cooldown. Slips need 0.28–0.85 m of water at an inlet. A scrape or rattle leads movement by 0.25 s, a splash by 0.4 s. The log map and directional captions use the same positions as the simulation.
+- **Last enemy.** Once the queue is empty, a single non-boss enemy at least 10 m away calls after 5 s and every 7 s thereafter. Approaching resets the timer. The caption gives the nearest area when it called.
+- **Melee.** Lunges, swipes and pounces lock direction before impact. A sidestep in the final part of the windup clears the attack. Damage checks reach and solid cover at contact.
 - **They hurt.** Arms and legs come off; the legless crawl at 1.1 and still grab. The dead that fell whole stay as bodies for 20 s, then the water takes them, so the floor tells the story of the fight.
 
 **Blood.** The dead bleed black-red brine. Spray sticks to walls and to your sleeves, runs down in the rain, pools and joins, and turns the water red where it drains; a wave washes it off. Cuts are true cuts with wet insides. A setting chooses *Full*, *Less* (no severing, half the blood) or *Brine* (dark water only).
@@ -296,7 +306,7 @@ The water moves during slack, over 12 s, with a horn first. Water deeper than 0.
 
 Each room also has an inner loop round its own centre block. 1,632 m² is open to a body. All thirteen passages are 3.5 to 5 m wide, so a crowd of three abreast fills one.
 
-**Places to stand, each with a flaw.** *Yard*: every way out, no wall at your back. *Hall*: power, two lanes, but the duct drops them behind you. *Terrace*: height and a drop to escape by; the stairs are one long queue, and Criers love it. *Court*: circle the tower; the sea climbs three sides. *Mole*: long views; no cover from waves.
+**Places to stand, each with a flaw.** *Yard*: every way out, no wall at your back. *Hall*: power, two lanes and two boarded windows to watch. *Terrace*: height and a drop to escape by; the stairs are one long queue, and Criers love it. *Court*: circle the tower; the sea climbs three sides. *Mole*: long views; no cover from waves.
 
 **False harbours: places that look safe.** The wireless hut porch (one door, and they come over the cliff behind). Either end of the mole (long clear view, no way out). The cellar's ice aisle (narrow, quiet, and the chute opens above). The boathouse cradle (off the floor; it launches). The Lamp Gallery (one lift, and they climb). Each kills a new player once and is a tool for an old one.
 
@@ -363,16 +373,28 @@ Each room also has an inner loop round its own centre block. 1,632 m² is open t
   { "id": "ledgeYard", "kind": "drop", "from": [15.4, 8], "to": [9.5, 8] }
  ],
  "spawns": [
-  { "id": "yardWall", "kind": "climb", "at": [-6, 16.4] }, { "id": "yardWall2", "kind": "climb", "at": [6, 16.4] },
-  { "id": "yardDrain", "kind": "hatch", "at": [-9, 1.2] }, { "id": "yardRocks", "kind": "climb", "at": [9.2, 9.5] }, { "id": "yardStore", "kind": "shutter", "at": [-9.3, 14.8] },
-  { "id": "slipGate", "kind": "water", "at": [-28.5, 14.2] }, { "id": "boatWindow", "kind": "shutter", "at": [-29.2, 8] }, { "id": "boatRafters", "kind": "drop", "at": [-15.5, 2] },
-  { "id": "messWindow", "kind": "shutter", "at": [-29.2, -12] }, { "id": "messWindow2", "kind": "shutter", "at": [-19, -19.2] }, { "id": "messHatch", "kind": "hatch", "at": [-16, -9.5] },
-  { "id": "hallWindow", "kind": "shutter", "at": [-7.2, -19.5] }, { "id": "hallWindow2", "kind": "shutter", "at": [7.2, -8.5] }, { "id": "hallDuct", "kind": "drop", "at": [0, -8.4] },
-  { "id": "terraceCliff", "kind": "climb", "at": [27.2, -12] }, { "id": "terraceCliff2", "kind": "climb", "at": [16, -21.2] },
-  { "id": "courtSea", "kind": "climb", "at": [34.2, 1] }, { "id": "courtSea2", "kind": "climb", "at": [31, -3.2] }, { "id": "courtRocks", "kind": "climb", "at": [16, 0.5] },
-  { "id": "cellarChute", "kind": "drop", "at": [15, 21.5] }, { "id": "cellarSluice", "kind": "water", "at": [29.2, 18] },
-  { "id": "moleSouth", "kind": "climb", "at": [-12, 32.2] }, { "id": "moleSouth2", "kind": "climb", "at": [8, 32.2] }, { "id": "moleEast", "kind": "climb", "at": [32, 29] }, { "id": "moleWest", "kind": "climb", "at": [-32, 31] },
-  { "id": "reefWest", "kind": "water", "at": [-31, 20.5] }, { "id": "reefEast", "kind": "water", "at": [-11, 21] }
+  { "id": "yardWall", "kind": "climb", "at": [-6, 16.4] },
+  { "id": "yardWall2", "kind": "climb", "at": [6, 16.4] },
+  { "id": "yardStore", "kind": "shutter", "at": [-9.3, 14.8] },
+  { "id": "yardRocks", "kind": "climb", "at": [9.2, 6.7] },
+  { "id": "slipGate", "kind": "water", "at": [-28.5, 14.2] },
+  { "id": "boatWindow", "kind": "shutter", "at": [-29.2, 8] },
+  { "id": "messWindow", "kind": "shutter", "at": [-29.2, -12] },
+  { "id": "messWindow2", "kind": "shutter", "at": [-19, -19.2] },
+  { "id": "hallWindow", "kind": "shutter", "at": [-7.2, -19.5] },
+  { "id": "hallWindow2", "kind": "shutter", "at": [7.2, -8.5] },
+  { "id": "terraceCliff", "kind": "climb", "at": [27.2, -12] },
+  { "id": "terraceCliff2", "kind": "climb", "at": [16, -21.2] },
+  { "id": "courtSea", "kind": "climb", "at": [34.2, 1] },
+  { "id": "courtSea2", "kind": "climb", "at": [31, -3.2] },
+  { "id": "courtRocks", "kind": "climb", "at": [16, 0.5] },
+  { "id": "cellarSluice", "kind": "water", "at": [29.2, 18] },
+  { "id": "moleSouth", "kind": "climb", "at": [-12, 32.2] },
+  { "id": "moleSouth2", "kind": "climb", "at": [8, 32.2] },
+  { "id": "moleEast", "kind": "climb", "at": [33.2, 29] },
+  { "id": "moleWest", "kind": "climb", "at": [-33.2, 31] },
+  { "id": "reefWest", "kind": "water", "at": [-31, 20.5] },
+  { "id": "reefEast", "kind": "water", "at": [-11, 21] }
  ],
  "places": [
   { "id": "power", "at": [0, -20.2] }, { "id": "tideBoard", "at": [4, 0.8] }, { "id": "tank", "at": [28.5, 21.6] }, { "id": "hutDoor", "at": [20.75, -13] }, { "id": "boat", "at": [-33, 28.5] },
@@ -534,11 +556,12 @@ Thing (16 words)
   on:u@0 kind:u@1 state:u@2 owner:u@3 ttl:f@4 x:f@5 y:f@6 z:f@7 vx:f@8 vy:f@9 vz:f@10 a:f@11 b:f@12 c:f@13 d:f@14 link:u@15
 Cable (104 words)
   on:u@0 kind:u@1 count:u@2 state:u@3 tension:f@4 length:f@5 spin:f@6 spare:f@7 node:f96@8
-World (64 words)
+World (65 words)
   round:u@0 phase:u@1 phase_t:f@2 clock:f@3 left:u@4 alive:u@5 tide:u@6 next:u3@7 special:u@10 water:f@11 water_to:f@12 storm:f@13
   wind_x:f@14 wind_z:f@15 sweep:f@16 power:u@17 open:u@18 shut:u@19 shut_t:f@20 trap:u6@21 trap_t:f6@27 haul_at:u@33 haul_t:f@34
   haul_a:u@35 haul_b:u@36 tank:f@37 crane:f@38 crane_to:f@39 quest:u@40 quest_bits:u@41 quest_t:f@42 boss:u@43 boss_phase:u@44
   bolt_t:f@45 bolt_x:f@46 bolt_z:f@47 boat:u@48 boat_t:f@49 over:u@50 night:u@51 boards:u@52 turn_x:f@53 turn_z:f@54 spare:u9@55
+  remaining:u@64
 Event (12 words)
   tag:u@0 who:u@1 kind:u@2 value:f@3 x:f@4 y:f@5 z:f@6 nx:f@7 ny:f@8 nz:f@9 a:f@10 b:f@11
 Floor (12 words)
@@ -572,7 +595,7 @@ Stain (12 words)
 ```
 
 ```text
-State (6266 words)
+State (6267 words)
   @0 input: Input
   @16 me: Me
   @79 arms: [Arm; 2]
@@ -580,9 +603,9 @@ State (6266 words)
   @1385 things: [Thing; 96]
   @2921 cables: [Cable; 2]
   @3129 world: World
-  @3193 event_count: u32
-  @3194 events: [Event; 256]
-Deck (4163 words)
+  @3194 event_count: u32
+  @3195 events: [Event; 256]
+Deck (4223 words)
   @0 seed: u32
   @1 floors_n: u32
   @2 walls_n: u32
@@ -596,12 +619,12 @@ Deck (4163 words)
   @1997 blocks: [Block; 48]
   @2333 spots: [Spot; 96]
   @2909 links: [Link; 16]
-  @3005 guns: [Gun; 24]
-  @3485 kin: [Kin; 8]
-  @3581 tally: [Tally; 32]
-  @4093 doors: [u32; 12]
-  @4105 inks: [u32; 8]
-  @4113 mods: [Fitting; 10]
+  @3005 guns: [Gun; 27]
+  @3545 kin: [Kin; 8]
+  @3641 tally: [Tally; 32]
+  @4153 doors: [u32; 12]
+  @4165 inks: [u32; 8]
+  @4173 mods: [Fitting; 10]
 DeadPack (30380 words)
   @0 count: u32
   @1 dt: f32
@@ -672,7 +695,7 @@ SeaPack (67080 words)
 - `Me.use_why` 0 allowed, 1 too poor, 2 no power, 3 needs a part, 4 no charge, 5 no place left on your skin, 6 busy. `carry` 0 none, 1 to 3 prism. `ink` holds up to five of 1 pig, 2 holdfast, 3 swallow, 4 shark, 5 anchor, 6 star, 7 rope.
 - `Thing.kind` 1 cable anchor, 2 stake, 3 lead, 4 water ball, 5 tin, 6 gas, 7 flare, 8 net, 9 brine, 10 echo, 11 scrap, 12 mooring block, 13 drop, 14 prism, 15 standing note, 16 light line.
 - `World.phase` 0 slack, 1 fighting, 2 turn, 3 ending, 4 boat. `special` 0 none, 1 Blackout, 2 Big Water, 3 The Hush, 4 the Diver. `tide` 0 ebb, 1 half, 2 flood, 3 surge. `over` 0 no, 1 dead, 2 relieved, 3 brought home, 4 kept the watch. `open` bit n is door D(n+1). `trap` states 0 off, 1 running, 2 resting; order glass, stator, cradle, ice, hook, wave.
-- `Spot.kind`: 1 climb, 2 hatch, 3 shutter, 4 drop, 5 water; 10 power, 11 board, 12 tank, 13 hut, 14 boat; 20 gun, 21 bench, 22 ink, 23 line, 24 tins, 25 haul, 26 trap, 27 ring.
+- `Spot.kind` uses 1 for a climb, 3 for a shutter and 5 for a tidal inlet. Types 2 and 4 are reserved. Other spots use 10 power, 11 board, 12 tank, 13 hut, 14 boat; 20 gun, 21 bench, 22 ink, 23 line, 24 tins, 25 haul, 26 trap, 27 ring.
 - `DeadPack.rows`: 72 rows (32 living, 40 fallen) of 368 words: 22 bones of 16 (three rows of a matrix, then a cutting plane), then 16 of state (kind, look seed, fade, wet, burn, shock, light 0 to 1, detail level, and 8 spare). `HandsPack.bones`: 60 bones of 16: 0 to 23 the arms and fingers, 24 to 45 the body, 46 to 59 weapon parts.
 
 **Events** (`tag`; `who` is a foe slot or 255). Drained by the page after each tick; nobody but the owner emits a tag.
@@ -680,7 +703,7 @@ SeaPack (67080 words)
 | Tags | Owner | |
 |---|---|---|
 | 1 shot (kind gun, muzzle at x y z, end at n), 2 dry, 3 reload_part (kind step), 4 swap, 5 swing, 6 cable_out, 7 cable_cut (value bodies, a closed 0..1), 8 pulled, 9 thrown, 10 beam, 11 stake, 12 arc, 13 horn (kind tap, note, echo), 14 ball_open, 15 ball_shut (value bodies), 16 tin, 17 gas_lit, 18 line_out, 19 line_home, 20 jar_full | arms | |
-| 30 hit (who, kind part, value damage, at, n), 31 felled (kind how, value fate), 32 severed (value limb), 33 windup (who, kind act), 34 call, 35 leap, 36 charge_wall, 37 net, 38 burst, 39 lured, 40 enter (kind way in), 41 batter, 42 board_off, 43 hose_cut, 44 boss_phase, 45 learned (kind loop) | dead | |
+| 30 hit (who, kind part, value damage, at, n), 31 felled (kind how, value fate), 32 severed (value limb), 33 windup (who, kind act), 34 call, 35 leap, 36 charge_wall, 37 net, 38 burst, 39 lured, 40 enter (kind way in), 41 batter, 42 board_off, 43 hose_cut, 44 boss_phase, 45 learned (kind loop), 46 distant last enemy (who, kind, at) | dead | |
 | 50 hurt_me (value, from n), 51 down, 52 up, 53 step (kind ground), 54 jump, 55 land, 56 slide, 57 splash, 58 hit_place (kind material, at, n) | core | |
 | 60 tide (kind), 61 wave_warn, 62 wave, 63 lightning (at), 64 trap_on, 65 trap_off, 66 power, 67 break (kind which piece of the map) | place | |
 | 80 round (value), 81 cleared, 82 turn, 83 special, 84 paid (value, kind how), 85 poor, 86 bought (kind spot kind, value id), 87 door, 88 bulkhead, 89 inked, 90 haul, 91 built, 92 refitted, 93 page, 94 quest (value step), 95 line (value index in `lines.js`), 96 boat, 97 over, 98 deed, 99 fitted (kind mod bit, value gun id), 100 selected (kind mod bit) | loop | |

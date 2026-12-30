@@ -1,15 +1,50 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { heightAt, spots } from '../data/map.js'
-import { guns } from '../data/guns.js'
+import { guns, modern, capacity } from '../data/guns.js'
+import { usesFor, useFor, DONE, READY } from '../data/uses.js'
 import { inks } from '../data/ink.js'
 import { prices } from '../data/shop.js'
 import { start } from './rig.js'
 const put = (r, x, z, yaw = 0) => { r.me.x = x; r.me.z = z; r.me.y = heightAt(x, z); r.me.vx = r.me.vz = r.me.vy = 0; r.input.yaw = yaw }
 const rich = (seed = 2, night) => { const r = start(seed, night); r.world.phase_t = 9999; r.world.open = 0x1ff; r.world.power = 1; r.ask(4, 60000); return r }
 // Stand by a spot, looking at it, wherever there is floor beside it.
-export function by(r, name) { const s = spots.find(p => p.name === name), [x, z] = s.at; for (const [a, b] of [[.9, 0], [-.9, 0], [0, .9], [0, -.9], [.6, .6], [-.6, .6], [.6, -.6], [-.6, -.6]]) { const h = heightAt(x + a, z + b); if (Number.isNaN(h) || Math.abs(h - heightAt(x, z)) > .3) continue; put(r, x + a, z + b, Math.atan2(a, b)); r.tick(); if (r.me.use_kind === s.kind && (s.kind === 12 || r.me.use_id === s.id || s.kind === 10)) return s } throw Error('cannot use ' + name + ', have ' + r.me.use_kind) }
+export function by(r, name, offer) { const s = spots.find(p => p.name === name), [x, z] = s.at; for (const [a, b] of [[.9, 0], [-.9, 0], [0, .9], [0, -.9], [.6, .6], [-.6, .6], [.6, -.6], [-.6, -.6]]) { const h = heightAt(x + a, z + b); if (Number.isNaN(h) || Math.abs(h - heightAt(x, z)) > .3) continue; put(r, x + a, z + b, Math.atan2(a, b)); r.tick(); if (r.me.use_kind === s.kind && (s.kind === 12 || r.me.use_id === (offer ?? s.id) || s.kind === 10)) return s } throw Error('cannot use ' + name + ', have ' + r.me.use_kind) }
 const hold = (r, seconds = 1.4) => { const { x, y, z } = r.me, all = []; for (let i = 0; i < seconds * 60; i++) { r.me.x = x; r.me.z = z; r.me.y = y; all.push(...r.tick(['use'])) } r.run(2); return all }
+
+test('modern racks sell the pictured gun, refill it and offer a distinct refit', () => {
+  for (const id of modern) {
+    const r = rich(7, { weapon:id === 21 ? 22 : 21 })
+    const sign = usesFor(r.world).find(u => u.kind === 20 && u.id === id)
+    const name = guns[id].name
+    assert.equal(sign.name, name)
+    by(r, sign.key, id)
+    assert.equal(useFor(r.s).name, name)
+    assert.equal(sign.now(r.s).look, READY)
+    assert.equal(r.me.use_cost,guns[id].price)
+    const cash = r.me.salvage
+    hold(r)
+    const gun = r.s.arms[r.me.slot]
+    assert.equal(gun.id,id,name)
+    assert.equal(cash-r.me.salvage,sign.price)
+    assert.equal(sign.now(r.s).look, DONE)
+    gun.reserve = 0
+    by(r, sign.key, id)
+    assert.equal(r.me.use_cost, sign.price/2)
+    assert.equal(sign.now(r.s).word, 'ROUNDS')
+    hold(r)
+    assert.equal(gun.reserve, guns[id].reserve)
+    r.world.tank = 1
+    by(r, 'tank')
+    hold(r)
+    assert.equal(gun.refit, 1)
+    assert.equal(gun.mag,capacity(gun))
+    gun.reserve = 0
+    by(r, sign.key, id)
+    assert.equal(r.me.use_cost, 4500)
+    assert.equal(sign.now(r.s).price, r.me.use_cost)
+  }
+})
 
 test('every place where something is sold can be stood at and used', () => {
   for (const s of spots.filter(s => [10, 20, 22, 23, 24, 25, 26].includes(s.kind))) { const r = rich(); if (s.kind === 10) r.world.power = 0; by(r, s.name); assert.equal(r.me.use_why, 0, s.name) }
@@ -40,7 +75,7 @@ test('a bulkhead shuts one way for twelve seconds, once a round', () => {
   const r = rich(); r.ask(3, 3); put(r, .9, .8, 0); r.run(1); let ok = false; for (const x of [1.4, 1.2, -1.2, -1.4]) { put(r, x, .7, 0); r.tick(); if (r.me.use_kind === 31) { ok = true; break } } assert.ok(ok, 'the lever is on the jamb'); hold(r, .5); assert.equal(r.world.shut, 2); assert.ok(r.world.shut_t > 11); for (let i = 0; i < 60 * 12; i++) { r.me.hp = 100; r.tick() } assert.equal(r.world.shut, 0); r.tick(); assert.notEqual(r.me.use_kind, 31)
 })
 test('eight in a row leave something, and walking over it is enough', () => {
-  const r = rich(3); r.ask(3, 8); let found = null; for (let i = 0; i < 60 * 60 && !found; i++) { r.me.hp = 100; r.me.streak_t = 3; const f = r.foes().filter(f => f.state === 1 && f.kind < 2).sort((a, b) => Math.hypot(a.x - r.me.x, a.z - r.me.z) - Math.hypot(b.x - r.me.x, b.z - r.me.z))[0]; if (f) { f.hp = 1; r.face(f.x, f.z, f.y + .95) } r.tick(i % 16 < 2 ? ['fire'] : []); r.s.arms[0].reserve = 48; found = [...r.s.things].slice(92).find(t => t.on) } assert.ok(found, 'something is left'); put(r, found.x, found.z); const ev = r.tick(); assert.ok(ev.some(e => e.tag === 86 && e.kind === 60))
+  const r = rich(3); r.ask(3, 8); let found = null; for (let i = 0; i < 60 * 60 && !found; i++) { r.me.hp = 100; r.me.streak_t = 3; const f = r.foes().filter(f => f.state === 1 && f.kind < 2).sort((a, b) => Math.hypot(a.x - r.me.x, a.z - r.me.z) - Math.hypot(b.x - r.me.x, b.z - r.me.z))[0]; if (f) { f.hp = 1; r.face(f.x, f.z, f.y + .95) } r.tick(i % 16 < 2 ? ['fire'] : []); r.s.arms[0].reserve = 48; found = [...r.s.things].slice(92).find(t => t.on) } assert.ok(found, 'something is left'); assert.ok(Number.isFinite(heightAt(found.x, found.z)), 'reachable loot even during a vault'); put(r, found.x, found.z); const ev = r.tick(); assert.ok(ev.some(e => e.tag === 86 && e.kind === 60))
 })
 test('the four kits', () => {
   assert.equal(start(1, { kit: 0 }).me.salvage, 500); const b = start(1, { kit: 1 }); assert.equal(b.me.tins, 3); assert.equal(b.me.salvage, 250); const c = start(1, { kit: 2 }); assert.equal(c.me.belt, 1); const d = start(1, { kit: 3 }); assert.equal(d.s.arms[1].id, 2); assert.equal(d.s.arms[1].reserve, 16); assert.equal(d.me.salvage, 0)

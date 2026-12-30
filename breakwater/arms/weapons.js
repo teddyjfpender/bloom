@@ -160,6 +160,284 @@ for (const [id, parts] of Object.entries({
   20: [brake(.0185, -.391, 1.36), ferrule(-.022, -.010, .220, 1.04), latch(-.014, -.066, .154, -.75)]
 })) kits[id].hardware.push(...parts)
 
+// Six late-production arms. Parts use the same baked Blood surfaces and
+// seats as the earlier actions. Accessory dimensions below are millimetres,
+// measured about the centre of each mounting face (forward is -Z).
+const carbon = stuff([.035,.044,.048], .44, .32, K.paint)
+const titanium = stuff([.165,.183,.190], .32, .84, K.steel)
+const ceramic = stuff([.425,.440,.414], .37, .07, K.paint)
+const dune = stuff([.336,.247,.144], .48, .14, K.paint)
+const patrol = stuff([.062,.118,.132], .35, .57, K.paint)
+const field = stuff([.137,.162,.086], .53, .11, K.paint)
+const oxide = stuff([.246,.043,.018], .39, .30, K.paint)
+const mm = (...p) => p.map(t => t / 1000)
+const marked = (material, id, y, z, span) => ({ ...material, stamp:[id-21,...mm(y,z,span)] })
+function fixture(form, layer, bone, finish, x, y, z, stretch, turn, origin) {
+  const p = new T.Vector3(x, y, z)
+  if (origin) {
+    const anchor = new T.Vector3(...origin).multiply(new T.Vector3(...stretch))
+    if (turn) anchor.applyEuler(new T.Euler(...turn))
+    p.sub(anchor)
+  }
+  const small = form === 377 && (stretch[2] < .38 || stretch[1] < .62) && !finish.controls && !finish.stamp
+  return [form, bone, { at: p.multiplyScalar(.001).toArray(), stretch, turn, small, only: [layer], as: { [layer]: finish } }]
+}
+// The cover has a radiused leading edge, a hinge across its nose and a
+// small fillet on the back. Stack two shoulder to shoulder for a dovetail.
+const panel = (bone, finish, x,y,z, width,height,length, pitch = 0, roll = 0) =>
+  fixture(377,'steel',bone,finish,x,y,z,[width/58,height/24,length/212], [pitch,0,roll], [0,36,-100])
+const pin = (bone, finish, x,y,z, radius, half = 1.5, turn) =>
+  fixture(382,'plate',bone,finish,x,y,z,[half/3.2,radius/2.6,radius/2.6],turn)
+const ring = (bone, finish, x,y,z, rx,ry,depth, squared = false) => {
+  const part = fixture(307,'edge',bone,finish,x,y,z,[rx/11,ry/11,depth/9])
+  part[2].squared = squared
+  return part
+}
+const rail = (bone, y,z,n, pitch = 12, width = 24) => [
+  panel(bone,carbon,0,y,z,width-5,7,n*pitch+2),
+  ...Array.from({ length: n }, (_, i) =>
+    panel(bone,titanium,0,y+4,z + (i-(n-1)*.5)*pitch,width,4,pitch*.61))
+]
+const hub = (bone, x,y,z, r, side = false) => fixture(378,'steel',bone,titanium,x,y,z,
+  [r/18,r/18,r/14],side ? [0,-Math.PI/2,0] : null)
+const lever = (bone, x,y,z, angle) => [382, bone, {
+  at:mm(x,y,z), turn:[angle,0,0], as:{ steel:titanium, plate:S.signal }
+}]
+const rib = (finish, y,z,r,depth, bone = 56) =>
+  fixture(381,'trim',bone,finish,0,y,z,[r/15,r/15,depth/22])
+const cone = (finish, y, start,end, r) =>
+  fixture(375,'steel',56,finish,0,y,start,[r/18,r/18,(start-end)/394])
+// A reflex window, locking foot, light sensor and windage dial. The
+// lens stays on the same bone as its hood, even on the pistol slide.
+function reflex(bone, y,z, rx,ry, depth, floor, tint, style, squared = true) {
+  const lens = fixture(324,'plate',bone,{ ...S.glass, reticle: style },0,y,z,[rx/21.6,ry/21.6,.51])
+  Object.assign(lens[2], { squared, tag: 15 })
+  const base = y - ry, span = rx * 2, deck = Math.max(depth+8,span*1.28)
+  const centre = (base+floor)*.5
+  const housing = { ...carbon, controls: mm(span*.83,-centre) }
+  return [
+    panel(bone,housing,0,centre,z,span*.92,base-floor+5,deck+6),
+    panel(bone,tint,0,base,z,span+3,8,deck),
+    ring(bone,carbon,0,y,z,rx,ry,depth+2,squared),
+    ring(bone,tint,0,y,z-1,rx+1.6,ry+1.5,depth-2,squared),
+    ...[-1,1].flatMap(s => [
+      panel(bone,tint,s*(rx-1),y-ry*.58,z,6,ry*.99,deck*.84,0,s*.12),
+      pin(bone,carbon,s*(rx+1),base,z+deck*.24,2.5)
+    ]),
+    hub(bone,-rx-2,base+3,z-2,Math.min(7,rx*.35),true),
+    pin(bone,S.ember,0,centre,z+deck/2+3,1.18,1.4,[0,Math.PI/2,0]),
+    lens
+  ]
+}
+// Telescoping rails and a padded shoe clamped around the wire stock.
+// Keep the butt surface at the original shoulder contact point.
+const stock = (finish, lean) => [
+  panel(56,finish,0,-1,210,34,24,209,.095),
+  panel(56,carbon,0,9,228,38,11,122,.095),
+  panel(56,finish,0,-46,295,31,95,24,-.145),
+  panel(56,S.rubber,0,-52,308,35,98,9,-.145),
+  panel(56,lean ? titanium : finish,0,-46,245,lean ? 13 : 26,lean ? 13 : 26,145,.60),
+  hub(56,-16,-14,290,9,true),
+  ...[-1,1].map(s => pin(56,carbon,s*17,-3,202,4))
+]
+// A receiver spine leaves the ejection port and knob slot exposed on
+// the right and the box well free on the left.
+const spine = (id, finish, front, back, top, bone = 56) => [
+  panel(bone,finish,0,(top+29)/2,(front+back)/2,40,top-29,back-front),
+  panel(bone,finish,-17,18,12,9,34,171),
+  panel(bone,marked(carbon,id,17,4,33),-21,17,21,3,19,92),
+  lever(bone,-22,8,60,.05),
+  ...[-50,83].map(z => pin(bone,titanium,-21,20,z,4))
+]
+const finishKit = (plate, steel = titanium) =>
+  ({ plate, steel, bone:S.rubber, under:carbon, edge:titanium, trim:S.brass })
+// The grip's checkered face continues into a flared rubber heel. The
+// bevel stays below the little finger in both fire and inspect poses.
+const heel = finish => [
+  panel(56,carbon,0,-111,55,31,16,44,-.22),
+  panel(56,finish,0,-120,57,33,9,47,-.22),
+  panel(56,S.rubber,0,-125,59,34,5,47,-.22)
+]
+// The lateral box remains the detachable feed. Its inboard receiver carries
+// a vertical reserve against the fixed well, clear of the exchange hand.
+function reserve(finish, length, depth) {
+  const z = -96
+  return [
+    fixture(315,'steel',56,carbon,0,-10,z,[length/180,1.18,depth/36],[0,0,Math.PI/2]),
+    panel(56,finish,0,-10,z,31,28,depth+3),
+    panel(56,finish,0,-length-9,z,31,13,depth+4),
+    ...[-1,1].map(s => panel(56,titanium,s*13,-length*.51-10,z,3,length*.57,depth*.24))
+  ]
+}
+const feed = [[314,56], trigger(-.028,.008), [315,57], [316,58]]
+
+kits[21] = { glow:[1,.14,.035], tint:finishKit(carbon), parts: [
+  // Kestrel. A low sight moves with the slide. The barrel extension,
+  // short accessory rail and recessed lamp stay on the frame.
+  [371,56,{as:{steel:carbon, trim:titanium}}],
+  [372,57,{as:{steel:marked(dune,21,16,-46,33), edge:titanium, trim:S.signal}}],
+  ...kits[13].parts.filter(([form]) => [382,303,315,304].includes(form)),
+  ...reflex(57,55,20,16,12.5,12,32,carbon,1),
+  cone(titanium,22,-116,-171,8), rib(carbon,22,-163,10,15),
+  panel(56,carbon,0,-8,-100,26,15,105),
+  panel(56,dune,0,-21,-102,25,16,68),
+  hub(56,0,-20,-68,11),
+  ring(56,titanium,0,-20,-135,12,12,12),
+  pin(56,ceramic,0,-20,-137,8,2,[0,Math.PI/2,0]),
+  pin(56,S.signal,-12,-20,-117,2),
+  ...[-1,1].flatMap(s => [
+    panel(57,dune,s*8,26,-111,9,9,66,0,-s*.45),
+    panel(56,titanium,s*11,-12,-99,5,4,62)
+  ]),
+  panel(58,carbon,0,-105,57,28,14,37,-.36),
+  panel(58,dune,0,-113,60,29,5,38,-.36)
+] }
+kits[22] = { glow:[.10,1,.64], tint:finishKit(patrol,carbon), parts: [
+  // Vectorline. Full-length integral can with thermal wrap, low-profile
+  // open window, telescoping triangle and an accessible magazine latch.
+  ...feed, ...heel(patrol), ...reserve(patrol,101,32),
+  ...stock(patrol,true), ...spine(22,patrol,-198,114,41),
+  ...rail(56,43,-52,18,12,26),
+  ...reflex(56,72,43,22,16,17,48,patrol,2),
+  cone(carbon,18.5,-250,-462,27),
+  ring(56,titanium,0,18.5,-454,21,21,16),
+  fixture(311,'bone',56,S.rubber,0,18.5,-353,[1.08,1.08,.83],null,[0,-8.5,0]),
+  ...[-283,-424].map(z => ring(56,patrol,0,18.5,z,27,27,13)),
+  panel(56,patrol,0,2,-111,35,19,111),
+  panel(56,carbon,0,-9,-90,34,16,75,-.18),
+  ...[-1,1].map(s=>panel(56,carbon,s*16,-2,160,5,16,75,.095)),
+  panel(57,patrol,-176,0,0,19,28,44),
+  hub(56,0,19,118,18)
+] }
+kits[23] = { glow:[1,.20,.045], tint:finishKit(dune,carbon), parts: [
+  // Meridian. Keep the raised bridge over the charging channel and
+  // carry the sight on a clamped rail above the open breech.
+  [379,56,{as:{plate:marked(dune,23,2,0,39), trim:titanium}}], ...heel(dune),
+  ...kits[20].parts.filter(([form]) => form !== 379 && form !== 381 && form !== 317 && form !== 307),
+  ...rail(56,71,-54,16,13,26),
+  ...reflex(56,96,32,20,18,54,75,carbon,3,false),
+  ring(56,titanium,0,96,59,21,19,8),
+  ...[-1,1].map(s => pin(56,titanium,s*14,62,94,5)),
+  panel(56,dune,0,45,-41,27,21,210),
+  panel(56,carbon,-14,50,-54,4,12,153),
+  ...Array.from({length:5},(_,i) => panel(56,dune,-16,50,-109+i*23,4,15,10,.38)),
+  cone(titanium,18.5,-315,-453,13),
+  ring(56,carbon,0,18.5,-427,18,18,49),
+  rib(titanium,18.5,-444,19,16),
+  panel(56,carbon,0,38,-344,23,12,83),
+  panel(56,dune,0,20,-331,40,31,40),
+  ...rail(56,44,-344,5,13),
+  panel(56,carbon,0,41,183,45,12,110),
+  panel(57,dune,0,-157,137,34,20,63,.20)
+] }
+kits[24] = { glow:[.44,.86,1], tint:finishKit(carbon), parts: [
+  // Osprey. A light composite chassis, adjustable comb, side focus,
+  // range drum, extended sun shade and a folded support below the fore-end.
+  [305,56,{only:['steel','bone','trim','edge'],as:{bone:marked(ceramic,24,-11,-134,43),trim:carbon}}],
+  ...kits[16].parts.slice(1),
+  panel(56,carbon,0,-18,236,44,32,167,.064),
+  panel(56,S.rubber,0,-4,243,47,12,139,.064),
+  ...[198,261].map(z => pin(56,titanium,-21,-20,z,5)),
+  panel(56,carbon,0,-80,330,37,109,13),
+  // The box is fixed and topped up through the open action.
+  panel(56,carbon,0,-42,-50,34,37,75),
+  fixture(315,'steel',56,titanium,0,-47,-50,[.46,1.34,1.84],[0,0,Math.PI/2]),
+  panel(56,carbon,0,-125,-50,34,13,73),
+  ...[-1,1].flatMap(s => [-68,-44].map(z => panel(56,carbon,s*14,-91,z,4,47,7))),
+  // A swept pistol grip and a brace under the adjustable comb.
+  fixture(314,'bone',56,S.rubber,0,-63,136,[.93,.93,.88],[-.087,0,0],[0,-28,36]),
+  panel(56,carbon,0,-141,161,33,16,45,-.30),
+  panel(56,ceramic,0,-150,164,34,8,46,-.30),
+  panel(56,carbon,0,23,-497,38,23,149),
+  ...rail(56,37,-503,10),
+  ...[-1,1].map(s => panel(56,titanium,s*18,-24,-478,10,14,175,.066)),
+  panel(56,carbon,0,-26,-551,48,23,40),
+  ...[-1,1].map(s => pin(56,titanium,s*25,-26,-551,7)),
+  cone(carbon,18.5,-575,-750,15),
+  rib(titanium,18.5,-733,16,23),
+  ...[12,-108].flatMap(z => [
+    panel(56,carbon,0,37,z,29,16,35),
+    pin(56,titanium,-14,37,z,5)
+  ]),
+  pin(56,carbon,-28,81,-48,14,7),
+  hub(56,-35,81,-48,13,true),
+  pin(56,carbon,0,111,-48,14,8,[0,0,Math.PI/2]),
+  pin(56,titanium,0,119,-48,11,1,[0,0,Math.PI/2]),
+  ...[ring(56,carbon,0,81,-190,30,30,73),
+    ring(56,titanium,0,81,-218,31,31,7)].map(([f,b,o]) => [f,b,{...o,tag:8}])
+] }
+kits[25] = { glow:[1,.45,.03], tint:finishKit(field,carbon), parts: [
+  // Bastion. The feed lid and its accessory strip lift clear of the
+  // belt. The protected sight is behind the hinge arc on a fixed saddle.
+  ...kits[17].parts.filter(([form]) => form !== 317 && form !== 307)
+    .map(([f,b,o]) => [f,b,{...o, small:f===348}]),
+  ...stock(field,false), ...heel(field),
+  panel(56,marked(field,25,23,50,48),0,23,61,50,44,108),
+  panel(56,field,0,3,-66,43,34,67),
+  panel(56,carbon,0,-4,-90,42,38,54,.23),
+  panel(56,field,0,-23,-100,41,11,60,.23),
+  lever(56,-22,3,-46,-.35),
+  panel(56,carbon,0,42,61,44,10,99),
+  ...rail(56,48,43,6),
+  ...reflex(56,82,50,24,20,53,52,field,4,false),
+  ring(56,carbon,0,82,77,25,21,9),
+  pin(56,carbon,0,104,49,10,5,[0,0,Math.PI/2]),
+  ...rail(57,49,-101,12),
+  ...[-1,1].map(s => panel(57,field,s*27,38,-97,8,17,153)),
+  ...[-1,1].map(s => pin(56,titanium,s*25,24,95,6)),
+  panel(56,field,0,42,-375,36,14,195),
+  ...rail(56,49,-397,8),
+  ...[-1,1].map(s => panel(56,field,s*23,8,-389,8,28,181)),
+  panel(56,carbon,0,-6,-399,43,15,171),
+  ...[-1,1].map(s => panel(56,titanium,s*15,-15,-399,10,12,173)),
+  rib(titanium,18.5,-545,26,21),
+  // Soft box hangs from the receiver, clear of the moving belt.
+  panel(59,field,-164,13,-144,42,24,64),
+  panel(56,carbon,8,-22,-88,47,14,40),
+  panel(56,field,20,-77,-88,69,102,38),
+  panel(56,carbon,20,-127,-88,71,15,40),
+  ...[-98,-78].map(z=>panel(56,carbon,20,-73,z,71,91,6)),
+  panel(56,titanium,-14,-71,-88,3,17,14)
+] }
+kits[26] = { glow:[1,.13,.03], tint:finishKit(oxide,carbon), parts: [
+  // Barrage. A short armoured receiver and a separate lower return
+  // tube form the stepped profile of the automatic shotgun.
+  ...feed, ...heel(oxide), ...reserve(oxide,119,37),
+  ...stock(carbon,false), ...spine(26,carbon,-182,110,43),
+  ...rail(56,45,-29,12),
+  ...reflex(56,73,37,24,18,22,49,oxide,5),
+  panel(56,carbon,0,6,-104,32,26,99),
+  panel(56,carbon,0,-23,241,34,54,105,.20),
+  panel(56,oxide,0,-6,223,38,16,135,.095),
+  ...[-1,1].map(s=>pin(56,titanium,s*17,-24,265,5)),
+  panel(56,oxide,0,21,-357,50,46,167),
+  panel(56,carbon,0,40,-349,45,14,198),
+  ...rail(56,47,-363,10,13),
+  cone(titanium,18.5,-255,-515,18),
+  cone(carbon,-9,-256,-467,14),
+  pin(56,titanium,0,-9,-465,11,3,[0,Math.PI/2,0]),
+  ...[-1,1].flatMap(s => [
+    panel(56,carbon,s*24,18,-363,7,21,111),
+    ...Array.from({length:5},(_,i) => panel(56,oxide,s*26,18,-407+i*22,6,26,11,.35))
+  ]),
+  hub(56,0,19,118,18),
+  ring(56,carbon,0,18.5,-472,20,20,70),
+  rib(titanium,18.5,-504,22,20),
+  panel(57,oxide,-175,0,0,23,28,47)
+] }
+
+// Keep the magazine release on its original moving bone and sleeve the
+// new barrel lengths. The accessory index tail stays in the same draw.
+for (const [id,platform,z,r,lock,diameter] of [
+  [21,13,-171,.88,-163,.80], [22,4,-462,1.49,-454,1.66],
+  [23,20,-453,1.35,-416,1.46], [24,16,-750,1.05,-677,1.10],
+  [25,17,-556,1.69,-509,1.82], [26,4,-515,1.46,-448,1.54]
+]) {
+  const y = id === 21 ? .022 : .0185
+  const hardware = kits[platform].hardware.filter(([,b]) => b !== 70 && b !== 71)
+  kits[id].hardware = [...hardware, collar([0,y,lock/1000],diameter), brake(y,z/1000,r)]
+}
+
 // One draw in every configuration. Keep the common index prefix immutable
 // and copy just the fitted pieces into its tail when the loadout changes.
 const mount = [EXTENDED, RAPID, BRAKE, STOCK, RELOAD]
@@ -194,12 +472,36 @@ export function fittings(g, solid) {
 const skin = stuff([.305, .182, .141], .60, 0, K.skin), nail = stuff([.361, .193, .169], .48, 0, K.nail), wool = stuff([.050, .066, .085], .92, 0, K.wool), oil = stuff([.225, .150, .028], .50, 0, K.oilskin), trouser = stuff([.060, .066, .070], .90, 0, K.cord), boot = stuff([.022, .022, .022], .40, 0, K.rubber)
 // ---- putting them together ----
 const v = new T.Vector3(), e = new T.Euler()
+// Press the circular glass and its bezel into a rounded rectangular
+// profile together. Transform the normals by the inverse transpose of
+// the radial change. The shared round casting and its bake stay intact.
+const windows = new WeakMap()
+function squaredWindow(mesh) {
+  if (windows.has(mesh)) return windows.get(mesh)
+  const position = mesh.position.slice(), normal = mesh.normal.slice()
+  for (let i = 0, n = 0; i < position.length; i += 3, n += 4) {
+    const x = position[i], y = position[i + 1], r = x*x + y*y
+    if (r < 1e-12) continue
+    const fourth = x**4 + y**4, scale = (r*r/fourth)**.25
+    const radial = x*normal[n] + y*normal[n + 1]
+    position[i] *= scale
+    position[i + 1] *= scale
+    v.set(normal[n] - radial*(x/r - x**3/fourth),
+      normal[n + 1] - radial*(y/r - y**3/fourth), normal[n + 2]*scale)
+    v.setLength(127).toArray(normal,n)
+  }
+  const result = { ...mesh, position, normal }
+  windows.set(mesh, result)
+  return result
+}
+// The rig and the static rack must agree on the shape of the sight.
+export const partGeometry = o => o.squared ? squaredWindow(o.mesh) : o.mesh
 // list: { mesh, bone | rig(x, y, z) -> [a, b, weight], tag, at, scale, turn, mirror, stuff }
 export function build(list) {
   let n = 0, m = 0; for (const o of list) { n += o.mesh.position.length / 3; m += o.mesh.index.length }
   const pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), wear = new Uint8Array(n * 3), rig = new Uint8Array(n * 4), index = n > 65535 ? new Uint32Array(m) : new Uint16Array(m); let p = 0, q = 0
   for (const o of list) {
-    const { position: P, normal: N, wear: W, index: I } = o.mesh, k = o.scale ?? 1, f = o.mirror ? -1 : 1, [sx, sy, sz] = o.stretch ?? [1, 1, 1], count = P.length / 3; e.set(...o.turn ?? [0, 0, 0])
+    const { position: P, normal: N, wear: W, index: I } = partGeometry(o), k = o.scale ?? 1, f = o.mirror ? -1 : 1, [sx, sy, sz] = o.stretch ?? [1, 1, 1], count = P.length / 3; e.set(...o.turn ?? [0, 0, 0])
     for (let i = 0; i < count; i++) {
       const j = p + i; v.set(P[i * 3] * f * sx, P[i * 3 + 1] * sy, P[i * 3 + 2] * sz).multiplyScalar(k); if (o.turn) v.applyEuler(e); if (o.at) v.add({ x: o.at[0], y: o.at[1], z: o.at[2] }); pos[j * 3] = v.x; pos[j * 3 + 1] = v.y; pos[j * 3 + 2] = v.z
       v.set(N[i * 4] * f / sx, N[i * 4 + 1] / sy, N[i * 4 + 2] / sz); if (o.stretch) v.setLength(127); if (o.turn) v.applyEuler(e); nor[j * 4] = v.x; nor[j * 4 + 1] = v.y; nor[j * 4 + 2] = v.z
@@ -213,11 +515,70 @@ export function build(list) {
   }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('normal', new T.BufferAttribute(nor, 4, true)); g.setAttribute('wear', new T.BufferAttribute(wear, 3, true)); g.setAttribute('rig', new T.BufferAttribute(rig, 4)); g.setIndex(new T.BufferAttribute(index, 1)); return g
 }
+// Belt cartridges and small rail teeth occupy a fraction of a full
+// casting. Weld them once in local space, keeping the original finish.
+// The three axes have independent tolerances for long, narrow pieces.
+const smallParts = new WeakMap()
+function compact(mesh, step) {
+  if (smallParts.has(mesh)) return smallParts.get(mesh)
+  const { position:p, normal, wear, index } = mesh
+  const cells = new Map(), remap = new Uint16Array(p.length / 3)
+  const pos = [], nor = [], bake = [], tris = []
+  const scale = 1000 / step
+  for (let j = 0; j < remap.length; j++) {
+    const i = 3*j
+    const key = Math.round(p[i]*scale) + 256*Math.round(p[i+1]*scale) + 65536*Math.round(p[i+2]*scale*.45)
+    if (!cells.has(key)) {
+      cells.set(key, cells.size)
+      pos.push(p[i],p[i+1],p[i+2])
+      nor.push(...normal.subarray(4*j,4*j+4))
+      bake.push(wear[2*j],wear[2*j+1])
+    }
+    remap[j] = cells.get(key)
+  }
+  for (let i = 0; i < index.length; i += 3) {
+    const a = remap[index[i]], b = remap[index[i+1]], c = remap[index[i+2]]
+    if (a !== b && a !== c && b !== c) tris.push(a,b,c)
+  }
+  const result = { source:mesh, position:Float32Array.from(pos), normal:Int8Array.from(nor),
+    wear:Uint8Array.from(bake), index:Uint16Array.from(tris) }
+  smallParts.set(mesh,result)
+  return result
+}
 // A weapon's pieces as a list for build(), its glass apart, and the table of its stuffs.
 export function assemble(kit, get, refit, held = false) {
   const table = [], solid = [], glass = [], slot = s => { let i = table.indexOf(s); if (i < 0) i = table.push(s) - 1; return i }
-  for (const [form, bone, o = {}] of [...kit.parts, ...refit && kit.more || [], ...held && kit.hardware || []]) layers.forEach((name, l) => { if (o.only && !o.only.includes(name)) return; const mesh = get(form, l); if (!mesh) return; const s = o.as?.[name] ?? kit.tint?.[name] ?? usual[name]; (s.kind === K.glass ? glass : solid).push({ mesh, bone, tag: o.tag ?? (form >= 347 && form <= 349 ? 14 : 0), at: o.at, scale: o.scale, stretch: o.stretch, turn: o.turn, stuff: slot(s) }) })
+  for (const [form, bone, o = {}] of [...kit.parts, ...refit && kit.more || [], ...held && kit.hardware || []]) layers.forEach((name, l) => { if (o.only && !o.only.includes(name)) return; const cast = get(form, l); if (!cast) return; const mesh = o.small ? compact(cast, form === 348 ? 1.50 : 7) : cast; const s = o.as?.[name] ?? kit.tint?.[name] ?? usual[name]; (s.kind === K.glass ? glass : solid).push({ mesh, bone, tag: o.tag ?? (form >= 347 && form <= 349 ? 14 : 0), at: o.at, scale: o.scale, stretch: o.stretch, turn: o.turn, squared: o.squared, stuff: slot(s) }) })
   return { table, solid, glass }
+}
+// Static displays share the same castings and finish as the live rig.
+// Seat the cylinder, side magazine and charging handle in battery and
+// leave the spare shells and clips in the keeper's hands.
+export function staticKit(id, get, refit = false) {
+  const { table, solid, glass } = assemble(kits[id], get, refit)
+  const sideFeed = id === 4 || id === 22 || id === 26
+  const rest = part => {
+    const b = part.bone
+    if (id === 24 && b === 57) part.turn = [0,0,.56]
+    if (b === 66 || b === 67 || b === 58 && (id === 2 || id === 3)) return false
+    let offset
+    if (id === 1) {
+      if (b === 57) offset = [0, -.010, -.054]
+      if (b === 58) offset = [0, .0053, -.0175]
+      if (b === 59) offset = [0, .008, .030]
+      if (b >= 60 && b < 66) {
+        const t = (b - 60) * Math.PI / 3
+        offset = [.0132 * Math.sin(t), .0053 + .0132 * Math.cos(t), -.0095]
+      }
+    }
+    if (id === 2 && b === 57) offset = [0, .0185, .010]
+    if (id === 3 && b === 57) offset = [0, 0, -.300]
+    if (sideFeed && b === 57) offset = [-.022, .0185, -.150]
+    if (sideFeed && b === 58) offset = [.016, .026, -.040]
+    if (offset) part.at = offset.map((n, i) => n + (part.at?.[i] ?? 0))
+    return true
+  }
+  return { table, solid: solid.filter(rest), glass: glass.filter(rest) }
 }
 // ---- the keeper ----
 const fingers = [[[-.0285, -.0925], .0450, .0265, -.05], [[-.0065, -.0960], .0500, .0300, -.01], [[.0150, -.0910], .0465, .0285, .035], [[.0335, -.0810], .0365, .0215, .085]]

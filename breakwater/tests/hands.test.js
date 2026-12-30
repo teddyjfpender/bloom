@@ -27,7 +27,7 @@ test('nothing snaps: aim, shot, reload, blow, swap and run each move the hands s
     assert.ok(worst < .16, `${guns[id].name}: ${worst.toFixed(3)} m in one frame during ${when}`) }
 })
 
-const sights = new Map([[1, .0535], [2, .053], [3, .048], [4, .047], [13, .0415], [14, .053], [15, .047], [16, .081], [17, .053], [18, .056], [19, .052], [20, .083]])
+const sights = new Map([[1, .0535], [2, .053], [3, .048], [4, .047], [13, .0415], [14, .053], [15, .047], [16, .081], [17, .053], [18, .056], [19, .052], [20, .083], [21, .055], [22, .072], [23, .096], [24, .081], [25, .082], [26, .073]])
 const transform = (p, b, x, y, z) => [0, 4, 8].map(row => {
   const i = 12 * b + row
   return p.bones[i] * x + p.bones[i + 1] * y + p.bones[i + 2] * z + p.bones[i + 3]
@@ -186,7 +186,7 @@ test('inspection rolls each weapon through two poses without slipping either wri
         p.me.act_t = i / 60
         step()
         for (const [j, b] of held.entries()) assert.ok(Math.abs(far(at(b), at(56)) - grip[j]) < .0001, name)
-        if (id === 20 && !third) {
+        if ((id === 20 || id === 23) && !third) {
           const forearm = transform(p, 1, 0, 0, .055)
           const side = [0, 1, 2].reduce((s, i) => s + (forearm[i] - at(56)[i]) * p.bones[56 * 12 + i * 4], 0)
           assert.ok(side > .045, 'the forearm crosses the magazine')
@@ -207,7 +207,7 @@ test('inspection rolls each weapon through two poses without slipping either wri
           } else first = barrel
           if (sights.has(id)) {
             const finger = transform(p, 5, -.033, .003, -.183)
-            const pin = id === 1 || id === 13 || id === 18 ? [-.028, -.006] : id === 2 || id === 14 || id === 16 ? [-.028, .018] : id === 3 || id === 15 || id === 19 ? [-.034, .028] : [-.028, .008]
+            const pin = id === 1 || id === 13 || id === 18 || id === 21 ? [-.028, -.006] : id === 2 || id === 14 || id === 16 || id === 24 ? [-.028, .018] : id === 3 || id === 15 || id === 19 ? [-.034, .028] : [-.028, .008]
             assert.ok(far(finger, transform(p, 68, 0, ...pin)) > .035, name)
           }
         }
@@ -274,7 +274,7 @@ test('case ports follow the opening chambers, sliding action and separate Wreck 
 })
 
 test('support wrist and fingers stay on the moving feed through extraction and seating', async () => {
-  for (const [id, bone] of [[4,57],[13,58],[17,59],[20,57]]) for (const third of [0,1]) {
+  for (const [id, bone] of [[4,57],[13,58],[17,59],[20,57],[21,58],[22,57],[23,57],[25,59],[26,57]]) for (const third of [0,1]) {
     const k = await keeper(id,third), {p,step,at,far} = k
     p.arms[0].mods = 1023
     p.arms[0].mag = 0
@@ -300,20 +300,20 @@ test('support wrist and fingers stay on the moving feed through extraction and s
   }
 })
 
-test('the Picket and Stitcher only need charging on an empty reload', async () => {
-  for (const id of [4,20]) for (const mag of [0,1]) {
+test('the box and bullpup loaders only need charging on an empty reload', async () => {
+  for (const id of [4,20,22,23,26]) for (const mag of [0,1]) {
     const {p,step,at,far}=await keeper(id)
     p.arms[0].mag=mag
     step(30)
     Object.assign(p.me,{act:2,act_len:1,act_t:.83})
     step()
-    const seated=transform(p,56,...(id===20?[0,0,0]:[.016,.026,-.04]))
+    const seated=transform(p,56,...(id===20||id===23?[0,0,0]:[.016,.026,-.04]))
     assert.equal(far(seated,at(58))>.045,mag===0)
   }
 })
 
 test('cancelling mid-reload keeps the support hand in motion and returns it before full aim', async () => {
-  for (const id of [4,13,17,20]) {
+  for (const id of [4,13,17,20,21,22,23,25,26]) {
     const {p,step,instant,at,far}=await keeper(id)
     p.arms[0].mods=1023
     step(20)
@@ -415,7 +415,7 @@ test('upgrades ride their own mechanisms in both views and come off on the same 
   for (const id of sights.keys()) for (const third of [0, 1]) {
     const { p, step, at, far } = await keeper(id, third)
     const matrix = b => p.bones.slice(b * 12, b * 12 + 12)
-    const box = ({ 4: 57, 13: 58, 17: 59, 19: 57, 20: 57 })[id] ?? 56
+    const box = ({ 4: 57, 13: 58, 17: 59, 19: 57, 20: 57, 21: 58, 22: 57, 23: 57, 25: 59, 26: 57 })[id] ?? 56
     const barrel = [1, 13, 15, 18, 19].includes(id) ? 57 : 56
     step(30)
     const selector = transform(p, 59, -.023, .011, .042)
@@ -436,5 +436,47 @@ test('upgrades ride their own mechanisms in both views and come off on the same 
     p.arms[0].mods = 0
     step()
     for (const bone of [69, 70, 71, 72, 73]) assert.ok(matrix(bone).every(x => !x), guns[id].name)
+  }
+})
+
+test('optic frames, reciprocating parts and fitted crowns agree through every shot', async () => {
+  for (const [id, muzzle, carrier, stroke, port] of [
+    [21, -.171, 57, .036, [57, .013, .027, -.049]],
+    [22, -.462, 58, .066, [56, .020, .0185, -.110]],
+    [23, -.453, 58, .064, [56, .023, .017, .148]],
+    [24, -.750, 57, .072, [56, .014, .026, -.036]],
+    [25, -.556, 58, .064, [56, .020, .0185, -.110]],
+    [26, -.515, 58, .066, [56, .020, .0185, -.110]]
+  ]) for (const third of [0, 1]) for (const mods of [0, RAPID | 8]) {
+    const { p, step, far, at } = await keeper(id, third)
+    const label = guns[id].name + ' camera ' + third + ' mods ' + mods
+    p.arms[0].mods = mods
+    p.me.aim = 1
+    step(40)
+    const centre = () => transform(p, 56, 0, 0, .18)
+    const seat = far(centre(), at(carrier))
+    const grip = [2, 20].map(b => far(at(56), at(b)))
+    const lens = kits[id].parts.find(([form]) => form === 324)
+    assert.equal(lens[1], id === 21 ? 57 : 56)
+    p.arms[0].mag--
+    p.eye[2] = 0
+    let excursion = 0
+    for (let i = 0; i < 22; i++) {
+      step()
+      const crown = transform(p, 56, 0, id === 21 ? .022 : .0185, muzzle - (mods & 8 ? .018 : 0))
+      assert.ok(far(crown, p.muzzle) < .00001, label + ' muzzle moved off the barrel')
+      assert.ok(far(transform(p, ...port), p.muzzle.slice(3)) < .00001, label + ' case port')
+      const [, b, o] = lens
+      if (!third) {
+        const [x, y] = transform(p, b, ...o.at)
+        assert.ok(Math.hypot(x, y) < .00001, label + ' moving sight')
+      }
+      for (const [j, wrist] of [2, 20].entries()) {
+        assert.ok(Math.abs(far(at(56), at(wrist)) - grip[j]) < .0001, label + ' lost grip')
+      }
+      excursion = Math.max(excursion, seat - far(centre(), at(carrier)))
+    }
+    assert.ok(excursion > stroke * .83, label + ' incomplete stroke ' + excursion)
+    assert.ok(Math.abs(seat - far(centre(), at(carrier))) < .00001, label + ' return to battery')
   }
 })

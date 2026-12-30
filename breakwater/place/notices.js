@@ -4,7 +4,8 @@
 import * as T from 'three'
 import { ensurePack } from '../view/foundry.js'
 import { castings } from '../arms/castings.js'
-import { uses, jamb, iconPath, createKnown, leverState, signLine, OFF, READY, SHORT, DARK, LACKS, OPEN, DONE } from '../data/uses.js'
+import { modernNight } from '../data/guns.js'
+import { uses, alternatives, jamb, iconPath, createKnown, leverState, signLine, OFF, READY, SHORT, DARK, LACKS, OPEN, DONE } from '../data/uses.js'
 import { modRows } from '../data/guns.js'
 import { mods } from '../data/shop.js'
 import { fittings, hangGun, paintFittings } from './racks.js'
@@ -29,10 +30,11 @@ function paint() {
   function title(u) {
     const word = u.name.toUpperCase(), key = u.sort + word
     if (plates.has(key)) return plates.get(key)
-    const i = plates.size, x = i % 6 * W, y = Math.floor(i / 6) * H
-    if (y + H > lamp(0)[1]) throw new Error('Sign atlas full')
+    const row = 120, i = plates.size, x = i % 6 * W, y = Math.floor(i / 6) * row
+    if (y + row > lamp(0)[1]) throw new Error('Sign atlas full')
     c.save()
     c.translate(x, y)
+    c.scale(1, row / H)
     // One wordmark, a stamped pictogram and a dark strip for the price or
     // state. Directions and supplies are brass, services are pale sea glass.
     const rim = brass.has(u.sort) ? '#edbe6c' : '#a8dbcd'
@@ -66,7 +68,7 @@ function paint() {
       shade(6 + (r + 1) * 160, (k & 1 ? 8 : H - 10) + t * 4, 4 * r, 2 * t, '#663519aa')
     }
     c.restore()
-    const area = [x + 2, y + 2, W - 4, H - 4]
+    const area = [x + 2, y + 2, W - 4, row - 4]
     plates.set(key, area)
     return area
   }
@@ -146,7 +148,7 @@ function paint() {
   return { map, title, widths }
 }
 
-export function notices({ foundry, flares }) {
+export function notices({ foundry, flares, state: initial }) {
   const root = new T.Group(), { map, title, widths } = paint(), known = createKnown()
   const points = [], index = [], soft = [], fixed = [], boards = [], racks = []
   // Local right is (nz,0,-nx). Floor scuffs lie on the approach side.
@@ -192,6 +194,8 @@ export function notices({ foundry, flares }) {
       })]))
       fittings(u, tile, metal)
     } else board.area = title(u)
+    const alt = alternatives.get(u)
+    if (alt) board.stock = [{ u, area: board.area }, { u: alt, area: title(alt) }]
     if (u.post && u.kind !== 20) {
       const high = u.y - u.base
       board.post = tile(u, 0, -high / 2, -.048, .092, high)
@@ -274,19 +278,44 @@ export function notices({ foundry, flares }) {
     return true
   }
   // The hands' pack request is shared. Do not delay entering the yard.
-  const load = ensurePack(foundry, 'hands', castings).then(() => ensurePack(foundry, 'arms', castings)).then(async () => {
-    // Hang the nearby weapons first and spread setup over paint intervals.
-    const near = u => u.x * u.x + u.z * u.z
-    const guns = uses.filter(u => u.kind === 20).sort((a, b) => near(a) - near(b))
+  let modern = false
+  const near = u => u.x * u.x + u.z * u.z
+  const guns = uses.filter(u => u.kind === 20).sort((a, b) => near(a) - near(b))
+  const mounted = new Set()
+  const packs = ensurePack(foundry, 'hands', castings).then(() => ensurePack(foundry, 'arms', castings))
+  // Only build the chosen models. The player can change sets during
+  // startup, so check after yielding and reuse any previous work.
+  async function stock() {
     for (const u of guns) {
+      const alt = alternatives.get(u), item = modern && alt ? alt : u
+      if (mounted.has(item)) continue
       await new Promise(resolve => setTimeout(resolve, 14))
-      const rack = hangGun(root, u, foundry)
-      if (rack) racks.push(rack)
+      if (mounted.has(item) || (alt && modern !== (item === alt))) continue
+      const rack = hangGun(root, item, foundry)
+      if (!rack) continue
+      rack.userData.edition = alt ? +modern : -1
+      rack.visible = false
+      racks.push(rack)
+      mounted.add(item)
     }
-  }).catch(e => console.warn('Could not hang wall guns', e))
+  }
+  const warn = e => console.warn('Could not hang wall guns', e)
+  const load = packs.then(() => {
+    changeStock(modernNight(initial?.world))
+    return stock()
+  }).catch(warn)
   let next = -1, last = -1, lastMod = 0, lastSalvage = -1, paused = false
+  function changeStock(selected) {
+    modern = selected
+    for (const b of boards) if (b.stock) Object.assign(b, b.stock[+modern], { look: -1 })
+    next = -1
+  }
   return { root, boards, racks, load, step({ state, camera, events, calm, dt }) {
     const w = state.world
+    if (modern !== modernNight(w)) {
+      changeStock(modernNight(w))
+      packs.then(stock).catch(warn)
+    }
     glow.opacity = calm ? .9 : .89 + .11 * Math.sin(w.clock * 2.5)
     // Pausing can stop the clock between two price updates. Draw the
     // final offer on the same frame as the card, then leave it cached.
@@ -295,6 +324,8 @@ export function notices({ foundry, flares }) {
     last = w.clock
     known.watch(state)
     for (const rack of racks) {
+      const edition = rack.userData.edition
+      if (edition >= 0 && edition !== +modern) { rack.visible = false; continue }
       const { nx, nz } = rack.userData.mount, eye = camera.position
       const distance = rack.position.distanceToSquared(eye)
       rack.visible = distance < 28 ** 2 && (eye.x - rack.position.x) * nx + (eye.z - rack.position.z) * nz > .02

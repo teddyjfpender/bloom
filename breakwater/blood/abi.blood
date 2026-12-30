@@ -230,6 +230,7 @@ pub struct World {
     turn_x: f32
     turn_z: f32
     spare: [u32; 9]
+    remaining: u32
 }
 
 @repr(C)
@@ -478,7 +479,7 @@ pub struct Deck {
     blocks: [Block; 48]
     spots: [Spot; 96]
     links: [Link; 16]
-    guns: [Gun; 24]
+    guns: [Gun; 27]
     kin: [Kin; 8]
     tally: [Tally; 32]
     doors: [u32; 12]

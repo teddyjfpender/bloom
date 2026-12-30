@@ -305,6 +305,85 @@ priv fn rack(mut p: SoundPack) {
         iron(mut p,0.038,2270.0,0.013,0.12)
         walls(mut p,0.048,2,0.14,0.19)
     }
+    // Kestrel. Compact muzzle snap, then slide stop and return.
+    if id == 168 {
+        gun(mut p,0.98,0.79,114.0,0.17,1.43)
+        walls(mut p,0.049,2,0.11,0.22)
+        iron(mut p,0.022,1770.0,0.053,0.24)
+        timber(mut p,0.073,610.0,0.24)
+    }
+    // Vectorline. The integral can cuts the crack. Its short pressure
+    // pulse leaves the bolt audible even with a continuous burst.
+    if id == 169 {
+        let s = any(mut p,0.94,1.06)
+        air(mut p,0.0,0.103,1170.0*s,270.0,0.82,1.18,0.001,0)
+        boom(mut p,0.0,0.091,381.0*s,94.0*s,0.022,0.64,0.001)
+        air(mut p,0.001,0.064,2600.0,580.0,1.1,0.41,0.001,1)
+        iron(mut p,0.020,1060.0,0.023,0.16)
+        iron(mut p,0.048,1940.0,0.012,0.087)
+        drive(mut p,1.4)
+    }
+    // Meridian. A short high-pressure report, rear action beside the ear.
+    if id == 170 {
+        gun(mut p,1.21,0.88,89.0,0.145,1.38)
+        air(mut p,0.006,0.052,6750.0,1900.0,1.72,0.41,0.002,1)
+        walls(mut p,0.051,2,0.11,0.27)
+        iron(mut p,0.017,1380.0,0.037,0.20)
+        timber(mut p,0.056,470.0,0.17)
+    }
+    // Osprey. A sharp front, a deeper second wave and a distant return.
+    if id == 171 {
+        gun(mut p,1.31,1.41,66.0,0.395,1.77)
+        boom(mut p,0.013,0.26,170.0,46.0,0.093,0.38,0.006)
+        walls(mut p,0.116,3,0.23,0.21)
+        iron(mut p,0.034,1280.0,0.066,0.18)
+        iron(mut p,0.095,762.0,0.058,0.15)
+    }
+    // Bastion. Two offset steel impacts as the belt advances one link.
+    if id == 172 {
+        gun(mut p,0.93,1.24,64.0,0.17,1.89)
+        air(mut p,0.013,0.086,1230.0,410.0,0.97,0.42,0.003,1)
+        iron(mut p,0.025,740.0,0.049,0.25)
+        iron(mut p,0.052,1530.0,0.025,0.14)
+        walls(mut p,0.06,2,0.10,0.26)
+    }
+    // Barrage. One broad pressure wave for the entire shell.
+    if id == 173 {
+        gun(mut p,0.69,1.63,48.0,0.259,2.03)
+        air(mut p,0.006,0.179,890.0,175.0,0.8,1.53,0.003,0)
+        walls(mut p,0.073,2,0.15,0.19)
+        timber(mut p,0.054,282.0,0.31)
+        iron(mut p,0.104,825.0,0.076,0.21)
+    }
+}
+
+/// One positional voice per opening. Each surface speaks immediately,
+/// followed by a falling breath distinct from the rising attack warning.
+priv fn entry(mut p: SoundPack) {
+    let v = any(mut p,0.92,1.08)
+    if p.id == 174 {
+        // A hand catches the stone, then a shoe drags over the lip.
+        air(mut p,0.0,0.09,2950.0,760.0,0.73,0.78,0.002,1)
+        boom(mut p,0.001,0.14,186.0*v,69.0,0.049,0.68,0.003)
+        creak(mut p,0.014,0.14,111.0,48.0,918.0*v,2.6,0.67,0.16)
+        air(mut p,0.053,0.17,1880.0,3750.0,0.99,0.65,0.017,1)
+    }
+    if p.id == 175 {
+        // A loaded sill creaks. Breaking timber has its own later event.
+        timber(mut p,0.0,281.0*v,0.78)
+        creak(mut p,0.012,0.185,107.0,31.0,591.0*v,4.8,0.68,0.26)
+        ring(mut p,0.048,1260.0*v,0.105,0.13)
+    }
+    if p.id == 176 {
+        // A low slap and a second rush of displaced tide.
+        boom(mut p,0.0,0.143,154.0*v,52.0,0.055,0.74,0.002)
+        air(mut p,0.0,0.31,3210.0,690.0,0.68,0.83,0.011,1)
+        wet(mut p,0.006,0.23,16,0.21)
+        wet(mut p,0.124,0.24,12,0.13)
+    }
+    let t = if p.id == 176 { 0.129f32 } else { 0.048 }
+    throat(mut p,t,0.32,105.0*v,75.0*v,3,5,0.53,0.79,0.93,0.59,0.031)
+    drive(mut p,1.21)
 }
 
 priv fn guns(mut p: SoundPack) {
@@ -839,7 +918,8 @@ pub fn voice(mut p: SoundPack) {
     }
     if id >= 130 && id < 150 { players(mut p) }
     if id >= 150 && id < 160 { syllable(mut p) }
-    if id >= 160 && id <= 167 { rack(mut p) }
+    if id >= 160 && id <= 173 { rack(mut p) }
+    if id >= 174 && id <= 176 { entry(mut p) }
     if id == 200 { room(mut p) }
     if p.count == 0 { return }
     finish(mut p,0.89)

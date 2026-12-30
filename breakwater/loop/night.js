@@ -6,7 +6,7 @@ export function createNight(keep) {
   return {
     get set() { return set },
     // day: the day's own night, or nothing for the player's choice.
-    start(day) { shots = {}; had = keep.deeds; from = keep.step; return set = day ? { ...day } : { wind: keep.settings.wind, kit: keep.settings.kit, second: keep.ended > 0 } },
+    start(day, weapon = keep.settings.weapon) { shots = {}; had = keep.deeds; from = keep.step; return set = day ? { ...day } : { wind: keep.settings.wind, kit: keep.settings.kit, weapon, second: keep.ended > 0 } },
     hear(events, state) { for (const e of events) { if (e.tag === 31) { const id = e.kind === 2 ? 0 : e.kind === 4 || e.kind === 5 ? 12 : state.arms[state.me.slot].id; shots[id] = (shots[id] ?? 0) + 1 } if (e.tag === 93) keep.page(e.kind) } },
     // Which three oaths are asked, or null for how it ends.
     answers: state => state.world.spare[1] === 1 ? [0, 1, 2].map(i => state.world.spare[2] >>> i * 8 & 255) : null,

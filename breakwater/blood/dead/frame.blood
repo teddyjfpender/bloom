@@ -234,7 +234,7 @@ priv fn frame_stance(f: Foe) -> Post {
     }
     if f.state == 5 { return post_mix(p,post_of(p.y-0.05,0.10,0.22,0.36,0.0,-0.12),0.9) }
     if f.state == 0 && f.act == 16 { return post_mix(p,post_of(p.y-0.04,0.08,0.12,0.30,0.0,-0.10),0.8) }
-    if f.state == 0 && f.act == 15 && f.way != 4 {
+    if f.state == 0 && f.act == 15 && (f.way == 1 || f.way == 3) {
         // Hanging by its hands, then bent over the edge, then down off it.
         let k = frame_soft(f.u/0.5)*(1.0-frame_soft((f.u-0.78)/0.22))
         return post_mix(p,post_of(p.y-0.10,0.02,0.40,0.50,0.0,-0.20),k)

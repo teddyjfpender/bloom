@@ -1,8 +1,9 @@
 // During play the centre stays precise. Four extra marks show the edge of
 // a wide spread. The armorer's detailed catalogue stays in the log.
 import * as T from 'three'
-import { acceptsMod, capacity, EXTENDED, RAPID, guns, modStation, modRows } from '../data/guns.js'
+import { acceptsMod, capacity, EXTENDED, RAPID, guns, modernNight, scoped as hasScope, modStation, modRows } from '../data/guns.js'
 import { inks } from '../data/ink.js'
+import { map } from '../data/map.js'
 import { doorNames, iconPath, useFor, useOf } from '../data/uses.js'
 import { left as leavings, machines, modEffect, mods, oaths, prices, refits, traps } from '../data/shop.js'
 import { deeds, steps } from '../data/lines.js'
@@ -90,11 +91,30 @@ export function createVitals() {
 const strokes = 'M-10 -10L-2 -2M10 -10L2 -2M-10 10L-2 2M2 2L10 10'
 const reticle = `<svg viewBox="-13 -13 26 26" aria-hidden="true"><path d="${strokes}" stroke="#081015" stroke-width="4.3"/><path d="${strokes}" stroke="currentColor" stroke-width="2.3"/><circle r="1.1" fill="currentColor"/></svg><i></i><i></i><i></i><i></i>`
 const health = '<i aria-hidden="true"></i><b></b><span></span><strong></strong><u><em></em><i></i></u>'
+const noises = { 1: 'Wall scrape', 3: 'Rattling boards', 5: 'Splash' }
+const sides = ['Ahead','Ahead right','Right','Rear right','Behind','Rear left','Left','Ahead left']
+// Keep the caption fixed to the sound source while the keeper turns.
+// The short arrow describes the entrance only. It cannot track the enemy.
+export function entranceCaption(source, me, yaw) {
+  const bearing = Math.atan2(source.x - me.x, me.z - source.z) + yaw
+  const sector = Math.round(bearing * 4 / Math.PI) & 7
+  return `<i style="transform:rotate(${sector * 45}deg)"></i>${noises[source.kind]}<b>${sides[sector]}</b>`
+}
+// Give an area for the last audible groan, including on a connecting ramp.
+// Look up the closest named room only when the sound plays.
+export function lastHeardArea(x, z) {
+  let nearest = Infinity, area = ''
+  for (const { box, name } of map.floors) if (box) {
+    const d = Math.hypot(Math.max(0,box[0]-x,x-box[2]),Math.max(0,box[1]-z,z-box[3]))
+    if (d < nearest) { nearest = d; area = name }
+  }
+  return area
+}
 export function createHud(root, { keep } = {}) {
-  root.innerHTML = ''; const need = { cross: reticle, block: '⊘', tick: '<i></i><i></i><i></i><i></i>', round: '', health, tides: '', left: '', cash: '', gain: '', gun: '', other: '', belt: '', inks: '', luck: '', use: '', say: '', lesson: '', where: '', sense: '', chief: '<b></b><u><i></i><em></em></u>', task: '<b></b><u><i></i></u>', down: '<b></b><u><i></i></u>', streak: '', goal: '', words: '', deed: '', carry: '', fps: '' }, o = {}
+  root.innerHTML = ''; const need = { cross: reticle, block: '⊘', tick: '<i></i><i></i><i></i><i></i>', round: '', health, tides: '', left: '', cash: '', gain: '', gun: '', other: '', belt: '', inks: '', luck: '', use: '', say: '', lesson: '', where: '', sense: '', chief: '<b></b><u><i></i><em></em></u>', task: '<b></b><u><i></i></u>', down: '<b></b><u><i></i></u>', streak: '', goal: '', words: '', deed: '', carry: '', arrival: '', fps: '' }, o = {}
   for (const k in need) root.append(o[k] = el(k, need[k]))
   const was = {}, v = new T.Vector3(), [, hp, cap, change, bar] = o.health.children
-  let vital = createVitals()
+  let vital = createVitals(), source = null, soundAt = -9, area = '', heardAt = -9
   o.health.setAttribute('role', 'meter')
   o.health.setAttribute('aria-label', 'Health')
   o.health.setAttribute('aria-valuemin', 0)
@@ -138,10 +158,25 @@ export function createHud(root, { keep } = {}) {
     shout, fps: o.fps,
     // A line from the wireless. Off by a setting; the voice is still heard.
     subtitle(name, text, time) { if (keep && !keep.settings.subs) return; o.words.innerHTML = `<b>${name}</b>${text}`; speech = time },
-    reset() { vital = createVitals(); blows = []; queue = []; mark = call = praise = speech = 0; lag = 1; for (const k of ['say', 'deed', 'words', 'gain']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
+    reset() { source = null; soundAt = heardAt = -9; area = ''; o.arrival.hidden = true; vital = createVitals(); blows = []; queue = []; mark = call = praise = speech = 0; lag = 1; for (const k of ['say', 'deed', 'words', 'gain']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
     step({ dt, state, me, events, look, camera, view, words, foes, calm }) {
       const { me: now, world: w } = state, over = w.over > 0, arm = state.arms[now.slot], g = guns[arm.id] ?? guns[1], other = state.arms[1 - now.slot], left = w.spare[0]
+      const captions = keep?.settings.entries ?? 'behind'
+      if (source && (w.clock - soundAt > 1.25 || captions === 'off')) source = null
+      if (events.length && captions !== 'off' && w.clock - soundAt > 2.2) {
+        let distance = 22
+        for (const e of events) if (e.tag === 40 && noises[e.kind]) {
+          const dx = e.x-now.x, dz = e.z-now.z, d = Math.hypot(dx,dz)
+          if (d >= distance || (captions === 'behind' && dx*Math.sin(look.yaw) + dz*Math.cos(look.yaw) <= 0)) continue
+          distance = d
+          source = { x:e.x, z:e.z, kind:e.kind }
+          soundAt = w.clock
+        }
+      }
+      show('arrival', !!source)
+      if (source) set('arrival', entranceCaption(source, now, look.yaw))
       for (const e of events) {
+        if (e.tag === 46) { area = lastHeardArea(e.x,e.z); heardAt = w.clock }
         if (e.tag === 99) pop('✓ ' + mods[e.kind].name, 'upgrade')
         if (e.tag === 30 && e.a >= 0 && (mark < .16 || e.kind === 1)) { mark = .16; o.tick.className = e.kind === 1 ? 'head' : '' }
         if (e.tag === 31) { mark = .28; o.tick.className = 'kill' + (state.foes[e.who]?.lost & 16 ? ' head' : '') } if (e.tag === 50) blows.push({ x: e.nx, z: e.nz, t: 1.4 })
@@ -177,7 +212,7 @@ export function createHud(root, { keep } = {}) {
       if (o.cross.className !== cls) o.cross.className = cls
       const stopped = view.third > .5 && now.muzzle_blocked
       // The Lookout has a physical etched reticle when fully shouldered.
-      const scoped = arm.id === 16 && !view.body && me.aim > .96
+      const scoped = hasScope(arm.id) && !view.body && me.aim > .96
       show('cross', !stopped && !scoped); show('block', stopped)
       mark = Math.max(0, mark - dt)
       if (was.mark !== mark) {
@@ -188,7 +223,10 @@ export function createHud(root, { keep } = {}) {
       // Where the night has got to.
       o.round.classList.toggle('long', w.round >= 100)
       set('round', w.phase === 3 ? '' : w.round ? String(w.round) : ''); set('tides', tideMark(w.tide, true) + [...w.next].map(t => tideMark(t)).join('') + `<span>${tideNames[w.tide]}</span>`)
-      const slack = w.phase === 0; set('left', w.phase === 1 ? (w.left + w.alive > 5 ? `${w.left + w.alive}` : `${w.left + w.alive} left`) : slack && w.round ? `<b>${Math.max(0, Math.ceil(w.phase_t))}</b> hold <kbd>${words.tide}</kbd>` : slack ? 'They are coming' : '')
+      const slack = w.phase === 0
+      if (w.remaining !== 1 || w.phase !== 1 || w.clock - heardAt > 3.5) area = ''
+      const heard = area && keep?.settings.subs ? ' · Heard near ' + area : ''
+      set('left', w.phase === 1 ? (w.remaining > 5 ? `${w.remaining}` : `${w.remaining} left${heard}`) : slack && w.round ? `<b>${Math.max(0, Math.ceil(w.phase_t))}</b> hold <kbd>${words.tide}</kbd>` : slack ? 'They are coming' : '')
       set('cash', String(now.salvage)); o.cash.classList.toggle('double', (left & 255) === 4)
       // In the hand, on the back, on the belt.
       const name = armName(arm), machine = g.machine, badge = fittedBadge(arm.mods)
@@ -247,7 +285,8 @@ export function goalOf(state, keep) {
   if (w.quest === 5 && r >= 10) return 'Tam is waiting. Open the hut'; if (w.quest === 6 && r >= 11) return 'Light the lamp'; if (w.boat === 1) return `${boat}Leave, or stay`
   if (r === 1 && !w.open) {
     const arm = state.arms[m.slot]
-    if (!state.arms[1].id && s >= guns[20].price) return 'Picket by the generator gate'
+    const rifle = modernNight(w) ? 23 : 20
+    if (arm.id !== rifle && !state.arms[1].id && s >= guns[rifle].price) return guns[rifle].name + ' by the generator gate'
     if (acceptsMod(arm.id, EXTENDED) && !(arm.mods & EXTENDED) && s >= prices.mod[EXTENDED]) return 'Extended mags on the east wall'
     if (arm.mods & EXTENDED && !(arm.mods & RAPID) && s >= prices.mod[RAPID]) return 'Rapid fire on the east wall'
     if (s >= 750) return 'Open the Boathouse'

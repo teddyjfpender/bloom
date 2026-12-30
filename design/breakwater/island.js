@@ -169,7 +169,8 @@ export async function createIsland({ frame }) {
     : [v.subject, v.seed].join('/')
   function start(v) {
     release()
-    bw.begin(v.seed)
+    const issue = v.subject === 'play' && guns[v.gun]?.rack ? +v.gun : 1
+    bw.begin(v.seed, undefined, issue)
     bw.menu.setView(0)
     parts.impact.step(1, null, true)
     parts.flares.step(1)
