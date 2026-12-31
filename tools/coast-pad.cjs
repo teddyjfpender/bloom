@@ -4,6 +4,7 @@
 // VIGIL_URL=http://127.0.0.1:47945/vigil node tools/coast-pad.cjs [runs] [offset]
 // Set RAID=1 for an established fleet defending a front against one of
 // three raiding companies. MINSTER=1 plays through the seven chambers.
+// MOON=1 adds Blood Moon. COUNTER=1 reacts to its countdown.
 // WIDTH and HEIGHT are physical viewport pixels.
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright')
 const { mkdirSync } = require('node:fs')
@@ -13,7 +14,7 @@ const out = process.env.OUT, width = Number(process.env.WIDTH || 1280), height =
 const total = Number(process.argv[2] || 1), offset = Number(process.argv[3] || 0)
 if (out) mkdirSync(out, { recursive: true })
 
-async function drive({ id, starter, sweep, limit, risk }) {
+async function drive({ id, starter, sweep, limit, risk, counter }) {
   const { createWays, clear } = await import('/design/arena.js')
   const { fronts } = await import('/design/fronts.js')
   const p = stage.play, s = p.state, f = s.field, pad = window.pad
@@ -144,6 +145,16 @@ async function drive({ id, starter, sweep, limit, risk }) {
         button(2)
         dashing = t + .98
       }
+      if (counter && s.moonWarning > 0 && !s.prey) {
+        if (s.dashes) {
+          // Release the button between a travelling dash and a counter.
+          pad.buttons[0] = 0
+          if (s.moonWarning < .135 && dashing - t < .68) {
+            button(0)
+            dashing = t + .98
+          }
+        } else if (!pad.axes[0] && !pad.axes[1]) pad.axes[0] = 1
+      }
       turn += Math.abs(delta)
     }
     requestAnimationFrame(frame)
@@ -163,7 +174,7 @@ async function play(browser, index) {
   const suit = ['warden','sexton','vesper','stoker'][Math.floor(index / 3) % 4]
   const starter = ['blade','dash','gun'][Math.floor(index / 12) % 3]
   const sweep = process.env.SWEEP ? process.env.SWEEP === '1' : index % 2 === 1
-  const minster = process.env.MINSTER === '1', moon = process.env.MOON === '1'
+  const minster = process.env.MINSTER === '1', moon = process.env.MOON === '1', counter = process.env.COUNTER === '1'
   const limit = Number(process.env.LIMIT || (minster ? 270 : 180))
   const errors = []
   const page = await browser.newPage({ viewport: { width, height } })
@@ -214,11 +225,20 @@ async function play(browser, index) {
     await page.evaluate(() => pad.buttons[9] = 1)
     await page.waitForSelector('#offer.starter')
     await page.evaluate(() => pad.buttons[9] = 0)
-    await page.evaluate(drive, { id, starter, sweep, limit, risk: index % 2 === 0 })
+    await page.evaluate(drive, { id, starter, sweep, limit, counter, risk: index % 2 === 0 })
     const name = index + '-' + id + '-' + suit
     const done = page.waitForFunction(() => !!window.log?.over, null, { timeout: 1000 * (limit + 25) })
     if (out) {
       const path = join(out, name)
+      if (counter && process.env.CUES) {
+        for (const cue of ['moon', 'reversed']) {
+          const found = await Promise.race([
+            done.then(() => false),
+            page.waitForSelector('#lesson.' + cue, { timeout: 20000 }).then(() => true, () => false)
+          ])
+          if (found) await page.screenshot({ path: path + '-' + cue + '.jpg', quality: 90 })
+        }
+      }
       for (let i = 0; i < 8; i++) {
         const stop = await Promise.race([done.then(() => true), page.waitForTimeout([3000,3300,6000,9000,11000,13000,17000,22000][i])])
         if (stop) break
@@ -230,7 +250,7 @@ async function play(browser, index) {
     const { frames, position, ...stats } = log
     if (out) require('node:fs').writeFileSync(join(out, name + '.json'), JSON.stringify(log))
     const groups = Object.fromEntries(['fight','travel','exit'].map(k => [k,aggregate(frames.filter(a => a[1] === k))]))
-    console.log(JSON.stringify({ index, id, suit, starter, minster, moon, sweep, width, height, ...stats, frames: aggregate(frames), ...groups, errors: [...log.errors, ...errors], trail: position.slice(-3) }))
+    console.log(JSON.stringify({ index, id, suit, starter, minster, moon, counter, sweep, width, height, ...stats, frames: aggregate(frames), ...groups, errors: [...log.errors, ...errors], trail: position.slice(-3) }))
     if (raid && (!log.raid || !log.support)) process.exitCode = 1
     if (errors.length || log.errors.length || log.reports.length !== 1 || log.shaders || log.over === 'timeout') process.exitCode = 1
   } catch (error) {

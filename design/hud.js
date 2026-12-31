@@ -270,8 +270,16 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       const secret = !site ? '' : site.kind === 'bell'
         ? nearby ? keys.strike + ' to ring the bell and stun the guard' : 'Strike beneath the bell to stun the guard.'
         : 'Kill by the green tomb to heal and refill the furnace.'
+      const endangered = p.moonWarning != null && !p.victim && !p.over && !p.offer
+      const reversed = p.moonCounter > 0 && p.clock - p.moonCounter < .8
+      const moon = endangered ? p.prey ? keys.strike + '  Execute to disarm'
+        : !p.dashes ? 'Leave the red circle' : p.moonWarning < .36 ? keys.dash + '  Dash now' : 'Blood Moon  ·  Time your dash'
+        : reversed ? 'Blast returned  ·  Dash restored' : ''
+      on('#lesson', 'moon', endangered)
+      on('#lesson', 'reversed', reversed && !endangered)
+      if (endangered) fill('#lesson', p.moonWarning / .85)
       const brand = p.journey?.brand ? 'Draw them into the red mark. Dash clear with ' + keys.dash + '.' : ''
-      text('#lesson', p.offer || p.over || ['last', 'dawn'].includes(p.tale?.phase) ? '' : brand || warn || (nearby && secret) || taughtBy || (p.stageClock < 4 && secret) || (p.furnace >= 1 && !tutor.left && now - stoked < 6000 ? `Furnace ready. Press ${keys.burst} to blast nearby foes.` : '')); on('#lesson', 'enemy', warn)
+      text('#lesson', p.offer || p.over || ['last', 'dawn'].includes(p.tale?.phase) ? '' : moon || brand || warn || (nearby && secret) || taughtBy || (p.stageClock < 4 && secret) || (p.furnace >= 1 && !tutor.left && now - stoked < 6000 ? `Furnace ready. Press ${keys.burst} to blast nearby foes.` : '')); on('#lesson', 'enemy', warn)
     }
   }
 }

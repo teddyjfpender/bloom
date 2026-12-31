@@ -203,7 +203,11 @@ export function createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar }
 export function createBloodMoon({ s, solid, tell, detonate }) {
   let marks = []
   const active = () => (s.field?.deployment ?? s.journey?.deployment)?.moon
-  const reset = () => { marks = [] }
+  const reset = () => {
+    marks = []
+    s.moonWarning = null
+    s.moonCounter = 0
+  }
   function fall(f, by) {
     if (!active() || by === 'execute' || by === 'quelled' || s.clip === 'death') return
     // Crowds share a warning rather than stacking instant lethal hits.
@@ -222,6 +226,7 @@ export function createBloodMoon({ s, solid, tell, detonate }) {
     tell('defuse', { x: s.x, z: s.z, radius: r, n: before - marks.length })
   }
   function step(dt) {
+    s.moonWarning = null
     if (!marks.length) return
     if (s.tale.phase !== 'fight' || s.clip === 'death' || s.clip === 'kneel') return reset()
     // Decide what will burst before dealing damage. New marks created by
@@ -233,7 +238,14 @@ export function createBloodMoon({ s, solid, tell, detonate }) {
       if (m.k < 1) marks.push(m)
     }
     for (const m of batch) if (m.k >= 1 && s.clip !== 'death') detonate(m)
-    for (const m of marks) s.rings.push(m)
+    for (const m of marks) {
+      s.rings.push(m)
+      const remaining = (1 - m.k) * 1.3 * s.laws.warn
+      if (remaining > .85 || remaining <= s.grace || distance(s, m) > m.r) continue
+      if ((s.moonWarning === null || remaining < s.moonWarning) && clear(solid, m.x, m.z, s.x, s.z, .85)) {
+        s.moonWarning = remaining
+      }
+    }
   }
   return { reset, step, fall, execute }
 }

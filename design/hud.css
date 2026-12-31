@@ -427,3 +427,8 @@ kbd{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 
 #hud.drafting #offer button.redraw:is(:hover,:focus-visible) { color:#281407; background:#f5c78c }
 
 #hud.drafting #offer .loadout a { color:var(--gold); text-underline-offset:3px; padding:.45em .25em; pointer-events:auto }
+
+/* Blood Moon needs a readable timer when the player obscures the floor. */
+#hud #lesson.moon { position:relative; background:#2b060ee6; color:#ffe9dd; min-width:12em; overflow:hidden; padding-bottom:.58em }
+#lesson.moon::after { content:''; position:absolute; left:0; right:0; bottom:0; height:3px; transform:scaleX(var(--k)); background:#ff8969 }
+#hud #lesson.reversed { color:#d4f4ff; background:#032238e6 }

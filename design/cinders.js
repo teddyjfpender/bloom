@@ -141,7 +141,19 @@ export function createCinders(ember, code, map = maps.necropolis) {
   const lay = { uniforms: { clock: now }, ...paint }, flat = card(); flat.rotateX(-Math.PI / 2)
   const rings = pool(RINGS, ['spot', 'look'], new T.ShaderMaterial({ ...lay, vertexShader: 'attribute vec4 spot,look; varying vec2 p; varying vec4 c; varying float k,r0; void main(){ p=position.xz*1.12; c=look; k=spot.w; r0=spot.z; gl_Position=projectionMatrix*modelViewMatrix*vec4(spot.x+p.x*spot.z,.036+look.w*.003,spot.y+p.y*spot.z,1.); }',
     fragmentShader: brush + `varying vec2 p; varying vec4 c; varying float k,r0; uniform float clock; void main(){ float r=length(p),a=atan(p.y,p.x),turn=a/6.2831853+.5,m=1./r0,v=0.,dark=0.,n=tear(p*r0*1.6+vec2(clock*.7,-clock*.4)); if(r>1.12) discard; vec3 tint=c.g>.5?vec3(1.,.035,.012):vec3(1.,.36,.06),glow; float wear=smoothstep(.16,.42,tear(p*r0*4.3+3.));
-      if(c.r>1.5){ tint=vec3(1.,.52,.17); float edge=smoothstep(.045*m,.0,abs(r-1.)),inner=smoothstep(.022*m,.0,abs(r-1.+.34*m)),ticks=floor(r0*4.),f=abs(fract(turn*ticks+clock*.02)-.5),rune=step(1.-.27*m,r)*step(r,1.-.07*m)*step(.30,f)*step(.35,h2(vec2(floor(turn*ticks+clock*.02),3.)));
+      if(c.b>.5){
+        // A fixed crescent marks the source. The white iris closes on
+        // the centre, leaving the true damage boundary visible on slag.
+        float q=clamp(k,0.,1.), edge=1.-smoothstep(.012,.027,abs(r-.985));
+        float iris=1.-smoothstep(.008,.032,abs(r-(.24+.69*(1.-q))));
+        float crescent=(1.-smoothstep(.194,.21,r))*smoothstep(.164,.185,length(p-vec2(.09,-.04)));
+        float ticks=step(.90,r)*step(r,.96)*step(.82,fract(turn*32.))*step(q,turn);
+        float hot=smoothstep(.65,.95,q);
+        tint=mix(vec3(1.,.085,.14),vec3(1.,.57,.21),hot*iris);
+        v=edge*(.86+.44*hot)+crescent*1.62+ticks*.92+iris*(1.14+1.36*hot)+step(r,1.)*(.045+.2*n*q);
+        dark=(1.-smoothstep(.99,1.07,r))*(.44+.17*q);
+      }
+      else if(c.r>1.5){ tint=vec3(1.,.52,.17); float edge=smoothstep(.045*m,.0,abs(r-1.)),inner=smoothstep(.022*m,.0,abs(r-1.+.34*m)),ticks=floor(r0*4.),f=abs(fract(turn*ticks+clock*.02)-.5),rune=step(1.-.27*m,r)*step(r,1.-.07*m)*step(.30,f)*step(.35,h2(vec2(floor(turn*ticks+clock*.02),3.)));
         float done=step(turn,k); v=edge*(.55+1.5*done)+inner*.4+rune*(.18+1.0*done)+smoothstep(1.,.55,r)*0.+smoothstep(.75,1.,r)*step(r,1.)*(.05+.10*n); dark=.35*smoothstep(1.05,.94,r)*smoothstep(1.-.6*m,1.-.1*m,r); }
       else if(c.r>.5){ float w=(r-k)*r0,front=smoothstep(.16,.0,abs(w)),wake=smoothstep(-1.5,0.,w)*step(w,0.)*smoothstep(.30,.75,n+.35*smoothstep(-1.2,0.,w)); float fade=smoothstep(1.,.72,k); v=(front*2.8+wake*.95)*fade; dark=(front*.8+wake*.5)*fade; }
       else { float near=k*k,edge=smoothstep(.055*m,.0,abs(r-1.)),run=smoothstep(.10*m,.0,abs(r-k))*.9,f=abs(fract(turn*floor(8.+r0*4.))-.5),teeth=step(r,.985)*step(1.-.42*m*(1.-2.*f),r),fill=step(r,k)*(.10+.42*n*smoothstep(k-.8*m-.2,k,r)+.12*near);
@@ -287,6 +299,11 @@ export function createCinders(ember, code, map = maps.necropolis) {
     unsealed(e, x, z) { for (const a of [-1.2, 1.2]) { spray(12, x + a, .3, z, looks.roll); spray(10, x + a, 3, z, looks.crumbs) } spray(10, x, .6, z, looks.plume) },
     trouble(e, x, z) { hear1.toll(e, x, z) },
     hollow(e, x, z) { spray(8, x, 1.2, z, looks.wisp) },
+    moonbreak(e, x, z) {
+      mark(front, x, .16, z, 5, .47, steel, 1, 0, 0, 0, 0, 1)
+      spray(45, x, .2, z, coolRing, allRound())
+      lamp(x, 1, z, steel, 34, 7, .7)
+    },
     defuse(e, x, z) {
       if (!e.n) return
       mark(front, x, .1, z, e.radius, .46, gold, 1, 0, 0, 0, 0, 1)
@@ -386,7 +403,7 @@ export function createCinders(ember, code, map = maps.necropolis) {
       const calm = !!state?.calm; glass.burning.value = calm ? .15 : .3 + .7 * glare.value; glass.calmer.value = calm ? .5 : 1; burn(dt, me.x, me.z, calm ? .10 : glare.value)
       let n = 0; for (let i = 0; i < MARKS; i++) { mAge[i] += dt; const k = mAge[i] / mLife[i], o = i * 4; if (k >= 1) mSpot[o + 3] = 0; else { mWide[o + 3] = k; mSpot[o + 3] *= 1 + mGrow[i] * dt / mLife[i]; n = i + 1 } } marks.show(n)
       n = 0; let w = 0; const list = state?.rings, goal = state?.goal
-      if (list) for (const o of list) { if (n >= RINGS - 1) break; if (o.box) continue; const i = n * 4, wave = o.wave ? 1 : 0; ringAt[i] = o.x; ringAt[i + 1] = o.z; ringAt[i + 2] = o.r; ringAt[i + 3] = o.k; ringLook[i] = wave; ringLook[i + 1] = o.red ? 1 : 0; ringLook[i + 2] = 0; ringLook[i + 3] = n % 6; n++
+      if (list) for (const o of list) { if (n >= RINGS - 1) break; if (o.box) continue; const i = n * 4, wave = o.wave ? 1 : 0; ringAt[i] = o.x; ringAt[i + 1] = o.z; ringAt[i + 2] = o.r; ringAt[i + 3] = o.k; ringLook[i] = wave; ringLook[i + 1] = o.red ? 1 : 0; ringLook[i + 2] = o.moon ? 1 : 0; ringLook[i + 3] = n % 6; n++
         if (wave && o.k > .02) { const j = w++ * 4; wallAt[j] = o.x; wallAt[j + 1] = o.z; wallAt[j + 2] = o.r; wallAt[j + 3] = o.k; wallLook[j] = 1; wallLook[j + 1] = o.red ? 1 : 0; wallLook[j + 2] = .62; wallLook[j + 3] = 0 } }
       if (goal?.type === 'hold' && goal.r > 0) { const i = n++ * 4, j = w++ * 4; ringAt[i] = wallAt[j] = goal.x; ringAt[i + 1] = wallAt[j + 1] = goal.z; ringAt[i + 2] = wallAt[j + 2] = goal.r; ringAt[i + 3] = wallAt[j + 3] = goal.progress ?? 0; ringLook[i] = wallLook[j] = 2; ringLook[i + 1] = wallLook[j + 1] = 0; ringLook[i + 2] = 0; wallLook[j + 2] = 1.5; ringLook[i + 3] = -2 }
       rings.show(n); walls.show(w); heave()

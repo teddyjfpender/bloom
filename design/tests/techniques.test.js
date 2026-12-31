@@ -306,3 +306,17 @@ test('solid cover protects the suit and foes from a Blood Moon detonation', () =
   assert.equal(s.foes[1].hp, 80)
   assert.ok(!s.rings.some(o => o.moon))
 })
+
+test('the Blood Moon countdown enables a timed dash to return a larger blast once', () => {
+  const { s, tick, events } = match([[0, 1.9, { hp:1 }], [4.35, 1.9]])
+  s.journey.deployment = { moon:true }
+  tick(1, { special:true })
+  for (let n=0; n<108 && !(s.moonWarning > 0 && s.moonWarning < .135); n++) tick()
+  assert.ok(s.moonWarning > 0 && s.moonWarning < .135)
+  tick(1, { charge:true }); tick(35)
+  assert.equal(s.wounds, 0)
+  assert.equal(s.dashes, 1)
+  assert.equal(events('moonbreak').length, 1)
+  assert.equal(s.moonWarning, null)
+  assert.equal(s.foes[1].hp, 60)
+})

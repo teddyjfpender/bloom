@@ -20,7 +20,7 @@ From turn three, look for an orange exclamation mark on the map. An ignored raid
 
 Press **H** or **R2** on the war map to play either mission under a Blood Moon. Both deployments use the same setting. The board includes up to ten extra points of control in the victory forecast. Control still caps at 100%.
 
-Fallen enemies leave short-lived red circles. Lure a pursuer into a circle and dash clear, or execute a glowing enemy to restore a dash and disarm nearby circles. Cover blocks the shock. Each new death in a chain has its own warning.
+Fallen enemies leave short-lived red circles. Lure a pursuer into a circle and dash clear, or execute a glowing enemy to restore a dash and disarm nearby circles. Cover blocks the shock. Each new death in a chain has its own warning. A crescent and shrinking ring mark each blast. Dash through a blast at impact to return double damage over a wider area and get your dash back.
 
 ## In the field
 

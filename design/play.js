@@ -283,16 +283,26 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   const moon = createBloodMoon({ s, solid, tell, detonate(m) {
     const { x, z, r } = m
     const exposed = f => clear(solid, x, z, f.x, f.z, .85)
-    blast(x, z, r)
-    if (far(m) <= r && exposed(s)) {
+    const hit = far(m) <= r && exposed(s)
+    // Only the first blast crossed on a single dash grants the counter.
+    const counter = hit && dodging() && s.moonCounter < s.dashed
+    if (counter) {
+      s.moonCounter = s.clock
+      s.dashes = Math.min(has('secondwind') ? 2 : 1, s.dashes + 1)
+      s.stale = 0
+      tell('moonbreak', { x, z })
+    }
+    const radius = counter ? 5 : r
+    blast(x, z, radius)
+    if (hit) {
       if (dodging()) evade(m)
       else wound(16, x, z, 7, 'moon')
     }
     if (is('death')) return
     for (const f of live()) {
-      if (f.gripped || f.bound || Math.hypot(f.x - x, f.z - z) > r + kinds[f.kind].body * .5 || !exposed(f)) continue
-      shove(f, f.x - x, f.z - z, 9)
-      hurt(f, 10, 'fire', { dx: f.x - x, dz: f.z - z, poise: 24, reaction: 'blast' })
+      if (f.gripped || f.bound || Math.hypot(f.x - x, f.z - z) > radius + kinds[f.kind].body * .5 || !exposed(f)) continue
+      shove(f, f.x - x, f.z - z, counter ? 15 : 9)
+      hurt(f, counter ? 20 : 10, 'fire', { dx: f.x - x, dz: f.z - z, poise: counter ? 50 : 24, reaction: 'blast' })
     }
   } })
   const makeRun = map.field ? createExpedition : createRun
