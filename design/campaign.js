@@ -358,7 +358,13 @@ export function createNight({ s, rnd, tell: raise, send, quell, map = {}, boons 
   function finish() {
     if (elite?.f) { if (gone(elite)) award(); elite = null }
     phase = 'rest'; t = 0; s.goal.progress = 1; Object.assign(tale(), { phase, duet: false, layers: 0, hush: s.stage === 5 }); pending = []; quell(); tell('silence', { n: s.stage, title: plan.done }); tale().look = s.stage === 3 ? [0, map.hall?.[2] ?? 0] : s.stage < 7 ? lamp(s.stage) : null; if (s.stage === 3) { shut.add('southDoor'); tale().door = 1; tell('doorshut', { x: 0, z: map.hall?.[2] ?? 0 }) }
-    if (journey) { journey.cleared(); tale().look = null; tale().ringing = 0 }
+    if (journey) {
+      journey.cleared()
+      tale().look = null
+      tale().ringing = 0
+      // Retire the target pin and its instruction as soon as the fight ends.
+      Object.assign(s.goal, { type: 'clear', line: plan.done + '.' })
+    }
     if (s.stage === 7) { fell = s.clock; s.rank = rankOf(s); voice.clear(); say('fall', .6) }
   }
   const award = () => { prize = 1; tell('prize', { x: s.x, z: s.z }) }
