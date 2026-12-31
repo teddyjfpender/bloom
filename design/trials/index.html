@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#100f14">
+  <title>Three trials · Ashen Vigil</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/design/trials/trials.css">
+</head>
+<body>
+  <header>
+    <a href="/vigil" class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="crest" fill-rule="evenodd"/></svg>Ashen Vigil</a>
+    <a class="full" href="/vigil">Begin pilgrimage <span aria-hidden="true">→</span></a>
+  </header>
+  <main>
+    <div class="opening">
+      <div>
+        <p class="chapter">Field trials</p>
+        <h1>Three ways through the dark</h1>
+      </div>
+      <button id="motion" type="button" hidden>Pause previews</button>
+    </div>
+    <p class="lede">Start with two boons already equipped. Try the first room or take the build all the way to the Prior.</p>
+    <div id="trials" aria-label="Playable trials"></div>
+    <div class="back"><span><kbd>T</kbd> after a clear to try the next build, or <kbd>Esc</kbd> for the menu.</span><span>Only a pilgrimage adds names to your register.</span></div>
+    <form id="report" autocomplete="off">
+      <div class="heading">
+        <div><p class="chapter">After the fight</p><h2>What felt worth chasing?</h2></div>
+        <span id="progress"></span>
+      </div>
+      <div id="questions"></div>
+      <div class="notes">
+        <label for="note">One moment you’d replay or change</label>
+        <textarea rows="2" maxlength="1200" id="note" name="note" placeholder="Optional"></textarea>
+      </div>
+      <div class="save">
+        <button type="button" id="copy">Copy my answers</button>
+        <span id="status" role="status" aria-live="polite">Saved in this browser. Nothing is sent automatically.</span>
+      </div>
+      <textarea id="result" rows="7" readonly aria-label="Your answers" hidden></textarea>
+    </form>
+  </main>
+  <footer><a href="/vigil">Return to the gate</a><span>Bloom &nbsp; / &nbsp; Ashen Vigil</span></footer>
+  <script type="module" src="/design/trials/trials.js"></script>
+</body></html>

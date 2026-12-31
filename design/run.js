@@ -21,7 +21,8 @@ export const boons = [
   { id: 'wake', name: 'Severing Wake', line: 'Your heavy strike throws a blade of fire down the aisle.' },
   { id: 'reaper', name: 'Reaper', line: 'Execute from twice as far, and glowing enemies stay stunned for longer.' }
 ]
-export function rankOf({ clock, wounds, executions, parries, retries = 0 }) {
+export function rankOf({ clock, wounds, executions, parries, retries = 0, journey }) {
+  const marks = journey ? pilgrimMarks : siegeMarks
   // Speed and staying unhurt weigh most. Set so that a sound win earns a B or an
   // A, and an S has to be quick, clean and stylish all at once.
   const over = (n, ...marks) => marks.filter(m => n > m).length, under = (n, ...marks) => marks.filter(m => n < m).length
@@ -29,9 +30,11 @@ export function rankOf({ clock, wounds, executions, parries, retries = 0 }) {
   // Every second chance costs two points.
   return points > 7 ? 'S' : points > 5 ? 'A' : points > 3 ? 'B' : 'C'
 }
-const marks = { clock: [660, 570, 500], wounds: [50, 36, 22], executions: [25, 45], parries: [20, 45] }
+const pilgrimMarks = { clock: [235, 165, 110], wounds: [20, 12, 6], executions: [5, 10], parries: [3, 7] }
+const siegeMarks = { clock: [660, 570, 500], wounds: [50, 36, 22], executions: [25, 45], parries: [20, 45] }
 // The shortest way to the next rank, in words, or nothing if it is an S.
 export function toNextRank(s) {
+  const marks = s.journey ? pilgrimMarks : siegeMarks
   const now = rankOf(s), next = { C: 'B', B: 'A', A: 'S' }[now]; if (!next) return ''
   const falls = s.retries ?? 0, steps = []
   const gain = (key, less) => { const v = s[key]; return marks[key].filter(m => less ? v >= m : v <= m).map(m => less ? { [key]: m - 1, by: (v - m + 1) / marks[key][0] } : { [key]: m + 1, by: (m + 1 - v) / marks[key][1] }) }

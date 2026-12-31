@@ -7,12 +7,13 @@ import { files } from './site.js'
 const routes = new Map([
   ['/', '/afterglow/index.html'], ['/afterglow', '/afterglow/index.html'],
   ['/afterglow/', '/afterglow/index.html'], ['/classic', '/index.html'], ['/play', '/index.html'],
+  ['/vigil/trials', '/design/trials/index.html'], ['/vigil/trials/', '/design/trials/index.html'],
   ['/vigil', '/design/game.html'], ['/vigil/', '/design/game.html'],
   ['/breakwater', '/breakwater/index.html'], ['/breakwater/', '/breakwater/index.html'],
 ])
 const types = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
-  '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.blood': 'text/plain; charset=utf-8',
+  '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webm': 'video/webm', '.blood': 'text/plain; charset=utf-8',
 }
 const server = createServer(async (req, res) => {
   const path = req.url.split('?')[0]

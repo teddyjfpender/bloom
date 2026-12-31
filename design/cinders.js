@@ -8,7 +8,7 @@ import { brush, createFractures, slabCount, webQuads } from './impact.js'
 import { maps } from '../afterglow/maps.js'
 import { brazier } from './lookout.js'
 import { FIRES, hall, reach } from './glow.js'
-import { FLARES, burn, flareReach, flares, ignite, keepLit } from './flares.js'
+import { FLARES, burn, douse, flareReach, flares, ignite, keepLit } from './flares.js'
 import { glass, smokeMaterial } from './smoke.js'
 // Blood moves the sparks, chips and smoke (the end of afterglow/studio/vigil.blood).
 // This packet is shared with it: header, tombs, then twelve numbers per live ember.
@@ -29,7 +29,8 @@ export function createEmbers(code, stones, hot) {
       f[4] = x; f[5] = y; f[6] = z; f[7] = spread; f[8] = aim.vx; f[9] = aim.vz; f[10] = speed; f[11] = up; f[12] = life; f[13] = size; f[14] = fall; f[15] = smoke; f[16] = hue.r; f[17] = hue.g; f[18] = hue.b
       f[19] = aim.arc; f[20] = aim.ax; f[21] = aim.ay; f[22] = aim.az; f[23] = aim.stray; f[24] = aim.bx; f[25] = aim.by; f[26] = aim.bz; f[27] = aim.vy; e.embers(base, Math.round(n), 0)
     },
-    step(dt) { if (u[0]) e.embers(base, 0, dt); return u[0] }
+    step(dt) { if (u[0]) e.embers(base, 0, dt); return u[0] },
+    clear() { u[0] = u[2] = 0; f.fill(0, LAMPS) }
   }
 }
 // How bright a sudden light may be. Comfort mode turns it down for every star,
@@ -236,6 +237,15 @@ export function createCinders(ember, code) {
     3(x, z) { fracture(x, z, 6, 7); spray(30, x, .15, z, looks.chips); spray(16, x, .4, z, looks.blocks); spray(110, x, 1.2, z, furnace, fan(1, 0, 0, 0, -1, 0, Math.PI, .16)); spray(70, x, .15, z, looks.fountain); spray(44, x, .4, z, looks.wave, allRound()); spray(14, x, 2, z, looks.pyre); spray(14, x, .8, z, looks.thick); spray(70, x, 2.4, z, looks.drift); for (const [size, life] of [[5, .4], [8, .7], [12, 1.1]]) mark(front, x, .14, z, size, life, hot, 1, 0, 0, 0, 0, 1); scar(scorch, x, z, 3.6, { life: 90 }); lamp(x, 2.4, z, hot, 60, 12, 1.8, .2) }
   }
   const hear1 = {
+    // Rooms can use the same stretch of floor. Leave broken paving and
+    // any effects still in flight on the other side of the gate.
+    vesper(e) {
+      if (!e.roomId) return
+      embers.clear(); douse(); mAge.fill(9); wake = drawn = 0
+      for (const piece of slots) piece.x = -99
+      heaving = slabs.visible = cracks.visible = false
+      sSpot.fill(0); sLook.fill(0); scarred = -1
+    },
     // ---- The building
     chip(e, x, z) { away(x, z); spray(8, x, 1.3, z, looks.crumbs, back(1.2, .3, .4)); spray(8, x, 1.3, z, looks.nick, back(1.2, .3)); spray(4, x, 1.2, z, looks.haze, back(.9, .1)); lamp(x - ox, 1.3, z - oz, gold, 5, 3, .14) },
     crack(e, x, z) { spray(18, x, 1.6, z, looks.chips); spray(16, x, 1.8, z, looks.crumbs); spray(12, x, 1.4, z, looks.haze); spray(6, x, 3.6, z, looks.plume); fracture(x, z, 1.7, 1.2) },
@@ -273,6 +283,9 @@ export function createCinders(ember, code) {
     maimed(e, x, z) { away(x, z); const y = tall(e.kind) * (e.limb > 2 ? .5 : 1), hue = coal(e.kind); spray(34, x, y, z, dye(looks.gush, hue), ahead(1, .3, .3)); spray(18, x, y, z, dye(looks.drops, hue)); mark(sliver, x, y, z, 1, .2, hue, -oz, .3, ox, ox, .2, oz, .4); bleed(x, z, .8, hue); lamp(x, y, z, hue, 9, 3.5, .3) },
     // ---- Blows
     struck(e, x, z) { const y = tall(e.kind), hue = coal(e.kind); away(x, z)
+      // One round can strike five bodies. The arcs carry the light between
+      // them, leaving a few cold sparks where each one bites.
+      if (e.by === 'stormglass') { spray(7, x, y, z, coolSpark, allRound()); lamp(x - ox * .38, y, z - oz * .38, steel, 6, 3, .19); return }
       if (e.by === 'shot') { spray(8, x, y, z, dye(looks.nick, hue), back(.7, .25, .35)); mark(star, x, y, z, .34, .10, white); lamp(x - ox * .4, y, z - oz * .4, hue, 4, 2.6, .12); return }
       if (e.by === 'execute') { if (e.n < 9) { spray(40, x, y * .9, z, dye(looks.spatter, hue), ahead(1.0, .2)); spray(26, x, y, z, dye(looks.nick, hue), allRound()); spray(5, x, .3, z, looks.roll, ahead(1)); mark(star, x, y, z, 1.1, .16, white); mark(front, x, y, z, 1.3, .24, hue, -oz, 0, ox, 0, 1, 0); lamp(x - ox * .5, y, z - oz * .5, hue, 22, 5, .28); return }
         finish[ending]?.(x, y * 1.05, z, hue); spray(9, x, y, z, dye(looks.pyre, hue)); spray(30, x, y, z, dye(looks.drift, hue)); lamp(x - ox * .3, y + .3, z - oz * .3, hue, 46, 8, .7, .05); return }
@@ -316,7 +329,7 @@ export function createCinders(ember, code) {
     silence(e, x, z) { spray(40, x, .3, z, looks.wisp) }
   }
   const pale = rgb(1, .80, .52), heavy_ = kind => kind === 'prior' || kind === 'bearer'
-  const coolRing = { ...looks.ring, hue: steel }, furnace = { ...looks.blaze, speed: 19, up: 1.2, life: .75, size: .075, fall: 5 }, hurt = { ...looks.spatter, speed: 5, life: .5, hue: blood }
+  const coolSpark = { ...looks.nick, hue: steel }, coolRing = { ...looks.ring, hue: steel }, furnace = { ...looks.blaze, speed: 19, up: 1.2, life: .75, size: .075, fall: 5 }, hurt = { ...looks.spatter, speed: 5, life: .5, hue: blood }
   let stood = 0, kicked = false, boss = null, drawn = 0
   const lampHue = rgb(1, .4, .1)
   return {

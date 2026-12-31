@@ -37,3 +37,315 @@ kbd{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 
 @media(min-width:1800px) and (min-height:950px){#hud{zoom:1.35}#guide{zoom:1.25}}
 #bars,#moves,#tally,#centre{transition:opacity 1.2s}.still :is(#bars,#moves,#tally,#centre,#aim,#edges){opacity:0}
 #hud{transition:opacity .18s}#hud.bare{opacity:0;transition-duration:.06s}#hud.drawn :is(#banner,#voice,#hint,#lesson,#centre,#marks,#edges,#aim){opacity:0;transition-duration:.06s}
+
+/* Pilgrimage. The same seven lights follow the room from the fork into play. */
+#hud:not(.pilgrim) .pilgrim-progress,#hud:not(.drafting) #offer :is(.itinerary,.witness,.loadout,.warning){display:none}
+#hud.pilgrim #goal{filter:drop-shadow(0 1px 4px #110912ba)}
+#hud.pilgrim #goal small{font:700 11px/1.3 system-ui;letter-spacing:.08em;text-transform:uppercase;margin-bottom:2px}
+#hud.pilgrim #goal b{clear:both}
+#hud.pilgrim #goal span{line-height:1.4;font-weight:550;text-wrap:pretty}
+#hud.pilgrim #goal .fill{border:0;height:3px;box-shadow:0 0 0 1px #08050550}
+.pilgrim-progress{float:right;margin:2px 1px 0 8px}
+.pilgrim-progress.trial{display:flex;align-items:center;gap:5px;color:#ffe2ae;margin-top:-3px;font:650 12px/1.1 system-ui,sans-serif}
+.pilgrim-progress.trial kbd{font-size:11px;height:18px;min-width:20px;padding:1px 5px;background:#ffe2ae;border-radius:2px}
+#hud.pilgrim #lesson{max-width:100%;border-radius:4px;text-wrap:balance;line-height:1.25}
+.pilgrim .waylights{display:flex;align-items:center;gap:0;color:#ffbc77;--jewel:7px;--link:10px}
+.waylights i{display:flex;align-items:center;color:#a3958a}
+.waylights i:before{content:"";display:block;width:var(--jewel);height:var(--jewel);box-sizing:border-box;border:1px solid currentColor;rotate:45deg;background:#271c1d}
+.waylights i:not(:last-child):after{content:"";width:var(--link);height:1px;margin:0 2px;background:currentColor;opacity:.55}
+.waylights .lit{color:inherit}
+.waylights .lit:before{background:currentColor}
+.waylights .here:before{color:#ffe7bc;background:#ff9a3e;box-shadow:0 0 0 2px #28100e,0 0 0 3px #ffbf72,0 0 10px 4px #ff872a6e}
+.waylights i:last-child:not(.here):before{box-shadow:0 0 0 2px #1a1517,0 0 0 3px #aa9b8c}
+@media(max-width:1120px){
+  .pilgrim-progress .waylights{--link:4px;--jewel:5px;margin-top:2px}
+  #hud.pilgrim #goal small{font-size:10px;letter-spacing:.06em}
+  #hud.pilgrim #top{left:52%}
+  .pilgrim-progress.trial{font-size:11px}
+}
+@media(max-width:750px),(max-height:480px){
+  .pilgrim-progress{display:none}
+}
+@media(max-width:700px) and (min-height:561px){
+  #hud.pilgrim #goal{width:64vw}
+  #hud.pilgrim #top{left:50%;top:123px}
+  #hud.pilgrim #banner{top:31%}
+}
+@media(max-width:700px) and (max-height:560px){
+  #hud.pilgrim #goal{width:35vw}
+  #hud.pilgrim #goal span{font-size:12px}
+  #hud.pilgrim #top{width:36vw;left:58%}
+  #hud.pilgrim #lesson{max-width:100%;font-size:12px;border-radius:3px;padding:4px}
+  #hud.pilgrim #banner{top:29%}
+  #hud.pilgrim #voice span{font-size:16px}
+}
+@media(max-width:640px){
+  #hud.pilgrim #moves{gap:5px;grid-template-columns:repeat(3,auto)}
+  #hud.pilgrim #moves kbd{font-size:11px;min-width:22px;padding:0 5px;height:22px}
+  #hud.pilgrim #combo i{width:17px;height:4px}
+  #hud.pilgrim #goal:has(.trial) small{letter-spacing:0}
+}
+@media(max-width:510px){
+  #hud.pilgrim{--edge:14px}
+  #hud.pilgrim #centre{bottom:125px}
+  #hud.pilgrim #voice{bottom:max(27%,150px)}
+  #hud.pilgrim #voice span{font-size:17px}
+  #hud.pilgrim #bars{width:35vw}
+}
+@media(max-width:350px){
+  #hud.pilgrim #goal{width:72vw}
+  #hud.pilgrim #moves kbd{font-size:10px}
+}
+
+/* Keep the lens of the room visible behind the cards. */
+#hud.drafting{container-type:size;zoom:1;opacity:1}
+#hud.drafting>:not(#offer){display:none!important}
+.drafting #offer{
+  --serif:Georgia,'Times New Roman',serif;--gold:#eab57e;--ink:#170f13;--grain:#f9efe4;
+  --type:clamp(13px,min(1.48cqw,2.25cqh),21px);--caption:clamp(10px,min(1cqw,1.6cqh),15px);
+  --gutter:clamp(12px,2cqw,36px);--step:clamp(8px,2.45cqh,34px);
+  color:var(--grain);text-align:center;font:480 var(--type)/1.42 system-ui,sans-serif;
+  padding:max(2cqh,env(safe-area-inset-top)) max(4cqw,env(safe-area-inset-left),env(safe-area-inset-right)) max(2cqh,env(safe-area-inset-bottom));
+  grid-template-columns:minmax(0,1fr);align-content:safe center;gap:var(--step);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;
+  background:radial-gradient(ellipse at 50% 43%,#130e1380 0%,#100b10d9 76%,#0b090cef),
+    linear-gradient(180deg,#301b18bd 0%,#190e0f64 40%,#100b0eb3);
+  backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)
+}
+.drafting #offer :is(.loadout,.witness,.warning):empty{display:none}
+.drafting #offer .warning{font-size:.92em;font-weight:600;color:#ffb688;margin-top:calc(var(--step) * -.5)}
+.drafting #offer:has(.warning:not(:empty)) .illumination{max-height:21cqh}
+.drafting #offer :is(.itinerary,.category,.task,.loadout strong){
+  text-transform:uppercase;letter-spacing:.18em;font:700 var(--caption)/1.3 system-ui,sans-serif
+}
+.drafting #offer .itinerary{display:flex;align-items:center;gap:1.9em;color:var(--gold);line-height:1.7}
+.itinerary>span:first-child{text-align:right}
+.itinerary>span{width:10em;text-align:left}
+.itinerary .waylights{--jewel:.72em;--link:1.68em}
+.drafting #offer h2{
+  color:#fff0d9;text-transform:none;font:400 clamp(32px,min(5.4cqw,7.2cqh),85px)/1.02 var(--serif);
+  letter-spacing:-.03em;text-shadow:0 1px 3px #080406,0 0 22px #fc914c4f;margin:0
+}
+.drafting #offer .witness{
+  color:#ead6c0;font:italic clamp(15px,min(1.83cqw,2.68cqh),26px)/1.24 var(--serif);text-wrap:balance;
+  margin-top:calc(var(--step) * -.35);max-width:65ch
+}
+.drafting #offer .cards{
+  position:relative;display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));align-items:stretch;
+  width:min(100%,143cqh,1560px);gap:var(--gutter);margin-block:.65em .2em
+}
+.drafting #offer [data-family=dash]{--light:#9cebd3}
+.drafting #offer [data-family=blade]{--light:#ffbc79}
+.drafting #offer [data-family=gun]{--light:#acd3ff}
+.drafting #offer [data-family=aid]{--light:#ffa6a5}
+.drafting #offer button{
+  --flame:var(--light);--frame:color-mix(in srgb,var(--flame) 52%,#3e3130);
+  --pad:clamp(13px,2.2cqw,42px);--flare:color-mix(in srgb,var(--flame) 19%,transparent);
+  position:relative;isolation:isolate;min-height:0;min-width:0;align-items:center;text-align:center;
+  padding:clamp(12px,2.3cqh,34px) var(--pad) clamp(18px,4.1cqh,50px);gap:clamp(6px,1.42cqh,19px);
+  font:inherit;text-shadow:0 1px 2px #120d0e;letter-spacing:0;text-wrap:balance;color:#e5dcd4;
+  border:1px solid var(--frame);border-radius:1px;background:
+    radial-gradient(ellipse 81% 54% at 50% 23%,var(--flare),transparent 100%),linear-gradient(#1c171bf7 10%,#151115f8 75%,#1e1618f2);
+  box-shadow:inset 0 0 0 5px #171217, inset 0 0 0 6px color-mix(in srgb,var(--frame) 52%,transparent),0 6px 19px #0401044d;
+  transition:translate .19s ease,box-shadow .24s,border-color .2s
+}
+.drafting #offer button.on{
+  --frame:#ffdca6;border-color:var(--frame);outline:none;translate:0 max(-.43em,-1.1cqh);
+  box-shadow:inset 0 0 0 5px #1b1213, inset 0 0 0 6px #f9cb8988,inset 0 -32px 84px -64px var(--flame),
+    0 0 0 1px #e9ab68,0 0 22px -5px #da854c80,0 10px 55px -22px var(--flame)
+}
+.drafting #offer button:active{translate:0 0}
+.drafting #offer button:after{
+  content:"";position:absolute;bottom:-.32em;width:.6em;height:.6em;rotate:45deg;background:#1b1216;
+  border:1px solid var(--frame);left:calc(50% - .35em)
+}
+.drafting #offer button.on:after{background:#ffcd84;box-shadow:0 0 0 3px #1b1216,0 0 0 4px var(--frame),0 0 12px 3px #ffb856b0}
+.drafting #offer .filigree{width:clamp(24px,min(3.5cqw,5.5cqh),56px);position:absolute;top:-1px;left:-1px;color:var(--frame)}
+.drafting #offer .filigree:nth-child(2){left:auto;right:-1px;scale:-1 1}
+.drafting #offer .filigree:nth-child(3){top:auto;bottom:-1px;scale:1 -1}
+.drafting #offer .filigree:nth-child(4){inset:auto -1px -1px auto;scale:-1}
+.drafting #offer button small{position:absolute;left:1.1em;top:1.05em;color:#c8b8a8;font:400 1em/1 var(--serif);z-index:2}
+.drafting #offer.pad button small{display:none}
+.drafting #offer button.on small{color:#ffdb9e}
+.drafting #offer .illumination{
+  width:100%;height:clamp(90px,min(20cqw,28cqh),340px);color:var(--light);
+  filter:drop-shadow(0 0 4px var(--flare));transition:filter .25s
+}
+.drafting #offer .on .illumination{filter:drop-shadow(0 0 8px color-mix(in srgb,var(--light) 40%,transparent))}
+.drafting #offer :is(.illumination,.vista){animation:illuminate .35s ease-out}
+@keyframes illuminate{from{opacity:0;transform:translateY(4px)}}
+.drafting #offer .on .illumination>g:first-child{animation:candle 3s infinite alternate ease-in-out}
+@keyframes candle{from{opacity:.38}to{opacity:.88}}
+.drafting #offer .category{display:flex;gap:1.2em;align-items:center;color:var(--light);letter-spacing:.26em;padding-left:.26em}
+#offer .category:before,#offer .category:after{content:"";width:3em;height:1px;background:linear-gradient(90deg,transparent,currentColor);opacity:.6}
+#offer .category:after{scale:-1 1}
+.drafting #offer button b{
+  font:400 clamp(23px,min(3.18cqw,4.9cqh),58px)/1.04 var(--serif);letter-spacing:-.025em;color:#fff4e3;
+  overflow-wrap:anywhere
+}
+.drafting #offer .effect,.drafting #offer .benefit{display:block;max-width:37ch;text-wrap:pretty}
+.drafting #offer .pair{font-size:.86em;font-weight:650;color:var(--light);margin-top:auto;padding-top:.45em}
+
+/* Both roads promise a specific boon. A copper frame marks the harder fight. */
+.drafting #offer.route .cards{
+  --bridge:clamp(18px,4.6cqh,50px);width:min(100%,143cqh,1550px);margin-top:var(--bridge)
+}
+#offer .fork{
+  position:absolute;left:0;bottom:calc(100% + .22em);width:100%;height:var(--bridge);overflow:visible;
+  color:#a28978;pointer-events:none
+}
+#offer.right .fork g,#offer:not(.right) .fork>path{color:#ffcd89;filter:drop-shadow(0 0 4px #ffca7f)}
+.drafting #offer.route button{
+  --flame:#ebc384;--pad:clamp(14px,2.1cqw,38px);padding-block:9px clamp(15px,2.5cqh,34px);
+  gap:clamp(6px,1.1cqh,16px);translate:none
+}
+.drafting #offer.route button.risk{--flame:#fb765a}
+.drafting #offer.route .vista{
+  display:block;margin-bottom:.12em;width:calc(100% + var(--pad) * 2 - 18px);height:clamp(66px,min(14cqw,16.6cqh),223px);
+  color:var(--dawn);mask-image:linear-gradient(#000,#000 77%,transparent 100%)
+}
+.drafting #offer.route .task{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.3em 1em;color:var(--flame);letter-spacing:.13em}
+#offer .task em,#offer .loadout em{font-style:normal;font-weight:700;text-transform:uppercase;letter-spacing:.11em}
+#offer .task em{color:#ffc6b0;border-left:1px solid #f5a38199;padding-left:1em}
+#offer .task>span{font-weight:570;color:#f9d494;text-transform:none;letter-spacing:0;font-size:1.08em}
+#offer .task svg{width:1.4em;vertical-align:middle;margin-right:.2em}
+.drafting #offer .prize{
+  position:relative;display:flex;align-items:center;justify-content:center;gap:.22em;width:100%;margin-top:auto;
+  padding-top:.68em;color:var(--light);font:400 1.35em/1.07 var(--serif)
+}
+.drafting #offer .prize:before{
+  content:"";height:1px;position:absolute;top:.23em;left:0;right:0;
+  background:linear-gradient(90deg,transparent,#dcc1a780 29%,#dcc1a780 71%,transparent)
+}
+#offer .prize strong{font:inherit}
+#offer .prize em{font:650 var(--caption)/1.25 system-ui;letter-spacing:.09em;text-transform:uppercase;color:#d1b89e;margin-right:.45em}
+#offer .prize svg{width:1.05em}
+.drafting #offer .benefit{font-size:.95em}
+.drafting #offer .bonus{font-weight:650;color:#ffce99;font-size:.87em;margin-top:auto}
+.drafting #offer:not(.fate) .bonus:before{content:"+  "}
+.drafting #offer .loadout{
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.4em 1.25em;
+  width:min(100%,1550px);font-size:.87em;color:#eaded5
+}
+#offer .loadout strong{color:var(--gold)}
+#offer .loadout>span{display:inline-flex;align-items:center;gap:.25em}
+#offer .loadout svg{width:1.27em;color:var(--light)}
+#offer .loadout em{font-size:.72em;color:var(--light);margin-right:.27em}
+.drafting #offer p{display:flex;gap:.45em;align-items:center;font:550 .86em/1.05 system-ui,sans-serif;color:#dfd0c0}
+.drafting #offer p span{
+  font-weight:660;border:1px solid #9f8f80a3;min-width:1.84em;padding:.28em .46em;
+  background:#362b2ea3;border-radius:3px;color:#f8e8d6;box-shadow:0 2px #080609
+}
+.drafting #offer p span:last-of-type{margin-left:1em}
+.drafting #offer p i{font-style:normal;margin-left:.7em;color:#bcaea1}
+#hud.drafting #offer.calm *{animation:none;transition:none}
+
+
+/* Short landscapes retain the story and boon effects before ornament. */
+@container (max-height:550px){
+  .drafting #offer{--step:7px;--type:13px;line-height:1.26;padding-block:9px}
+  .drafting #offer button{--pad:16px;gap:5px;padding-block:10px 16px}
+  .drafting #offer .illumination{height:21cqh}
+  .drafting #offer .cards{width:min(100%,168cqh);margin-block:6px}
+  .drafting #offer.route .cards{width:min(100%,174cqh);--bridge:14px}
+  .drafting #offer.route button{padding-block:7px 13px;gap:4px}
+  .drafting #offer .pair{padding:0}
+  .drafting #offer .loadout{gap:.25em .8em}
+  .drafting #offer button b{font-size:clamp(20px,3.15cqw,24px)}
+}
+@container (max-height:440px){
+  .drafting #offer{--step:5px;--type:12px;padding:6px max(2.3cqw,env(safe-area-inset-left),env(safe-area-inset-right))}
+  .drafting #offer h2{font-size:25px}
+  .drafting #offer .witness{font-size:13px}
+  .drafting #offer .itinerary{font-size:9px;line-height:1}
+  .drafting #offer .itinerary .waylights{--link:1em}
+  .drafting #offer .cards,.drafting #offer.route .cards{width:min(100%,203cqh)}
+  .drafting #offer.route .cards{--bridge:10px}
+  .drafting #offer.route button{gap:3px;padding-block:6px 11px}
+  .drafting #offer .prize{padding-top:.5em}
+  .drafting #offer .illumination{height:17cqh}
+  .drafting #offer.route .vista{height:11cqh;mask-image:linear-gradient(#000 50%,transparent);margin-bottom:0}
+  .drafting #offer button b{font-size:19px}
+  .drafting #offer button small{top:.85em;left:1em}
+  .drafting #offer .loadout{gap:.15em .75em}
+  .drafting #offer p span{padding:.13em .3em}
+}
+@container (max-height:365px){
+  .drafting #offer.route .vista{display:none}
+  .drafting #offer.route button{padding-top:11px}
+  .drafting #offer .illumination{height:12cqh}
+  .drafting #offer button{gap:3px}
+  .drafting #offer .cards,.drafting #offer.route .cards{width:100%}
+}
+@container ((max-width:620px) and (min-height:635px)) or (max-width:475px){
+  .drafting #offer{
+    --step:clamp(7px,1.65cqh,19px);--type:clamp(12px,1.7cqh,16px);
+    --gutter:clamp(11px,1.75cqh,23px);line-height:1.32;
+    padding-inline:max(3.2cqw,env(safe-area-inset-left),env(safe-area-inset-right))
+  }
+  .drafting #offer .itinerary{gap:.92em;letter-spacing:.12em}
+  .drafting #offer .itinerary span{width:auto}
+  .drafting #offer .itinerary .waylights{--jewel:.6em;--link:.68em}
+  .drafting #offer .cards,.drafting #offer.route .cards{width:100%;grid-template-columns:minmax(0,1fr)}
+  .drafting #offer .cards{margin-block:4px}
+  .drafting #offer h2{font-size:clamp(24px,7.6cqw,42px)}
+  .drafting #offer .witness{font-size:clamp(14px,1.9cqh,20px)}
+  .drafting #offer .loadout{gap:.22em 1em}
+  .drafting #offer .loadout svg{width:1.12em}
+  .drafting #offer:not(.route) button{
+    display:grid;grid-template-columns:minmax(0,27%) minmax(0,1fr);align-content:center;
+    grid-template-rows:auto auto auto auto;text-align:left;padding:clamp(14px,2.5cqh,27px) 5% clamp(11px,2cqh,23px);
+    gap:4px 4%;translate:none;background:radial-gradient(ellipse 55% 90% at 8% 50%,var(--flare),transparent),#171216f7
+  }
+  .drafting #offer .illumination{grid-row:1/-1;max-height:18cqh;height:auto}
+  .drafting #offer .category{gap:.75em;letter-spacing:.2em;padding-left:0}
+  .drafting #offer .category:before{display:none}
+  .drafting #offer button b{font-size:clamp(20px,6.3cqw,31px)}
+  .drafting #offer .pair{margin:0;padding-top:0}
+  .drafting #offer .fork{display:none}
+  .drafting #offer.route button{padding-block:8px 13px;gap:4px}
+  .drafting #offer.route .vista{height:clamp(51px,8.5cqh,110px)}
+  .drafting #offer .task{line-height:1}
+  .drafting #offer .effect,.drafting #offer .benefit{max-width:100%;text-wrap:pretty}
+  .drafting #offer .prize{padding-top:.5em}
+  .drafting #offer button small{font-size:12px;top:1em;left:1em}
+}
+@container (max-width:620px) and (max-height:765px){
+  .drafting #offer{--type:12px;--step:7px;line-height:1.22}
+  .drafting #offer .itinerary{font-size:9px}
+  .drafting #offer .loadout{gap:.12em .7em}
+  .drafting #offer .loadout svg{width:1em}
+  .drafting #offer.route button{gap:3px;padding-block:8px 10px}
+  .drafting #offer button b{font-size:20px}
+  .drafting #offer .pair{font-size:.92em}
+  .drafting #offer.route .vista{height:min(7.5cqh,50px)}
+  .drafting #offer.route .task{font-size:9px}
+  .drafting #offer:not(.route) button{gap:3px 4%;padding-block:13px 10px}
+  .drafting #offer .witness{font-size:14px}
+}
+@container (max-width:500px) and (max-height:690px){
+  .drafting #offer{--step:5px;--gutter:10px}
+  .drafting #offer.route .vista{display:none}
+  .drafting #offer.route button{padding-block:14px}
+  .drafting #offer .illumination{max-height:12cqh}
+  .drafting #offer .witness{font-size:13px}
+}
+@container (max-width:475px) and (max-height:610px){
+  .drafting #offer{padding-block:6px}
+  .drafting #offer:not(.route) button{padding-block:9px 7px;gap:2px 4%;padding-inline:4.5%}
+  .drafting #offer .illumination{max-height:11cqh}
+  .drafting #offer .loadout{gap:.1em .5em}
+  .drafting #offer .itinerary{line-height:1.2}
+  .drafting #offer:not(.route) button:after{left:17%}
+}
+@media (pointer:coarse){.drafting #offer:not(.pad) p{display:none}}
+
+#hud.drafting #offer button.redraw {
+  all:unset; cursor:pointer; pointer-events:auto; box-sizing:border-box;
+  padding:.45em .85em; font:620 .94em/1.14 system-ui,sans-serif;
+  border:1px solid #cd9558a6; color:#ffdb9e; background:#41291d99;
+  white-space:nowrap; border-radius:2px
+}
+#hud.drafting #offer button.redraw::after { content:none }
+#hud.drafting #offer button.redraw:is(:hover,:focus-visible) { color:#281407; background:#f5c78c }
+
+#hud.drafting #offer .loadout a { color:var(--gold); text-underline-offset:3px; padding:.45em .25em; pointer-events:auto }

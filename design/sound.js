@@ -125,6 +125,25 @@ export function createSound(bench) {
     burst(o, t, k) { v.air(o, t, 2600, 300, .5, .4, .8 * k, 'lowpass'); v.tone(dirty, t, 80, 46, .4, .3 * k, 'sawtooth') }, ring(o, t, k) { v.metal(o, t, 392, .22 * k, 1.4, [1, 1.19, 1.5, 2]); v.tone(o, t, 98, 65, .5, .4 * k, 'triangle') }, thrust(o, t, k) { whoosh(o, t, 900, 5200, .22, 1.1 * k); v.metal(o, t, 740, .14 * k, .5) }
   }
   const play = {
+    // A bell hitting stone, the singing edge of a thrown sword and the
+    // much shorter crackle of a discharge. The forks share a sound.
+    bellfall(o, t, e) {
+      const k = e.echo ? .72 : 1
+      thud(o, t, e.echo ? 55 : 40, k, .43)
+      v.metal(o, t, e.echo ? 268 : 168, .23 * k, 1.32, toll)
+      v.air(o, t, 900, 160, .62, .33, .66 * k, 'lowpass')
+    },
+    bloodrush(o, t) { v.tone(o, t, 180, 810, .26, .21, 'triangle', .035); v.air(o, t, 700, 4200, .8, .22, .22) },
+    requiem(o, t, e) {
+      whoosh(o, t, 900, 4800, e.life, .9)
+      v.tone(o, t, 1150, 350, e.life, .13, 'triangle', .03)
+      v.metal(o, t, e.execution ? 1080 : 730, .075, .58, [1, 1.76, 3.24])
+    },
+    stormglass(o, t, e) {
+      v.air(o, t, 7200, 230, 1.4, .115, .55 + .3 * e.power)
+      v.tone(o, t, 1300, 69, .065, .12 + .06 * e.power, 'sawtooth')
+    },
+    coldfront(o, t) { v.metal(o, t, 1490, .13, .78, [1, 1.43, 2.72]); v.air(o, t, 3400, 6000, .8, .52, .55) },
     // Each gun has a voice, and says how it is doing: spun up, hot, or carrying a full charge.
     shot(o, t, e, d) {
       if (e.gun === 'mortar') { v.tone(o, t, 150, 34, .34, 1, 'triangle', 0, .16); v.air(o, t, 620, 180, .8, .30, .7); v.metal(o, t + .05, 196, .10, .35); return }
@@ -139,7 +158,7 @@ export function createSound(bench) {
     swing(o, t, e) { e.clip === 'cleave' ? (whoosh(o, t + .22, 200, 1300, .5, 1.7), v.tone(o, t + .1, 55, 95, .5, .25, 'sine', .3)) : e.clip === 'whirl' ? (whoosh(o, t + .12, 260, 1500, .36, .6), whoosh(o, t + .34, 300, 1900, .36, .7)) : (whoosh(o, t + .12, 380, 2300, .28, 1.5), v.air(o, t + .16, 5200, 2600, 1.2, .14, .28, 'bandpass', .07)) },
     landed(o, t, e) { if (e.heavy) { thud(o, t, 38, 1.1, .5); wet(o, t, .8); clang(o, t, 210, .16, .4) } else { v.air(o, t, 2600, 700, 1.2, .10, .6); thud(o, t, 48, 1.2, .26); wet(o, t, .35) } },
     // The two blows of a finish: the first opens it, the last ends it.
-    struck(o, t, e) { if (e.by === 'shot') { v.air(o, t, 1900, 600, 1, .07, 1.3); v.tone(o, t, 280, 130, .06, .3, 'triangle') } else if (e.by !== 'execute') { wet(o, t, 1.3); v.air(o, t, 3400, 1300, 1.4, .06, 1.3); v.tone(o, t, 260, 110, .07, .3, 'triangle') } else if (e.n < 9) { thud(o, t, 54, .8, .25); v.air(o, t, 2400, 700, 1, .10, .7); wet(o, t, .6) } else { thud(o, t, 36, 1.1, .7); v.air(o, t, 5200, 900, .8, .16, .9); wet(o, t + .02, 1.1); clang(o, t, 196, .22, .9); v.air(o, t + .12, 900, 120, .6, .7, .5, 'lowpass') } },
+    struck(o, t, e) { if (e.by === 'stormglass') return; if (e.by === 'shot') { v.air(o, t, 1900, 600, 1, .07, 1.3); v.tone(o, t, 280, 130, .06, .3, 'triangle') } else if (e.by !== 'execute') { wet(o, t, 1.3); v.air(o, t, 3400, 1300, 1.4, .06, 1.3); v.tone(o, t, 260, 110, .07, .3, 'triangle') } else if (e.n < 9) { thud(o, t, 54, .8, .25); v.air(o, t, 2400, 700, 1, .10, .7); wet(o, t, .6) } else { thud(o, t, 36, 1.1, .7); v.air(o, t, 5200, 900, .8, .16, .9); wet(o, t + .02, 1.1); clang(o, t, 196, .22, .9); v.air(o, t + .12, 900, 120, .6, .7, .5, 'lowpass') } },
     blocked(o, t) { clang(o, t, 480, .34, .3); v.air(o, t, 1100, 500, 1.6, .07, .8); thud(o, t, 82, .6, .15) }, guard(o, t) { clang(o, t, 250, .30, .9); v.air(o, t, 3800, 500, .6, .35, 1); for (let i = 0; i < 5; i++) v.air(o, t + .04 + i * .055, 1500 - i * 170, 480, 3, .06, .9 - i * .1); thud(o, t, 52, .8, .35) }, staggered(o, t) { v.metal(o, t, 392, .18, .6); growl(o, t, 150, 70, .35, .3) },
     felled(o, t, e) { v.air(o, t, 420, 90, .8, .5, .30); if (e.fate === 'burst') { v.air(o, t, 1800, 120, .4, .45, .7, 'lowpass'); thud(o, t, 40, .7, .4) } else if (e.fate === 'fall') thud(o, t + .32, 52, .45, .22); growl(o, t, e.kind === 'vastling' ? 420 : 170, e.kind === 'vastling' ? 130 : 60, .34, .22) },
     execute(o, t) { thud(o, t, 74, .6, .2); clang(o, t, 330, .12, .3); v.air(o, t + .05, 200, 2600, .9, .5, .4, 'bandpass', .42); v.tone(o, t + .02, 73, 110, .6, .3, 'triangle', .35) },
@@ -184,7 +203,7 @@ export function createSound(bench) {
     release(o, t, e) { const k = { medium: .55, big: 1, final: 1.35 }[e.size] ?? .5; v.tone(o, t, 98, 24, .35 + .55 * k, .55 + .5 * k); v.air(o, t, 5200, 200, .5, .16 + .34 * k, .6 * k + .2, 'lowpass'); v.air(o, t, 700, 3400, 1.1, .22 * k, .5 * k, 'bandpass', .03); if (k > .9) v.air(o, t + .05, 900, 70, .4, .9 * k, .6, 'lowpass') }
   }
   // The same sound twice within a few milliseconds only makes noise.
-  const gaps = { felled: .07, landed: .05, blocked: .06, boot: .12, windup: .09, howl: .3, rammed: .05, wallhit: .08, boltHit: .05, bolt: .06, impact: .1, blast: .06, floored: .09, clink: .07, shellhop: .06, momentum: .08, struck: .05, maimed: .07, scorch: .3, chip: .08, omen: .4, flare: .4, shatter: .1, sweep: .3 }
+  const gaps = { stormglass: .095, coldfront: .15, requiem: .075, felled: .07, landed: .05, blocked: .06, boot: .12, windup: .09, howl: .3, rammed: .05, wallhit: .08, boltHit: .05, bolt: .06, impact: .1, blast: .06, floored: .09, clink: .07, shellhop: .06, momentum: .08, struck: .05, maimed: .07, scorch: .3, chip: .08, omen: .4, flare: .4, shatter: .1, sweep: .3 }
   // Warnings, and how far the score gives way to each. Notes that belong to a tune stay in it.
   const warnings = { windup: .5, omen: .5, bolt: .45, turned: .3, crack: .5, topple: .35, loosed: .5, howl: .55, burst: .3, slam: .6, laid: .3, toll: .35, parried: .6 }
   const tuned = new Set(['won', 'climb', 'daybreak', 'offer', 'prize', 'silence', 'momentum', 'onbeat', 'charged', 'goal', 'deed', 'walk', 'held', 'answer', 'knock', 'vesper', 'toll', 'bells', 'ringer', 'trouble'])

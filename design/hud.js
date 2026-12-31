@@ -2,6 +2,7 @@
 // The studio and the game share it. The middle of the screen stays clear.
 import { kinds } from './foes.js'
 import { lessons, speakers } from './campaign.js'
+import { createPilgrimHud, movePrompt } from './pilgrim-hud.js'
 export { lessons }
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
 const actions = [['strike', 'Strike'], ['parry', 'Parry'], ['dash', 'Dash'], ['fire', 'Fire'], ['aim', 'Aim'], ['special', 'Furnace blast']]
@@ -30,13 +31,15 @@ export function createTutor({ taught = false, onTaught = () => {} } = {}) {
       const n = Object.fromEntries(Object.keys(none).map(k => [k, total[k] - now.from[k]]))
       if (now.l.met(p, n, turned - now.turned)) { if ((held += dt) > .45) { left.splice(left.indexOf(now.l), 1); now = null; if (!core() && !told) { told = true; onTaught() }; return '' } }
       else if (now.l.due) { held = now.l.due(p) ? 0 : held + dt; if (held > 2.5) { now = null; return '' } }
-      return seen(now) ? now.l.say(keys) : ''
+      if (!seen(now)) return ''
+      if (p.journey && p.stage > 2 && !now.l.due) return ''
+      return p.journey && now.l.id === 'move' ? movePrompt(p, keys) : now.l.say(keys)
     },
     get left() { return core() }
   }
 }
 const pads = { left: 14, right: 15, take: 0 }
-export function createHud(root, { taught = false, onTaught, onChoose = () => {} } = {}) {
+export function createHud(root, { taught = false, onTaught, onChoose = () => {}, onRedraw = () => false, onNextTrial = () => false } = {}) {
   root.innerHTML = `<div id="edges">${'<i></i>'.repeat(6)}</div><div id="marks">${'<i><b></b></i>'.repeat(5)}</div>
 <div id="goal"><small></small><b></b><span></span><i class="fill"></i></div><div id="tally"><b></b><span></span></div>
 <div id="top"><div id="boss" hidden><b></b><i class="fill"></i><i class="fill poise"></i><span></span></div><div id="lesson" role="status"></div></div>
@@ -46,41 +49,115 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {} 
 <div id="offer" role="dialog" aria-label="Choose an upgrade" hidden><h2>Choose an upgrade</h2><div class="cards">${Array.from({ length: 14 }, (_, i) => i + 1).map(n => `<button type="button"><small>${n}</small><b></b><span></span></button>`).join('')}</div><p></p></div>`
   const el = q => root.querySelector(q), all = q => [...root.querySelectorAll(q)], arrows = all('#edges i'), marks = all('#marks i'), pips = all('#combo i'), notches = all('#arm i'), cards = all('#offer button'), parts = {}
   const get = q => parts[q] ??= el(q), text = (q, s) => { const o = get(q); if (o.textContent !== s) o.textContent = s }, fill = (q, k) => get(q).style.setProperty('--k', Math.max(0, Math.min(1, k || 0)).toFixed(3)), on = (q, name, yes) => get(q).classList.toggle(name, !!yes), show = (q, yes) => { get(q).hidden = !yes }
-  const tutor = createTutor({ taught, onTaught }), called = {}; let timer, shown, chips = {}, offered = null, opened = 0, picked = 1, ghost = 1, then = 0, sayUntil = 0, stoked = 0, alerts = []
+  const tutor = createTutor({ taught, onTaught }), called = {}; let timer, shown, chips = {}, offered = null, opened = 0, picked = 1, ghost = 1, then = 0, sayUntil = 0, stoked = 0, repairUntil = 0, repaired = 0, alerts = []
+  const pilgrim = createPilgrimHud(root, cards, esc, redraw, changeTrial)
+  function changeTrial() {
+    if (open() && pilgrim.active && onNextTrial()) opened = Infinity
+  }
+  function redraw() {
+    if (open() && pilgrim.active && onRedraw()) opened = Infinity
+  }
   function banner(title, line, tone = '') { const b = document.createElement('b'), s = document.createElement('span'); b.textContent = title; s.textContent = line; get('#banner').replaceChildren(b, s); get('#banner').className = 'on ' + tone; clearTimeout(timer); timer = setTimeout(() => get('#banner').classList.remove('on'), 2600) }
   // A moment's grace stops a mashed button from choosing.
   const open = () => offered && performance.now() - opened > 450
-  const point = i => { const many = offered?.length ?? 3; picked = (i + many) % many; cards.forEach((c, n) => c.classList.toggle('on', n === picked)); cards[picked].focus({ preventScroll: true }) }
-  const take = i => { if (open() && offered[i]) onChoose(i) }
-  cards.forEach((c, i) => { c.onclick = e => { if (e.detail) take(i) }; c.onpointerenter = () => { if (offered) point(i) } })
+  const point = i => {
+    const many = offered.length
+    picked = (i + many) % many
+    cards.forEach((c, n) => c.classList.toggle('on', n === picked))
+    cards[picked].focus({ preventScroll: true })
+    pilgrim.point(picked)
+  }
+  const take = i => {
+    if (!open() || !offered[i]) return
+    if (pilgrim.active) opened = Infinity
+    onChoose(i)
+  }
+  cards.forEach((c, i) => {
+    c.onclick = e => { if (e.detail || pilgrim.active) take(i) }
+    c.onpointerenter = () => { if (offered && !pilgrim.active) point(i) }
+    // The cursor can still be resting on a card from the previous draft.
+    c.onpointermove = e => {
+      if (!pilgrim.active || e.pointerType === 'touch') return
+      pilgrim.input(false)
+      if (picked !== i) point(i)
+    }
+  })
+  function choices(p, keys, now, calm, deviceChange) {
+    const next = p.offer?.length ? p.offer : null
+    if (next !== offered) {
+      offered = next
+      if (!next || !p.journey) pilgrim.close()
+      show('#offer', !!next)
+      if (next) {
+        opened = p.journey?.prompt === 'starter' ? now - 350 : now
+        cards.forEach((c, i) => { c.hidden = i >= next.length })
+        get('#offer .cards').className = 'cards' + (next.length > 5 ? ' many' : next.length > 3 ? ' four' : '')
+        get('#banner').classList.remove('on')
+        if (p.journey) pilgrim.open(p, calm)
+        else next.forEach((o, i) => { called[o.id] = o.name; cards[i].children[1].textContent = o.name; cards[i].children[2].textContent = o.line })
+        point(p.journey ? 0 : 1)
+        deviceChange = true
+      } else if (root.contains(document.activeElement)) document.activeElement.blur()
+    }
+    if (!deviceChange || !next) return
+    if (pilgrim.active) pilgrim.input(keys.pad, keys.dash)
+    else text('#offer p', keys.pad ? `Left stick to pick, ${keys.dash} to take it` : next.length > 5 ? 'Arrow keys and Enter, or click a card' : `Press 1 to ${next.length}, or click a card`)
+  }
   addEventListener('keydown', e => {
     if (!offered || e.metaKey || e.ctrlKey || root.getClientRects().length === 0 || getComputedStyle(root).visibility === 'hidden') return
     const way = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[e.code], n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]
-    if (way) point(picked + way); else if (offered.length > 5 && /^Arrow(Up|Down)$/.test(e.code)) point(picked + (e.code === 'ArrowUp' ? -5 : 5)); else if (n) { if (n <= offered.length) { point(n - 1); take(n - 1) } } else if (['Enter', 'NumpadEnter', 'Space'].includes(e.code)) { if (!e.repeat) take(picked) } else if (e.code !== 'ArrowUp' && e.code !== 'ArrowDown') return
+    if (way) point(picked + way)
+    else if (pilgrim.active && e.code === 'KeyR') { if (!e.repeat) redraw() }
+    else if (pilgrim.active && e.code === 'KeyT') { if (!e.repeat) changeTrial() }
+    else if (pilgrim.active && e.code === 'Tab') point(picked + (e.shiftKey ? -1 : 1))
+    else if (pilgrim.active && ['KeyW', 'KeyS'].includes(e.code)) point(picked + (e.code === 'KeyW' ? -1 : 1))
+    else if (/^Arrow(Up|Down)$/.test(e.code)) {
+      const stride = pilgrim.active ? 1 : offered.length > 5 ? 5 : 0
+      if (stride) point(picked + (e.code === 'ArrowUp' ? -stride : stride))
+    } else if (n) { if (n <= offered.length && !e.repeat) { point(n - 1); take(n - 1) } }
+    else if (['Enter', 'NumpadEnter', 'Space'].includes(e.code)) { if (!e.repeat) take(picked) }
+    else return
+    pilgrim.input(false)
     e.preventDefault(); e.stopImmediatePropagation()
   }, true)
   return {
     // The names of the upgrades taken so far, for the pause screen.
     taken: ids => ids.map(id => called[id]).filter(Boolean),
     // New presses on the pad while the cards are up.
-    pad(edge) { if (!offered) return; if (edge & 1 << pads.left) point(picked - 1); if (edge & 1 << pads.right) point(picked + 1); if (offered.length > 5 && edge & 1 << 12) point(picked - 5); if (offered.length > 5 && edge & 1 << 13) point(picked + 5); if (edge & 1 << pads.take) take(picked) },
+    pad(edge) {
+      if (!offered || !edge) return
+      pilgrim.input(true)
+      const stride = pilgrim.active ? 1 : offered.length > 5 ? 5 : 0
+      if (edge & 1 << pads.left) point(picked - 1)
+      else if (edge & 1 << pads.right) point(picked + 1)
+      else if (stride && edge & 1 << 12) point(picked - stride)
+      else if (stride && edge & 1 << 13) point(picked + stride)
+      if (pilgrim.active && edge & 1 << 3) redraw()
+      else if (pilgrim.active && edge & 1 << 2) changeTrial()
+      else if (edge & 1 << pads.take) take(picked)
+    },
     hear(events, p) { for (const e of events) { tutor.hear(e)
-      if (e.type === 'vesper' && !p?.tale?.again) banner(p?.goal?.title ?? `Stage ${e.n}`, `Stage ${e.n} of ${p?.stages ?? 7}`)
+      if (e.type === 'vesper' && !p?.tale?.again && !(p?.journey?.trial && e.n === 1)) banner(p?.goal?.title ?? `Stage ${e.n}`, `${p?.journey ? 'Room' : 'Stage'} ${e.n} of ${p?.stages ?? 7}`)
       // Heard but not seen: fire about to rise near you, the side the gates will open on, a body on the floor.
       const [life, near, tone] = { omen: [1.3, 8, 'red'], turned: [3, 99, 'warn'], floored: [1.2, 9, 'down'], maimed: [1.6, 9, 'down'] }[e.type] ?? []; if (life && Math.hypot(e.x - p.x, e.z - p.z) < near) alerts.push({ x: e.x, z: e.z, tone, until: performance.now() + life * 1000 })
       if (e.type === 'lesson') sayUntil = performance.now() + 5000
+      if (e.type === 'evaded' && e.repaired) { repaired = Math.round(e.repaired); repairUntil = performance.now() + 1400 }
       if (e.type === 'silence') banner(e.title ?? 'Stage cleared', '')
       if (e.type === 'prize') banner('Trouble answered', 'Four upgrades to choose from next time'); if (e.type === 'tombcrack') banner('The hollow tomb', 'Armour mended. Furnace full.'); if (e.type === 'deed' && p?.tale?.phase !== 'dawn') banner('Goal met', e.line)
       if (e.type === 'parried') { on('#combo', 'flash', false); void get('#combo').offsetWidth; on('#combo', 'flash', true) } } },
     show(p, { left = 0, keys, aim = 0, project, calm = false }) {
       const now = performance.now(), dt = Math.min(.1, (now - then) / 1000); then = now
-      if (shown !== keys) { shown = keys; get('#moves').innerHTML = actions.map(([id, what]) => `<div data-id="${id}"><kbd>${esc(keys[id])}</kbd><span>${what}</span></div>`).join(''); chips = Object.fromEntries([...get('#moves').children].map(c => [c.dataset.id, c])); text('#prompt kbd', keys.strike); text('#offer p', keys.pad ? `Left stick to pick, ${keys.dash} to take it` : 'Press 1, 2 or 3, or click a card') }
+      pilgrim.room(p, keys)
+      choices(p, keys, now, calm, shown !== keys)
+      if (shown !== keys) { shown = keys; get('#moves').innerHTML = actions.map(([id, what]) => `<div data-id="${id}"><kbd>${esc(keys[id])}</kbd><span>${what}</span></div>`).join(''); chips = Object.fromEntries([...get('#moves').children].map(c => [c.dataset.id, c])); text('#prompt kbd', keys.strike) }
+      if (pilgrim.active) return
       // A drawing is not written over: titles and prompts wait for a small one, and
       // everything steps aside for a great one.
       const drawn = calm ? null : p.staged; root.classList.toggle('drawn', !!drawn); root.classList.toggle('bare', !!drawn && drawn.size !== 'medium')
       // Once the last lamp is lit there is nothing left to read or press.
       root.classList.toggle('still', p.tale?.phase === 'dawn'); if (p.tale?.phase === 'dawn') get('#banner').classList.remove('on')
       const health = p.health / p.full; ghost = Math.max(health, ghost - dt * .35); fill('#health', health); get('#health').style.setProperty('--g', ghost.toFixed(3)); fill('#heat', p.heat); fill('#furnace', p.furnace)
+      text('#health span', now < repairUntil ? 'Armour  +' + repaired : 'Armour')
       on('#health', 'low', health < .3); on('#heat', 'locked', p.locked)
       // What this class's own weapon is saving up. Every mark goes away when there is nothing to say.
       const arm = p.arms ?? {}, hot = !!arm.red && !p.locked && p.heat >= arm.red, full = arm.charge >= 1
@@ -93,25 +170,36 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {} 
       chips.special.classList.toggle('off', p.furnace < 1); chips.special.classList.toggle('ready', p.furnace >= 1); chips.dash.classList.toggle('off', p.ready > 0); chips.fire.classList.toggle('off', p.locked); on('#aim', 'on', p.sight); on('#aim', 'rest', p.clip !== 'fire')
       const urgent = p.cues?.reduce((a, c) => (c.k > .25 && (!a || c.k > a.k) ? c : a), null); chips.parry.classList.toggle('gold', !!urgent && !urgent.red); chips.dash.classList.toggle('red', !!urgent?.red)
       text('#tally b', (p.score ?? 0).toLocaleString('en-US')); text('#tally span', `${p.streak > 4 ? `×${Math.min(8, 1 + Math.floor(p.streak / 5))}  ·  ` : ''}${clockText(p.clock)}`)
-      const g = p.goal, boss = p.boss && !p.boss.out ? p.boss : null; on('#goal', 'plain', !!boss); show('#goal', !!g && g.type !== 'dawn'); if (g) { text('#goal small', g.type === 'walk' ? `Next, stage ${p.stage + 1} of ${p.stages}` : `Stage ${p.stage} of ${p.stages}${g.type === 'slay' && left ? `  ·  ${left} left` : ''}`); text('#goal b', g.title ?? ''); text('#goal span', g.line ?? ''); fill('#goal', g.progress) }
+      const g = p.goal, boss = p.boss && !p.boss.out ? p.boss : null; on('#goal', 'plain', !!boss); show('#goal', !!g && g.type !== 'dawn')
+      if (g) {
+        const stage = p.journey?.trial && p.stage === 1 ? 'Trial' : g.type === 'walk' ? `Next, stage ${p.stage + 1} of ${p.stages}` : `${p.journey ? 'Room' : 'Stage'} ${p.stage} of ${p.stages}`
+        text('#goal small', stage + (g.type === 'slay' && left ? `  ·  ${left} left` : ''))
+        text('#goal b', g.title ?? ''); text('#goal span', g.line ?? ''); fill('#goal', g.progress)
+      }
       const said = p.tale?.say, tip = p.tale?.hint; on('#voice', 'on', said && !p.offer); if (said) { text('#voice small', speakers[said.who]); text('#voice span', said.text) } show('#hint', !!tip && !p.offer); if (tip) { text('#hint kbd', p.tale.risk ? `Hold ${keys.strike}` : keys.strike); text('#hint span', tip) }
-      show('#boss', !!boss); if (boss) { text('#boss b', names[boss.kind] ?? boss.kind); text('#boss span', boss.reel > 0 ? 'He is open. Strike!' : 'Fill the lower bar, then strike.'); fill('#boss', boss.hp / boss.max); const poise = boss.reel > 0 ? 1 : (boss.poise ?? 0) / kinds[boss.kind].poise; get('#boss').style.setProperty('--p', Math.max(0, Math.min(1, poise)).toFixed(3)); on('#boss', 'open', boss.reel > 0) }
+      show('#boss', !!boss); if (boss) { text('#boss b', names[boss.kind] ?? boss.kind); text('#boss span', boss.reel > 0 ? 'He is open. Strike!' : p.journey?.seals.length ? g.line : 'Fill the lower bar, then strike.'); fill('#boss', boss.hp / boss.max); const poise = boss.reel > 0 ? 1 : (boss.poise ?? 0) / kinds[boss.kind].poise; get('#boss').style.setProperty('--p', Math.max(0, Math.min(1, poise)).toFixed(3)); on('#boss', 'open', boss.reel > 0) }
       show('#prompt', !!p.prey && !p.offer); pips.forEach((o, i) => o.classList.toggle('on', i < (p.combo ?? 0))); on('#combo', 'full', p.combo === 2); on('#combo', 'heavy', p.keen > 1)
       // Point at whoever is out of view: the goal and an unseen blow first. The
       // arrows keep to the sides, lower the further round, clear of the fight.
       const bearing = (x, z) => { const a = Math.atan2(p.x - x, p.z - z) - aim; return Math.atan2(Math.sin(a), Math.cos(a)) }, seen = innerWidth > innerHeight * 1.2 ? .72 : .4, lost = []
       p.foes.forEach((f, i) => { if (f.out) return; const a = bearing(f.x, f.z), d = Math.hypot(f.x - p.x, f.z - p.z), cue = p.cues?.find(c => c.i === i); if (Math.abs(a) > seen) lost.push({ a, d: cue ? -9 : d, tone: cue ? cue.red ? 'red' : 'gold' : f.mark ? 'goal' : p.threats?.some(t => t.i === i && t.k > .35) ? 'near' : '' }) })
       alerts = alerts.filter(o => o.until > now); for (const o of alerts) { const a = bearing(o.x, o.z); if (Math.abs(a) > seen) lost.push({ a, d: { red: -8, warn: -7, down: 3 }[o.tone], tone: o.tone }) }
-      const lead = ['hold', 'walk', 'lamp'].includes(g?.type); if (lead && Math.hypot(g.x - p.x, g.z - p.z) > g.r) { const a = bearing(g.x, g.z); if (Math.abs(a) > seen) lost.push({ a, d: -5, tone: 'goal' }) }
+      const lead = ['hold', 'walk', 'lamp'].includes(g?.type) || g?.type === 'boss' && p.journey?.seals.length; if (lead && Math.hypot(g.x - p.x, g.z - p.z) > g.r) { const a = bearing(g.x, g.z); if (Math.abs(a) > seen) lost.push({ a, d: -5, tone: 'goal' }) }
       lost.sort((a, b) => a.d - b.d); arrows.forEach((o, i) => { const f = lost[i]; o.className = f?.tone ?? ''; o.style.opacity = f ? f.d < 0 ? 1 : Math.max(.25, .9 - f.d / 18) : 0; if (f) { o.style.left = f.a > 0 ? '4.5%' : '95.5%'; o.style.top = 34 + 44 * (Math.abs(f.a) - seen) / (Math.PI - seen) + '%'; o.style.rotate = -f.a + 'rad' } })
       const pins = !project ? [] : [...(lead && Math.hypot(g.x - p.x, g.z - p.z) > g.r ? [[g.x, 1.6, g.z, 1]] : []), ...p.foes.filter(f => !f.out && f.mark).map(f => [f.x, (f.kind === 'prior' ? 4 : 2.6), f.z, 0])]
       marks.forEach((o, i) => { const m = pins[i], at = m && project(m[0], m[1], m[2]), ok = at?.ahead && at.x > .04 && at.x < .96 && at.y > .1 && at.y < .8; o.style.opacity = ok ? 1 : 0; if (ok) { o.style.left = at.x * 100 + '%'; o.style.top = at.y * 100 + '%'; const far = m[3] ? `${Math.round(Math.hypot(m[0] - p.x, m[2] - p.z))} m` : ''; if (o.firstChild.textContent !== far) o.firstChild.textContent = far } })
       // What the enemy has learnt outranks what the player has yet to learn.
       if (p.furnace < 1) stoked = now
-      const taughtBy = tutor.step(p, aim, keys, p.offer || p.over ? 0 : dt), warn = now < sayUntil ? p.lesson?.text : ''
-      text('#lesson', p.offer || p.over || ['last', 'dawn'].includes(p.tale?.phase) ? '' : warn || taughtBy || (p.furnace >= 1 && !tutor.left && now - stoked < 6000 ? `Furnace ready: ${keys.special} blasts everything around you` : '')); on('#lesson', 'enemy', warn)
-      const next = p.offer?.length ? p.offer : null
-      if (next !== offered) { offered = next; show('#offer', !!next); if (next) { opened = now; cards.forEach((c, i) => { c.hidden = i >= next.length }); get('#offer .cards').className = 'cards' + (next.length > 5 ? ' many' : next.length > 3 ? ' four' : ''); if (!keys.pad) text('#offer p', next.length > 5 ? 'Arrow keys and Enter, or click a card' : `Press 1 to ${next.length}, or click a card`); get('#banner').classList.remove('on'); next.forEach((o, i) => { called[o.id] = o.name; cards[i].children[1].textContent = o.name; cards[i].children[2].textContent = o.line }); point(1) } else if (root.contains(document.activeElement)) document.activeElement.blur() }
+      const trial = p.journey?.trial && p.stage === 1
+      const taughtBy = trial ? (p.stageClock < 8 && p.tale?.phase === 'fight' ? movePrompt(p, keys) : '') : tutor.step(p, aim, keys, p.offer || p.over ? 0 : dt)
+      const warn = !trial && now < sayUntil ? p.lesson?.text : ''
+      const site = p.journey?.landmark
+      const nearby = site && Math.hypot(p.x - site.x, p.z - site.z) <= site.r
+      const secret = !site ? '' : site.kind === 'bell'
+        ? nearby ? keys.strike + ' to ring the bell and stun the guard' : 'Strike beneath the bell to stun the guard.'
+        : 'Kill by the green tomb to heal and refill the furnace.'
+      const brand = p.journey?.brand ? 'Draw them into the red mark. Dash clear with ' + keys.dash + '.' : ''
+      text('#lesson', p.offer || p.over || ['last', 'dawn'].includes(p.tale?.phase) ? '' : brand || warn || (nearby && secret) || taughtBy || (p.stageClock < 4 && secret) || (p.furnace >= 1 && !tutor.left && now - stoked < 6000 ? `Furnace ready: ${keys.special} blasts everything around you` : '')); on('#lesson', 'enemy', warn)
     }
   }
 }

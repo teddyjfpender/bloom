@@ -37,3 +37,114 @@ body[data-view=play] #world{cursor:none}body[data-view=pause] #hud,body[data-vie
 @media(max-height:760px){#goals{font-size:13px;margin-bottom:8px}#goals b{font-size:15px}#classes{margin-bottom:8px}#classes button{min-height:42px}#title{zoom:.78}#themes button{height:36px}#menu #guide{margin-top:8px;gap:4px 16px;font-size:12px;padding:8px 12px}#guide kbd{height:22px;font-size:12px;min-width:24px}}
 @media(max-height:560px){body #menu #guide{display:none}#help{display:none}#headline{font-size:28px}#rank{margin-top:4px;font-size:20px}#how,#stats,#boons,#news{margin-bottom:6px;font-size:12px}}
 @media(max-width:600px){#themes button span{display:none}#device{display:none}}
+
+/* The gate. Keep the room, our suit and its starter visible together. */
+#menu { --gold:#ffd39a; --pale:#ded1c4; --rule:#ffcd8d52; --etch:650 12px/1.2 system-ui,sans-serif }
+#menu #worlds { padding:0 16px; font-size:14px }
+#menu #themes { position:absolute; z-index:2; right:var(--x); top:calc(4vh + 50px); background:#110c10ee; padding:10px; opacity:1; border:1px solid var(--rule) }
+#menu #themes button { padding:0 14px }
+#menu .etch { text-transform:uppercase; letter-spacing:.20em; font:var(--etch); color:var(--gold); margin:0 0 12px; display:flex; gap:14px; align-items:center }
+#menu .etch::after { content:""; height:1px; background:linear-gradient(90deg,var(--rule),transparent); flex:1 }
+#menu section { width:min(39vw,525px) }
+#menu #logo { width:min(27%,140px); filter:drop-shadow(0 2px 4px #0008); opacity:.91 }
+#menu .subtitle { font-size:clamp(46px,min(5.8vw,8.4vh),84px); margin:8px 0 clamp(12px,2.5vh,26px); color:#fff1d9; letter-spacing:-.055em; text-wrap:nowrap }
+#journeys, #trials { display:flex; gap:4px }
+#journeys { border-block:1px solid var(--rule); padding:3px 0 }
+#journeys button, #trials button { flex:1; padding:0 6px; background:none; box-shadow:none; border:0; color:var(--pale); position:relative; font:400 clamp(16px,1.35vw,22px)/1.1 var(--serif) }
+#journeys button:is(:hover,[aria-pressed=true]), #trials button:is(:hover,[aria-pressed=true]) { color:#ffe0b0; background:linear-gradient(0deg,#dc863533,#dc863505) }
+#journeys [aria-pressed=true]::before { content:""; position:absolute; inset:auto 0 -4px; height:2px; background:var(--ember) }
+#journeys [aria-pressed=true]::after { content:""; position:absolute; bottom:-7px; left:50%; width:7px; height:7px; transform:rotate(45deg); background:var(--gold); box-shadow:0 0 9px var(--ember) }
+#trials { margin-top:18px; gap:7px }
+#trials button { --accent:#89e2ce; display:grid; padding-block:13px; color:var(--accent); border:1px solid #ffffff38; background:#140c0e99; gap:6px }
+#trials button[data-trial=blade] { --accent:#ffca85 }
+#trials button[data-trial=gun] { --accent:#a9cfff }
+#trials button:is(:hover,[aria-pressed=true]) { border-color:var(--accent); color:var(--accent); background:linear-gradient(0deg,color-mix(in srgb,var(--accent) 17%,#181218),#18121899) }
+#trials small { font:var(--etch); text-transform:uppercase; letter-spacing:.16em }
+#trials b { font-weight:400 }
+#menu #description { margin:clamp(13px,2.1vh,24px) 0; line-height:1.38; text-shadow:0 1px 4px #000 }
+#menu #classes { margin-bottom:9px }
+#menu #kit,#menu #details { font:500 clamp(13px,1vw,16px)/1.42 system-ui,sans-serif; color:var(--pale); margin:0 0 clamp(15px,2.4vh,24px); text-shadow:0 2px 4px black }
+#menu #options { background:#0c090dec; border:1px solid var(--rule); padding:16px; margin-top:14px }
+#menu #vows { position:static; width:100%; justify-content:flex-start; margin:0 0 12px }
+#menu #goals { margin-bottom:0 }
+#menu #ledger { width:100%; min-height:68px; margin:0 0 clamp(15px,2.5vh,28px); display:flex; gap:14px; align-items:center; padding:10px 16px; background:linear-gradient(90deg,#35201d99,#100d11c9); border:1px solid var(--rule); color:var(--gold); text-align:left }
+#menu #ledger:hover { background:#241819c9; border-color:var(--gold) }
+#ledger>svg { width:29px; flex-shrink:0 }
+#ledger>span { flex:1 }
+#ledger b { display:block; font:400 clamp(18px,1.4vw,22px)/1.25 var(--serif) }
+#ledger small { display:block; font:500 13px/1.3 system-ui,sans-serif; color:var(--pale); margin-top:3px }
+#ledger>i { display:flex; gap:7px }
+#ledger i i { display:block; rotate:45deg; width:8px; height:8px; border:1px solid #ffc98f80; background:#251e1c }
+#ledger .lit { background:var(--gold); box-shadow:0 0 9px var(--ember) }
+#menu #register::backdrop { background:#070509dd }
+#menu #register { margin:0; color:var(--bone); position:fixed; inset:50% auto auto 50%; transform:translate(-50%,-50%); width:min(92vw,635px); max-height:92dvh; overflow:auto; z-index:5; background:radial-gradient(ellipse at top,#302321,#110d11 76%); border:1px solid var(--rule); padding:clamp(14px,3vw,36px); box-shadow:inset 0 0 0 5px #110c0c,inset 0 0 0 6px #ffd39a42,0 22px 50px #0009 }
+#register #chapter { font:400 clamp(16px,1.3vw,19px)/1.4 var(--serif) }
+#register #names { display:grid; gap:6px; margin-bottom:20px }
+#register #names>* { display:grid; text-align:left; gap:3px; padding:10px 14px; border:1px solid var(--rule); font:400 16px/1.3 var(--serif); color:#f0e6d8 }
+#register #names div { grid-template-columns:1fr auto; color:#ddd0c2b0 }
+#register b { font:500 18px/1.25 var(--serif) }
+#register button b { color:var(--gold) }
+#register small { font:500 13px/1.4 system-ui,sans-serif; color:var(--pale) }
+#register #names button:is(:hover,[aria-pressed=true]) { border-color:var(--ember); background:#3e2620 }
+#register #names button[aria-pressed=true] b::after { content:'  ◆'; color:var(--gold) }
+#menu #start { border-radius:2px; box-shadow:0 0 30px #de682c32,inset 0 1px #ffe9cf90 }
+#menu #start:hover { color:#190903 }
+#menu .secondary button { background:#140e13b5; color:var(--pale); box-shadow:none; font:600 14px/1.2 system-ui,sans-serif }
+#menu #record { font-size:13px; font-weight:500; letter-spacing:.08em; white-space:normal }
+@media(max-height:780px) {
+  #menu { padding-block:2.5vh }
+  #menu #title { zoom:1 }
+  #menu #logo { width:90px }
+  #menu .subtitle { margin:4px 0 12px; font-size:clamp(38px,6.8vh,56px) }
+  #menu #description { margin:12px 0 }
+  #menu .etch { margin-bottom:7px }
+  #menu #classes button { min-height:40px }
+  #menu #kit { margin-bottom:12px }
+  #menu #ledger { min-height:50px; padding:7px 12px; margin-bottom:14px }
+  #menu #start { height:52px }
+}
+@media(max-width:900px) {
+  #menu section { width:min(50vw,480px) }
+  #ledger>i { display:none }
+}
+@media(orientation:portrait) {
+  #menu section { width:min(90vw,540px); margin:auto auto 2vh }
+  #menu #title { padding-top:6vh }
+  #menu #device { display:none }
+}
+@media(max-width:520px) {
+  #menu #themes { left:var(--x); grid-auto-flow:row }
+  #menu #themes button span { display:block }
+  #menu #classes button { font-size:15px }
+  #menu #ledger { gap:10px }
+  #menu #location { display:none }
+  #trials b { font-size:16px }
+}
+
+/* The map and inventory are snapshots, shown together when play stops. */
+#menu.mapping:not([hidden]) { display:grid; grid-template-columns:minmax(300px, .78fr) minmax(400px, 1.18fr); grid-template-rows:auto 1fr auto; gap:14px 4vw; align-items:center; background:linear-gradient(90deg,#110c10e8,#110c10aa),#100a0b44!important }
+#menu.mapping header,#menu.mapping footer { grid-column:1/-1 }
+#menu.mapping section { width:100%; min-width:0 }
+#menu.mapping #boons { color:var(--gold); font:400 clamp(16px,1.3vw,22px)/1.5 var(--serif) }
+#menu #atlas { width:100%; background:radial-gradient(ellipse at top,#332420dc,#110d11eb 72%); border:1px solid var(--rule); box-shadow:inset 0 0 0 4px #100b0d,inset 0 0 0 5px #ffcf9244; padding:clamp(14px,1.8vw,28px) }
+#atlas .chart { position:relative; margin:0 auto 2.7vh }
+#atlas .chart svg { display:block; width:100%; height:clamp(140px,29vh,350px); margin:auto }
+#atlas .legend { display:flex; justify-content:center; gap:1.2em; font:600 12px/1.3 system-ui,sans-serif; margin-top:7px; color:var(--gold) }
+#atlas .legend :first-child, #atlas [data-family=dash] { color:#8ce6cd }
+#atlas .legend :last-child { color:#ff9179 }
+#atlas .gifts { display:grid; grid-template-columns:repeat(2,1fr); gap:14px 20px; text-shadow:0 1px 4px #000; color:var(--gold) }
+#atlas .gifts>div { display:grid; grid-template-columns:22px auto; gap:2px 6px; align-content:start }
+#atlas .gifts svg { width:20px }
+#atlas .gifts b { font:400 clamp(17px,1.3vw,21px)/1.12 var(--serif) }
+#atlas .gifts span { color:var(--pale); font:500 clamp(13px,.94vw,15px)/1.35 system-ui,sans-serif; grid-column:2 }
+#atlas [data-family=gun] { color:#a9cfff }
+#atlas [data-family=aid] { color:#feb2b2 }
+@media(max-width:850px) {
+  #menu.mapping:not([hidden]) { display:flex; align-items:stretch }
+  #menu.mapping #atlas { margin-bottom:12px }
+}
+@media(max-width:540px) { #atlas .gifts { grid-template-columns:1fr } }
+@media(max-height:780px) {
+  #atlas .gifts { gap:9px 14px }
+  #atlas .chart svg { height:clamp(120px,24vh,225px) }
+}

@@ -175,6 +175,7 @@ export function createDirector({ s, rnd, tell, map, squad, react, bled, solid, s
         if (f.gripped) { f.act = 'gripped'; f.u = f.held ?? 0; f.mx = f.mz = 0; f.glow = Math.max(0, .5 - f.u * 3); continue }
         if (f.reel > 0) { f.reel -= dt; f.act = 'reel'; f.u = 1; f.glow = .65 + .35 * Math.sin(s.clock * 9); f.mx -= f.mx * limp; f.mz -= f.mz * limp; if (f.reel <= 0) { f.poise = 0; f.wait = .6; if (f.vow) { f.max *= .85; f.hp = Math.min(f.max, f.hp + f.max * .15) } if (f.kind === 'prior') { f.hp = Math.min(f.max, f.hp + f.max * .05); f.wait = .2 } } continue }
         if (f.daze > 0) { f.daze -= dt; f.act = 'reel'; f.u = 1; f.mx -= f.mx * limp; f.mz -= f.mz * limp; continue }
+        if (f.bound) { f.mx = f.mz = f.vx = f.vz = 0; face(f, toward(f), 3, dt); continue }
         if (f.rise > 0) { f.rise = Math.max(0, f.rise - dt / (s.boss === f ? 1.4 : .8)); f.mx = f.mz = 0; face(f, toward(f), 6, dt); continue }
         if (f.flung > 0) { f.flung -= dt; f.mx = f.mz = 0; continue }
         // On the floor or knocked off its stride. A flinch never delays a swing already begun: the cue would lie.

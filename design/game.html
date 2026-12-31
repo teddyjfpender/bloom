@@ -7,10 +7,12 @@
   <header>
     <div class="station"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="crest" fill-rule="evenodd"/></svg><span id="location">The Necropolis</span><span id="device"></span></div>
     <div class="tools">
+      <button id="worlds" aria-controls="themes" aria-expanded="false">Worlds</button>
       <button id="audio" title="Toggle game audio" aria-label="Game sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="line" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
       <button id="full" title="Full screen" aria-label="Toggle full screen" aria-pressed="false"><svg viewBox="0 0 24 24"><path class="line" d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button>
     </div>
   </header>
+  <div id="themes" role="group" aria-label="World theme" hidden></div>
   <section>
     <div id="title">
       <svg id="logo" viewBox="0 0 490 140" role="img" aria-label="Bloom">
@@ -22,17 +24,38 @@
           <path d="M359 0H394L411 46L428 0H462V124H431V61L414 102H407L390 61V124H359Z"/>
         </g>
       </svg>
-      <div class="subtitle"><i></i><span id="worldName">Ashen Vigil</span><i></i></div>
+      <div class="subtitle"><span id="worldName">Ashen Vigil</span></div>
+      <div id="journeys" role="group" aria-label="Run type">
+        <button data-route="pilgrimage">Pilgrimage</button><button data-route="trial">Trials</button><button data-route="siege">Siege</button>
+      </div>
+      <div id="trials" role="group" aria-label="Trial build" hidden></div>
     </div>
     <h1 id="headline" hidden></h1><div id="rank" hidden></div>
     <p id="description" role="status">Casting the armour…</p><p id="how" hidden></p><p id="stats" hidden></p><p id="boons"></p><p id="news" hidden></p>
-    <div id="themes" role="group" aria-label="World theme"></div>
-    <div id="classes" role="group" aria-label="Class"></div>
-    <div id="goals" aria-label="Goals for this class"></div><div id="vows" role="group" aria-label="Ways to play tonight"></div>
+    <div id="selection">
+      <div class="etch">Choose a suit</div>
+      <div id="classes" role="group" aria-label="Class"></div>
+      <p id="kit"></p>
+    </div>
+    <button id="ledger" aria-controls="register" aria-expanded="false" hidden>
+      <svg viewBox="0 0 34 36" aria-hidden="true"><path class="line" d="M17 9Q10 4 2 7v21q8-3 15 2 7-5 15-2V7Q24 4 17 9v21M6 13q4-1 7 1m-7 4q4-1 7 1m-7 4q4-1 7 1m8-9 3-2 3 2-3 7Z"/></svg>
+      <span><b>The lost register</b><small></small></span><i></i>
+    </button>
     <div class="actions"><button id="start" disabled>Loading</button></div>
-    <div class="secondary"><button id="ease" hidden>Take less damage and stand up</button><button id="restart" hidden>Restart run</button><button id="lobby" hidden>Leave run</button><button id="help" aria-expanded="false" aria-controls="guide">Controls</button></div>
-    <div id="guide" aria-label="Controls"></div>
+    <div class="secondary"><button id="compare" hidden>Compare trials</button><button id="settings" aria-expanded="false" aria-controls="options">Rules &amp; goals</button><button id="ease" hidden>Take less damage and stand up</button><button id="restart" hidden>Restart run</button><button id="lobby" hidden>Leave run</button><button id="help" aria-expanded="false" aria-controls="guide">Controls</button></div>
+    <div id="options" hidden>
+      <div id="vows" role="group" aria-label="Ways to play tonight"></div>
+      <p id="details"></p><div id="goals" aria-label="Goals for this class"></div>
+    </div>
+    <div id="guide" aria-label="Controls" hidden></div>
+    <dialog id="register" aria-label="The lost register" hidden>
+      <div class="etch">The lost register</div>
+      <p id="chapter"></p>
+      <div id="names"></div>
+      <button id="closebook">Return to the gate</button>
+    </dialog>
   </section>
+  <aside id="atlas" aria-label="Room map and boons" hidden></aside>
   <footer><span id="record"></span></footer>
 </main>
 <script type="module" src="/design/game.js"></script></body></html>

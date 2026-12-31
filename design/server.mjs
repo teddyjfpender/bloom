@@ -14,12 +14,13 @@ const studioFiles = new Map([['/three/utils/BufferGeometryUtils.js', 'node_modul
 const gameRoutes = new Map([
   ['/', '/afterglow/index.html'], ['/afterglow', '/afterglow/index.html'], ['/afterglow/', '/afterglow/index.html'],
   ['/classic', '/index.html'], ['/play', '/index.html'],
+  ['/vigil/trials', '/design/trials/index.html'], ['/vigil/trials/', '/design/trials/index.html'],
   ['/vigil', '/design/game.html'], ['/vigil/', '/design/game.html'],
   ['/breakwater', '/breakwater/index.html'], ['/breakwater/', '/breakwater/index.html'],
 ])
 const root = fileURLToPath(new URL('..', import.meta.url))
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
-  '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.blood': 'text/plain; charset=utf-8' }
+  '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webm': 'video/webm', '.blood': 'text/plain; charset=utf-8' }
 
 export async function startStudio({ port = 47936, docPath = join(root, 'design/vigil.json'), watching = true } = {}) {
   let onDisk = await readFile(docPath, 'utf8'), doc = JSON.parse(onDisk), revision = 1, saving = Promise.resolve()

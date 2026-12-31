@@ -3,7 +3,7 @@
 // rendering. The numbers live in afterglow/maps.js and the plan in MAP.md.
 //
 //   const arena = createArena({ map, seed })
-//   for (const e of arena.stage(n)) ...          when a stage begins; stage(8) once the night is won
+//   for (const e of arena.stage(n, roomId)) ...  when a stage begins; stage(8) once the night is won
 //   for (const e of arena.step(dt, view)) ...    every step, after bodies move
 //   for (const e of arena.strike(x, z, radius, power, by)) ...
 //   const gate = arena.gate(view)                where the next of the dead should come from
@@ -18,6 +18,7 @@
 //   'foe'. It touches every prop whose own reach overlaps the radius. Call it
 //   once for each blow, not once for each foe the blow met.
 //
+// state.roomId: the current district on pilgrimage, null in the open hall.
 // state.props: one per map prop, in map order:
 //   { id, kind, x, z, hp, state, k, at, pass } where k runs 0 to 1 through the
 //   present state and at is where the moving part is now ([x, z], censers only).
@@ -53,6 +54,7 @@
 //     caught: { player: true or false, foes: [slot numbers] },
 //     and the shape it covered: r, or box }
 import { maps } from '../afterglow/maps.js'
+import { rooms } from './rooms.js'
 export const tune = {
   // Damage to a player is on the rules' scale of about 100 to 150 health.
   pillar: { hp: 6, rubble: 9, warn: .9, girth: .7, player: 30, foes: 18, push: 6 },
@@ -154,17 +156,25 @@ const first = { pillar: 'standing', censer: 'held', channel: 'asleep', bell: 're
 export function createArena({ map = maps.necropolis, seed = 7 } = {}) {
   const s = { props: [], stones: [], walls: [], turn: 0, rings: [], light: {}, lit: 0, stage: 0, clock: 0, open: [], favoured: [], seed }
   const plans = map.props ?? [], gates = map.gates ?? [], zone = n => map.zones?.[Math.min(n, map.zones.length) - 1]
-  let q, out, view, from, eased, halfway, opening, last
+  let q, out, view, from, eased, halfway, opening, last, fractured
   const rnd = () => (q = q * 16807 % 2147483647) / 2147483647
-  const solid = () => { Object.assign(s, layout(map, new Map(s.props.map(p => [p.id, p.state])))); s.turn++ }
+  const solid = () => {
+    Object.assign(s, layout(map, new Map(s.props.map(p => [p.id, p.state]))))
+    // A toppled pillar rebuilds the floor. The locks must survive that too.
+    if (s.roomId) s.walls.push(...rooms[s.roomId].walls)
+    s.turn++
+  }
   const tell = (type, p, more = {}) => { out.push({ type, id: p.id, x: p.x, z: p.z, ...more }) }
   const become = (p, state, t = 0) => { p.state = state; p.t = t; p.k = 0 }
   const drain = () => { const list = out; out = []; return list }
+  function restore() {
+    s.props = plans.map(({ id, kind, x, z }) => ({ id, kind, x, z, hp: tune[kind].hp ?? 0, state: first[kind], k: 0, at: null, pass: 0, t: 0, by: null, bitten: new Map() }))
+    if (fractured) for (const p of s.props) if (p.kind === 'pillar') { p.state = 'cracked'; p.hp = tune.pillar.hp / 2 }
+  }
   // cracked starts every pillar half broken, for a night with that rule.
   function reset({ cracked = false } = {}) {
     q = seed % 2147483646 + 1; out = []; view = { x: 0, z: 0, room: .6, foes: [] }; eased = tune.light; halfway = true; opening = 0; last = null
-    s.props = plans.map(({ id, kind, x, z }) => ({ id, kind, x, z, hp: tune[kind].hp ?? 0, state: first[kind], k: 0, at: null, pass: 0, t: 0, by: null, bitten: new Map() }))
-    if (cracked) for (const p of s.props) if (p.kind === 'pillar') { p.state = 'cracked'; p.hp = tune.pillar.hp / 2 }
+    s.roomId = null; fractured = cracked; restore()
     s.rings = []; s.clock = 0; s.stage = 0; s.lit = 0; s.light = { ...zone(1)?.light }; from = s.light; s.open = gates.filter(g => g.stage <= 1).map(g => g.id); s.favoured = [...zone(1)?.gates ?? []]; solid()
   }
   // ---- Harm
@@ -178,8 +188,31 @@ export function createArena({ map = maps.necropolis, seed = 7 } = {}) {
   // Begins stage n: opens its gates, and starts the fall of whatever it brings
   // down. Starting late (stage 6 straight off) puts the earlier changes in place
   // without a fuss.
-  function stage(n) {
-    s.stage = n; s.lit = Math.max(0, n - 1); let moved = false; if (!zone(n)) return drain()
+  function stage(n, roomId) {
+    if (roomId && !Object.hasOwn(rooms,roomId)) throw Error('Unknown chamber '+roomId)
+    s.stage = n; s.lit = Math.max(0, n - 1)
+    if (s.roomId === 'altar' && n === 8) return drain() // Stay at the altar for dawn.
+    if (roomId) {
+      const room = rooms[roomId]
+      s.roomId = roomId
+      restore()
+      s.rings = []; last = null; halfway = true; opening = 0
+      s.open = room.gates.map(g => g.id); s.favoured = s.open.slice()
+      s.light = { ...room.light }; eased = tune.light
+      // Hazards follow the chosen district, independent of the route.
+      for (const p of s.props) {
+        if (room.fire && p.id === room.fire) { become(p,'quiet'); p.fresh = true }
+        if (p.kind === 'screens' && roomId === 'altar') become(p,'broken')
+        if (p.kind === 'keystone' && roomId === 'crossing') {
+          become(p,'falling')
+          tell('topple',p,{ yaw:0 })
+        }
+      }
+      solid()
+      return drain()
+    }
+    if (s.roomId) { s.roomId = null; s.rings = []; restore(); solid() }
+    let moved = false; if (!zone(n)) return drain()
     s.props.forEach((p, i) => { const due = plans[i].stage; if (!due || p.state !== first[p.kind] || n < due) return
       if (p.kind === 'channel') { become(p, 'quiet'); p.fresh = true } else if (n > due) { become(p, p.kind === 'keystone' ? 'fallen' : 'broken'); moved = true } else { become(p, 'falling'); tell('topple', p, { yaw: 0 }) } })
     if (moved) solid()
@@ -269,7 +302,8 @@ export function createArena({ map = maps.necropolis, seed = 7 } = {}) {
   // where somebody is already standing or something is about to land.
   function gate(now = view) {
     const { near, far } = tune.gate, rate = g => { const d = Math.hypot(g.x - now.x, g.z - now.z), ahead = now.aim === undefined ? 0 : ((now.x - g.x) * Math.sin(now.aim) + (now.z - g.z) * Math.cos(now.aim)) / (d || 1); return .35 * (near - d) + (halfway ? 0 : 5) * ahead + (s.favoured.includes(g.id) ? 6 : 0) + (d < near ? -30 + d : d > far ? 4 * (far - d) - 8 : 0) - (g.id === last ? 12 : 0) - 4 * (now.foes ?? []).filter(f => !f.out && Math.hypot(f.x - g.x, f.z - g.z) < 1.3).length - (s.rings.some(r => under(r)(g.x, g.z, .4)) ? 20 : 0) + rnd() * 5 }
-    const best = gates.filter(g => s.open.includes(g.id)).map(g => [rate(g), g]).sort((a, b) => b[0] - a[0])[0]?.[1] ?? null; last = best?.id; return best
+    const choices = s.roomId ? rooms[s.roomId].gates : gates.filter(g => s.open.includes(g.id))
+    const best = choices.map(g => [rate(g), g]).sort((a, b) => b[0] - a[0])[0]?.[1] ?? null; last = best?.id; return best
   }
   reset(); return { state: s, step, strike, reset, stage, gate, along }
 }

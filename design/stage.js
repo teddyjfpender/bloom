@@ -12,6 +12,7 @@ import { contactTime, resolve, shotsPerBurst, weapons } from './schema.js'
 import { createEdge, createFlow, createStride, firing } from './flow.js'
 import { kinds } from './foes.js'
 import { createPlay } from './play.js'
+import { createSeals } from './seals.js'
 import { heavy } from './foes.js'
 import { createCinders, glare } from './cinders.js'
 import { burn } from './flares.js'
@@ -54,12 +55,13 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   const view = { subject: game ? 'play' : 'character', clip: 'idle', time: 0, playing: true, speed: 1, azimuth: 24, elevation: 6, distance: 6.4, calm: false, focus: '', overlay: 'none', who: 'afterglow/hero', map: 'afterglow', foe: 'all', act: 'roam', shoulder: 1.3 }
   let worn, lens, warden, ghost, world, fx, skeleton, clock = 0, horde, selection = null, width = 1280, height = 720
   // The rig and its effects ride one carrier, so play can move them together.
-  const carrier = new T.Group(); scene.add(carrier)
+  const seals = createSeals()
+  const carrier = new T.Group(); scene.add(carrier, seals.root)
   const spot = new V(), input = { x: 0, y: 0, aim: 0, hold: false, sprint: false, fire: false, slash: false, charge: false, burst: false, parry: false }, eye = new V(), heard = []; let cinders, armfx, dazzle = 0, lastStep = 1 / 60, moved = 0, eyeSet = false
   const play = createPlay({ code, night: () => ({ class: doc.class, ...view.night }), timing: () => Object.fromEntries(clips.map(c => [c, sample(doc, c, 0).duration])), contact: clip => contactTime(doc, clip), moments: () => moments(doc), travel: (d, clip, t) => -sample(d, clip, t).rootZ * scale() })
   // A fresh run must not inherit the last one's dead.
   const impact = createImpact(code), renew = play.reset; let frame = null, ended = 0
-  const wipe = () => { horde?.kin.clear(); replayed.id = ''; ended = 0; frame = null; punch = 0; grip.x = grip.y = 0; armfx?.clear(); impact.clear() }, again = play.retry
+  const wipe = () => { eyeSet = false; horde?.kin.clear(); replayed.id = ''; ended = 0; frame = null; punch = 0; grip.x = grip.y = 0; armfx?.clear(); impact.clear() }, again = play.retry
   play.reset = () => { renew(); flow.reset(); drawn.clear(); shown = null; wipe() }; play.retry = () => { const yes = again(); if (yes) wipe(); return yes }
   // Blows, shots and footfalls reach the camera through the same Bloodshot
   // carriage as the other worlds: sideways, lift, push (m), bank (degrees),
@@ -196,8 +198,9 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
       skeleton.clear(); const j = warden.joints, at = n => j[n].getWorldPosition(new V())
       for (const [a, b] of [['pelvis', 'spine'], ['spine', 'head'], ['upperL', 'lowerL'], ['lowerL', 'handL'], ['upperR', 'lowerR'], ['lowerR', 'handR'], ['thighL', 'shinL'], ['shinL', 'footL'], ['thighR', 'shinR'], ['shinR', 'footR']]) skeleton.add(new T.Line(new T.BufferGeometry().setFromPoints([at(a), at(b)]), new T.LineBasicMaterial({ color: 0x69ffd0, depthTest: false, transparent: true })))
     }
+    seals.update(playing ? play.state : null, view.calm)
     armfx.root.visible = playing
-    if (playing) { armfx.hear(heard); const { clink } = armfx.update(moved, { warden, arms: play.state.arms, clock, px, foes: play.state.foes, calm: view.calm }); if (clink > 1 && view.playing) onEvents?.([{ type: 'clink', power: clink }], doc); cinders.hear(heard, carrier.position); cinders.update(moved, clock, px, { rings: play.state.rings ?? [], goal: play.state.goal ?? null, bolts: play.state.bolts, boss: play.state.boss, calm: view.calm }); heard.length = 0; moved = 0 } else burn(lastStep, 0, 0)
+    if (playing) { armfx.hear(heard); const { clink } = armfx.update(moved, { warden, arms: play.state.arms, clock, px, foes: play.state.foes, calm: view.calm }); if (clink > 1 && view.playing) onEvents?.([{ type: 'clink', power: clink }], doc); cinders.hear(heard, carrier.position); cinders.update(moved, clock, px, { rings: play.state.rings ?? [], goal: play.state.journey?.seals.length ? null : play.state.goal ?? null, bolts: play.state.bolts, boss: play.state.boss, calm: view.calm }); heard.length = 0; moved = 0 } else burn(lastStep, 0, 0)
     aimCamera()
   }
   // The dead tumble, so a scrubbed moment is played up to from the start.
@@ -551,6 +554,13 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     tick(dt) {
       lastStep = dt; keepPace(dt); if (view.subject !== 'play') { clock += dt; if (view.playing) view.time = (view.time + dt * view.speed) % duration(); return }
       if (!view.playing) { clock += dt; return }
+      // Cut the camera with the gate. A player can be facing any direction
+      // when a room ends and the next doorstep can be forty metres away.
+      if (play.state.events.some(e => e.type === 'vesper' && e.roomId)) {
+        wipe(); flow.reset(); drawn.clear(); shown = null
+        Object.assign(shot, { turn: 0, turned: 0, close: 0, wide: 0, aside: 0, gun: 0, seat: null, prey: null })
+        view.azimuth = 180; view.elevation = 12
+      }
       const real = Math.min(.1, dt * view.speed); steadyHand(real); input.aim = Math.PI - view.azimuth * rad; input.look = middle()
       let own = 0, turned = 0; for (let left = real; left > 1e-6;) { const h = Math.min(left, 1 / 60 + 1e-4); play.step(h, input, doc); own += play.state.own; turned += h * play.state.slow; input.charge = input.burst = input.parry = false; left -= h }
       input.slash = false; const now = play.state.events.splice(0); heard.push(...now); jolt(now); if (play.state.staged) lastStep = turned; follow(real, own, turned); grip.az = view.azimuth; grip.el = view.elevation; if (now.length) onEvents?.(now, doc)

@@ -9,6 +9,7 @@ import { fast, grain, noise, surface, parting, parts } from './surface.js'
 import { brazier, createLookout } from './lookout.js'
 import { layout } from './arena.js'
 import { createStory } from './story.js'
+import { createVaults, kilns } from './vaults.js'
 import { maps } from '../afterglow/maps.js'
 const map = maps.necropolis
 // What to cast. v is the voxel in metres, or one for each layer; far is how
@@ -46,14 +47,20 @@ const channels = map.props.filter(p => p.kind === 'channel'), blocks = map.walls
 function paving(w) {
   const g = new T.PlaneGeometry(132, 150, 150, 170).rotateX(-Math.PI / 2).translate(0, 0, -4), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, ground(p.getX(i), p.getZ(i))); g.computeVertexNormals()
   const m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .85 }), flow = { clock: { value: 0 }, vein: { value: new T.Color(w.vein) }, veins: { value: w.veins }, blocks: { value: blocks.map(b => new T.Vector4(...b)) }, fire: { value: channels.map(c => new T.Vector4(c.x, c.z, c.box[0], c.box[1])) }, heat: { value: channels.map(() => 0) }, struck: { value: new T.Vector3(key.x, key.z, 0) } }
+  flow.district = { value:new T.Vector4(0,0,0,0) }
+  flow.dial = { value:0 }
   m.userData.flow = flow; m.customProgramCacheKey = () => 'paving-minster'
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, flow, grain); s.vertexShader = 'varying vec3 land;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nland=position;')
-    s.fragmentShader = 'varying vec3 land; uniform float clock,veins,heat[3]; uniform vec3 vein,struck; uniform vec4 blocks[4],fire[3]; float seam,wet_,high_,burn_; vec3 slope_; vec2 grit_;\n' + fast + fissures + '\n' + s.fragmentShader
+    s.fragmentShader = 'varying vec3 land; uniform float clock,veins,heat[3],dial; uniform vec3 vein,struck; uniform vec4 blocks[4],fire[3],district; float seam,wet_,high_,burn_; vec3 slope_; vec2 grit_;\n' + fast + fissures + '\n' + s.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         { vec2 q=land.xz; float wild=smoothstep(.02,.7,abs(land.y)),out_=box2(q,vec4(0.,-2.5,16.,25.5)); float near_=fwidth(q.x)+fwidth(q.y),far=smoothstep(.004,.03,near_);
           float big=fbm(vec3(q*.45,1.)),mid=fbm(vec3(q*3.2,2.)),fine=n31(vec3(q*34.,4.)),edge_=(big-.5)*2.4;
           float garden=smoothstep(-6.2,-8.2,q.x+edge_)*smoothstep(-13.,-9.6,q.y+edge_)*smoothstep(7.,4.,q.y+edge_),court=smoothstep(5.6,8.,q.x+edge_)*smoothstep(-12.5,-9.6,q.y+edge_)*smoothstep(8.,4.4,q.y+edge_),choir=step(q.y,-15.),yard=smoothstep(10.6,13.,q.y+edge_);
+          // On a pilgrimage each district keeps its own floor right up
+          // to the iron partitions, including the shared central aisle.
+          garden=max(garden,district.y*(1.-smoothstep(-.5,1.,q.x))*smoothstep(-11.,-9.,q.y)*(1.-smoothstep(4.5,6.,q.y)));
+          court=max(court,district.z*smoothstep(-1.2,-.25,q.x)*smoothstep(-11.,-9.,q.y)*(1.-smoothstep(4.5,6.,q.y)));
           // Setts in a running bond; wide slabs down the way and in the yard; square tiles laid cornerwise in the choir.
           float way=smoothstep(1.98,1.93,abs(q.x))*(1.-choir); vec2 sz=mix(vec2(1.18,.74),vec2(1.93,1.32),step(.5,max(way,step(11.8,q.y)))); vec2 u=q; float bond=1.;
           if(choir>.5){ u=mat2(.7071,-.7071,.7071,.7071)*q; sz=vec2(1.05); bond=0.; }
@@ -65,9 +72,39 @@ function paving(w) {
           stone=mix(stone,mix(vec3(.175,.155,.135),vec3(.255,.228,.195),a),way*.8); stone=mix(stone,mix(vec3(.045,.043,.050),vec3(.245,.222,.200),step(.5,fract((id.x+id.y)*.5)))*(.75+.5*a),choir*.92);
           stone=mix(stone,vec3(.052,.043,.040)*(.6+.9*a),court*.9); stone=mix(stone,vec3(.120,.130,.112)*(.6+.7*a),garden*.75); stone=mix(stone,vec3(.130,.132,.140)*(.65+.6*a),yard*.6*(1.-way*.6));
           stone*=(.60+.75*mid)*(.62+.62*big);
+          // The gatekeeper's seal in the yard. Inlay and stone wear
+          // together, with the metal worn through along the cart track.
+          if(district.x>.5 && q.y>5.2 && q.y<23.){
+            vec2 v=abs(q-vec2(.35,13.9));
+            float d=length(v), diamond=v.x+v.y, aa=near_+.006;
+            float mark=min(abs(d-3.3)-.055,abs(d-3.14)-.025);
+            mark=min(mark,abs(diamond-2.58)-.070);
+            mark=min(mark,abs(diamond-2.28)-.026);
+            mark=min(mark,max(abs(d-2.4)-.69,min(v.x,v.y)-.036));
+            mark=min(mark,max(abs(v.x-1.67)-.048,3.34-d));
+            float metal=(1.-smoothstep(-aa,aa,mark))*smoothstep(.31,.57,mid+.12*big);
+            stone=mix(stone,vec3(.046,.063,.086)*(.58+.88*mid),(1.-smoothstep(3.18,3.23,d))*.87);
+            stone=mix(stone,vec3(.33,.245,.115)*(.56+.81*fine),metal);
+            slabH-=.005*metal;
+          }
           // Inlaid metal: a black sun with bent rays in the crossing, one great ring in the choir.
           vec2 sq=q-vec2(0.,-2.5); float sr=length(sq),ang=atan(sq.x,sq.y)+.16*sin(sr*2.6),seg=abs(fract(ang/6.2832*16.+.5)-.5)/16.*6.2832*sr,ink=0.;
           if(sr<4.4){ float aa=near_*.8+.004; ink=max(smoothstep(aa,-aa,abs(sr-4.05)-.10),smoothstep(aa,-aa,abs(sr-3.80)-.035)); ink=max(ink,smoothstep(aa,-aa,max(seg-.21*(3.7-sr)/2.1,abs(sr-2.62)-1.0))); ink=max(ink,max(smoothstep(aa,-aa,abs(sr-1.38)-.05),smoothstep(aa,-aa,sr-1.12))); }
+          // The astrolabe's brass dial surrounds the old black sun.
+          if(dial>.5 && sr<5.82){
+            float aa=near_+.005, turn=atan(sq.x,sq.y)/6.283185;
+            float hour=abs(fract(turn*12.+.5)-.5);
+            float tick=abs(fract(turn*60.+.5)-.5);
+            float band=min(abs(sr-5.52)-.064,abs(sr-4.45)-.042);
+            band=min(band,max(abs(sr-5.24)-.14,tick*.51-.032));
+            band=min(band,max(abs(sr-4.96)-.43,hour*2.59-.046));
+            band=min(band,abs(abs(sr-4.78)+hour*2.35-.20)-.044);
+            float inlay=(1.-smoothstep(-aa,aa,band))*smoothstep(.23,.51,mid+.21*big);
+            vec3 basalt=vec3(.040,.040,.080)*(.34+mid+.34*big);
+            stone=mix(stone,basalt,(1.-smoothstep(5.5,5.67,sr))*.88);
+            stone=mix(stone,vec3(.44,.26,.074)*(.44+.62*fine),inlay);
+            slabH-=.009*inlay;
+          }
           float cr=length(q-vec2(0.,-21.)); if(cr<5.6){ float t=abs(fract(atan(q.x,q.y+21.)/6.2832*36.)-.5); float aa=near_*.8+.004; ink=max(ink,max(smoothstep(aa,-aa,abs(cr-4.9)-.10),max(smoothstep(aa,-aa,abs(cr-5.35)-.035),smoothstep(aa,-aa,max(abs(cr-5.12)-.10,(.30-t)*.9))))); }
           if(ink>0.) ink*=1.-smoothstep(.53,.60,fbm(vec3(q*.9+11.,2.))+.10*broken); stone=mix(stone,vec3(.018,.016,.018)+vec3(.20,.115,.045)*step(1.25,sr)*mid*step(sr,6.),ink*.94); slabH-=ink*.004;
           stone=mix(stone,vec3(.030,.026,.024),max(joint,crack)*.88);
@@ -82,12 +119,25 @@ function paving(w) {
           if(court>.02){ float v=fissure(q*.62+3.,1.); burn_+=court*(1.-smoothstep(.0,.010+.020*n31(vec3(q*2.7,3.)),v))*smoothstep(.60,.76,n31(vec3(q*.33,7.)))*(.25+.35*sin(clock*.9+q.x)*.5+.18)*(1.-bank)*.55; }
           // Where the keystone lands the floor breaks outward.
           if(struck.z>.0){ vec2 d=q-struck.xy; float r=length(d),n=9.,t=atan(d.x,d.y)+.35*sin(r*2.3)+.5*(mid-.5); float s=abs(fract(t/6.2832*n)-.5)/n*6.2832*r; float split=max(1.-smoothstep(.0,.05+.05*(3.-r),s),1.-smoothstep(.0,.05,abs(r-1.7-.3*sin(t*4.))))*smoothstep(3.6,1.2,r)*struck.z; stone=mix(stone,vec3(.012,.010,.010),split); slabH-=split*.03; }
+          // The aisle under the Prior is a frayed processional runner.
+          float rug=0.;
+          if(district.w>.5){
+            float edge=abs(q.x)+.095*(mid-.5)+.17*(big-.5)+.035*(fine-.5);
+            float worn=max(edge-1.62,max(q.y+13.82,-24.95-q.y)+.3*(mid-.5)+.1*(fine-.5));
+            rug=1.-smoothstep(-near_,near_,worn);
+            float border=min(abs(edge-1.39)-.036,abs(edge-1.51)-.023);
+            float braid=abs(fract(q.y*1.85)-.5)*.2+abs(edge-1.24);
+            border=min(border,abs(braid-.096)-.024);
+            vec3 dye=mix(vec3(.107,.006,.009),vec3(.375,.205,.068),(1.-smoothstep(-near_,near_,border))*smoothstep(.29,.53,mid));
+            stone=mix(stone,dye*(.49+fine*.48+mid*.40)*(.43+big)*(1.-soot*.5),rug);
+            slabH=mix(slabH,.051+slabH*.18+fine*.002,rug);
+          }
           // Bare rock and the veins in it are only worked out where some of them shows.
           vec2 along=q+vec2(land.y*.6,land.y*.45); float rock=0.,rock2=0.,ridge=9.,grown=max(garden,smoothstep(.3,1.6,out_)*(1.-yard*.5)); if(wild>.001||grown>.02){ rock=fbm(vec3(q*1.7,land.y*1.7)); rock2=fbm(vec3(q*7.,land.y*7.)); float big_=fissure(along*.17,1.)/.17; ridge=big_; if(big_<1.6) ridge=min(big_,.05+fissure(along*.55+9.,.7)/.55+.5*smoothstep(.0,1.6,big_)); }
           vec3 raw=mix(vec3(.040,.032,.050),vec3(.125,.098,.128),rock*.7+rock2*.35); float patchy=smoothstep(.40,.62,n31(vec3(q*.13+7.,3.)));
           seam=(1.-smoothstep(.0,.030+.10*smoothstep(.55,.8,rock),ridge))*smoothstep(.36,.62,n31(vec3(along*.16,5.)))*(.35+1.1*rock2)*mix(max(patchy,garden*.7)*grown*max(joint,.35),1.,wild)*(1.-bank*.5);
           float moss=max(garden*.95,patchy*smoothstep(.0,2.5,out_)+.5*bank*(1.-court))*smoothstep(.40,.60,mid+joint*.25)*(1.-wild)*(1.-court); stone=mix(stone,mix(vec3(.030,.062,.050),vec3(.052,.070,.030),big)*(.5+fine),moss*.78); slabH+=moss*.012*fine;
-          float pool=smoothstep(.50,.60,fbm(vec3(q*.33+3.,6.))+(.5-a)*.05-.06*court+.03*yard)*(1.-wild)*(1.-moss*.6)*(1.-court*.85)*(1.-way*.6); wet_=max(max(pool,joint*.25*big),max(ink*.55,.35*way*smoothstep(1.7,.3,abs(q.x)))); high_=mix(mix(slabH,-.004,pool*.93),rock*.16+rock2*.05,wild);
+          float pool=smoothstep(.50,.60,fbm(vec3(q*.33+3.,6.))+(.5-a)*.05-.06*court+.03*yard)*(1.-wild)*(1.-moss*.6)*(1.-court*.85)*(1.-way*.6); pool*=1.-rug; wet_=max(max(pool,joint*.25*big),max(ink*.55,.35*way*smoothstep(1.7,.3,abs(q.x))))*(1.-rug); high_=mix(mix(slabH,-.004,pool*.93),rock*.16+rock2*.05,wild);
           Leaf pv=leaf(land,vec3(0.,1.,0.),6.,1.6); Leaf rk=pv; if(wild>.01) rk=leaf(land,normalize(cross(dFdy(land),dFdx(land)))+1e-4,2.,2.6); grit_=vec2(pv.tone,pv.proud); slope_=mix(pv.slope*1.7*(1.-.93*pool)*(1.-.6*moss),rk.slope*1.2,wild); stone*=(.62+.72*pv.tone)*(.72+.56*pv.proud); raw*=.55+.95*rk.tone; vec3 col=mix(stone,raw,wild); col*=mix(1.,.42,pool); col*=1.-.7*(1.-smoothstep(.02,.30,ridge))*max(wild,max(patchy,garden)*.5); diffuseColor.rgb=col; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(mix(.62+.42*grit_.x-.10*grit_.y,.10,wet_),.08,1.);')
       // Pools mirror the sky, but a lamp's own reflection is spread wide: sharp, it
@@ -231,8 +281,9 @@ export function createWorld(doc, foundry) {
       { vec2 q=vec2(cloth_.x-.5,cloth_.y*4.6); float hem=4.35-.9*n31(vec3(cloth_.x*7.,who*40.,1.))-.5*n31(vec3(cloth_.x*23.,who*40.,3.)),side_=.5-.05*n31(vec3(q.y*3.,who*20.,sign(q.x)*4.))-.018*q.y; if(q.y>hem||abs(q.x)>side_||n31(vec3(q*4.2,who*50.))>.80+.12*(1.-cloth_.y)) discard;
         float worn=fbm(vec3(q*2.4,who*20.)); vec3 c=diffuseColor.rgb*(.45+.95*worn); float trim_=step(side_-.075,abs(q.x))*step(abs(q.x),side_-.045); vec2 e=q-vec2(0.,1.55); float r=length(e),a=atan(e.x,e.y)+.25*sin(r*14.),ray=abs(fract(a/6.2832*12.)-.5)/12.*6.2832*r;
         float sun_=max(step(abs(r-.17),.028),step(ray,.034*(1.-r/.40)*1.5)*step(.215,r)*step(r,.39)); c=mix(c,vec3(.26,.19,.11)*(.5+.8*worn),max(sun_,trim_)*.85*smoothstep(.25,.5,worn)); c*=1.-.6*smoothstep(1.6,4.4,q.y); diffuseColor.rgb=c*c*1.6+c*.35; }`) }
-  const flags = new T.InstancedMesh(cloth, weave, rags.length); flags.name = 'banner'; flags.userData = { part: 'banner', joint: 'world', material: 'cloth', settings: [], source: 'design/world.js' }; flags.receiveShadow = true; flags.frustumCulled = false
-  rags.forEach(([x, y, z, way, wide, long, color], i) => { at.position.set(x, y, z); at.rotation.set(0, way === 1 ? Math.PI / 2 : way === -1 ? -Math.PI / 2 : way === 2 ? Math.PI : 0, 0, 'YXZ'); at.scale.set(wide, long, 1); at.updateMatrix(); flags.setMatrixAt(i, at.matrix); flags.setColorAt(i, new T.Color(color)) }); root.add(flags)
+  const flags = new T.InstancedMesh(cloth, weave, rags.length + 4); flags.count = rags.length; flags.name = 'banner'; flags.userData = { part: 'banner', joint: 'world', material: 'cloth', settings: [], source: 'design/world.js' }; flags.receiveShadow = true; flags.frustumCulled = false
+  const hang = ([x, y, z, way, wide, long, color], i) => { at.position.set(x, y, z); at.rotation.set(0, way === 1 ? Math.PI / 2 : way === -1 ? -Math.PI / 2 : way === 2 ? Math.PI : 0, 0, 'YXZ'); at.scale.set(wide, long, 1); at.updateMatrix(); flags.setMatrixAt(i, at.matrix); flags.setColorAt(i, new T.Color(color)) }
+  rags.forEach(hang); root.add(flags)
 
   // Flames and smoke are two sets of cards, drawn in one call each. Their life
   // runs on the clock in the shader; only their strength is ever sent.
@@ -241,6 +292,8 @@ export function createWorld(doc, foundry) {
   braziers.forEach((b, i) => { flame(b.x, b.y, b.z, 1.15, { brazier: i }) })
   for (const c of channels) { const across = c.box[1] > c.box[0], long = across ? c.box[1] : c.box[0], n = Math.round(long * 2.4); for (let i = 0; i < n; i++) { const d = -long + (i + .5) * 2 * long / n; flame(c.x + (across ? .3 * Math.sin(i * 5) : d), 0, c.z + (across ? d : .3 * Math.sin(i * 5)), 2.0 + .7 * Math.sin(i * 7.3), { channel: channels.indexOf(c) }) } }
   for (const [x, y, z, s] of [[8.9, .9, -11.6, 1.7], [9.9, .9, -11.4, 1.5], [9.4, .95, -11.8, 2.1], [9.4, 12.2, -13, 2.4], [7.9, 1.3, -13, .9], [-4.6, .6, 28.6, 2.6], [4.9, .6, 28.8, 2.3], [-18, .7, 19, 1.1], [18.8, .6, -13, 1.2]]) flame(x, y, z, s, {})
+  const fixedFlames = flameList.length
+  for (const [x,h,z] of kilns) flame(x,h,z,1.42,{})
   // Four slices of moving gas behind each card, front to back, each glowing by its
   // heat and hiding a little of what is behind it. Cards thin out close to the eye.
   const flames = cards(flameList, new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, uniforms: { clock, hot: { value: new T.Color(0xff5a14) }, specks: grain.specks, leaves: grain.leaves },
@@ -250,6 +303,7 @@ export function createWorld(doc, foundry) {
         float n=n31(w)*.42+n31(w*2.3+vec3(0.,-t*.7,3.))*.34+n31(w*5.2+vec3(0.,-t*1.6,7.))*.24,wide=.40*(1.-.80*pow(u.y,.8))*smoothstep(-.06,.16,u.y),core=1.-length(vec2(q.x,d*.8))/max(wide,.02);
         float gas=smoothstep(0.,.55,core+(n-.52)*(1.7+3.4*u.y)-u.y*.34)*smoothstep(0.,.07,u.y)*smoothstep(1.,.80,u.y); float heat=clamp(gas*1.15-.62*u.y+.20,0.,1.); vec3 c=mix(vec3(.42,.035,.004),hot,smoothstep(.05,.45,heat)); c=mix(c,vec3(1.,.36,.06)*1.35,smoothstep(.55,1.1,heat)); c+=vec3(.05,.10,.35)*smoothstep(.12,.0,u.y)*gas; float a=gas*.42; lit+=(1.-hide)*c*a*2.1; hide+=(1.-hide)*a*.75; }
       if(hide<.004) discard; gl_FragColor=vec4(lit*l*near_*.8,hide*.36*min(1.,l)*near_); }` }), 'flame')
+  flames.geometry.instanceCount = fixedFlames
   const kept = story.draw(cards, flames.material); root.add(kept[2])
   const smokeList = [], smoke = (x, y, z, s, n) => { for (let i = 0; i < n; i++) smokeList.push({ at: [x, y, z, s * (1 + i / 1000)], i: i / n }) }
   smoke(9.4, 12.6, -13, 3.2, 9); smoke(-29, 13, 5, 2.4, 5); smoke(-4, .6, 28, 2.2, 4); smoke(18.8, .5, -13, 1.6, 4); smoke(17.8, .3, 19, 1.5, 3); smoke(30, 17, -84, 9, 5); smoke(-62, 20, -52, 8, 5)
@@ -324,7 +378,8 @@ export function createWorld(doc, foundry) {
   // Light from a flame is paler than the flame.
   const pale = new T.Color(1, .82, .62), airs_ = { sky: 1, key: 4.2, dusk: 1 }, mood = { sun: 1, fog: 1, ember: 1, vein: 1 }, veil = { fog: new T.Color(w.fog), sun: new T.Color(w.sun), dir: sunDir, density: w.fogDensity }, home = { fog: new T.Color(w.fog), sun: new T.Color(w.sun), sky: new T.Color(w.sky), day: new T.Color(0xb98a78) }, tint = new T.Color(), up = new V(0, 1, 0), dir = new V(), spin = new T.Quaternion(), lay = new T.Quaternion(), axis = new V()
   let now = 0, last = 0, seen = calm, wake = 0, told = null, doors = -1, ajar = -1, started = false
-  let hushed = 0
+  const vaults = createVaults(root)
+  let hushed = 0, chamber
   const drop = k => k * k * k
   function stand(p, s, i) {
     if (p.kind === 'pillar') { const sy = p.length / 6, k = s.state === 'falling' ? drop(clamp(s.k)) : s.state === 'fallen' ? 1 : 0, sig = s.state + k; if (p.was === sig) return; p.was = sig
@@ -355,12 +410,21 @@ export function createWorld(doc, foundry) {
   }
   function settle(state) {
     warn(state.rings)
+    const id = state.roomId, previous = chamber
+    chamber = vaults.update(id, told?.phase, Math.max(0, now-last), now, told?.ringing)
+    if (chamber !== previous && chamber?.banners.length) {
+      chamber.banners.forEach((v,i)=>hang(v,rags.length+i))
+      flags.instanceMatrix.needsUpdate = flags.instanceColor.needsUpdate = true
+    }
+    flow.district.value.set(+(id==='yard'),+(id==='garden'),+(id==='court'),+(id==='altar'))
+    flow.dial.value = +(id==='crossing')
     const kinds_ = { channel: 0 }; props.forEach((p, i) => { const s = state.props[i]; if (s) stand(p, s, p.kind === 'channel' ? kinds_.channel++ : i) })
-    const open = state.open?.length ?? 0; if (state.stage !== doors || open !== ajar) { doors = state.stage; ajar = open; for (const g of breaks) for (const [o, after] of g.parts) o.off = after !== (state.open?.includes(g.id) || g.stage <= state.stage) }
+    const open = state.roomId ? -1 : state.open?.length ?? 0; if (state.stage !== doors || open !== ajar) { doors = state.stage; ajar = open; for (const g of breaks) for (const [o, after] of g.parts) o.off = after !== (!state.roomId && (state.open?.includes(g.id) || g.stage <= state.stage)) }
     story.step(now - last, now, state, told); const { burn, flare } = story.now, day = smooth(0, 1, story.now.dawn)
     for (const { o, p, k, i } of hung) { const a = .035 * Math.sin(now * .7 + i * 1.9) + .012 * Math.sin(now * 1.9 + i), b = .025 * Math.cos(now * .6 + i * 2.3), d = k * 2.72; put(o, p.x + Math.sin(a) * d, p.y - d * Math.cos(a), p.z - Math.sin(b) * d, [b, 0, a], 1.35) }
     // The arena eases its own light; here it only has to be applied.
     Object.assign(mood, state.light); if (day) { mood.sun = mix(mood.sun, 2.3, day); mood.fog = mix(mood.fog, .55, day); mood.vein = mix(mood.vein, .4, day) } sky.material.uniforms.tint.value.copy(home.sky).lerp(home.day, day * .7)
+    if (chamber) sky.material.uniforms.tint.value.lerp(chamber.sky,.32*(1-day))
     tide.sun.value = Math.min(1.25 + .35 * day, .45 + .55 * mood.sun); tide.open.value = clamp((mood.sun - 1) / .6); fervour.value = .75 + .35 * mood.ember; // In a fight the pods and panes burn low, so that nothing glows but what matters.
     hushed += (+(told?.phase === 'fight') - hushed) * (1 - Math.exp(-Math.min(.1, Math.max(0, now - last)) * 1.5)); const low = 1 - .4 * hushed; slim.glass.emissiveIntensity = m.glass.emissiveIntensity = low; slim.edge.emissiveIntensity = m.edge.emissiveIntensity = 1.5 * Math.max(.25, w.veins) * mood.vein * low; flow.veins.value = w.veins * mood.vein; motes.material.uniforms.embers.value = Math.min(1, w.embers * mood.ember); veil.density = w.fogDensity * mood.fog; veil.sun.copy(home.sun).multiplyScalar(tide.sun.value)
     const live = flames.geometry.attributes.live; flameList.forEach((f, i) => { const v = f.on.brazier !== undefined ? burn[f.on.brazier] * (1 + .7 * flare[f.on.brazier]) : f.on.channel !== undefined ? clamp((heat[f.on.channel] - .22) / .78) : fervour.value; if (live.array[i] !== Math.fround(v)) { live.array[i] = v; live.needsUpdate = true } })
@@ -369,12 +433,15 @@ export function createWorld(doc, foundry) {
   // The air and the four lights belong to wherever the player stands.
   function gather(subject) {
     const dt = started ? clamp(now - wake, 0, .1) : 9; wake = now; started = true; motes.material.uniforms.mid.value.set(subject.x, subject.z)
-    let total = .35; tint.copy(home.fog).multiplyScalar(.35); for (const a of airs) { const d = Math.hypot(subject.x - a.x, subject.z - a.z) / a.r, k = Math.exp(-d * d * 1.4); total += k; tint.r += k * (a.c ? mix(home.fog.r, a.c.r, a.k) : home.fog.r); tint.g += k * (a.c ? mix(home.fog.g, a.c.g, a.k) : home.fog.g); tint.b += k * (a.c ? mix(home.fog.b, a.c.b, a.k) : home.fog.b) } tint.multiplyScalar(1 / total); veil.fog.lerp(tint, 1 - Math.exp(-dt * 1.6)); sky.material.uniforms.haze.value.copy(veil.fog)
+    let total = .35; tint.copy(home.fog).multiplyScalar(.35); for (const a of airs) { const d = Math.hypot(subject.x - a.x, subject.z - a.z) / a.r, k = Math.exp(-d * d * 1.4); total += k; tint.r += k * (a.c ? mix(home.fog.r, a.c.r, a.k) : home.fog.r); tint.g += k * (a.c ? mix(home.fog.g, a.c.g, a.k) : home.fog.g); tint.b += k * (a.c ? mix(home.fog.b, a.c.b, a.k) : home.fog.b) } tint.multiplyScalar(1 / total)
+    if (chamber) tint.lerp(chamber.fog,.52*(1-story.now.dawn))
+    veil.fog.lerp(tint, 1 - Math.exp(-dt * 1.6)); sky.material.uniforms.haze.value.copy(veil.fog)
     const rank = sources.map(s => { const on = s.on(seen), d = Math.hypot(s.at.x - subject.x, s.at.z - subject.z); return { s, on, w: on < .05 ? 0 : s.p * on * (s.now ? 2 : 1) / (1 + (d / 6) ** 3) } }).sort((a, b) => b.w - a.w), want = rank.slice(0, FIRES), held_ = new Set(want.map(x => x.s))
     const waver = s => s.live ? .84 + .11 * Math.sin(now * 9 + s.at.x) + .07 * Math.sin(now * 23 + s.at.z * 3) : 1
     for (const f of fires) { const stay = f.from && held_.has(f.from); f.k = stay ? Math.min(1, f.k + dt * 3) : Math.max(0, f.k - dt * 4); if (!stay && f.k === 0) { const free = want.find(x => x.w && !fires.some(o => o.from === x.s)); f.from = free?.s ?? null; if (free && dt > 1) f.k = 1 } }
     sources.forEach((s, i) => hues[i + 3].copy(s.c).lerp(pale, .16).multiplyScalar(s.p * Math.min(1.6, s.on(seen)) * waver(s)))
     hues[0].copy(skyward.sky).lerp(home.day, .5 * tide.open.value).multiplyScalar(airs_.sky); hues[1].copy(skyward.key).multiplyScalar(airs_.key * (.55 + .45 * mood.sun)); hues[2].copy(skyward.dusk).multiplyScalar(airs_.dusk * tide.sun.value)
+    if (chamber) hues[0].lerp(chamber.sky,.38*(1-story.now.dawn))
     fires.forEach((f, i) => { const s = f.from, at = hall.fireAt.value[i]; held[i].source = s ? sources.indexOf(s) + 3 : -1; held[i].k = s ? f.k : 0; if (s) { at.set(s.at.x, s.at.y, s.at.z, s.r); hall.fireHue.value[i].copy(hues[held[i].source]).multiplyScalar(f.k) } else hall.fireHue.value[i].setRGB(0, 0, 0) })
   }
   const lookout = createLookout(map), whole = { turn: 0, ...layout(map), props: calm.props }, standing = () => seen.walls ? seen : whole
@@ -391,6 +458,11 @@ export function createWorld(doc, foundry) {
     // subject. Each piece picks its fine or coarse casting, and nothing is sent
     // to the graphics card unless the set has changed.
     cull(camera, subject) {
+      // The shoulder camera crosses the grilles. Their cloth and forge
+      // fires end with the stonework, even from outside the partition.
+      const front = chamber && camera.position.z>chamber.sill
+      flags.count = rags.length + (front ? chamber.banners.length : 0)
+      flames.geometry.instanceCount = front && chamber.id==='court' ? flameList.length : fixedFlames
       gather(subject); camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
       for (const h of herd) { const picks = [[], []], shade = [false, false]; let dirty = false
         h.list.forEach((x, n) => { if (x.off) return; const b = x.ball, close = Math.hypot(b.center.x - subject.x, b.center.z - subject.z) < b.radius + 11; if (!frustum.intersectsSphere(b) && !close) return
@@ -406,5 +478,5 @@ export function createWorld(doc, foundry) {
       told = tale;
       last = now; now = t; if (last > now) last = now; seen = arena?.props?.length ? arena : calm; clock.value = flow.clock.value = t; aloft.forEach(([x, y, z, s], i) => { at.position.set(x, y + .45 * Math.sin(t * .35 + i * 2), z); at.rotation.set(0, i * 1.7 + t * .03, 0); at.scale.setScalar(s); at.updateMatrix(); for (const o of stones) { o.setMatrixAt(i, at.matrix); o.instanceMatrix.needsUpdate = true } })
       settle(seen); sky.material.uniforms.clock.value = t; motes.material.uniforms.clock.value = t },
-    dispose() { root.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose() }); card.dispose(); [...Object.values(m), ...Object.values(slim), ...Object.values(walling), ...Object.values(thick)].forEach(x => x.dispose()); for (const o of [floor, sky, motes, flags, flames, plume, ...kept, ...strips]) o.material.dispose() } }
+    dispose() { vaults.dispose(); root.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose() }); card.dispose(); [...Object.values(m), ...Object.values(slim), ...Object.values(walling), ...Object.values(thick)].forEach(x => x.dispose()); for (const o of [floor, sky, motes, flags, flames, plume, ...kept, ...strips]) o.material.dispose() } }
 }

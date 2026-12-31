@@ -28,6 +28,8 @@
 // Flags put on an enemy: mark (point it out), vow (only an execution ends it),
 //   stout (an execution takes a third, not all), mother, elite, rush (run at the
 //   player), flee and dig (seconds of each).
+import { createPilgrimage } from './pilgrimage.js'
+
 const of = (kind, n = 1) => Array(n).fill(kind), p = n => of('pilgrim', n), w = n => of('wick', n), s = n => of('warder', n), c = n => of('cantor', n), b = n => of('bearer', n), v = n => of('vastling', n)
 const clamp = (x, a = 0, z = 1) => Math.max(a, Math.min(z, x)), far = (a, x, z) => Math.hypot(a.x - x, a.z - z)
 
@@ -86,7 +88,7 @@ const answers = {
   rake: 'Claws. Parry the gold glint.', leap: 'A leap. Parry it, or step aside.', bash: 'A shield blow. Parry it, then hold strike.', swat: 'A brute\'s swing. Gold means parry.', slam: 'Red slam. Dash as the ring fills.',
   rush: 'Red rush. Dash sideways, not back.', bolt: 'Fire from range. Parry it back.', burn: 'A wick burst. Shoot them far away.', bite: 'A bite. Keep turning, and parry.', spring: 'A leap at your back. Keep turning.',
   sweep: 'The Prior\'s sweep. Gold means parry.', quake: 'Red slam. Dash out, then through the ring.', volley: 'The Prior\'s fire. Parry it back.', wave: 'A shock ring. Dash through it, toward him.', wick: 'You cut a wick. Shoot them instead.',
-  pillar: 'A falling pillar. Leave the red ground.', keystone: 'Falling stone. Leave the red ground.', censer: 'A swinging censer. Leave its red path.', channel: 'Burning floor. Wait for it to die.'
+  brand: 'A fire mark. Lead the dead inside and dash clear.', pillar: 'A falling pillar. Leave the red ground.', keystone: 'Falling stone. Leave the red ground.', censer: 'A swinging censer. Leave its red path.', channel: 'Burning floor. Wait for it to die.'
 }
 export const whyYouFell = last => answers[last] ?? 'Too many at once. Dash out, then strike.'
 
@@ -155,9 +157,20 @@ export const deeds = {
     { id: 'redhand', trim: '#ffc451', line: 'End a phase with a red fist.', on(type, e, m, s) { if (type === 'vented' && e.red) m.at = s.clock; return type === 'laid' && s.clock - (m.at ?? -99) < 6 } }
   ]
 }
+// The great door and the full set of pillars only exist together in Siege.
+// Either version of a class goal earns the same trim.
+const chamberGoals = {
+  standfast: { line: 'Break both seals by dashing.', on: (type, e) => type === 'seals' && e.dashed },
+  quarry: { line: 'Drop two pillars in one room.', on(type, e, m) {
+    if (type === 'vesper') m.n = 0
+    return type === 'crash' && /^pillar/.test(e.id) && ++m.n >= 2
+  } },
+  untouched: { line: 'Win a room unhurt.' }
+}
+export const goalsFor = (name, pilgrimage) => (deeds[name] ?? []).map(d => pilgrimage ? { ...d, ...chamberGoals[d.id] } : d)
 // done: ids met on earlier nights, which stay met.
-export function createDeeds(name, { s, map = {}, done = [], tell = () => {} }) {
-  const list = (deeds[name] ?? []).map(d => ({ id: d.id, line: d.line, trim: d.trim, done: done.includes(d.id), on: d.on, m: {} }))
+export function createDeeds(name, { s, map = {}, done = [], tell = () => {}, pilgrimage = false }) {
+  const list = goalsFor(name, pilgrimage).map(d => ({ id: d.id, line: d.line, trim: d.trim, done: done.includes(d.id), on: d.on, m: {} }))
   return { list, hear(type, e) { for (const d of list) if (!d.done && d.on(type, e, d.m, s, map)) { d.done = true; tell('deed', { id: d.id, line: d.line }) } } }
 }
 
@@ -197,8 +210,8 @@ export function createVoice(lines, tell = () => {}) {
 }
 
 // ---- The night
-export function createNight({ s, rnd, tell: raise, send, quell, map = {}, boons = [], rankOf = () => 'C', stagger = () => {}, mend = () => {}, gate = null, options = () => ({}) }) {
-  let told, laws, luck, dealt, swaps, pace, voice, deed, lines, plan, spot, phase, t, next, since, sent, pending, half, lead, fresh, targets, ringers, mother, stream, elite, prize, away, back, extra, unbroken, shut, last, knocks, taps, quiet, heard, rung, spared, lean, seen, pound, climbs, fell, origin, once, whole
+export function createNight({ s, rnd, tell: raise, send, quell, map = {}, boons = [], rankOf = () => 'C', stagger = () => {}, mend = () => {}, strikeBrand, gate = null, options = () => ({}) }) {
+  let journey, told, laws, luck, dealt, swaps, pace, voice, deed, lines, plan, spot, phase, t, next, since, sent, pending, half, lead, fresh, targets, ringers, mother, stream, elite, prize, away, back, extra, unbroken, shut, last, knocks, taps, quiet, heard, rung, spared, lean, seen, pound, climbs, fell, origin, once, whole
   const tell = (type, more) => raise(type, more), tale = () => s.tale, live = () => s.foes.filter(f => !f.out)
   // A slot is used again once its owner is gone, so remember who was in it.
   const enlist = f => ({ f, seed: f.seed }), gone = u => u.f.out || u.f.seed !== u.seed
@@ -260,6 +273,10 @@ export function createNight({ s, rnd, tell: raise, send, quell, map = {}, boons 
 
   // ---- What each stage asks
   const tasks = {
+    company(dt, alive) {
+      if (tale().ringing > 0) tale().ringing = Math.max(0, tale().ringing - dt)
+      if (journey.step(dt, alive)) finish()
+    },
     clear(dt, alive) {
       groups(dt, alive); const total = plan.groups.flat().length; show(s.gone / total); if (next < plan.groups.length || pending.length) return
       // Nobody hides, and nobody has to be hunted.
@@ -307,6 +324,7 @@ export function createNight({ s, rnd, tell: raise, send, quell, map = {}, boons 
     },
     prior(dt) {
       const f = s.boss; Object.assign(s.goal, { x: f.x, z: f.z, progress: clamp(1 - f.hp / f.max) }); if (f.out) { tell('laid', { phase: 3 }); light(); return finish() }
+      journey?.answer(dt)
       if (f.phase > once) { once = f.phase; tell('laid', { phase: once - 1 }); light(); lead = 2.2; say('phase' + once, 1.2); if (once === 3) { ring(7, 3, 'under'); pound = 7 } }
       // He puts out a lamp as each new phase opens. His next fall relights it.
       if (lead > 0 && (lead -= dt) <= 0) { const n = once === 2 ? 4 : 2, [x, z] = lamp(n); tale().snuffed = [n]; tell('snuff', { n, x, z }) }
@@ -324,17 +342,23 @@ export function createNight({ s, rnd, tell: raise, send, quell, map = {}, boons 
   // ---- From one stage to the next
   // again: { boss, said } when the player has fallen here before.
   function fight(n, again) {
-    phase = 'fight'; plan = missions[n - 1]; spot = area(n); next = half = lead = away = unbroken = pound = 0; since = 99; sent = 0; pending = []; targets = []; ringers = []; mother = null; stream = 0; fresh = 0; back = false; seen = 0; once = 0; pace.clear()
+    const room = journey?.plan(n)
+    phase = 'fight'; plan = n < 7 && room ? room : missions[n - 1]; spot = area(n); next = half = lead = away = unbroken = pound = 0; since = 99; sent = 0; pending = []; targets = []; ringers = []; mother = null; stream = 0; fresh = 0; back = false; seen = 0; once = 0; pace.clear()
     s.stage = n; s.gone = 0; s.boss = null; s.stageClock = 0; s.entry = s.score; s.lull = n === 1 ? 6 : 0; s.stirred = s.swung = false; if (n === 7) s.lesson = null; const [x, z, r] = zone(n).hold; s.goal = { type: plan.type, title: plan.title, line: plan.line, progress: 0, x: plan.type === 'hold' ? x : spot.x, z: plan.type === 'hold' ? z : spot.z, r: plan.type === 'hold' ? r : 0 }
-    Object.assign(tale(), { phase, half: 0, look: null, risk: false, hint: null, duet: false, layers: n === 5 ? 3 : 0, hush: false }); tell('vesper', { n }); tell('goal', { kind: plan.type })
+    Object.assign(tale(), { phase, half: 0, look: null, risk: false, hint: null, duet: false, layers: n === 5 ? 3 : 0, hush: false }); tell('vesper', room ? { n, roomId: room.roomId, formation: room.formation } : { n }); tell('goal', { kind: plan.type })
+    if (room) {
+      journey.form()
+      if (n > 1 && !again) { voice.clear(); say('lamp' + (n - 1), .65) }
+    }
     if (plan.type === 'ringers') { once = 3; tell('bells', { on: true }); ringers = plan.ringers.flatMap(([kind, hp], i) => { const [x, z] = zone(n).ringers[i], f = bring(kind, { x, z }); if (!f) return []; f.mark = f.vow = true; f.size = 1.14; f.max = f.hp = hp; f.post = [x, z]; return [enlist(f)] }) }
-    if (plan.type === 'boss') { let [x, z] = zone(n).boss; if (far(s, x, z) < 6 || !map.zones) z = s.z > -4 ? s.z - 11 : s.z + 11; const f = s.boss = bring('prior', { x, z }); Object.assign(f, { phase: again?.boss?.phase ?? 1, calls: 1, wait: 0 }); once = f.phase; const top = f.max * (4 - once) / 3; f.hp = Math.min(top, (again?.boss?.hp ?? top) + f.max * .08); if (once > 1) lead = 2.2; if (once > 2) pound = 7; tell('howl', { kind: 'prior', x: f.x, z: f.z }) }
+    if (plan.type === 'boss') { let [x, z] = zone(n).boss; if (far(s, x, z) < 6 || !map.zones) z = s.z > -4 ? s.z - 11 : s.z + 11; const f = s.boss = bring('prior', { x, z }); Object.assign(f, { phase: again?.boss?.phase ?? 1, calls: 1, wait: 0 }); once = f.phase; if (journey) f.max = 840; const top = f.max * (4 - once) / 3; f.hp = Math.min(top, (again?.boss?.hp ?? top) + f.max * .08); if (once > 1) lead = 2.2; if (once > 2) pound = 7; tell('howl', { kind: 'prior', x: f.x, z: f.z }) }
   }
   // What answers a bell rung early: one bigger, tougher enemy, pointed out.
   function answerBell() { const kind = [, 'warder', 'cantor', 'warder', 'bearer', 'warder', 'bearer', 'warder'][s.stage], f = enter(kind); if (f) { grow(f, { cantor: 40, warder: 45, bearer: 90 }[kind], 1.22); f.elite = true; elite = enlist(f); tell('howl', { kind, x: f.x, z: f.z }) } }
   function finish() {
     if (elite?.f) { if (gone(elite)) award(); elite = null }
     phase = 'rest'; t = 0; s.goal.progress = 1; Object.assign(tale(), { phase, duet: false, layers: 0, hush: s.stage === 5 }); pending = []; quell(); tell('silence', { n: s.stage, title: plan.done }); tale().look = s.stage === 3 ? [0, map.hall?.[2] ?? 0] : s.stage < 7 ? lamp(s.stage) : null; if (s.stage === 3) { shut.add('southDoor'); tale().door = 1; tell('doorshut', { x: 0, z: map.hall?.[2] ?? 0 }) }
+    if (journey) { journey.cleared(); tale().look = null; tale().ringing = 0 }
     if (s.stage === 7) { fell = s.clock; s.rank = rankOf(s); voice.clear(); say('fall', .6) }
   }
   const award = () => { prize = 1; tell('prize', { x: s.x, z: s.z }) }
@@ -344,6 +368,11 @@ export function createNight({ s, rnd, tell: raise, send, quell, map = {}, boons 
     // The last blow lands, the lamp catches, and somebody underneath counts it.
     rest(dt) {
       const was = t, n = s.stage; t += dt; if (n === 7) { if (t > 2.6) dusk(); return }
+      if (journey) {
+        if (was < .32 && t >= .32) { kindle(n); ring(n, .12, 'clear') }
+        if (t > 1.15 && !s.staged) journey.draw()
+        return
+      }
       if (was < .9 && t >= .9) { kindle(n); ring(n, .6, n < 5 ? 'soft' : 'clear') }
       // The way to the Prior opens while they still have eyes for it, not behind the cards.
       if (n === 6 && was < 2 && t >= 2) { tale().look = map.sealed ?? [0, 0]; tell('unsealed', { x: tale().look[0], z: tale().look[1] }) }
@@ -370,7 +399,7 @@ export function createNight({ s, rnd, tell: raise, send, quell, map = {}, boons 
     Object.assign(tale(), { phase, look: [spot.x, spot.z], hush: n === 6 }); tell('walk', { n, x: spot.x, z: spot.z }); say('lamp' + s.stage, .8)
   }
   function onward() { const n = s.stage + 1; if (laws.join === n) { say('lamp' + s.stage, 3.4); fight(n) } else walk(n) }
-  function dusk() { phase = 'last'; t = 0; const [x, z] = altar(); s.goal = { type: 'lamp', title: 'The last lamp', line: hints.lamp + '.', progress: 0, x, z, r: 3 }; Object.assign(tale(), { phase, look: [x, z], hush: true }); tell('goal', { kind: 'lamp' }) }
+  function dusk() { phase = 'last'; t = 0; const [x, z] = altar(); s.goal = { type: 'lamp', title: 'The last lamp', line: journey ? 'Tap strike at the altar.' : hints.lamp + '.', progress: 0, x, z, r: 3 }; Object.assign(tale(), { phase, look: [x, z], hush: true }); tell('goal', { kind: 'lamp' }) }
   function draw() {
     // Its own dice, thrown once a stage, so that a shared night deals everyone the same hands.
     const roll = luckOf(dealt + s.stage * 7919), deck = [...boons]; for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(roll() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]] }
@@ -381,9 +410,26 @@ export function createNight({ s, rnd, tell: raise, send, quell, map = {}, boons 
     told = { watch: 1, nights: 1, done: [], ...options() }; laws = s.laws = rulesOf(told); dealt = told.seed || 1 + Math.floor(rnd() * 2147483645); luck = luckOf(dealt); lines = script[told.watch === 2 ? 'second' : 'first']
     pace = createPace(luck); voice = createVoice(lines, tell); prize = extra = swaps = rung = climbs = fell = lean = 0; elite = null; shut = new Set(n > 3 ? ['southDoor'] : []); heard = new Set(); knocks = null; last = null; spared = false; whole = n === 1
     const tombs = (map.stones ?? []).map((_, i) => i).filter(i => !(map.braziers ?? []).some(([x, z]) => Math.hypot(map.stones[i][0] - x, map.stones[i][1] - z) < 1.3))
-    deed = createDeeds(told.class, { s, map, done: told.done, tell }); s.turn = { add: laws.turns, cap: 9 }
+    deed = createDeeds(told.trial ? null : told.class, { s, map, done: told.done, tell, pilgrimage: told.pilgrimage }); s.turn = { add: laws.turns, cap: 9 }
     s.tale = { phase: 'fight', half: 0, watch: told.watch, lamps: n - 1, snuffed: [], say: null, hint: null, risk: false, tomb: tombs.length ? tombs[luck() * tombs.length | 0] : -1, cracked: false, layers: 0, hush: false, door: n > 3 ? 1 : 0, pressure: 0, pace: 'build', duet: false, answered: 0, look: null, dawn: 0, risen: 0, knelt: false, deeds: deed.list, said: again?.said ?? new Set(), again: !!again }
-    fight(n, again); if (n === 1) say('start', 2.8)
+    s.journey = null
+    journey = told.pilgrimage ? createPilgrimage({ s, boons, options: told, seed: dealt, saved: again?.journey, tell, bring, mend, stagger, strikeBrand }) : null
+    if (journey) {
+      const found = s.journey.names.length
+      const opening = { road: 'The road never ends, Warden.', refuge: 'Nothing grows here. I have tried.' }[s.journey.legacy]
+      lines = { ...lines,
+        start: ['prior', opening || (found ? 'You kept their names. Why?' : 'I buried them. Leave the register closed.')],
+        lamp1: ['below', 'I know that voice. Who is there?'],
+        lamp2: ['prior', 'Those names were mine to keep.'],
+        lamp3: ['below', 'He took the ladder when he left.'],
+        lamp4: ['prior', 'There was barely enough bread for five.'],
+        lamp5: ['below', 'Read us out. All of us.'],
+        lamp6: ['prior', 'The others have taken the shorter roads.']
+      }
+      voice = createVoice(lines, tell)
+      tale().tomb = -1
+    }
+    fight(n, again); if (n === 1) say('start', journey ? 1 : 2.8)
   }
   // Each knock comes from the lamp that was just lit, or from under the fight.
   function knocking(dt) { if (!knocks || (knocks.at -= dt) > 0) return; const [x, z] = knocks.how === 'under' ? [s.x, s.z] : lamp(tale().lamps || 1); knocks.i++; tell('knock', { i: knocks.i, n: knocks.n, how: knocks.how, x, z }); knocks.at = .42; if (knocks.i >= knocks.n) knocks = null }
@@ -393,22 +439,34 @@ export function createNight({ s, rnd, tell: raise, send, quell, map = {}, boons 
     pace.step(dt, live().filter(f => far(f, s.x, s.z) < 5).length, health); knocking(dt); phases[phase](dt); const o = tale()
     o.phase = phase; o.say = voice.step(dt, !!s.warned || !!s.offer); o.pressure = pace.value; o.pace = phase === 'fight' ? pace.state : phase
     // Beginners meet one attacker at a time for the first minute and a half.
-    s.turn.add = laws.turns - (phase === 'fight' && pace.state === 'ebb' ? 1 : 0); s.turn.cap = told.nights === 0 && s.clock < 90 ? 1 : 9
+    s.turn.add = laws.turns - (phase === 'fight' && pace.state === 'ebb' ? 1 : 0); s.turn.cap = told.nights === 0 && (journey ? s.stage === 1 : s.clock < 90) ? 1 : 9
+  }
+  function sunrise(ending) {
+    if (ending) {
+      lines.after = ['below', ending.after]
+      lines.end = ['beside', ending.end]
+    }
+    const [ax, az] = altar()
+    phase = 'dawn'; t = 0; tale().hint = null; kindle(7)
+    s.goal = { type: 'dawn', title: '', line: '', progress: 1, x: ax, z: az + 2.6, r: 3 }
   }
   function hear(type, e = {}) {
+    journey?.hear(type, e)
     if (!deed || type === 'deed') return; deed.hear(type, e)
     if (type === 'wounded') pace.hurt(e.n / (s.full || 100)); else if (type === 'felled' && e.by !== 'quelled' && far(e, s.x, s.z) < 3) pace.kill()
     else if (type === 'swing' && e.clip !== 'cleave') {
       const [x, z] = lamp(s.stage); if (phase === 'walk' && far(s, x, z) < 4.5) { taps++; quiet = 0 }
-      const [ax, az] = altar(); if (phase === 'last' && far(s, ax, az) < 4.2) { phase = 'dawn'; t = 0; tale().hint = null; kindle(7); s.goal = { type: 'dawn', title: '', line: '', progress: 1, x: ax, z: az + 2.6, r: 3 } }
+      const [ax, az] = altar()
+      if (phase === 'last' && far(s, ax, az) < 4.2 && !journey?.fate()) sunrise()
       const o = map.stones?.[tale().tomb]; if (o && !tale().cracked && far(s, o[0], o[1]) < 2.8) tell('hollow', { x: o[0], z: o[1] })
     } else if (type === 'toll') { if (e.by === 'player' && phase === 'walk' && !rung) { rung = 1; elite = 'due'; voice.clear(); tell('trouble', { x: e.x, z: e.z }); fight(s.stage + 1) } else if (e.early) { since = 99; if (pace.state === 'ebb') pace.clear() } }
     else if (type === 'wallhit' && e.thrown && !tale().cracked) { const o = map.stones?.[tale().tomb]; if (o && far(e, o[0], o[1]) < 2.4) { tale().cracked = true; mend(30); s.furnace = 1; tell('tombcrack', { x: o[0], z: o[1] }) } }
   }
   return {
-    begin, step, hear, call: kinds => { pending.push(...kinds) },
-    left: () => plan.task === 'clear' ? live().length + pending.length + plan.groups.slice(next).flat().length : plan.task === 'targets' ? plan.groups.flat().filter(k => k.endsWith('!')).length - targets.filter(gone).length : phase === 'fight' ? live().length + pending.length : 0,
-    choose(i) { const o = s.offer?.[i]; if (!o) return false; s.boons.push(o.id); s.offer = null; tell('chosen', { id: o.id }); onward(); return true },
+    begin, step, hear, call: kinds => { pending.push(...(journey && s.boss ? journey.call(s.boss.phase) : kinds)) },
+    left: () => journey && s.stage < 7 ? journey.left() : plan.task === 'clear' ? live().length + pending.length + plan.groups.slice(next).flat().length : plan.task === 'targets' ? plan.groups.flat().filter(k => k.endsWith('!')).length - targets.filter(gone).length : phase === 'fight' ? live().length + pending.length : 0,
+    redraw: () => journey?.redraw() ?? false,
+    choose(i) { if (journey) return journey.choose(i, fight, sunrise); const o = s.offer?.[i]; if (!o) return false; s.boons.push(o.id); s.offer = null; tell('chosen', { id: o.id }); onward(); return true },
     // One light enemy is always left open when the player first runs low, and
     // the odds stay kind until they have recovered.
     mercy() { if (spared === 'due') { spared = 'given'; return 1 } return spared ? .30 : .06 }

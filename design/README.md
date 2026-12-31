@@ -44,29 +44,47 @@ Vigil is a gothic necropolis under an eclipsed sun. The studio also opens the ma
 |---|---|---|---|
 | **Warden** | Balanced; furnace bell and tower shield | Sweeping cleaver cut | Rotary slug cannon |
 | **Sexton** | Slow and tough; gravestone back and shoulders | Glaive thrust | Burial mortar with a blast radius |
-| **Vesper** | Fast and fragile; broken halo and buttresses | Long glaive thrust | Twin-barrel long gun |
+| **Vesper** | Fast and fragile, with a broken halo. Timed dodges that slow time repair 6 armour on a pilgrimage. | Long glaive thrust | Twin-barrel long gun |
 | **Stoker** | Heavy brawler; boiler back and anvil shoulders | Powered fist | Rotary slug cannon |
 
 Pick a class, a subject and a clip. **Roster** stands the classes side by side; **cast** and **map** show the shipped game. **Foes** lines up the enemies, or shows one of them in any attack or death. Drag to orbit, scroll to zoom and click a part to see its source and settings.
 
 ### Play
 
+[Begin a pilgrimage](http://127.0.0.1:47936/vigil) or [compare three builds](http://127.0.0.1:47936/vigil/trials) on the studio server. With `npm start` use port 47935. Use the same browser and port to keep the register, scores and trial notes together.
+
+**Pilgrimage** starts with a choice of three powers. Clear the room, then choose a door by its objective and promised boon. You get that boon when you finish the next room. The left door repairs 20 armour. The right door adds two enemies and fills the furnace on a clear. You can reroll the boons once per night. The rooms and the prices stay put.
+
+| Power | Try it with | Look for |
+|---|---|---|
+| [Bellfall](http://127.0.0.1:47936/vigil?trial=dash) | Dash through both seals in the Fire Court. Each one gives you another dash. | Add Requiem to unlock Procession. Your dash blast sends ghost swords into the back line. |
+| [Requiem](http://127.0.0.1:47936/vigil?trial=blade) | Strike the front rank in the Gate Yard to start a chain of ghost swords. | Add Stormglass to unlock Last Word. Gun and lightning kills launch swords too. |
+| [Stormglass](http://127.0.0.1:47936/vigil?trial=gun) | Shoot through the guards at the Crossing to silence the two singers. | Add Bellfall to unlock Thunderclap. The first enemy you ram sends lightning through the others. |
+
+**The lost register** holds a name for each of five districts. Once you find someone, their keepsake can give you one extra boon on future nights. You keep the names even if you fall. When someone is still missing, a fresh pilgrimage starts in one of the districts you need. Recover all five before lighting the last lamp to choose what happens next. Shared daily nights start at the gate without a keepsake. Trials have separate scores and leave the register unchanged.
+
+**Field trials** start with two powers equipped. After the first room, choose a door to keep going, try another build or open **Field notes**. The five playtest questions and optional comment save in this browser. **Copy my answers** lets you share them yourself.
+
 | | Mouse and keyboard | PlayStation pad |
 |---|---|---|
 | Move, look | WASD, mouse | Left stick, right stick |
-| Strike; hold for a cleave | E or V | □, R1 or R3 |
+| Strike or hold for a cleave | E or V | □, R1 or R3 |
 | Parry | R | L1 |
 | Fire, aim | Left click, right click | R2, L2 |
 | Dash | Space, C or X | × or ○ |
 | Furnace blast | Q | △ |
 | Sprint | Hold Shift | Click L3 |
-| Pause | Esc | Options |
+| Pause and see the room map and boons | Esc or M | Options |
+| Choose a door or boon | 1–3, arrow keys then Enter, or click | D-pad or left stick, then × |
+| Reroll offered boons | R when choosing | △ |
+| Next trial after first clear | T | □ |
 
 Look speed and vertical inversion follow the main game's settings.
 
-- **One night, seven lamps, then an end.** Clear the dead, silence the singers, hold the great door until it shuts, break the bearers, execute three ringers in any order, kill the pack mother and bring down the Prior. Each stage has its own place, and a walk between them that nobody attacks. Pick an upgrade after each stage. Win for a rank of S, A, B or C.
+- **The rooms react to the fight.** Strike beneath the Choir bell to stagger the guard. Kill an enemy near the green tomb in the Bone Garden to mend armour and fill the furnace. Lure attackers into a singer’s red mark and dash away. At the High Altar the Prior summons enemies from paths you skipped. Cross a circle when someone calls to stun him.
+- **[Siege](http://127.0.0.1:47936/vigil?mode=siege)** keeps the original seven missions in the open minster and the walk between stages. The studio’s Play subject still uses this mode.
 - **Something is knocking under the floor.** [design.md](design.md) says what, along with the secrets, so leave it closed if you would rather find out by playing.
-- **After one win** the menu offers a harder second night, five modifiers and one night a day that is the same for everyone. Steady and Longer warnings make any night easier and are always there. Three goals for each class are listed before the run. A win offers the Second Watch as the next night, and a class goal you have met can be pressed in the menu to wear its trim. After two falls to the Prior, one press turns Steady on.
+- **After a campaign or siege win** the menu offers a harder second night, optional modifiers and a shared daily night. One Prayer is exclusive to Siege. Steady and Longer warnings are always available. Press a completed class goal to wear its trim.
 - **The hall fights too.** Pillars crack and fall, censers swing, grooves in the floor burn on a beat and the bell staggers everyone near it, you excepted. Whatever is about to land is marked in red on the floor. [MAP.md](MAP.md) has the plan.
 - **Bodies take each blow where it lands.** They buckle, fall, get up, lose an arm or crawl on without a leg.
 - **Executions keep you alive.** Parries, dashes into stone and heavy blows leave an enemy glowing gold. Strike it to execute it: nothing can interrupt you, and it mends your armour. Which of the four you see depends on the enemy and where it stands, and the camera swings round so you can see both of you. Blades part a body along the line of the stroke. The camera takes one seat, side on, and keeps it until the blow is over.
@@ -82,7 +100,9 @@ Look speed and vertical inversion follow the main game's settings.
 - **Bodies are solid.** Light enemies give way when you walk into them; a bearer stops you.
 - **Speed and weight** are tuned with `gait.run` (metres per second) and `combat.tempo` (how fast strikes play).
 - **Impact frames.** The greatest are drawn as fire, or as an X-ray: whoever is struck burns down to a skeleton in the pose it was caught in (`relic.js`), while the suit is inked in three flat tones with power pouring off it. When a great one comes is partly chance: the wait between them varies from 2.5 to 11 seconds and any kill may set one off. A dash that kills always does. A great blow is staged: the fight all but stops as it lands, the picture turns to ink and stands still at its strongest pose, then everything flies. Executions, a body cut in half, three at once, the furnace, a guard raised at the last moment and breaking the Prior stand for .60 to .90 seconds, lesser ones for .20 to .26, and the blow that ends him for 1.4. Nothing can hurt you meanwhile, and whatever you press is answered as it lets go. Great ones come at least six seconds apart, except for the furnace and the Prior. Everything else gets the strokes alone. Comfort mode in the main menu's settings keeps the pause with faint strokes and a ring, turns sudden lights down to a third and leaves the camera still during executions.
-- **A lost stage can be tried again** with every upgrade kept, for a lower rank.
+- **A lost room or stage can be tried again** with every upgrade kept, for a lower rank.
+
+Run `node tools/pilgrimage.mjs casual warden 6 risk dash` to play six seeded nights using the combat simulation. The last two arguments take `safe`, `risk` or `mix` for the route and `dash`, `blade`, `gun` or `mix` for the build. An asterisk marks rooms with extra enemies. `node tools/shell.cjs` runs the Playwright controller and menu checks for both modes.
 
 The rules have no rendering and are covered by tests: `play.js` is the player, `foes.js` the enemies and who may attack, `squad.js` where each of them stands, `react.js` what a blow does to a body that survives it, `campaign.js` the night and its story, `run.js` the upgrades and rank, `arena.js` the hall's own moving parts. `node tools/duel.mjs [bot] [runs] [class] [stage]` plays whole runs with bots and prints how often and how fast they win. Run it after changing damage, timings or clips. `node tools/siege.mjs [seeds] [style] [stage]` stands a player in awkward places and counts what would feel unfair: blows from out of view without warning, enemies stuck or queueing, and dull stretches. `node tools/squad.mjs` times the squad and draws its paths.
 

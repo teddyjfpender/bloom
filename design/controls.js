@@ -19,7 +19,12 @@ export function labels(pad, id = '') {
 }
 export function takeControls(canvas, { stage, live, onLock = () => {}, onLost = () => {}, look = () => ({ mouse: 1, stick: 1, invert: false, rumble: true }) }) {
   const held = new Set(), rest = new Map(); let once = {}, was = 0, quiet = true, onPad = false, name = '', device = null, mine = null, running = false, rested = 9, words = labels(false)
+  let freeLook = false
   const aiming = () => document.pointerLockElement === canvas
+  const refused = () => { if (live() && !aiming()) freeLook = true }
+  // Embedded browsers can withhold pointer lock. In that case the
+  // canvas still accepts aim, fire and camera motion within its bounds.
+  const canLook = e => live() && (aiming() || freeLook && e.target === canvas)
   const use = (pad, id = '') => { if (pad !== onPad || id !== name) { onPad = pad; name = id; words = labels(pad, id) } }
   const clear = () => { held.clear(); once = {}; quiet = true; running = false }
   addEventListener('keydown', e => {
@@ -28,9 +33,10 @@ export function takeControls(canvas, { stage, live, onLock = () => {}, onLost = 
     use(false); if (!e.repeat && presses[e.code]) once[presses[e.code]] = true; held.add(e.code)
   })
   addEventListener('keyup', e => held.delete(e.code)); addEventListener('blur', clear)
-  addEventListener('mousemove', e => { if (aiming()) { use(false); steer(stage().view, e.movementX * .13 * look().mouse, e.movementY * .08 * look().mouse, look().invert) } })
-  addEventListener('mousedown', e => { if (aiming()) held.add('mouse' + e.button) }); addEventListener('mouseup', e => held.delete('mouse' + e.button))
-  document.addEventListener('pointerlockchange', () => { clear(); onLock(aiming()) })
+  addEventListener('mousemove', e => { if (canLook(e)) { use(false); steer(stage().view, e.movementX * .13 * look().mouse, e.movementY * .08 * look().mouse, look().invert) } })
+  addEventListener('mousedown', e => { if (canLook(e)) { use(false); held.add('mouse' + e.button) } }); addEventListener('mouseup', e => held.delete('mouse' + e.button))
+  document.addEventListener('pointerlockchange', () => { freeLook = false; clear(); onLock(aiming()) })
+  document.addEventListener('pointerlockerror', refused)
   canvas.addEventListener('contextmenu', e => { if (live()) e.preventDefault() })
   function pad(dt) {
     // The pad last touched is the one listened to, so an idle one plugged in
@@ -59,7 +65,10 @@ export function takeControls(canvas, { stage, live, onLock = () => {}, onLost = 
   }
   return {
     aiming, clear, labels: () => words, padName: () => onPad ? name : '',
-    grab: () => { if (onPad) return; try { canvas.requestPointerLock()?.catch?.(() => {}) } catch { } },
+    grab: () => {
+      if (onPad || aiming()) return
+      try { canvas.requestPointerLock()?.catch?.(refused) } catch { refused() }
+    },
     rumble(time, strong, weak) { if (onPad && look().rumble) try { device?.vibrationActuator?.playEffect?.('dual-rumble', { duration: time, strongMagnitude: strong, weakMagnitude: weak })?.catch(() => {}) } catch { } },
     // Call once a frame, before the stage ticks. Returns the pad's new presses.
     sample(dt) {

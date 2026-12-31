@@ -12,7 +12,7 @@ const V = T.Vector3, CARDS = 128, BRASS = 64, SHELLS = 8, STONES = 21, GPU = STO
 // How a card lies: turned to the camera, stretched along an axis, or square to it.
 const FACE = 0, ALONG = 1, ACROSS = 2
 // What is drawn on it.
-const GLINT = 0, TONGUE = 1, STAR = 2, TRACER = 3, BEAM = 4, RING = 5, GATHER = 6
+const GLINT = 0, TONGUE = 1, STAR = 2, TRACER = 3, BEAM = 4, RING = 5, GATHER = 6, SEAL = 7, SWORD = 8, ARC = 9, ICE = 10
 
 const cardVertex = `attribute vec3 at,axis,tint; attribute vec4 shape,look; varying vec2 p; varying vec3 c; varying vec4 l; varying float len;
   void main(){ p=position.xy; c=tint; l=look; vec3 w; float s=sin(shape.w),k=cos(shape.w); len=length(axis);
@@ -22,9 +22,14 @@ const cardVertex = `attribute vec3 at,axis,tint; attribute vec4 shape,look; vary
     else { vec3 u=normalize(abs(d.y)<.9?cross(d,vec3(0.,1.,0.)):vec3(1.,0.,0.)),v=cross(d,u); vec2 q=vec2(k*p.x-s*p.y,s*p.x+k*p.y)*shape.x; w=at+u*q.x+v*q.y; }
     gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`
 // look: kind, age 0 to 1, seed, one number each kind reads its own way.
-const cardFragment = noise + `varying vec2 p; varying vec3 c; varying vec4 l; varying float len;
+const cardFragment = noise + `uniform float relicGlare; varying vec2 p; varying vec3 c; varying vec4 l; varying float len;
   // Hottest in the middle, but never plain white: the class keeps its colour.
   vec3 heat(float v){ return mix(c,vec3(1.,.93,.84)*.62+c*.45,clamp(v*v*.7,0.,1.))*v; }
+  // Piecewise straight, like a broken wire. Change the small kinks faster
+  // than the main bends so the lightning crawls between fixed endpoints.
+  float kink(float x,float s){
+    float i=floor(x); return mix(h31(vec3(i,s,.8)),h31(vec3(i+1.,s,.8)),fract(x))*2.-1.;
+  }
   void main(){ float k=l.x,u=l.y,seed=l.z,e=l.w,r=length(p),v=0.; vec3 col=vec3(0.); float solid=0.;
     if(k<.5){ v=pow(max(0.,1.-r),3.)*1.6; float a=max(0.,1.-abs(p.x))*exp(-abs(p.y)*26.),b=max(0.,1.-abs(p.y))*exp(-abs(p.x)*26.); v+=(a*a+b*b)*e; col=heat(v)*(1.-u); }
     else if(k<1.5){ float x=p.x*.5+.5,n=fbm(vec3(x*3.2-seed-u*3.,p.y*1.7,seed)),m=n31(vec3(x*11.-u*9.,p.y*6.,seed+4.)); float body=sin(3.1416*pow(x,.42))*(.30+.95*n)*(.8+.3*e); v=smoothstep(body,body*.10,abs(p.y)+m*.12); float tail=smoothstep(1.02,.30,x+u*.55+m*.25); v*=tail*(1.-u*u); float core=smoothstep(.5,.0,abs(p.y)/(body+.01)+x*.9); col=heat(v*.75+core*.85)*v*1.55; }
@@ -33,7 +38,56 @@ const cardFragment = noise + `varying vec2 p; varying vec3 c; varying vec4 l; va
     else if(k<4.5){ float x=(p.x*.5+.5)*len,n=fbm(vec3(x*1.6,p.y*1.2+seed,u*2.2+seed)),thin=mix(1.,.10,smoothstep(0.,.55,u)); float core=exp(-pow(p.y/(.10*thin+.012),2.)),wave=sin(x*3.3-u*7.)*.42*u,wave2=-wave; float wisp=exp(-pow((p.y-wave)/.075,2.))+exp(-pow((p.y-wave2)/.075,2.)); float sheath=exp(-pow(p.y/(.42*thin+.05),2.))*(.25+.9*n);
       float ends=smoothstep(0.,.5,x)*smoothstep(0.,1.2,len-x); col=(heat(core*1.35)*1.9*pow(1.-u,1.6)+c*sheath*1.35*pow(1.-u,1.7)+c*wisp*(.35+.9*n)*u*pow(1.-u,1.4)*2.2)*ends*e; }
     else if(k<5.5){ float at=mix(.30,.86,1.-pow(1.-u,2.6)),n=fbm(vec3(p*3.4,seed+u*1.4)),w=mix(.05,.17,u); v=exp(-pow((r-at-(n-.5)*.26)/w,2.)); col=heat(v)*pow(1.-u,2.4)*1.9; solid=e*v*(.25+.75*n)*(1.-u)*smoothstep(.02,.25,u)*.55; col+=vec3(.060,.055,.052)*solid; }
-    else { float a=atan(p.y,p.x),n=n31(vec3(cos(a)*5.,sin(a)*5.,seed)),at=1.-fract(u+n*.55); v=smoothstep(.05,.0,abs(fract(a*2.546+n)-.5)*r)*smoothstep(.22,.0,abs(r-at))*smoothstep(1.,.7,r); v=v*e+exp(-r*r*26.)*e*e*1.3; col=heat(v)*1.7; }
+    else if(k<6.5){ float a=atan(p.y,p.x),n=n31(vec3(cos(a)*5.,sin(a)*5.,seed)),at=1.-fract(u+n*.55); v=smoothstep(.05,.0,abs(fract(a*2.546+n)-.5)*r)*smoothstep(.22,.0,abs(r-at))*smoothstep(1.,.7,r); v=v*e+exp(-r*r*26.)*e*e*1.3; col=heat(v)*1.7; }
+    else if(k<7.5){
+      // The hammer wave, brass rim and twelve points of the bell. The
+      // quieter, inward stroke tells how long until the second impact.
+      float a=atan(p.y,p.x+.0001), folded=abs(fract(a*1.90986+.5)-.5);
+      float sweep=e<0.?1.-u:1.-pow(1.-u,3.), front=.12+.81*sweep;
+      float d=r-front, edge=abs(d)-.008;
+      float rim=exp(-max(0.,edge)*95.), wash=exp(-abs(d)*12.);
+      float rays=exp(-folded*22.)*(1.-smoothstep(.0,.27,abs(d+.07)));
+      float etch=abs(fract(a*7.6394+u*.85)-.5);
+      float band=(1.-smoothstep(.006,.024,abs(d+.068)))*smoothstep(.1,.18,etch);
+      float soot=n31(vec3(p*6.,seed+u*2.));
+      float tail=exp(-abs(d+.17)*8.)*smoothstep(.24,.79,soot)*.6;
+      float fade=e<0.?.22+.54*u:1.-smoothstep(.28,1.,u);
+      col=(heat(.9*rim+1.1*rays+.65*band)+c*(.52*wash+tail))*fade;
+    }
+    else if(k<8.5){
+      // A sword in flight. Measure behind its tip in metres so a longer
+      // throw leaves a longer trail, without stretching the blade or hilt.
+      float x=.5+.5*p.x, tip=.16+.84*pow(u,1.38), d=(tip-x)*max(1.65,len);
+      float y=p.y*.6-.13*sin(x*3.14159), w=abs(y), a=fwidth(y)*.7+.004;
+      float width=min(.083,.32*d)*(.78+.22*smoothstep(.12,.90,d));
+      float steel=max(w-width,max(-d,d-.94));
+      float guard=max(abs(d-.94-w*.36)-.040,w-.28);
+      float hilt=min(max(w-.03,abs(d-1.07)-.16),abs(d-1.25)+w-.080);
+      float body=1.-smoothstep(-a,a,min(steel,min(guard,hilt)));
+      float spine=exp(-w*118.)*(1.-smoothstep(.78,.93,d));
+      float shine=.74+.5*step(0.,y)+spine+exp(-abs(d-.94)*24.);
+      float mist=exp(-w*9.)*exp(-abs(d-.5)*1.15);
+      float wisp=exp(-abs(w-.06-.095*sin(d*3.-u*7.))*78.)*exp(-abs(d)*.77);
+      col=(heat(body*shine)+c*(1.3*mist+wisp)*(1.-smoothstep(.94,1.,x)))*smoothstep(.0,.15,u+.06);
+    }
+    else if(k<9.5){
+      float x=.5+.5*p.x, m=x*max(2.,len), tick=floor(u*4.);
+      float bends=.46*kink(m*2.6,seed)+.22*kink(m*6.,seed+tick)+.12*kink(m*14.,seed*2.-tick);
+      float y=p.y-bends*sin(x*3.14159), d=abs(y), w=max(.038,fwidth(y)*.72);
+      float trunk=1.-smoothstep(.0,w+.025,d);
+      float twig=abs(y-1.52*(x-.32)-.13*kink(m*8.,seed+3.)*smoothstep(.31,.5,x));
+      float fork=(1.-smoothstep(.0,w+.014,twig))*smoothstep(.31,.36,x)*(1.-smoothstep(.40,.91,x));
+      col=(heat(trunk*2.1+1.15*fork)+c*(1.4*exp(-d*8.)+.38*exp(-abs(p.y)*3.)))*pow(1.-u,1.33)*e;
+    }
+    else {
+      // A faceted spear of ice, growing from the ground.
+      float x=p.x*.5+.5, y=abs(p.y), w=min(.36+x*.92,(1.-x)*1.4);
+      float edge=1.-smoothstep(w-.06,w,y), ridge=exp(-y*13.)+exp(-abs(y-w)*28.);
+      float glint=exp(-abs(x-u*2.+.4)*20.), shade=.32+.33*step(p.y,0.);
+      float fade=1.-smoothstep(.58,1.,u);
+      solid=.32*edge*fade; col=heat((shade+ridge*.7+glint)*edge)*fade;
+    }
+    if(k>6.5) col*=relicGlare;
     if(max(max(col.r,col.g),max(col.b,solid))<.003) discard; gl_FragColor=vec4(col,solid); }`
 
 // A round case, and a shell with a nose, bands and a tail.
@@ -61,17 +115,25 @@ export function createArmFx({ doc, code, map }) {
   // ---- Cards
   const quad = new T.PlaneGeometry(2, 2), cards = new T.InstancedBufferGeometry(); cards.index = quad.index; cards.setAttribute('position', quad.attributes.position)
   const lanes = Object.fromEntries([['at', 3], ['axis', 3], ['tint', 3], ['shape', 4], ['look', 4]].map(([n, s]) => { const a = new T.InstancedBufferAttribute(new Float32Array(CARDS * s), s).setUsage(T.DynamicDrawUsage); cards.setAttribute(n, a); return [n, a] })); cards.instanceCount = 0
-  const fire = quiet(new T.Mesh(cards, new T.ShaderMaterial({ vertexShader: cardVertex, fragmentShader: cardFragment, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor }))); fire.renderOrder = 6
+  const fire = quiet(new T.Mesh(cards, new T.ShaderMaterial({ vertexShader: cardVertex, fragmentShader: cardFragment, uniforms: { relicGlare: { value: 1 } }, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor }))); fire.renderOrder = 6
   const pool = Array.from({ length: CARDS }, () => ({ life: 0, at: new V(), axis: new V(), vel: new V(), tint: new T.Color() })); let turn = 0
   // One card. life in seconds, grow: size gained over its life.
-  function card(kind, lay, at, { axis, life = .06, wide = .3, tall = wide, roll = rnd(0, 6.28), tint = hot, power = 1, extra = 1, grow = 0, vel, seed = rnd(0, 60), wait = 0, tag = '' } = {}) {
-    const o = pool[turn = (turn + 1) % CARDS]; Object.assign(o, { kind, lay, life, fresh: true, age: -wait, wide, tall, roll, power, extra, grow, seed, tag }); o.at.copy(at); axis ? o.axis.copy(axis) : o.axis.set(0, 0, 0); vel ? o.vel.copy(vel) : o.vel.set(0, 0, 0); o.tint.copy(tint); return o
+  function card(kind, lay, at, { axis, life = .06, wide = .3, tall = wide, roll = rnd(0, 6.28), tint = hot, power = 1, extra = 1, grow = 0, vel, seed = rnd(0, 60), wait = 0, tag = '', track = null } = {}) {
+    const o = pool[turn = (turn + 1) % CARDS]; Object.assign(o, { kind, lay, life, fresh: true, age: -wait, wide, tall, roll, power, extra, grow, seed, tag, track }); o.at.copy(at); axis ? o.axis.copy(axis) : o.axis.set(0, 0, 0); vel ? o.vel.copy(vel) : o.vel.set(0, 0, 0); o.tint.copy(tint); return o
   }
   // A new card is drawn once before it ages, so a slow frame cannot swallow a muzzle flash.
-  function lay(dt) {
+  function lay(dt, foes, calm) {
+    fire.material.uniforms.relicGlare.value = calm ? .35 : 1
     let n = 0
     for (const o of pool) { if (!(o.life > 0)) continue; const h = o.fresh ? 0 : dt; o.fresh = false; o.age += h; if (o.age < 0) continue; if (o.age >= o.life) { o.life = 0; continue }
-      const u = o.age / o.life, k = 1 + o.grow * u; o.at.addScaledVector(o.vel, h); lanes.at.setXYZ(n, o.at.x, o.at.y, o.at.z); lanes.axis.setXYZ(n, o.axis.x, o.axis.y, o.axis.z)
+      const u = o.age / o.life, k = 1 + o.grow * u; o.at.addScaledVector(o.vel, h)
+      if (o.track) {
+        const f = foes[o.track.target]
+        if (f && !f.out && f.seed === o.track.seed) o.axis.set(f.x - o.at.x, o.track.to.y - o.at.y, f.z - o.at.z)
+        const tip = .16 + .84 * u ** 1.38
+        keepLit(o.at.x + o.axis.x * tip, o.at.y + o.axis.y * tip, o.at.z + o.axis.z * tip, o.tint, calm ? 2 : 7, 3.4)
+      } else if (o.kind === SEAL && o.extra > 0) keepLit(o.at.x, .7, o.at.z, o.tint, (calm ? 6 : 23) * (1 - u) ** 2, 6)
+      lanes.at.setXYZ(n, o.at.x, o.at.y, o.at.z); lanes.axis.setXYZ(n, o.axis.x, o.axis.y, o.axis.z)
       lanes.tint.setXYZ(n, o.tint.r * o.power, o.tint.g * o.power, o.tint.b * o.power); lanes.shape.setXYZW(n, o.wide * k, o.tall * k, o.lay, o.roll); lanes.look.setXYZW(n, o.kind, u, o.seed, o.extra); n++ }
     cards.instanceCount = n; fire.visible = n > 0; if (n) for (const a of Object.values(lanes)) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true }
   }
@@ -182,8 +244,64 @@ export function createArmFx({ doc, code, map }) {
   // A round you can follow: a short bright dash that covers the ground to d.
   function streak(d, wide, power, speed, length) { if (power <= 0) return; const o = card(TRACER, ALONG, muzzle, { axis: A.copy(aim).multiplyScalar(Math.min(length, d)), tall: wide * big, life: Math.max(.03, (d - Math.min(length, d)) / speed), power: 1.5 * power, tint: warmTint.copy(hot).lerp(white, .3) }); o.vel.copy(aim).multiplyScalar(speed) }
 
+  // The pilgrimage relics keep their own colours against each class's fire.
+  // They share the existing card and spark batches, even during chain kills.
+  const brassLight = new T.Color(1, .37, .048), gold = new T.Color(1, .75, .26)
+  const ghost = new T.Color(.044, 1, .63), bolt = new T.Color(.25, .40, 1.27), ice = new T.Color(.14, .76, 1)
+  const swordTint = e => e.fusion === 'procession' ? gold : e.fusion === 'lastword' ? ice : ghost
   const later = []
   const reacts = {
+    undertow(e) {
+      const axis = A.subVectors(e.to, e)
+      card(BEAM, ALONG, e, { axis, tint: brassLight, life: .28, tall: .20, extra: .6 })
+      card(TRACER, ALONG, e, { axis: axis.multiplyScalar(.45), vel: B.copy(axis).multiplyScalar(6.4), tall: .09, tint: gold, life: .19 })
+    },
+    bellfall(e) {
+      const tint = e.echo ? gold : brassLight, wide = e.radius / .93
+      card(SEAL, ACROSS, e, { axis: up, tint, life: .59, wide, extra: 1, roll: 0 })
+      card(RING, ACROSS, e, { axis: up, tint, life: .58, wide: wide * 1.03, power: .46, extra: 1.3 })
+      if (e.delay) card(SEAL, ACROSS, e, { axis: up, tint: gold, life: e.delay, wide, extra: -1, power: .7 })
+      for (let i = 0; i < 12; i++) {
+        const angle = i * Math.PI / 6, dx = Math.cos(angle), dz = Math.sin(angle)
+        A.set(e.x + dx * .7, e.y, e.z + dz * .7)
+        const v = e.radius * 3.3
+        card(TONGUE, ALONG, A, { axis: B.set(dx * .5, rnd(.42, .92), dz * .5), vel: C.set(dx * v, .3, dz * v), life: .26, tall: .27, tint, power: .78 })
+        // The ground is mostly below the shoulder camera during a dash.
+        // Carry the twelve rays up through the crowd at the wave front.
+        card(TRACER, ALONG, A, { axis: B.set(dx * 1.02, rnd(.76, 1.55), dz * 1.02), vel: C.set(dx * v * .78, 1.8, dz * v * .78), tint: gold, tall: .125, life: .33, power: 1.75 })
+        sparks(5, A, B.set(dx, .54, dz), 6.6, .039, .54)
+      }
+    },
+    bloodrush(e) {
+      card(RING, ACROSS, e, { axis: up, tint: gold, life: .34, wide: 1.25, vel: B.set(0, 3.4, 0), power: 1.5 })
+      card(GATHER, FACE, e, { tint: gold, life: .22, wide: 1.55, extra: .75 })
+    },
+    requiem(e) {
+      const tint = swordTint(e), close = e.fusion === 'procession'
+      card(SWORD, ALONG, e, { axis: A.subVectors(e.to, e), track: e, tint, life: e.life, tall: .60, power: e.execution ? 1.3 : 1 })
+      card(GLINT, FACE, e, { tint, life: .28, wide: close ? .54 : .93, extra: 1, roll: .79 })
+      card(RING, ACROSS, e, { axis: A, tint, life: .27, wide: close ? .38 : .62, grow: .5, extra: 0 })
+    },
+    swordhit(e) {
+      card(STAR, FACE, e, { tint: swordTint(e), life: .21, wide: 1.05, extra: 4, roll: .79 })
+      card(GLINT, FACE, e, { tint: swordTint(e), life: .29, wide: 1.28, extra: .52 })
+      sparks(11, e, up, 2, .03, .4)
+    },
+    stormglass(e) {
+      const power = (e.jump ? 1.04 : 1.32) + .38 * e.power
+      card(ARC, ALONG, e, { axis: A.subVectors(e.to, e), tint: bolt, life: .22, tall: .52 + e.power * .16, extra: power })
+      if (!e.jump) card(GLINT, FACE, e, { tint: bolt, life: .13, wide: .52, extra: .47, power: .7 })
+      card(GLINT, FACE, e.to, { tint: ice, life: .15, wide: .58 + .32 * e.power, extra: .78, power })
+    },
+    coldfront(e) {
+      card(SEAL, ACROSS, A.set(e.x, .08, e.z), { axis: up, tint: ice, life: .65, wide: e.radius / .93, extra: 1 })
+      card(GLINT, FACE, e, { tint: ice, life: .38, wide: 1.35, extra: 1 })
+      for (const at of e.caught) for (let i = 0; i < 5; i++) {
+        const angle = i * 1.2566, dx = Math.sin(angle), dz = Math.cos(angle)
+        A.set(at.x + dx * .3, .03, at.z + dz * .3)
+        card(ICE, ALONG, A, { axis: B.set(dx * .28, rnd(.46, 1.14), dz * .28), tint: ice, life: 1.06, tall: .20, grow: .3, wait: i * .012 })
+      }
+    },
     shot(e, foes) {
       // A round leaves the barrel for the spot the rules say it hit, and stops there.
       const barrel = C2.copy(aim); ends = 0; met = !!e.met; if (e.to) { A.set(e.to.x, e.to.y, e.to.z).sub(muzzle); const d = A.length(); A.normalize(); if (A.dot(aim) > .2) { aim.copy(A); ends = d } }
@@ -227,7 +345,7 @@ export function createArmFx({ doc, code, map }) {
       if (venting > 0 && (vent -= dt) <= 0) { vent = .024; const k = locked ? .45 + .55 * heat : venting * .3; steam(3, pipe, A.copy(side).multiplyScalar(.55).addScaledVector(aim, -.45).setY(1), 5.2 * k, .15 + .10 * k, .8, k); steam(1, B.copy(muzzle).addScaledVector(aim, -rnd(.1, .7)), up, 1.1, .16, .9, .6 * k) }
       if (b.value > .35 && (wisp -= dt) <= 0) { wisp = .10 / b.value; steam(1, A.copy(muzzle).addScaledVector(aim, -rnd(0, .55)), up, .7, .09, 1.1, .32 * b.value) }
       if (cuff > 0) { cuff -= dt; steam(2, heel, A.set(rnd(-1, 1), .8, rnd(-1, 1)), 3.2, .2, .8, .75) }
-      shells(dt, arms?.shells ?? []); lay(dt); metal.step(dt); if (metal.moving) brass.instanceMatrix.needsUpdate = true; const live = metal.live; cloud.setDrawRange(0, live); points.visible = live > 0; if (live) { stream.clearUpdateRanges(); stream.addUpdateRange(0, live * 8); stream.needsUpdate = true }
+      shells(dt, arms?.shells ?? []); lay(dt, foes, calm); metal.step(dt); if (metal.moving) brass.instanceMatrix.needsUpdate = true; const live = metal.live; cloud.setDrawRange(0, live); points.visible = live > 0; if (live) { stream.clearUpdateRanges(); stream.addUpdateRange(0, live * 8); stream.needsUpdate = true }
       // Fast guns light the floor as a steady glow that shivers, not as a strobe.
       flash = Math.max(0, flash - dt * (kind === 'longgun' ? 12 : 6.5)); A.copy(muzzle).addScaledVector(aim, .25); const steady = coil * 5 + b.value ** 3 * 3 + 0; keepLit(A.x, A.y, A.z, hot, (calm ? .4 : 1) * flash * (kind === 'mortar' ? 9 : kind === 'rotary' ? 15 : 20) + steady, 9)
       // A hot edge and a lit shell carry their light with them.

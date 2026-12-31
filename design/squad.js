@@ -44,13 +44,14 @@ export function createSquad({ code, map, seed = 7, budget = 700, able = () => 1 
     e.hunt(base, fresh ? 0 : 2)
   }
   const at = (x, z) => clamp(Math.floor((z - near) / cell), 0, rows - 1) * cols + clamp(Math.floor((x + half) / cell), 0, cols - 1)
-  const inside = (x, z) => Math.abs(x) <= half && z >= near && z <= end
+  const inside = (x, z) => Math.abs(x) <= half && z >= near && z <= end &&
+    (!map.bounds || x >= map.bounds[0] && x <= map.bounds[1] && z >= map.bounds[2] && z <= map.bounds[3])
   // May a body of this girth stand here, clear of stone, wall and fire?
   const free = (x, z, room = .45) => inside(x, z) && f32[CLEAR + at(x, z)] >= room + .12 && f32[HEAT + at(x, z)] < .3
   // How far the player can see along a bearing, and so whether a spot is in view.
   const sees = b => f32[POLAR + (Math.round(b / (2 * pi) * 128) % 128 + 128) % 128]
   const seen = (x, z) => Math.hypot(x - p.x, z - p.z) < sees(Math.atan2(x - p.x, z - p.z)) - .1
-  function reset() { for (const m of minds) { for (const k in m) delete m[k]; m.gone = true } Object.assign(state, { play: 'ring', age: 0, phase: 0, threats: [], events: [] }); think = broke = howl = charge = 0; flip = 6; last = ''; lay() }
+  function reset() { live = []; state.line = null; state.run = 0; for (const m of minds) { for (const k in m) delete m[k]; m.gone = true } Object.assign(state, { play: 'ring', age: 0, phase: 0, threats: [], events: [] }); think = broke = howl = charge = 0; flip = 6; last = ''; lay() }
   const tell = (type, more = {}) => { state.events.push({ type, ...more }); if (state.events.length > 24) state.events.shift() }
   function enter(m, f, i) {
     for (const k in m) delete m[k]
@@ -232,7 +233,7 @@ export function createSquad({ code, map, seed = 7, budget = 700, able = () => 1 
       const went = Math.hypot(f.x - m.x, f.z - m.z) / Math.max(dt, 1e-3), sent = Math.hypot(advice[i].vx, advice[i].vz); m.stuck = !m.busy && !m.rising && sent > .8 && went < sent * .25 ? m.stuck + dt : Math.max(0, m.stuck - dt * 2)
       // The campaign can send a singer to a hiding place for a moment.
       if (f.spot && m.kind === 'cantor') { m.spot = f.spot; m.left = f.stay || 2; f.spot = null }
-      m.post = f.post; m.posted = !!f.post && Math.hypot(p.x - f.post[0], p.z - f.post[1]) > 11; m.x = f.x; m.z = f.z; m.d = Math.hypot(x, z); m.a = Math.atan2(x, z); m.rel = wrap(m.a - p.aim - pi); m.off = Math.abs(m.rel); m.across = x * Math.cos(p.aim) - z * Math.sin(p.aim); m.wait = f.wait ?? 0; m.sight = f32[FOE + i * WIDE + 24] > .5
+      m.post = f.guard ? [f.guard.x, f.guard.z] : f.post; m.posted = !!f.guard || !!f.post && Math.hypot(p.x - f.post[0], p.z - f.post[1]) > 11; m.x = f.x; m.z = f.z; m.d = Math.hypot(x, z); m.a = Math.atan2(x, z); m.rel = wrap(m.a - p.aim - pi); m.off = Math.abs(m.rel); m.across = x * Math.cos(p.aim) - z * Math.sin(p.aim); m.wait = f.wait ?? 0; m.sight = f32[FOE + i * WIDE + 24] > .5
       m.aimed = m.sight && m.off < 1.2 && m.d < 20 && Math.abs(Math.sin(m.rel)) * m.d < .85; m.seen = m.off < .85 && m.sight ? 1.3 : m.seen - dt
       if ((m.beat -= dt) < 0) { m.surge = !m.surge; m.beat = m.surge ? .7 + rnd() * .9 + (m.off > 1.2 ? .8 : 0) : .25 + rnd() * .4 + (m.off < .6 && m.d < 6 ? .35 : 0) }
       if (!m.rising) live.push(m)
@@ -275,6 +276,9 @@ export function createSquad({ code, map, seed = 7, budget = 700, able = () => 1 
         // A place in a tomb or in fire is no place: slide round to the nearest that is.
         if (!free(x, z, g.room)) for (const k of [.3, -.3, .6, -.6, .95, -.95, 1.4, -1.4]) { const u = ox + Math.sin(b + k) * r + Math.cos(b + k) * side, w = oz + Math.cos(b + k) * r - Math.sin(b + k) * side; if (free(u, w, g.room)) { x = u; z = w; break } }
       }
+      // A tempting firing lane on the far side of a locked gate is
+      // unreachable. Even a failed slot search must stay in this room.
+      if (map.bounds && !inside(x, z)) { x = p.x; z = p.z }
       m.tx = x; m.tz = z; const away = Math.hypot(x - f.x, z - f.z), pace = m.pace || stride(m, away), quick = pace > g.walk * 1.35 && away > 1.3
       // Far off, face the way you run. Close in, keep your eyes on the prey.
       const look = m.look && !(quick && m.role !== 'shield') ? 1 : 0
