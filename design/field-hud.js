@@ -100,6 +100,10 @@ function surveyChart(front) {
       g.fillStyle = '#9acedb'
       g.fillRect(cache.x - 2, cache.z - .55, 4, 1.1)
       g.fillRect(cache.x - .55, cache.z - 2, 1.1, 4)
+      if (wide) {
+        g.font = 'bold 6px system-ui'
+        g.fillText(cache.label, cache.x + 4.7, cache.z + 2)
+      }
     }
     arc(p.exit, 5, p.exit.open ? jade : '#a99785', .95)
     diamond(p.exit, p.exit.open ? jade : '#a99785', 1.6)
@@ -180,6 +184,20 @@ export function createFieldHud(front, el) {
       button.onclick = () => { if (play.pin(site.id)) { draw(play); put('description', s.goal.line); el('start').focus() } }
       list.append(button)
     }
+    const stores = document.createElement('div')
+    stores.className = 'field-caches'
+    for (const cache of field.caches) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.disabled = cache.taken || !!field.active || !!s.offer
+      button.setAttribute('aria-pressed', String(field.waypoint === cache))
+      button.textContent = (cache.taken ? '✓ ' : '+ ') + cache.label +
+        (cache.taken ? '  Taken' : '   ' + Math.round(Math.hypot(cache.x - s.x, cache.z - s.z)) + ' m')
+      button.setAttribute('aria-label', 'Supply cache ' + cache.label + (cache.taken ? ' recovered' : ''))
+      button.onclick = () => { if (play.pin(cache.id)) { draw(play); put('description', s.goal.line); el('start').focus() } }
+      stores.append(button)
+    }
+    atlas.querySelector('.keyline').before(stores)
     if (s.journey.loadout.length) {
       const gifts = document.createElement('div')
       gifts.className = 'field-gifts'

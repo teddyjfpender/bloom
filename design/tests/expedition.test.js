@@ -274,3 +274,63 @@ test('a pier stops gunfire, targeting and a finishing lunge even when the foe is
     assert.equal(s.sight === foe, !cover)
   }
 })
+
+test('a waypoint across the lift stays selected and the player can deliberately switch back to extraction', () => {
+  const { p, s, f, tick, visit, quiet } = deploy('shoals')
+  p.choose(1)
+  quiet()
+  f.exit.open = true
+  for (const place of f.sites.filter(a => ['hunt','relay','choir'].includes(a.id))) {
+    place.status = 'cleared'
+    s.journey.path.push(place)
+  }
+  s.journey.cleared = 3
+  assert.ok(p.pin('convoy'))
+  visit(f.exit)
+  tick(12)
+  assert.equal(f.exit.progress, 0)
+  assert.equal(f.exit.hot, false)
+  assert.equal(f.waypoint.id, 'convoy')
+  assert.match(s.goal.line, /standby/)
+  assert.ok(p.pin('exit'))
+  tick(15)
+  assert.ok(f.exit.progress > 0)
+  const timer = f.exit.progress
+  assert.ok(p.pin('cache-2'))
+  tick(8)
+  assert.equal(f.exit.progress, timer)
+  assert.equal(f.waypoint.label, 'C')
+  assert.ok(p.pin('exit'))
+  tick()
+  assert.ok(f.exit.progress > timer)
+  assert.equal(s.events.filter(e => e.type === 'lift').length, 1)
+})
+
+test('the fleet order changes the suggested route after three sites', () => {
+  for (const chapter of [1, 2, 3]) {
+    const { p, s, f, tick, visit, quiet } = deploy('shoals', { ...initialWar(), chapter })
+    p.choose(0)
+    quiet()
+    for (const place of f.sites.filter(a => ['hunt','relay','choir'].includes(a.id))) {
+      place.status = 'cleared'
+      s.journey.path.push(place)
+    }
+    s.journey.cleared = 3
+    f.exit.open = true
+    visit(f.sites[3])
+    if (chapter === 1) assert.equal(f.waypoint.id, 'exit')
+    if (chapter === 2) {
+      assert.ok(f.waypoint.label)
+      visit(f.waypoint)
+      tick()
+      assert.ok(f.caches.some(a => a.taken))
+    }
+    if (chapter === 3) {
+      assert.ok(f.sites.includes(f.waypoint))
+      assert.equal(s.goal.progress, .6)
+      assert.ok(p.pin('exit'))
+      tick()
+      assert.equal(f.waypoint, f.exit)
+    }
+  }
+})

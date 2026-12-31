@@ -236,7 +236,13 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       text('#tally b', (p.score ?? 0).toLocaleString('en-US')); text('#tally span', `${p.streak > 4 ? `×${Math.min(8, 1 + Math.floor(p.streak / 5))}  ·  ` : ''}${clockText(p.clock)}`)
       const g = p.goal, boss = p.boss && !p.boss.out ? p.boss : null; on('#goal', 'plain', !!boss); show('#goal', !!g && g.type !== 'dawn')
       if (g) {
-        const stage = p.field ? p.field.name + '  ·  ' + p.journey.cleared + (p.field.exit.open ? ' secured  ·  Exit open' : ' / 3 sites') : p.journey?.trial && p.stage === 1 ? 'Trial' : g.type === 'walk' ? `Next, stage ${p.stage + 1} of ${p.stages}` : `${p.journey ? 'Room' : 'Stage'} ${p.stage} of ${p.stages}`
+        let stage = p.journey?.trial && p.stage === 1 ? 'Trial' : g.type === 'walk' ? `Next, stage ${p.stage + 1} of ${p.stages}` : `${p.journey ? 'Room' : 'Stage'} ${p.stage} of ${p.stages}`
+        if (p.field) {
+          const { name, exit, deployment: op, caches } = p.field
+          const sites = p.journey.cleared + (op.chapter === 3 ? '/5 sites' : exit.open ? ' secured' : '/3 sites')
+          const cargo = op.chapter === 2 ? '  ·  ' + caches.filter(c => c.taken).length + ' aboard' : ''
+          stage = name + '  ·  ' + sites + cargo + (exit.open ? '  ·  Exit open' : '')
+        }
         text('#goal small', stage + (g.type === 'slay' && left ? `  ·  ${left} left` : ''))
         text('#goal b', g.title ?? ''); text('#goal span', g.line ?? ''); fill('#goal', g.progress)
       }

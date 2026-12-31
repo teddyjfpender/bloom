@@ -141,7 +141,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
         ...place, status: 'open',
         pads: place.pads?.map(p => ({ ...p, lit: false, progress: 0 }))
       })),
-      active: null, pin: null, waypoint: null, caches: map.caches.map(c => ({ ...c, taken: false })),
+      active: null, pin: null, waypoint: null, caches: map.caches.map((c, i) => ({ ...c, label: 'ABCD'[i], taken: false })),
       exit: { ...map.exit, id: 'exit', name: 'Evacuation', open: false, progress: 0, hot: false, bounty: false },
       signals: 1, strikes: [], started: false, terrain: '', pace: 1, grip: 1
     }
@@ -156,7 +156,8 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     Object.assign(s, { x: map.start[0], z: map.start[1], stage: 1, stages: map.sites.length, stageClock: 0, boons: [], lull: 2.2, boss: null })
     if (op.support) receive(boons.find(b => b.id === op.support))
     if (op.reinforced) s.furnace = 1
-    journey.echo = [op.support && 'Fleet support · ' + support[op.support], op.reinforced && 'Furnace full'].filter(Boolean).join('   •   ') || 'Secure three sites, then reach evacuation.'
+    journey.echo = [op.support && 'Fleet support · ' + support[op.support], op.reinforced && 'Furnace full'].filter(Boolean).join('   •   ') ||
+      (op.chapter === 1 ? 'Secure three sites, then reach evacuation.' : op.order.line)
     if (op.raid) journey.echo = op.raid.name + '   ·   ' + op.raid.objective + ' commands the raid.'
     navigate()
     offer('starter', first)
@@ -167,21 +168,36 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     return [...field.sites.filter(site => site.status === 'open'),
       ...field.caches.filter(c => !c.taken), ...field.exit.open ? [field.exit] : []]
   }
+  // Follow the fleet's order without taking control away from an explicit
+  // pin. Prefer a short detour for supplies to a second trip across the map.
+  function suggested() {
+    const { exit, sites, caches, waypoint } = field
+    const open = sites.filter(a => a.status === 'open')
+    const target = exit.open && !(op.chapter === 3 && open.length) ? exit : nearest(s, open)
+    if (op.chapter !== 2 || !journey.cleared || exit.hot) return target
+    const count = caches.filter(c => c.taken).length
+    if (count + op.order.progress >= op.order.target) return target
+    if (waypoint?.label && !waypoint.taken) return waypoint
+    const spare = caches.filter(c => !c.taken)
+    const cost = c => reach(s, c) + reach(c, target)
+    const next = spare.sort((a,b) => cost(a) - cost(b))[0]
+    return next && (cost(next) - reach(s, target) <= 20 || exit.open && !count) ? next : target
+  }
   function navigate() {
     if (at() || stop) return
     const { exit, sites } = field
-    const next = waypoints().find(p => p.id === field.pin) ||
-      (exit.open ? exit : nearest(s, sites.filter(a => a.status === 'open')))
+    const next = (field.pin && waypoints().find(p => p.id === field.pin)) || suggested()
     const distance = Math.round(reach(s, next))
     field.waypoint = next
     const extraction = next === exit
     const cache = !next.name
-    const line = extraction ? exit.hot ? 'Return to the ring to finish extraction.' : journey.cleared < sites.length ? 'Enter the ring or press on for more boons.' : 'All sites secure. Hold the ring to leave.'
+    const line = !extraction && exit.open && reach(exit,s) <= rules.extraction ? 'Lift on standby. Mark Evacuation to leave.'
+      : extraction ? exit.hot ? 'Return to the ring to finish extraction.' : journey.cleared < sites.length ? 'Enter the ring or press on for more boons.' : 'All sites secure. Hold the ring to leave.'
       : cache ? 'Recover armour, furnace fuel and a fleet signal.' : siteIntel[next.kind].tactic
     s.goal = {
-      title: (cache ? 'Supply cache' : next.name) + '  ·  ' + distance + ' m',
+      title: (cache ? 'Supply cache ' + next.label : next.name) + '  ·  ' + distance + ' m',
       line, type: 'hold', x: next.x, z: next.z, r: extraction ? rules.extraction : cache ? rules.cache : rules.approach,
-      progress: extraction ? exit.progress : Math.min(1, journey.cleared / rules.required)
+      progress: extraction ? exit.progress : Math.min(1, journey.cleared / (op.chapter === 3 ? sites.length : rules.required))
     }
   }
   function pin(id) {
@@ -286,6 +302,11 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     journey.echo = site.name + '   ·   ' + siteIntel[site.kind].benefit
     journey.warning = journey.cleared === 3 ? 'Evacuation open. Take all five to draw out ' + map.captain.name + '.' :
       journey.cleared === 5 ? map.captain.name + ' will contest the lift. Slay the captain for a bounty or hold the ring.' : ''
+    if (journey.cleared === 3 && op.chapter === 3) journey.warning = 'Two sites remain for the last crossing. Mark Evacuation to withdraw early.'
+    if (journey.cleared === 3 && op.chapter === 2) {
+      const n = field.caches.filter(c => c.taken).length
+      journey.warning = n ? 'Extract to deliver ' + n + (n === 1 ? ' cache.' : ' caches.') : 'Evacuation open. Collect supplies for the fleet before leaving.'
+    }
     tell('silence', { title: site.name + ' secure', x: site.x, z: site.z })
     patrol = 6
   }
@@ -522,7 +543,12 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
       tell('withdrew', { name: site.name })
     }
     if (!at()) {
-      if (field.exit.open && reach(s, field.exit) <= rules.extraction) return evacuate(dt)
+      if (field.exit.open && reach(s, field.exit) <= rules.extraction) {
+        // Crossing the lift on a route to a different objective must not
+        // hijack navigation. Unpinned travellers can stop here to withdraw.
+        const depart = field.pin ? field.pin === 'exit' : field.waypoint === field.exit || s.speed < 1
+        if (depart) return evacuate(dt)
+      }
       if (field.exit.hot) journey.brand = null
       const site = field.sites.find(o => o.status === 'open' && reach(s, o) <= rules.approach)
       if (site) activate(site)

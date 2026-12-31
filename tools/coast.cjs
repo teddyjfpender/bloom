@@ -91,8 +91,12 @@ async function run() {
     await shot('salvo')
     await pad(9)
     await page.waitForSelector('.field-chart')
+    await page.click('.field-caches button:nth-child(2)')
+    assert.equal(await page.evaluate(() => stage.play.state.field.pin), 'cache-1')
+    assert.match(await page.textContent('#description'), /furnace fuel/)
     await page.click('.field-chart button:nth-child(3)')
     assert.equal(await page.evaluate(() => stage.play.state.field.pin), 'convoy')
+    assert.match(await page.textContent('#description'), /guards/)
     await shot('chart')
     await pad(1)
     // Test the actual starter-to-reward handoff on the relay.

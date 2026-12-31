@@ -47,3 +47,9 @@
 #menu #journeys[hidden] { display:none }
 
 .field-chart button.enemy small { color: #ffad8e; }
+
+.field-caches { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-top:8px }
+.field-caches button { font:600 clamp(11px,.88vw,15px)/1.2 system-ui; color:#a3dbea; padding:8px 2px; border:1px solid #79ccdd40; text-align:center; white-space:pre }
+.field-caches button[aria-pressed=true] { color:var(--gold); background:#f7c17c14; border-color:#f7c17ca8 }
+.field-caches button:disabled { opacity:.6 }
+@media(max-width:420px){ .field-caches { grid-template-columns:repeat(2,1fr) } }
