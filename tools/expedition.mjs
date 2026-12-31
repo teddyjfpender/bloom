@@ -17,7 +17,7 @@ const angle = a => Math.atan2(Math.sin(a), Math.cos(a))
 const range = (a, b) => Math.hypot(b.x - a.x, b.z - a.z)
 const bearing = (a, b) => Math.atan2(a.x - b.x, a.z - b.z)
 
-export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = initialWar(), style = 'casual', starter = 'dash', sweep = false, limit = 210, trace = null, spells = true, signals = true, path = [], ship = null, moon = false, guided = false } = {}) {
+export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = initialWar(), style = 'casual', starter = 'dash', sweep = false, limit = 210, trace = null, spells = true, signals = true, path = [], ship = null, moon = false, counter = false, guided = false } = {}) {
   const map = fronts[id], doc = resolve(suits, suit)
   const deployment = planOperation(war, id, seed, 'field', ship, moon)
   const p = createPlay({ code, map, seed, ...rig(suit, doc), contact: clip => contactTime(doc, clip), night: () => ({ class: suit, deployment }) })
@@ -82,6 +82,9 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
       if (n.d < 11 && t % 27 === 0) a.special = true
       if (a.charge || n.d > 3.5 && n.d < 6 && t % 87 === 0 && s.dashes) a.charge = a.slash = true
     }
+    if (counter && !s.prey && s.moonWarning > 0 && s.dashes) {
+      a.charge = s.moonWarning < .14 && t % 10 < 6
+    }
     if (signals && field.signals && t % 24 === 0 && n && (close > 3 || n.f.mark && n.d < 9)) p.signal()
     if (n && n.d < 12) { lastCombat = s.clock; busy++ }
     longestGap = Math.max(longestGap, s.clock - lastCombat)
@@ -108,7 +111,7 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
     sites: s.journey.cleared, caches: field.caches.filter(c => c.taken).length, kills: s.felled, wounds: s.wounds, health: s.health, lowest: Math.round(100 * closest), executions: s.executions,
     raid: deployment.raid?.site, support: deployment.support, bounty: field.exit.bounty, score: s.score, rank: s.rank,
     firstStrike, busy: Math.round(100 * busy / t), deaths, extraction, gap: Math.round(longestGap), by: s.last,
-    fusions, defuses: count.defuse ?? 0, casts: count.gravebind ?? 0, sun: count.sunblade ?? 0, fire: count.signal ?? 0, taken, route,
+    rescues: count.sanctuary ?? 0, counters: count.moonbreak ?? 0, fusions, defuses: count.defuse ?? 0, casts: count.gravebind ?? 0, sun: count.sunblade ?? 0, fire: count.signal ?? 0, taken, route,
     ...(s.over ? { report: operationReport(s) } : { stalled: { x: s.x, z: s.z, path: way, target: s.goal } })
   }
 }

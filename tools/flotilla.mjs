@@ -8,12 +8,12 @@ import { initialWar, describeWar, planOperation, settleWar, operationReport, isC
 
 const players = Number(process.argv[2] || 6), turns = Number(process.argv[3] || 9), start = Number(process.argv[4] || 0)
 const gap = Number(process.env.BREATHER_MS ?? 0)
-const moon = process.env.MOON === '1'
+const counter = process.env.COUNTER === '1'
 const profiles = [
   ['casual',true,true], ['plain',true,false], ['casual',false,false],
   ['advice',true,true], ['mash',true,false], ['gunner',true,true]
 ]
-function minster({ war, seed, id, suit, ship, style, spells, starter, saved, risk }) {
+function minster({ war, seed, id, suit, ship, moon, style, spells, starter, saved, risk }) {
   const deployment = planOperation(war, id, seed, 'minster', ship, moon)
   const pick = (s, rnd) => {
     const j = s.journey
@@ -71,6 +71,9 @@ function minster({ war, seed, id, suit, ship, style, spells, starter, saved, ris
         delete a.seek
         Object.assign(a, { x: t % 1200 < 600 ? 1 : -1, y:-.55, fire:false, slash:false, charge:false })
       }
+      if (counter && !s.prey && s.moonWarning > 0 && s.dashes) {
+        a.charge = s.moonWarning < .14 && t % 10 < 6
+      }
       return a
     }
   }
@@ -82,7 +85,7 @@ function minster({ war, seed, id, suit, ship, style, spells, starter, saved, ris
   return { id, seed, style, suit, spells, starter, threat: deployment.threat, raid: deployment.raid?.site, support: deployment.support,
     rooms, sites: s.journey.cleared, caches: Math.min(3, s.journey.risks), kills: s.felled, executions: s.executions, lowest: Math.round(100*lowest),
     health: s.health, busy: Math.round(100*close/ticks), firstStrike: first, risk, names: saved.names.length, legacy: saved.legacy,
-    fusions, defuses: events.defuse ?? 0, taken: s.boons, casts: events.gravebind || 0, sun: events.sunblade || 0, seconds: Math.round(s.clock), wounds: s.wounds, by: s.last,
+    counters: events.moonbreak ?? 0, fusions, defuses: events.defuse ?? 0, taken: s.boons, casts: events.gravebind || 0, sun: events.sunblade || 0, seconds: Math.round(s.clock), wounds: s.wounds, by: s.last,
     rank: s.rank, result: s.over || 'timeout', ...(s.over ? { report: operationReport(s) } : { stalled: { x:s.x, z:s.z, target:s.goal } }) }
 }
 for (let player = start; player < start + players; player++) {
@@ -99,7 +102,8 @@ for (let player = start; player < start + players; player++) {
     const { id } = area, seed = 1 + Math.floor(random() * 999999)
     const ships = view.fronts.filter(a => a.rescued)
     const ship = ships.length && random() < .65 ? pick(ships).id : null
-    const common = { war, moon, seed, suit, starter, id, ship, style, spells, signals }
+    const moon = process.env.MOON === '1' || process.env.MOON === 'alternate' && (n + player) % 2 === 0
+    const common = { war, moon, counter, seed, suit, starter, id, ship, style, spells, signals }
     const inside = war.chapter !== 3 && random() < (war.chapter === 1 ? .42 : .49)
     const path = []
     if (area.raid && random() < .62) path.push(area.raid.site)
@@ -109,7 +113,11 @@ for (let player = start; player < start + players; player++) {
     const res = inside ? minster({ ...common, saved, risk }) : playtest({ ...common, path, sweep, guided:true, limit:275 })
     const after = res.report ? settleWar(war, res.report) : war
     if (!isCampaign(after) || res.report && (after === war || settleWar(after,res.report) !== after)) throw new Error('Settlement failed ' + JSON.stringify(res))
-    console.log(JSON.stringify({ player, moon, n, turn:war.turn, cycle:war.cycle, chapter:war.chapter, progress:war.progress,
+    if (res.report) {
+      const expected = inside ? res.report.fate ?? war.dawn ?? null : null
+      if (after.dawn !== expected || (res.rescues ?? 0) > Number(war.dawn === 'refuge')) throw Error('Dawn transfer failed')
+    }
+    console.log(JSON.stringify({ player, moon, dawn: war.dawn, n, turn:war.turn, cycle:war.cycle, chapter:war.chapter, progress:war.progress,
       mode:inside ? 'minster' : 'field', control:war.control, ships:view.ships, ship, path, ...res,
       launched:!!(res.report && after.last.launched), order:res.report ? after.last.order : 0 }))
     war = after
