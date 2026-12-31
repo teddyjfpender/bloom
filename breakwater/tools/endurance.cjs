@@ -1,11 +1,14 @@
 // Real browser and renderer with a simulated controller. Health and ammo
 // are topped up to keep the same page and the same horde alive. These are
 // rendering checks. Use patrols.mjs to measure combat outcomes.
+// ROUND=39 GUN=23 QUERY=seed=233 node breakwater/tools/drive.cjs endurance 7500 .91
 const assert = require('node:assert/strict')
 module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
   assert.ok(Number.isFinite(seconds) && seconds>0)
+  const round=Number(process.env.ROUND??13)
+  assert.ok(Number.isInteger(round) && round>=1 && round<=999)
   await tap(0)
-  await page.evaluate(async skill=>{
+  await page.evaluate(async ([skill,round])=>{
     const { Frustum,Matrix4,Vector3 }=await import('three')
     const { guns, capacity,reserveCapacity }=await import('/breakwater/data/guns.js')
     const { state:s,camera,renderer,parts,lens }=bw
@@ -14,11 +17,15 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
     const weapon=s.arms[0].id
     bw.keep.taught=9
     const meta=window.check={frames:0,visible:0,shadowOnly:0,peak:0,missed:0,arrivals:0,recoveries:0,rallies:0,
-      ingress:0,buoys:0,invalid:0,close:0,closePixels:0,overflows:0,checks:0,enemyPixels:0,pixelFrames:0,lost:0,errors:[],guns:[],oaths:0}
+      ingress:0,buoys:0,invalid:0,close:0,closePixels:0,dropped:0,unsubmitted:0,passes:0,overflows:0,checks:0,enemyPixels:0,pixelFrames:0,lost:0,errors:[],guns:[],oaths:0}
     renderer.domElement.addEventListener('webglcontextlost',()=>meta.lost++)
     const frustum=new Frustum(), view=new Matrix4(), pt=new Vector3()
     const rows=horde.poses, target=new Vector3()
     let live=0, probe=0, prior=0, block=null, near=0
+    // Check both boundaries. Every live slot should reach the interpolated
+    // frame and every in-view body should reach a real colour pass.
+    let expected=0, rendered=0
+    const masks=new Map()
     const step=horde.step, render=renderer.render
     horde.step=f=>{
       step(f)
@@ -30,24 +37,40 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
         if (e.tag===34) meta.rallies++
       }
       let drawn=0,shadow=0
+      expected=0
       for (const mesh of horde.mesh.children) {
         if (!mesh.visible || !mesh.userData.body) continue
         const g=mesh.geometry,pick=g.attributes.pick
         if (!pick) continue
         if (g.instanceCount>pick.count) meta.overflows++
+        let mask=0
         for(let j=0;j<g.instanceCount;j++) {
           const slot=pick.getX(j)
           if (slot>=32) continue
           if (mesh.castShadow) shadow|=1<<slot
-          else drawn|=1<<slot
+          else mask|=1<<slot
         }
+        if (!mask) continue
+        drawn|=mask
+        if (!masks.has(mesh)) {
+          const after=mesh.onAfterRender
+          mesh.onAfterRender=function(...args) {
+            after.apply(this,args)
+            if(args[2]===camera) rendered|=masks.get(this)
+          }
+        }
+        masks.set(mesh,mask)
       }
       frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
       live=0
       near=0
       let rising=0
       for (let i=0;i<s.foes.length;i++) {
-        const actor=f.shown.foes[i]
+        const actor=f.shown.foes[i], actual=s.foes[i]
+        if(actual.on && actual.state!==8 && (!actor.on || actor.state===8 || actor.seed!==actual.seed)){
+          meta.dropped++
+          if(meta.errors.length<4) meta.errors.push({clock:w.clock,i,state:actual.state,seed:actual.seed,shown:actor.seed})
+        }
         if (!actor.on || actor.state===8) continue
         if (actor.state===7) rising|=1<<i
         // Check every attached joint of the actual Blood pose, including the
@@ -68,6 +91,7 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
         if (!seen) continue
         if (actor.state===0) meta.ingress++
         if (actor.kind===5) meta.buoys++
+        expected|=1<<i
         meta.visible++
         live++
         if (w.clock>=probe && actor.state>0 && actor.state<6 && !actor.kind) {
@@ -89,9 +113,17 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
       prior=rising
     }
     renderer.render=function(scene,cam){
-      render.call(this,scene,cam)
       const rt=this.getRenderTarget()
-      if (scene!==bw.scene || rt?.texture!==lens.air.colour.value || !live || s.world.clock<probe) return
+      const world=scene===bw.scene && cam===camera && rt?.texture===lens.air.colour.value
+      if(world) rendered=0
+      render.call(this,scene,cam)
+      if(!world || !live) return
+      meta.passes++
+      if(expected&~rendered){
+        meta.unsubmitted++
+        if(meta.errors.length<4) meta.errors.push({clock:s.world.clock,skipped:(expected&~rendered)>>>0})
+      }
+      if(s.world.clock<probe) return
       probe=s.world.clock+6
       // Skin has negative alpha on this pass. An occluded enemy may be
       // submitted without leaving any pixels. Keep these counts separate.
@@ -115,7 +147,7 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
     }
     s.world.open=511
     s.world.power=1
-    bw.ask(3,13)
+    bw.ask(3,round)
     const equip=()=>{
       const a=s.arms[0]
       if(s.world.spare[1] && bw.menu.page==='oath') { bw.menu.press(1); meta.oaths++ }
@@ -132,7 +164,7 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
     await drive({skill,god:true,buys:false})
     equip()
     bw.times.length=0
-  },skill)
+  },[skill,round])
   const began=Date.now(), gaps=[], logic=[]
   let prev=0,next=0,seq=-1,last
   const q=(a,f)=>Number(a[Math.min(a.length-1,Math.floor(f*a.length))].toFixed(2))
@@ -157,10 +189,10 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
       gaps.length=logic.length=0
       next+=60
     }
-    assert.equal(report.lost+report.missed+report.overflows+report.invalid,0,JSON.stringify(report.errors))
+    assert.equal(report.lost+report.missed+report.overflows+report.invalid+report.dropped+report.unsubmitted,0,JSON.stringify(report.errors))
     assert.ok(report.seq>seq,'simulation stalled')
     seq=report.seq
     last=report
   }
-  assert.ok(last.visible>0 && last.pixelFrames>0)
+  assert.ok(last.visible>0 && last.passes>0 && last.pixelFrames>0)
 }

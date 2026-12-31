@@ -5,13 +5,61 @@
 import * as T from 'three'
 import { blocks, edges, floors, floorAt, heightAt } from '../data/map.js'
 const ease = t => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k) }, back = 2.6, aside = .45
+// The shoulder and boom can test two dozen points on a single sweep.
+// Keep a small, static list of wall segments per four-metre square.
+// Include doors even when open. The mask can change between sweeps.
+const span = 4
+function wallIndex(pad) {
+  // The exact radius is tested below. Include tangent cells even if
+  // adding the radius rounds a wall coordinate onto a grid boundary.
+  pad+=1e-6
+  const left = Math.floor((Math.min(...edges.map(e=>e.box[0]))-pad)/span)
+  const top = Math.floor((Math.min(...edges.map(e=>e.box[1]))-pad)/span)
+  const right = Math.floor((Math.max(...edges.map(e=>e.box[2]))+pad)/span)
+  const end = Math.floor((Math.max(...edges.map(e=>e.box[3]))+pad)/span)
+  const width = right-left+1
+  const cells = Array.from({length:width*(end-top+1)},()=>[])
+  for(const e of edges) {
+    const [x0,z0,x1,z1]=e.box
+    for(let z=Math.floor((z0-pad)/span);z<=Math.floor((z1+pad)/span);z++)
+      for(let x=Math.floor((x0-pad)/span);x<=Math.floor((x1+pad)/span);x++)
+        cells[(z-top)*width+x-left].push(e)
+  }
+  const empty=[]
+  return (x,z)=>{
+    const col=Math.floor(x/span), row=Math.floor(z/span)
+    if(!(col>=left && col<=right && row>=top && row<=end)) return empty
+    return cells[(row-top)*width+col-left]
+  }
+}
+const nearWalls=wallIndex(.3), shoreWalls=wallIndex(3.5)
+function distance(x,z,box) {
+  const dx=x-Math.min(box[2],Math.max(box[0],x))
+  const dz=z-Math.min(box[3],Math.max(box[1],z))
+  return Math.hypot(dx,dz)
+}
+
 // Is a ball of .3 m at this point clear of the place? Low rails do not stop a view.
 export function clearAt(x, y, z, open) {
   const i = floorAt(x, z)
-  if (i < 0) { for (const e of edges) { const near = Math.hypot(x - Math.min(e.box[2], Math.max(e.box[0], x)), z - Math.min(e.box[3], Math.max(e.box[1], z))); if (near < 3.5 && y < e.top + .3) return false } return y > -1 }
-  const f = floors[i], h = heightAt(x, z); if (f.door && !(open & 1 << f.door - 1) || y < h + .3 || f.roof && y > h + f.roof - .25) return false
-  for (const e of edges) { if (e.door && open & 1 << e.door - 1 || y > e.top + .3 || y < e.base - .3) continue; if (Math.hypot(x - Math.min(e.box[2], Math.max(e.box[0], x)), z - Math.min(e.box[3], Math.max(e.box[1], z))) < .3) return false }
-  for (const b of blocks) { if (y > b.top + .3 || y < b.base - .3) continue; const cx = (b.box[0] + b.box[2]) / 2, cz = (b.box[1] + b.box[3]) / 2; if (b.round ? Math.hypot(x - cx, z - cz) < (b.box[2] - b.box[0]) / 2 + .3 : x > b.box[0] - .3 && x < b.box[2] + .3 && z > b.box[1] - .3 && z < b.box[3] + .3) return false }
+  if (i < 0) {
+    if (!(y > -1)) return false
+    for (const e of shoreWalls(x,z)) if (y < e.top+.3 && distance(x,z,e.box)<3.5) return false
+    return true
+  }
+  const f=floors[i], h=f.axis ? heightAt(x,z) : f.h0
+  if (f.door && !(open & 1 << f.door-1) || y < h+.3 || f.roof && y > h+f.roof-.25) return false
+  for (const e of nearWalls(x,z)) {
+    if (e.door && open & 1 << e.door-1 || y > e.top+.3 || y < e.base-.3) continue
+    if (distance(x,z,e.box)<.3) return false
+  }
+  for (const b of blocks) {
+    if (y > b.top+.3 || y < b.base-.3) continue
+    const box=b.box
+    if (!b.round) {
+      if (x>box[0]-.3 && x<box[2]+.3 && z>box[1]-.3 && z<box[3]+.3) return false
+    } else if (Math.hypot(x-(box[0]+box[2])/2,z-(box[1]+box[3])/2)<(box[2]-box[0])/2+.3) return false
+  }
   return true
 }
 export function createEye(camera) {

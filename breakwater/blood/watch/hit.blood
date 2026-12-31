@@ -89,6 +89,7 @@ pub fn low_block(w: Watch, x: f32, z: f32) -> f32 {
 pub fn place_push(w: Watch, x0: f32, z0: f32, y: f32, r: f32, climb: f32) -> (f32,f32) {
     let x = x0
     let z = z0
+    let reach = r*1.5
     for pass in 0..3u32 {
         let moved = false
         for i in 0..w.deck.blocks_n {
@@ -102,6 +103,9 @@ pub fn place_push(w: Watch, x0: f32, z0: f32, y: f32, r: f32, climb: f32) -> (f3
         }
         for i in 0..w.deck.walls_n {
             let a = w.deck.walls[i]
+            // Either axis alone can exceed the contact distance below.
+            // Only nearby segments need a door check and closest point.
+            if x-a.x1 > reach || a.x0-x > reach || z-a.z1 > reach || a.z0-z > reach { continue }
             if a.door > 0 && !door_shut(w,a.door) { continue }
             let cx = std.f32.clamp(x,a.x0,a.x1)
             let cz = std.f32.clamp(z,a.z0,a.z1)
@@ -111,7 +115,7 @@ pub fn place_push(w: Watch, x0: f32, z0: f32, y: f32, r: f32, climb: f32) -> (f3
             // A wall only holds back whoever is on its own floor, or has just crossed it.
             // A shut door is two walls back to back, and each only answers for its own side:
             // or else, at the jamb, the far one would pull a body through.
-            if side < -0.5 || (a.door > 0 && side < 0.0) || std.f32.abs(dx)+std.f32.abs(dz) > r*1.5 { continue }
+            if side < -0.5 || (a.door > 0 && side < 0.0) || std.f32.abs(dx)+std.f32.abs(dz) > reach { continue }
             let along = std.f32.abs(dx*a.nz)+std.f32.abs(dz*a.nx)
             if along < 0.0001 {
                 if side >= r { continue }

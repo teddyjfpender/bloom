@@ -563,8 +563,13 @@ Six Wasm files, each its own package `breakwater`, own exports and own memory, s
 | `dead.wasm` | `dead(mut DeadPack)` | each frame |
 | `hands.wasm` | `hands(mut HandsPack)` | each frame |
 | `spray.wasm` | `spray(mut SprayPack)`; task 0 step, 1 clear, 2 lay floor | each frame |
-| `sea.wasm` | `sea(mut SeaPack)` | every second frame |
+| `sea.wasm` | `sea(mut SeaSurface)`, `sea_words()`, `pilot` | every second frame |
 | `forge.wasm`, `bake.wasm` | `sculpt`, `feel`, `grain`; `bake` | ahead of time, and in a worker if a pack is missing |
+
+Allocate `rooms(e, ['SeaPack', e.sea_words()])` for the sea. The public
+`SeaPack` comes first. It is followed by the 144 × 116 RGBA texture in
+row order and then cached column coefficients. A call to `pilot` alone
+only needs the public pack.
 
 `State` below is the public front of `watch`'s memory. Private data follows it in `struct Watch { s: State, nav: NavMind, dead: DeadMind, arms: ArmsMind, tide: TideMind, round: RoundMind, shop: ShopMind, quest: QuestMind, seed: u32 }`; `boot` and `tick` take `mut Watch`, whose size `watch_words()` returns. Each `Mind` is declared in its owner's file. JavaScript never reads past `State`.
 
@@ -619,9 +624,9 @@ Station (4 words)
   x:f@0 z:f@1 radius:f@2 ticks:u@3
 Supply (11 words)
   tracking:u@0 gun:u@1 source:u@2 cost:u@3 x:f@4 z:f@5 guide_x:f@6 guide_z:f@7 distance:f@8 expires:f@9 climb:u@10
-Mission (16 words)
+Mission (17 words)
   mode:u@0 route:u@1 post:u@2 progress:u@3 target:u@4 inside:u@5 stage:u@6 secured:u@7 scores:u2@8 finish:f@10 guide_x:f@11
-  guide_z:f@12 distance:f@13 climb:u@14 legacy:u@15
+  guide_z:f@12 distance:f@13 climb:u@14 legacy:u@15 charge:u@16
 Event (12 words)
   tag:u@0 who:u@1 kind:u@2 value:f@3 x:f@4 y:f@5 z:f@6 nx:f@7 ny:f@8 nz:f@9 a:f@10 b:f@11
 Floor (12 words)
@@ -655,7 +660,7 @@ Stain (12 words)
 ```
 
 ```text
-State (6294 words)
+State (6295 words)
   @0 input: Input
   @16 me: Me
   @79 arms: [Arm; 2]
@@ -664,9 +669,9 @@ State (6294 words)
   @2921 cables: [Cable; 2]
   @3129 world: World
   @3194 mission: Mission
-  @3210 event_count: u32
-  @3211 events: [Event; 256]
-  @6283 supply: Supply
+  @3211 event_count: u32
+  @3212 events: [Event; 256]
+  @6284 supply: Supply
 Deck (4259 words)
   @0 seed: u32
   @1 floors_n: u32

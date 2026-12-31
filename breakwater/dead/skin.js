@@ -187,10 +187,58 @@ const recipe = `
   float aging=kind==2.?.020:kind==6.?.016:sailor&&(suit&8)!=0?.010:0.;
   float detail=1.-smoothstep(.0016,.005,px);
   float strength=bloodLevel>0.?bloodLevel:1.;
-  grainSlope=vec3(0.);
+  grainSlope=vec3(0.); rimLight_=1.;
+  // The exposed side of the third head and its hinged jaw have
+  // separate cuts. Follow each cast in its own local coordinates.
+  bool crop=bone==2&&sailor&&(suit&64)!=0;
+  bool exposed=sailor&&(bone==2||bone==16)&&(suit&4)!=0;
+  float margin=0.;
+  if(exposed&&(layer==2.||layer==4.)&&far_<1.){
+    bool jaw=bone==16;
+    vec3 inv=jaw?vec3(1./.040,1./.060,1./.060):vec3(1./.062,1./.092,1./.070);
+    vec3 p=(vOwn-(jaw?vec3(.060,-.045,.030):vec3(.062,.125,.105)))*inv;
+    float r=length(p);
+    float cut=r*(r-1.)/max(.001,length(p*inv));
+    if(!jaw) cut-=.006*sin((vOwn.y-.135)*70.+(vOwn.z-.055)*50.);
+    margin=(1.-smoothstep(.001,.011+px,abs(cut+.003*(fine-.5))))*(1.-far_);
+    if(!jaw) margin*=smoothstep(.055,.085,vOwn.z);
+  }
   bool kelp=bone==2 && sailor && layer==1.;
   bool hair=layer==7.&&(sailor||kind==2.&&(bone==11||bone==20));
-  if(kelp||hair){
+  if(hair&&bone==2){
+    // Sweep the crop out from the crown of the cast. Project onto
+    // the ellipse rather than using a polar seam down the back.
+    vec2 scalp=(vOwn.xz-vec2(.016*(rot-.5),.034))*vec2(1.,.79);
+    float radiusInv=inversesqrt(dot(scalp,scalp)+.00032);
+    vec2 comb=scalp*radiusInv;
+    float span=px*radiusInv;
+    float bundle=mix(.5,n31(vec3(comb*9.,vOwn.y*10.)+vAt-vOwn),1.-smoothstep(.044,.12,span));
+    float stripe=0.;
+    float resolve=1.-smoothstep(.022,.058,span);
+    if(resolve>0.){
+      // Comb along the temples and over the forehead. Fade the
+      // narrow fibres before they alias, keeping the broad locks.
+      float bend=3.4*bundle+1.4*mid+(vOwn.y-.17)*(16.-36.*rot);
+      vec2 fibres=sin(46.*comb+vec2(bend,-.81*bend));
+      vec2 split=1.-2.*fibres*fibres;
+      vec2 locks=.63*resolve*fibres+.51*(1.-smoothstep(.010,.027,span))*split;
+      stripe=mix(locks.y,locks.x,smoothstep(.40,.85,abs(comb.y)));
+      grainSlope=vec3(comb.y,.09,-comb.x)*(.15*stripe);
+    }
+    vec3 dye=rot<.30?vec3(.018,.013,.011):rot<.60?vec3(.043,.023,.014):
+      rot<.85?vec3(.074,.062,.046):vec3(.056,.022,.012);
+    float root=smoothstep(.15,.26,vOwn.y);
+    float ridges=.56+.88*bundle+.42*stripe;
+    colour=dye*ridges*(.83+.37*tone-.20*root)*(.54+.46*cavity);
+    // Average the lighting across a lock. At short distances the
+    // grazing highlight breaks into threads along its facing side.
+    vec3 dome=(vOwn-vec3(0.,.178,.034))*vec3(12.5,9.88,7.75);
+    grainSlope-=.57*dome*smoothstep(-.1,.5,dot(bare,dome));
+    rimLight_=mix(clamp(.40+.48*stripe+.30*(bundle-.5),.11,.94),1.,far_);
+    rough=.70+.17*(bundle-.5)-.13*stripe;
+    wetness=.33+.13*mid;
+    height=.00125*bundle+.00028*stripe;
+  } else if(kelp||hair){
     // Locks run down from the crown. A second, narrower groove splits
     // each wet clump, fading away when the fibres are smaller than a pixel.
     float bundle=n31(q*vec3(104.,11.,99.));
@@ -201,6 +249,11 @@ const recipe = `
       rot<.85?vec3(.088,.078,.057):vec3(.064,.024,.013);
     colour=dye*(.42+.87*bundle+.36*fibre)*(.72+.41*tone);
     colour*=.64+.36*cavity;
+    if(crop){
+      // Sea grass caught above the ear, matted into the same wet locks.
+      colour=mix(colour,vec3(.020,.022,.014)*(.50+bundle+.39*fibre),.67);
+      rimLight_=mix(.39+.36*fibre,1.,far_);
+    }
     wetness=kelp?.56:.48;
     rough=(kelp?.56:.59)+.17*(bundle-.5)-.11*fibre;
     height=.0020*bundle+.00035*fibre;
@@ -350,6 +403,18 @@ const recipe = `
       colour=mix(colour,vec3(.115,.045,.053),.74*mouth);
       colour*=1.-.72*max(nose,lips);
       wetness=max(wetness,.92*max(socket,mouth));
+      if(crop&&vOwn.y>.085){
+        // A ragged fringe in the gaps between the clumps. Let it
+        // run down the nape, stopping short of the ear and brow.
+        float nape=1.-smoothstep(.022,.104,vOwn.z);
+        float behind=smoothstep(.085,.118,vOwn.y)*smoothstep(.153,.171,vOwn.y+.09*nape);
+        float roots=vOwn.y+.078*nape+.030*(mid-.5)+.017*(fine-.5);
+        float cover=smoothstep(.170,.205,roots)*(1.-smoothstep(.067,.081,f.x))*behind;
+        colour=mix(colour,vec3(.022,.017,.013)*(.51+mid+.47*fine),cover*.90);
+        rough=mix(rough,.70,cover);
+        height+=.00071*cover*fine;
+        rimLight_=1.-.55*cover*(1.-far_);
+      }
       if(detail>0.){
         float fold=front*(1.-smoothstep(.0005,.003+px,abs(groove+.003*(mid-.5))))
           *smoothstep(.026,.045,-f.y)*(1.-smoothstep(.065,.084,-f.y-aging));
@@ -359,6 +424,19 @@ const recipe = `
         float furrow=detail*(fold+.65*brow*smoothstep(.45,.93,line));
         colour*=1.-.35*furrow;
         height-=.00072*furrow;
+        // A narrow rim catches light below the eye. The inside ends
+        // of the brows tighten during the warning and relax on impact.
+        float across=(f.x-.032)*34.;
+        float arch=across*across;
+        float lids=front*detail*(1.-smoothstep(.46,1.02,abs(across)));
+        float tense=smoothstep(.18,.69,state2.w)*(1.-smoothstep(.79,1.,state2.w));
+        float upper=f.y-.016+.010*arch-.005*across+.004*tense*(1.-across);
+        float lower=f.y+.022-.008*arch+.002*(mid-.5);
+        float crease=lids*(1.-smoothstep(.001,.005+px,abs(upper)));
+        float bag=lids*(1.-smoothstep(.001,.003+px,abs(lower+.004)));
+        float lid=lids*(1.-smoothstep(.001,.004+px,abs(lower)));
+        colour*=1.+.29*lid-.48*crease-.34*bag;
+        height+=.00078*lid-.00064*crease-.00047*bag;
       }
     } else if(bone==16){
       float lip=1.-smoothstep(.010,.035,length((vOwn.xy+vec2(0.,.041+.9*aging))*vec2(.73,1.44)));
@@ -395,7 +473,34 @@ const recipe = `
     else { colour=mix(vec3(.115,.120,.125),vec3(.055,.085,.075),smoothstep(.42,.55,n31(q*2.3+5.))); metal=.55; rough=.5+.2*tone; vec3 red=mix(vec3(.235,.082,.028),vec3(.095,.036,.018),mid); colour=mix(colour,red*(.6+.8*tone),rust*.94); metal*=1.-.9*rust; rough=mix(rough,.90,rust); colour=mix(colour,vec3(.13,.050,.022),run*.4); colour=mix(colour,vec3(.42,.40,.37),rub*.45*(1.-rust*.6)); height=-pit*.0016-rust*.0010+mid*.0010; wetness=.4; }
   } else if(layer<4.5){
     bool shell=bone<2&&!(kind>1.5&&kind<2.5)||bone==3||bone==9||bone==4&&vOwn.y>-.27||bone==2&&vOwn.y>.10&&abs(vOwn.x)>.03||bone==6||bone==11||canvas; float ring=.5+.5*sin(length(vOwn.xz)*900.+q.y*300.);
-    if(shell){ colour=mix(vec3(.38,.36,.31),vec3(.62,.60,.54),tone)*(.62+.5*mid); colour=mix(colour,vec3(.085,.095,.060),smoothstep(.92,.45,cavity)*.9); colour=mix(colour,vec3(.030,.034,.050),step(.55,n31(q*3.+2.))*step(-3.,bare.z)*(bone<2?.35:0.)); rough=.78; height=ring*.0004+mid*.0012; wetness=.35; }
+    // Shell fragments on the left temple, distinct from the
+    // exposed bone on the right even though they share a layer.
+    if(crop&&(int(l0.y)&16)!=0&&vOwn.x<-.032&&vOwn.y>.095){
+      colour=mix(vec3(.038,.042,.028),vec3(.15,.13,.088),tone)*(.52+.69*mid);
+      rough=.78;
+      height=.00073*fine;
+      rimLight_=mix(.56,1.,far_);
+    } else if(exposed){
+      // The cut brow and cheekbone belong to the same piece as
+      // the side of the skull. Let the enamel transition at the gum.
+      float enamel=bone==16?smoothstep(.032,.053,vOwn.z):1.-smoothstep(.058,.080,vOwn.y);
+      float orbit=length((vOwn.xy-vec2(.0325,.133))*vec2(1.,1.12));
+      float hollow=(1.-smoothstep(.018,.046,orbit))*smoothstep(.077,.13,vOwn.z);
+      float joint=detail*(1.-smoothstep(.012,.060,abs(mid+.25*(fine-.5)-.52)))*smoothstep(.32,.71,tone);
+      float polish=smoothstep(.08,.80,edge)*cavity;
+      vec3 boneTint=mix(vec3(.19,.132,.085),vec3(.55,.47,.32),.57*tone+.43*cavity);
+      colour=boneTint*(.85+.25*mid+.20*polish-.19*joint-.40*hollow+.15*enamel);
+      if(bone==2){
+        // The orbital rim darkens where it runs under the temple.
+        float hinge=smoothstep(.037,.061,vOwn.x+.008*(mid-.5))
+          *(1.-smoothstep(.034,.065,abs(vOwn.y-.133)));
+        colour*=1.-.50*hinge;
+        colour=mix(colour,stain(vec3(.095,.031,.018)),hinge*detail*(.19+.29*fine)*strength);
+      }
+      rough=.74-.24*enamel-.14*polish;
+      height=.00063*mid-.00053*joint;
+      wetness=.43+.21*enamel;
+    } else if(shell){ colour=mix(vec3(.38,.36,.31),vec3(.62,.60,.54),tone)*(.62+.5*mid); colour=mix(colour,vec3(.085,.095,.060),smoothstep(.92,.45,cavity)*.9); colour=mix(colour,vec3(.030,.034,.050),step(.55,n31(q*3.+2.))*step(-3.,bare.z)*(bone<2?.35:0.)); rough=.78; height=ring*.0004+mid*.0012; wetness=.35; }
     else { float crack=smoothstep(.020,.0,abs(n31(q*17.+2.)-.5))*step(.5,n31(q*5.+4.)),stain=smoothstep(.40,.70,n31(q*11.+9.)); colour=vec3(.58,.50,.36)*(.60+.55*tone); colour=mix(colour,vec3(.135,.090,.045),max(crack*.8,stain*.60)); colour=mix(colour,vec3(.15,.030,.022),smoothstep(.75,.35,cavity)*.6); if(bone==14||bone==15||bone==12||bone==13) colour=mix(vec3(.20,.17,.11),vec3(.055,.045,.040),tone); rough=.38+.25*tone; height=-crack*.0008; wetness=.6; }
   } else if(layer<5.5){
     // Eyes that have gone over to milk, and whatever light is kept in there.
@@ -423,6 +528,9 @@ const recipe = `
         vec3 irisTint=mix(vec3(.047,.148,.131),vec3(.11,.26,.21),rot)*(1.+.80*fringe);
         colour=mix(white,irisTint,iris);
         colour=mix(colour,vec3(.006,.017,.018),max(ring,pupil));
+        // The upper lid shades the white of the eye. Leave the
+        // luminous pupil surround and the distant signal untouched.
+        if(!slip&&kind!=5.) colour*=1.-.62*clarity*smoothstep(.05,.74,d.y+.42*d.x*d.x);
         vec3 cornea=normalize(vNormal),viewEye=normalize(vViewPosition);
         glint=pow(max(0.,dot(cornea,normalize(viewEye+vec3(-.23,.31,0.)))),74.);
         iris=iris*(1.-pupil)*(1.-ring)*(1.+.9*fringe);
@@ -436,6 +544,13 @@ const recipe = `
     float net=1.-smoothstep(.0,.05,abs(n31(q*15.)-.5));
     if(kind>3.5&&kind<4.5){ colour=mix(vec3(.050,.085,.070),vec3(.23,.15,.07),step(.5,n31(q*7.))); rough=.12; wetness=1.; }
     else { colour=mix(vec3(.17,.125,.095),vec3(.055,.060,.045),tone); colour=mix(colour,vec3(.20,.030,.032),net*.7); rough=.22; height=mid*.0010; wetness=1.; thinness=1.; }
+  }
+  if(margin>0.){
+    vec3 rim=stain(mix(vec3(.052,.018,.016),vec3(.155,.048,.034),mid));
+    colour=mix(colour,rim,.77*margin*strength);
+    height-=.00081*margin;
+    rough=mix(rough,.41,.74*margin);
+    wetness=max(wetness,.82*margin);
   }
   // Reuse the yard's Blood grain sheets. Cloth fibres, pitted iron and
   // crazed shells follow each limb, with mipmapped slopes at grazing angles.
@@ -532,14 +647,14 @@ export function createSkin(bones, light, motion) {
         }
         if(eyeDist<end && smoothstep(start,end,eyeDist)<order4()) discard;
       }\n`
-    s.fragmentShader = head + 'float rough_,metal_,height_,wet_,cav_,thin_,thinness; vec3 glowing,grainSlope;\n' + reach + fast + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + gone + clearEye)
+    s.fragmentShader = head + 'float rough_,metal_,height_,wet_,cav_,thin_,thinness,rimLight_; vec3 glowing,grainSlope;\n' + reach + fast + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + gone + clearEye)
       .replace('#include <color_fragment>', '#include <color_fragment>\n{ ' + recipe + ' }')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=rough_;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=metal_;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=bump(-vViewPosition,normal,height_,1.,faceDirection); normal=dent(-vViewPosition,normal,vAt,grainSlope,faceDirection);')
       .replace('#include <emissivemap_fragment>', `{ vec3 V=normalize(vViewPosition),N=normalize(normal); float face=clamp(dot(N,V),0.,1.),fres=pow(1.-face,5.);
         // The sky and the wet ground, mirrored: this is most of what says wet.
         vec3 R=reflect(-V,N),W=normalize((vec4(R,0.)*viewMatrix).xyz); float gloss=1.-rough_; vec3 air=mix(airLow,airTop,smoothstep(-.25,.75,W.y))*(1.+1.5*smoothstep(.65,1.,W.y)); vec3 F=mix(vec3(.035),diffuseColor.rgb,metal_); F+=(1.-F)*fres*gloss; totalEmissiveRadiance+=air*F*(.25+.75*gloss*gloss)*mix(.35,1.,wet_)*cav_;
-        totalEmissiveRadiance+=(airTop+vec3(.032,.068,.078))*pow(1.-face,2.4)*.69*(.23+.77*cav_)*(1.-.6*gloss)+diffuseColor.rgb*mix(airLow,airTop,.5+.5*W.y)*.34*cav_*(1.-metal_);
+        totalEmissiveRadiance+=(airTop+vec3(.032,.068,.078))*pow(1.-face,2.4)*.69*rimLight_*(.23+.77*cav_)*(1.-.6*gloss)+diffuseColor.rgb*mix(airLow,airTop,.5+.5*W.y)*.34*cav_*(1.-metal_);
         // Thin parts let the light behind them through, reddened.
         if(thin_>0.){ float back=max(0.,dot(-N,moonDir))*.6+.4*pow(max(0.,dot(-V,moonDir)),3.); totalEmissiveRadiance+=diffuseColor.rgb*mix(vec3(1.),vec3(1.5,.55,.42),.6)*moonTone*back*thin_*.22; }
         totalEmissiveRadiance+=glowing; float lamp=vLit*texel(89).z; if(lamp>0.) totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.55,.2)*lamp*lamp*3.;

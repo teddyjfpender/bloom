@@ -280,6 +280,20 @@ const paintIt = `
     tint*=1.-.46*(1.-smoothstep(.0006,.0018,line));
     tint=mix(tint,vec3(.31,.19,.085),thread*dash*(.59+.36*b)); lift+=thread*dash*.00042;
   }
+  // The clasp shares a casting with the compass needle on the opposite
+  // face. Seat its brass rivets and anchor stamp in worn steel.
+  if(carried==5.&&k==6&&q.y<-.023){
+    float d=length(abs(q.xz)-vec2(.0058,.0087));
+    float detail=1.-smoothstep(.0015,.0035,footprint);
+    float rivet=(1.-smoothstep(.00085,.00145,d))*detail;
+    float seat=(1.-smoothstep(.00132,.00192,d))*detail;
+    float seal=mark(5.,vec2(q.x,-q.z)/.018)*detail;
+    tint*=1.-.67*seat;
+    tint=mix(tint,vec3(.64,.40,.15),max(rivet,seal));
+    rough+=.12+.16*seal;
+    metal-=.40*seal+.19*rivet;
+    lift+=.00048*rivet-.00019*seat-.00014*seal;
+  }
   // The recessed compass crystal is a single opaque sheet. Its face and
   // needle sit under the specular reflection without a second glass draw.
   if(carried==6.){

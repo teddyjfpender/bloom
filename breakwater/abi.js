@@ -14,7 +14,7 @@ export const structs = {
   Station: s('x:f z:f radius:f ticks:u'),
   // A voluntary refill route in survival. A preview never buys or spends.
   Supply: s('tracking:u gun:u source:u cost:u x:f z:f guide_x:f guide_z:f distance:f expires:f climb:u'),
-  Mission: s('mode:u route:u post:u progress:u target:u inside:u stage:u secured:u scores:u2 finish:f guide_x:f guide_z:f distance:f climb:u legacy:u'),
+  Mission: s('mode:u route:u post:u progress:u target:u inside:u stage:u secured:u scores:u2 finish:f guide_x:f guide_z:f distance:f climb:u legacy:u charge:u'),
   Event: s('tag:u who:u kind:u value:f x:f y:f z:f nx:f ny:f nz:f a:f b:f'),
   // Rules tables, packed from data/*.js and handed over once by boot().
   Floor: s('x0:f z0:f x1:f z1:f h0:f h1:f axis:u door:u zone:u roof:f hole:f reach:f'),

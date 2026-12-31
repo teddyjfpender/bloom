@@ -5,7 +5,8 @@ import { lines, names } from '../data/lines.js'
 export function createVoice({ sound, hud, keep, storage } = {}) {
   const cue = new Map(); lines.forEach((l, i) => cue.set(l.on, [...cue.get(l.on) ?? [], { ...l, i }]))
   let heard, wait = [], busy = 0, still = 0, done, was, first = false; const said = keep?.said ?? {}
-  const reset = () => { sound?.silence?.(); heard = new Set(); wait = []; busy = 0; still = 0; done = new Set(); was = { hp: 100, tide: 0, half: false }; first = false }; reset()
+  let linked=false
+  const reset = (crossing=false) => { linked=crossing; sound?.silence?.(); heard = new Set(); wait = []; busy = 0; still = 0; done = new Set(); was = { hp: 100, tide: 0, half: false }; first = false }; reset()
   // Ask for a line. late: say it after this many seconds, if it still makes sense.
   function ask(on, { late = 0, once = true } = {}) {
     if (once && done.has(on)) return; const list = (cue.get(on) ?? []).filter(l => !heard.has(l.i)); if (!list.length) return; done.add(on); const least = Math.min(...list.map(l => said[l.i] ?? 0)), l = list.filter(l => (said[l.i] ?? 0) === least)[0]
@@ -19,6 +20,8 @@ export function createVoice({ sound, hud, keep, storage } = {}) {
       const w = state.world, m = state.me, quiet = !foes.some(f => f.state !== 0 && Math.hypot(f.x - me.x, f.z - me.z) < 7)
       const mission = state.mission, mode = mission?.mode
       const key = mode ? 'watch:'+mode : ''
+      const chapter = mode && (linked || mission.legacy)
+      const finale = mode===4 && mission.legacy
       if (mode && w.over) {
         // A rescue can interrupt a reply. The ending also needs to play
         // when the studio single-steps through the last game event.
@@ -28,10 +31,13 @@ export function createVoice({ sound, hud, keep, storage } = {}) {
           busy=0
           sound?.silence?.()
           hud?.clearSubtitle?.()
-          if (w.over!==1) ask(key+':end:'+mission.route,{late:.3})
+          if (w.over!==1) {
+            const cue=finale ? 'cross:4:end:'+mission.legacy+mission.route : key+':end:'+mission.route
+            ask(cue,{late:.3})
+          }
         }
       } else if (mode) {
-        if (!w.round) ask(key,{late:.3})
+        if (!w.round) ask(chapter ? 'cross:'+mode+':'+mission.legacy : key,{late:.3})
         if (mission.route) ask(key+':route:'+mission.route,{late:.15})
       }
       for (const e of events) {
@@ -40,12 +46,13 @@ export function createVoice({ sound, hud, keep, storage } = {}) {
           // Keep operational calls (damage, flankers, prices) in every
           // watch. Story and automatic doors belong to tonight's crew.
           if (e.tag===80 || e.tag===81) {
-            if (e.tag===81 && e.value===2) ask(key+':third',{late:1.1})
+            if (e.tag===81 && e.value===2) ask(finale ? 'cross:4:third' : key+':third',{late:1.1})
             continue
           }
           if (e.tag===87 || e.tag===94) continue
           if (e.tag===83 && e.kind===14) { ask(key+':diver'); continue }
           if (e.tag===31 && state.foes[e.who]?.kind===7) { ask(key+':down',{late:.6}); continue }
+          if (mode===2 && e.tag===102 && e.kind===5 && mission.charge) ask('cross:2:hook')
           if (e.tag===102 && e.kind===1) ask(key+':cargo:'+mission.route)
           if (e.tag===102 && e.kind===2 && e.value!==4) ask(key+(e.value===7 ? ':sent:'+mission.route : ':post:'+e.value))
           if (e.tag===96 && e.kind===2) { ask(key+':hold:'+mission.route); continue }
@@ -68,7 +75,7 @@ export function createVoice({ sound, hud, keep, storage } = {}) {
       if (w.spare[5] === 2 && w.quest_t > .66) ask('half'); if (!mode && !first && Math.hypot(me.x - 20.75, me.z + 13) < 2.4) { first = true; ask('hut') }
       busy -= dt; still = quiet ? still + dt : 0; for (const l of wait) { l.late -= dt; if (l.late <= 0) l.age += dt }
       // An old line is worse than none; a line that matters cuts the queue.
-      wait = wait.filter(l => (l.on !== 'last' || last) && l.age < [0, 14, 9, 12][l.w]); if (busy > 0) return
+      wait = wait.filter(l => (l.on !== 'last' || last) && (l.on!=='cross:2:hook' || mission?.charge) && l.age < [0, 14, 9, 12][l.w]); if (busy > 0) return
       const next = wait.filter(l => l.late <= 0 && (l.w > 1 || still > 1.2)).sort((a, b) => b.w - a.w || b.age - a.age)[0]; if (next) { wait.splice(wait.indexOf(next), 1); say(next) }
     }
   }

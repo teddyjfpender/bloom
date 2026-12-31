@@ -3,6 +3,7 @@
 // poke (a splash, a body, blood) goes in sea.pack.pokes; see blood/sea/sea.blood.
 // A great wave over the mole is a ridge that runs through both.
 import * as T from 'three'
+import { sizeOf } from '../abi.js'
 import { patches } from './patches.js'
 import { floorAt, heightAt } from '../data/map.js'
 import { reach } from './glow.js'
@@ -12,8 +13,10 @@ const waves = [[.196, .092, .210, 1.46], [.300, -.120, .120, 1.78], [.410, .330,
 const f = n => n.toFixed(4)
 export function createWater({ scene, sea }) {
   const { pack, run } = sea, bed = pack.ground
-  // Height above the tide, foam, blood and the fixed sea bed.
-  const sheet = new Float32Array(cols * rows * 4)
+  // Blood writes the texture immediately after SeaPack. Keep this view
+  // for WebGL uploads. The bed in the alpha channel stays fixed.
+  const offset = pack.base + sizeOf('SeaPack')
+  const sheet = pack.f.subarray(offset, offset + cols * rows * 4)
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const x = i * .5 - 35.75, z = j * .5 - 23.75, k = j * cols + i
     sheet[4 * k + 3] = bed[k] = floorAt(x, z) < 0 ? Math.max(rise(x, z), outcrop(x, z)) : heightAt(x, z)
@@ -107,12 +110,6 @@ export function createWater({ scene, sea }) {
       // tide, storm or clock, or an incoming splash, still reaches Blood.
       if (!dt && beat > 1 && !pack.pokes_n && pack.clock === Math.fround(clock) && pack.water === tide && pack.storm === w.storm) return
       pack.dt = dt * 2; pack.clock = clock; pack.water = tide; pack.storm = w.storm; pack.wind[0] = w.wind_x; pack.wind[1] = w.wind_z; run()
-      const { height, foam, blood } = pack
-      for (let i = 0, o = 0; i < height.length; i++, o += 4) {
-        sheet[o] = height[i] - tide
-        sheet[o + 1] = foam[i]
-        sheet[o + 2] = blood[i]
-      }
       map.needsUpdate = true
     }
   }

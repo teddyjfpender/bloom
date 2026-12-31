@@ -103,7 +103,7 @@ const develop = velocity + `varying vec2 at; uniform sampler2D from,glowing; uni
   void main(){ vec3 c=developPixel(at);
     c+=texture2D(glowing,at).rgb*glow; float l=dot(c,vec3(.3,.6,.1)); c+=air*.014*exp(-l*14.); c=curve(c*exposure/.6); c=clamp(c,0.,1.)*.975; c=mix(1.055*pow(c,vec3(1./2.4))-.055,c*12.92,vec3(lessThan(c,vec3(.0031308)))); gl_FragColor=vec4(c,1.); }`
 const grade = { uniforms: { tDiffuse: { value: null }, clock: { value: 0 }, hurt: { value: 0 }, comfort: { value: false }, tinge: { value: new T.Vector3(1, 1, 1) }, pale: { value: 0 } }, vertexShader,
-  fragmentShader: `varying vec2 at; uniform sampler2D tDiffuse; uniform float clock,hurt,pale; uniform bool comfort; uniform vec3 tinge;
+  fragmentShader: view + `uniform sampler2D tDiffuse; uniform float clock,hurt,pale; uniform bool comfort; uniform vec3 tinge;
     void main(){ vec2 c=at-.5; float r=dot(c,c); vec2 o=comfort?vec2(0.):c*r*(.0022+.02*hurt); vec3 p=vec3(texture2D(tDiffuse,at+o).r,texture2D(tDiffuse,at).g,texture2D(tDiffuse,at-o).b);
       float l=dot(p,vec3(.3,.59,.11)); // The colour of the place, and how much of it the dark has taken. Red is what is left.
       p=mix(vec3(l),p,1.06*(1.-pale*(1.-smoothstep(.12,.5,p.r-max(p.g,p.b)))))*tinge; p=mix(p*vec3(.92,.99,1.07),p*vec3(1.045,1.,.95),smoothstep(.05,.6,l)); p=mix(p,p*p*(3.-2.*p),.26); p*=1.-.7*r; p=mix(p,p*vec3(1.1,.30,.22)+vec3(.10,0.,0.),hurt*smoothstep(.06,.5,r));
@@ -113,6 +113,16 @@ const grade = { uniforms: { tDiffuse: { value: null }, clock: { value: 0 }, hurt
         p=clamp(p,0.,1.);
         float shoulder=max(0.,max(p.r,max(p.g,p.b))-.36);
         p*=1.-.52*shoulder*shoulder;
+        // Up against a wall, a single plank can fill the screen when
+        // an arm clears the lens. Roll off just the nearby highlights.
+        // The reserved weapon depth and distant scenery keep their tone.
+        float surface=texture2D(depth,at).r;
+        if(surface>.1) {
+          vec4 v=unproject*vec4(at*2.-1.,surface*2.-1.,1.);
+          float close=1.-smoothstep(.24,.72,-v.z/v.w);
+          float peak=max(p.r,max(p.g,p.b)),above=max(0.,peak-.28);
+          p*=1.-close*above*above/((above+.27)*max(peak,.001));
+        }
       }else{
         p+=(fract(sin(dot(gl_FragCoord.xy+fract(clock)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.016*(1.-l*.6);
       }
@@ -136,7 +146,7 @@ export function createLens(renderer, scene, camera) {
   const eye = { depth: { value: target.depthTexture }, unproject: { value: new T.Matrix4() }, project: { value: new T.Matrix4() }, size: { value: new T.Vector2() }, veil: { value: 0 }, burst: { value: new T.Vector3() }, keyDir: { value: new T.Vector3(0, 1, 0) }, tick: { value: 0 }, colour: { value: target.texture }, hints: { value: hints.texture }, fog: { value: new T.Color(.05, .07, .08) }, glare: { value: new T.Color() }, dir: { value: new T.Vector3(0, 0, -1) }, haze: { value: .012 }, shelter: { value: 0 }, airlight: { value: air.texture }, beamAt: { value: new T.Vector4(0, 0, 0, 0) }, beamWay: { value: new T.Vector4(0, 0, 1, .9) }, thick: { value: 1 }, eye: { value: new T.Vector3() }, turn: { value: new T.Matrix3() } }
   const quad = (shader, own = eye) => new FullScreenQuad(new T.ShaderMaterial({ uniforms: own, vertexShader, fragmentShader: shader, depthTest: false, depthWrite: false })), first = quad(gather), hazy = quad(mist, { ...eye, ...hall }), second = quad(settle)
   const blend = quad(resolve, { ...eye, now: { value: settled.texture }, past: { value: null }, draw: { value: 0 }, shake: { value: new T.Vector2() }, wide: { value: new T.Vector2() }, toWorld: { value: new T.Matrix4() }, wasSeen: { value: new T.Matrix4() }, steady: { value: new T.Matrix4() }, keep: { value: 0 } })
-  const down = quad(shrink, { from: { value: null }, px: { value: new T.Vector2() }, cut: { value: 0 } }), up = quad(spread, { from: { value: null }, px: { value: new T.Vector2() } }), film = quad(develop, { shutter: { value: 0 }, from: { value: null }, glowing: { value: glows[0].texture }, wide: blend.material.uniforms.wide, glow: { value: .5 }, exposure: { value: 1 }, crisp: { value: .5 }, air: { value: new T.Color() } }), last = quad(grade.fragmentShader, T.UniformsUtils.clone(grade.uniforms))
+  const down = quad(shrink, { from: { value: null }, px: { value: new T.Vector2() }, cut: { value: 0 } }), up = quad(spread, { from: { value: null }, px: { value: new T.Vector2() } }), film = quad(develop, { shutter: { value: 0 }, from: { value: null }, glowing: { value: glows[0].texture }, wide: blend.material.uniforms.wide, glow: { value: .5 }, exposure: { value: 1 }, crisp: { value: .5 }, air: { value: new T.Color() } }), last = quad(grade.fragmentShader, { ...T.UniformsUtils.clone(grade.uniforms), depth:eye.depth, unproject:eye.unproject })
   up.material.blending = T.CustomBlending; up.material.blendSrc = up.material.blendDst = T.OneFactor; up.material.transparent = true
   const paint = (pass, to) => { renderer.setRenderTarget(to); pass.render(renderer) }, straight = new T.Matrix4(), seenFrom = new T.Matrix4(), from = new T.Vector3(), facing = new T.Quaternion(); let turnOf = 0, tick = 0, held = 0
   let lastAim = 0

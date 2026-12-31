@@ -68,39 +68,55 @@ pub fn pilot(mut p: SeaPack, remaining: f32, elapsed: f32, t: f32, wind: f32) {
     p.launch[6] = wake
 }
 
-@export("sea")
-pub fn sea(mut p: SeaPack) {
+/// Match the phase rounded by swell() and the open-water shader.
+/// Reordering it can move crests across a foam threshold after hours.
+@inline priv fn chop(sn: f32, cs: f32, d: f32) -> f32 {
+    let s = sn+d*(cs-0.5*d*sn)
+    s+0.28*(s*s-0.5)
+}
+
+/// Bed and foam samples are finite. A direct comparison keeps the hot
+/// grid loop free of the general floating-point maximum's NaN handling.
+@inline priv fn higher(a: f32, b: f32) -> f32 { if b > a { b } else { a } }
+
+/// The 8 × 72 column coefficients depend only on grid spacing.
+/// The opposite half follows by reflection about x = 0.
+@repr(C)
+priv struct WaveColumns {
+    ready: u32
+    px: [f32; 576]
+    sx: [f32; 576]
+    cx: [f32; 576]
+}
+priv fn columns(mut t: WaveColumns) {
+    for n in 0..8u32 {
+        let w = wave(n)
+        for i in 0..WIDE/2 {
+            let a = (i.to_f32()*0.5-35.75)*w.0
+            let k = n*(WIDE/2)+i
+            t.px[k] = a
+            t.sx[k] = std.f32.sin(a)
+            t.cx[k] = std.f32.cos(a)
+        }
+    }
+    t.ready = 1
+}
+
+priv fn surface(mut p: SeaPack, t: WaveColumns) {
     let dt = std.f32.min(p.dt,0.1)
     let fade = 1.0-0.42*dt
     let thin_ = 1.0-0.050*dt
     let period = std.f32.max(dt,0.001)
-    let steep = 0.35+0.85*p.storm
-    let stained = false
-    // The eight wave trains cross a regular grid. Separate the X phase
-    // from the Z and time phase using sin(a+b) for the full-resolution sea.
-    let px = [0.0f32; 1152]
-    let sx = [0.0f32; 1152]
-    let cx = [0.0f32; 1152]
-    for n in 0..8u32 {
-        let w = wave(n)
-        // The columns mirror one another about x=0.
-        for i in 0..WIDE/2 {
-            let a = (i.to_f32()*0.5-35.75)*w.0
-            let sn = std.f32.sin(a)
-            let cs = std.f32.cos(a)
-            let west = n*WIDE+i
-            let east = (n+1)*WIDE-1-i
-            px[west] = a
-            sx[west] = sn
-            cx[west] = cs
-            px[east] = -a
-            sx[east] = -sn
-            cx[east] = cs
-        }
-    }
+    let tide = p.water
+    let storm = p.storm
+    let steep = 0.35+0.85*storm
+    // Track rows touched by the stain while thinning it. An empty
+    // stripe with empty neighbours has nothing to transport.
+    let wet = [0u32; 116]
     for j in 0..DEEP_ {
         let z = j.to_f32()*0.5-23.75
         let line = [0.0f32; 144]
+        let east_line = [0.0f32; 72]
         for n in 0..8u32 {
             let w = wave(n)
             let cross = z*w.1
@@ -108,46 +124,64 @@ pub fn sea(mut p: SeaPack) {
             let b = cross-phase
             let sz = std.f32.sin(b)
             let cz = std.f32.cos(b)
-            for i in 0..WIDE {
-                let k = n*WIDE+i
-                let a = px[k]
-                let sum = sx[k]*cz+cx[k]*sz
-                // Match the phase rounded by swell() and the open-water
-                // shader. At long clock times reordering the additions
-                // can otherwise move a crest across a foam threshold.
-                let d = ((a+cross-phase)-b)-a
-                let s = sum+d*(cx[k]*cz-sx[k]*sz-0.5*d*sum)
-                line[i] += w.2*(s+0.28*(s*s-0.5))
+            // A column and its mirror share the four products in the
+            // sine and cosine of b ± a. Each still rounds its own phase.
+            for i in 0..WIDE/2 {
+                let k = n*(WIDE/2)+i
+                let a = t.px[k]
+                let sc = t.sx[k]*cz
+                let cs = t.cx[k]*sz
+                let cc = t.cx[k]*cz
+                let ss = t.sx[k]*sz
+                let west = ((a+cross-phase)-b)-a
+                let east = ((cross-a-phase)-b)+a
+                line[i] += w.2*chop(sc+cs,cc-ss,west)
+                east_line[i] += w.2*chop(cs-sc,cc+ss,east)
             }
+        }
+        // Accumulate both halves forwards for SIMD and reverse the east
+        // once, after adding the eight wave trains.
+        for i in 0..WIDE/2 { line[WIDE-1-i] = east_line[i] }
+        // At the edge the only vertical neighbour stands in for both.
+        let above = (if j > 0 { j-1 } else { j+1 })*WIDE
+        let below = (if j+1 < DEEP_ { j+1 } else { j-1 })*WIDE
+        let bank = [0.0f32; 144]
+        let dye = 0u32
+        // Work along each row to give the compiler contiguous lanes.
+        // The horizontal comparisons below exclude the bed at c itself.
+        for i in 0..WIDE {
+            let c = j*WIDE+i
+            let deep = std.f32.clamp((tide-p.ground[c])*0.34,0.0,1.0)
+            line[i] = tide+line[i]*(0.045+deep*steep)
+            p.blood[c] *= thin_
+            dye = dye|(if p.blood[c] > 0.0 { 1u32 } else { 0 })
+            bank[i] = higher(p.ground[above+i],p.ground[below+i])
+        }
+        wet[j] = dye
+        let row = j*WIDE
+        bank[0] = higher(bank[0],p.ground[row+1])
+        bank[WIDE-1] = higher(bank[WIDE-1],p.ground[row+WIDE-2])
+        for i in 1..WIDE-1 {
+            let c = row+i
+            bank[i] = higher(bank[i],higher(p.ground[c-1],p.ground[c+1]))
         }
         for i in 0..WIDE {
             let c = j*WIDE+i
             let ground = p.ground[c]
-            let deep = std.f32.clamp((p.water-ground)*0.34,0.0,1.0)
-            let h = p.water+line[i]*(0.045+deep*steep)
+            let h = line[i]
             let was = p.height[c]
             p.height[c] = h
-            p.blood[c] *= thin_
-            if p.blood[c] > 0.0 { stained = true }
-            if h <= ground-0.05 {
-                p.foam[c] = 0.0
-                continue
-            }
             // Foam gathers as a crest reaches the highest adjacent bank.
-            let high = if i > 0 { p.ground[c-1] } else { p.ground[c+1] }
-            if i+1 < WIDE { high = std.f32.max(high,p.ground[c+1]) }
-            if j > 0 { high = std.f32.max(high,p.ground[c-WIDE]) }
-            if j+1 < DEEP_ { high = std.f32.max(high,p.ground[c+WIDE]) }
-            let edge = h-high
+            let edge = h-bank[i]
             let f = p.foam[c]*fade
-            if edge < 0.7 {
-                let rush = std.f32.clamp((h-was)/period*0.9,0.0,1.0)
-                if edge < 0.10 { f = std.f32.max(f,0.22+0.75*rush*(0.4+p.storm)) }
-                else { f = std.f32.max(f,0.55*rush*(0.3+p.storm)*(1.0-edge)) }
-            }
-            let crest = (h-p.water)-0.50
-            if crest > 0.0 { f = std.f32.max(f,std.f32.min(1.0,crest*1.6)) }
-            p.foam[c] = f
+            let rush = std.f32.clamp((h-was)/period*0.9,0.0,1.0)
+            let fresh = if edge < 0.10 { 0.22+0.75*rush*(0.4+storm) }
+                        else { 0.55*rush*(0.3+storm)*(1.0-edge) }
+            if edge < 0.7 { f = higher(f,fresh) }
+            let crest = (h-tide)-0.50
+            let cap = crest*1.6
+            if crest > 0.0 { f = higher(f,if cap < 1.0 { cap } else { 1.0 }) }
+            p.foam[c] = if h <= ground-0.05 { 0.0 } else { f }
         }
     }
     let many = if p.pokes_n > 64 { 64u32 } else { p.pokes_n }
@@ -165,8 +199,8 @@ pub fn sea(mut p: SeaPack) {
         let i1 = std.f32.clamp(ci+r+1.0,0.0,WIDE.to_f32()).to_u32()
         let j0 = std.f32.clamp(cj-r,0.0,DEEP_.to_f32()).to_u32()
         let j1 = std.f32.clamp(cj+r+1.0,0.0,DEEP_.to_f32()).to_u32()
-        if blood { stained = true }
         for j in j0..j1 {
+            if blood { wet[j] = 1 }
             let dj = j.to_f32()-cj
             for i in i0..i1 {
                 let di = i.to_f32()-ci
@@ -178,19 +212,48 @@ pub fn sea(mut p: SeaPack) {
         }
     }
     p.pokes_n = 0
-    if !stained { return }
     // Blood spreads a little and goes with the wind.
     let k = std.f32.min(0.22,1.1*dt)
     let dx = p.wind[0]*0.35*dt
     let dz = p.wind[1]*0.35*dt
-    for j in 1..DEEP_-1 { for i in 1..WIDE-1 {
-        let c = j*WIDE+i
-        let b = p.blood[c]
-        let l = p.blood[c-1]
-        let r = p.blood[c+1]
-        let u = p.blood[c-WIDE]
-        let d = p.blood[c+WIDE]
-        if b+l+r+u+d < 0.002 { continue }
-        p.blood[c] = std.f32.clamp(b+k*0.5*(l+r+u+d-4.0*b)*0.5-dx*(r-l)-dz*(d-u),0.0,1.0)
-    } }
+    for j in 1..DEEP_-1 {
+        if (wet[j-1]|wet[j]|wet[j+1]) == 0 { continue }
+        for i in 1..WIDE-1 {
+            let c = j*WIDE+i
+            let b = p.blood[c]
+            let l = p.blood[c-1]
+            let r = p.blood[c+1]
+            let u = p.blood[c-WIDE]
+            let d = p.blood[c+WIDE]
+            if b+l+r+u+d < 0.002 { continue }
+            // The stencil updates in place. An initially empty row
+            // can feed the next one within this same step.
+            wet[j] = 1
+            p.blood[c] = std.f32.clamp(b+k*0.5*(l+r+u+d-4.0*b)*0.5-dx*(r-l)-dz*(d-u),0.0,1.0)
+        }
+    }
+}
+
+/// Keep the shader's texture next to the packet in Wasm memory. Alpha
+/// holds the bed, set once on the page. The remaining channels include
+/// all splashes and the result of the last transport pass.
+@repr(C)
+pub struct SeaSurface {
+    p: SeaPack
+    pixels: [f32; 66816]
+    basis: WaveColumns
+}
+@export("sea_words")
+pub fn sea_words() -> u32 { std.mem.size_of<SeaSurface>().to_u32()/4 }
+
+@export("sea")
+pub fn sea(mut q: SeaSurface) {
+    if q.basis.ready == 0 { columns(mut q.basis) }
+    surface(mut q.p,q.basis)
+    let tide = q.p.water
+    for i in 0..WIDE*DEEP_ {
+        q.pixels[i*4] = q.p.height[i]-tide
+        q.pixels[i*4+1] = q.p.foam[i]
+        q.pixels[i*4+2] = q.p.blood[i]
+    }
 }

@@ -46,7 +46,8 @@ older than the source: rebuild, and recast the models, before judging anything.
 ### Breakwater, the WWII game
 
 Build and test from `codex/bloom-afterglow`. [Breakwater's notes](breakwater/README.md)
-cover the five run types, the six modern weapons, their refits, ten gunsmith
+cover the five run types, the linked campaign and its sixteen paths,
+the six modern weapons, their refits, ten gunsmith
 choices, marked entrances, the health display, weapon handling, animation, lighting, model
 recovery and verification. Use the following snapshots only for historical
 reference. The table records where each stopped.

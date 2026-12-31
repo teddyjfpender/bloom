@@ -94,6 +94,7 @@ priv fn mission_spares(mut w: Watch) {
 priv fn mission_post(mut w: Watch, post: u32) {
     if post == w.s.mission.post { return }
     w.s.mission.post = post
+    w.s.mission.charge = 0
     w.s.mission.progress = 0
     w.s.mission.target = w.deck.posts[post].ticks
     w.s.mission.inside = 0
@@ -422,6 +423,7 @@ pub fn mission_landing(mut w: Watch) -> u32 {
 /// Locking each third of the signal sends a short burst of feedback.
 /// It knocks light enemies in the circle off balance. Cover still works.
 priv fn mission_pulse(mut w: Watch, p: Station, now: u32) {
+    w.s.mission.charge = 1
     if w.s.mission.legacy == 2 && w.s.me.hp > 0.0 && w.s.me.down <= 0.0 {
         w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+25.0)
     }
@@ -435,6 +437,35 @@ priv fn mission_pulse(mut w: Watch, p: Station, now: u32) {
     }
     w.round.gap = std.f32.max(w.round.gap,1.75)
     emit(mut w,said(102,NOBODY,5,now.to_f32(),from.x,from.y,from.z))
+}
+
+/// Each pulse leaves one charge in the boathook. Ring it against
+/// a body to throw nearby Hands off balance. A miss or a swing
+/// outside the signal cannot spend the charge.
+pub fn signal_strike(mut w: Watch) {
+    let m = w.s.mission
+    if m.mode != DEAD_AIR || m.charge == 0 || m.post == 0 { return }
+    let me = w.s.me
+    let p = w.deck.posts[m.post]
+    if me.down > 0.0 || hyp2(me.x-p.x,me.z-p.z) > p.radius || std.f32.abs(me.y-floor_at(w,p.x,p.z)) >= 1.9 { return }
+    let from = v3(me.x,me.y+1.15,me.z)
+    let count = 0u32
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.kind != 0 || f.state == 0 || f.state >= 6 || f.lost&12 != 0 { continue }
+        let dx = f.x-me.x
+        let dz = f.z-me.z
+        let d = hyp2(dx,dz)
+        if d > 4.5 || d < 0.01 || std.f32.abs(me.y-f.y) > 1.4 { continue }
+        if !clear_line(w,from,v3(f.x,f.y+0.85,f.z)) { continue }
+        dead_floor(mut w,i,dx/d,dz/d,4.0-d*0.35)
+        count += 1
+    }
+    // A normal hit already floors a single runner. Save the charge
+    // for the next swing when the field reached nobody else.
+    if count == 0 { return }
+    w.s.mission.charge = 0
+    emit(mut w,said(102,NOBODY,7,count.to_f32(),me.x,me.y,me.z))
 }
 
 /// Radio progress belongs to simulation ticks, never wall time. Pausing,

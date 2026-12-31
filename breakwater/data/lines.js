@@ -144,6 +144,19 @@ watch:4:route:2 3 tam I'll strike them out. Let them close. Four metres.
 watch:4:third 3 joss Two more tags. I can hear them knocking on the hull.
 watch:4:end:1 3 tam Six present. And the reef is clear.
 watch:4:end:2 3 joss Who made up these bunks? There's nobody down here.
+cross:1:0 3 joss Six aboard. Seven voices answering. Keeper, clear that yard.
+cross:2:1 3 tam Joss brought spare fuel. Headshots save two seconds inside the circle.
+cross:2:2 3 joss Kept the dressings. Every pulse, I'll see to your wounds.
+cross:2:hook 2 tam Your hook's live. Hit one and the others fall.
+cross:3:1 3 tam Engineer's on the valve. Nine seconds once you cut the hose.
+cross:3:2 3 joss Cut that hose. My deckhand will load your gun.
+cross:4:1 3 edda Bigger magazines. Faster reloads. Find out who carried those guns.
+cross:4:2 3 edda Brakes fitted. They'll fire faster. Bring me all six tags.
+cross:4:third 3 tam Two tags left. Someone's knocking from inside my radio.
+cross:4:end:11 3 edda Keep your coat. They won't come for you until tomorrow.
+cross:4:end:12 3 edda Read the book, keeper. Just one name left.
+cross:4:end:21 3 joss Stay on the line. Hear yourself bringing them home?
+cross:4:end:22 3 tam Edda's on watch. Who did you say you were?
 `
 const people = { tam: 0, edda: 1, joss: 2 }
 export const names = ['Tam', 'Edda', 'Joss']

@@ -48,6 +48,30 @@ test('thin fingertips transmit more light than the palm and the material receive
   assert.ok(arms.some(o => o.bone === 79 && o.tag === 6 && o.mesh.index.length), 'wrist compass face')
 })
 
+test('both forearm tendons stay under the leather and clasp in the assembled wrist', () => {
+  // The back of each band and the skin there follow the same rigid joint.
+  // Slice the actual triangles. Some span almost the width of the strap.
+  const wrists = keeper(get).arms.filter(o => o.stuff === 0 && o.tag >= 3)
+  assert.equal(wrists.length, 2)
+  for (const wrist of wrists) {
+    const g = build([wrist]), p = g.attributes.position, ix = g.index.array
+    for (let mm = 24; mm <= 40; mm++) {
+      const z = mm / 1000
+      let min = Infinity, max = 0
+      for (let i = 0; i < ix.length; i++) {
+        const a = ix[i], b = ix[i % 3 === 2 ? i - 2 : i + 1]
+        if (p.getZ(a) > z || p.getZ(b) <= z) continue
+        const t = (z - p.getZ(a)) / (p.getZ(b) - p.getZ(a))
+        const x = p.getX(a)*(1 - t) + p.getX(b)*t, y = p.getY(a)*(1 - t) + p.getY(b)*t
+        const r = Math.hypot(x/1.18, y) // ar_strap inner radius 22.6 mm, outer 25.4 mm
+        min = Math.min(min, r)
+        max = Math.max(max, r)
+      }
+      assert.ok(min > .022 && max < .0252, `wrist at ${mm} mm has radii ${min}–${max}`)
+    }
+  }
+})
+
 test('the thumb web stays continuous when the keeper closes a fist around a grip', async () => {
   const e = await load(new WebAssembly.Module(read('wasm/hands.wasm')))
   const [p] = rooms(e, ['HandsPack']), hand = keeper(get).arms[0]

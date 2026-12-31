@@ -140,7 +140,14 @@ priv fn nav_begin(mut w: Watch, kind: u32, x: f32, z: f32) {
         }
     }
 }
-priv fn nav_relax(mut w: Watch, from: u32, c: u32, d: f32, step: f32) {
+@inline priv fn nav_relax(mut w: Watch, from: u32, c: u32, d: f32, step: f32) {
+    // Clearance, slope and avoidance can only add to this step. Skip a
+    // neighbour when even the shortest transition cannot improve it.
+    let limit = w.nav.work[c]-0.001
+    if d+step >= limit { return }
+    nav_visit(mut w,from,c,d,step,limit)
+}
+priv fn nav_visit(mut w: Watch, from: u32, c: u32, d: f32, step: f32, limit: f32) {
     if !nav_open(w,c) { return }
     // Grow backwards from shore into flooded cells, never across the
     // water back onto dry ground. That would send dry walkers into it.
@@ -160,7 +167,7 @@ priv fn nav_relax(mut w: Watch, from: u32, c: u32, d: f32, step: f32) {
         cost += step*3.0*clamp01((5.0-r)/4.0)
     }
     let t = d+cost
-    if t < w.nav.work[c]-0.001 {
+    if t < limit {
         w.nav.work[c] = t
         nav_push(mut w,c,t)
     }
@@ -192,10 +199,15 @@ priv fn nav_grow(mut w: Watch, n: u32) -> bool {
         if u { nav_relax(mut w,c,c-COLS,d,CELL) }
         if o { nav_relax(mut w,c,c+COLS,d,CELL) }
         let s = CELL*1.41421
-        if u && l && nav_walk(w,c-1) && nav_walk(w,c-COLS) { nav_relax(mut w,c,c-COLS-1,d,s) }
-        if u && r && nav_walk(w,c+1) && nav_walk(w,c-COLS) { nav_relax(mut w,c,c-COLS+1,d,s) }
-        if o && l && nav_walk(w,c-1) && nav_walk(w,c+COLS) { nav_relax(mut w,c,c+COLS-1,d,s) }
-        if o && r && nav_walk(w,c+1) && nav_walk(w,c+COLS) { nav_relax(mut w,c,c+COLS+1,d,s) }
+        // Both diagonals beside a cardinal step need the same clearance.
+        let west = l && nav_walk(w,c-1)
+        let east = r && nav_walk(w,c+1)
+        let north = u && nav_walk(w,c-COLS)
+        let south = o && nav_walk(w,c+COLS)
+        if north && west { nav_relax(mut w,c,c-COLS-1,d,s) }
+        if north && east { nav_relax(mut w,c,c-COLS+1,d,s) }
+        if south && west { nav_relax(mut w,c,c+COLS-1,d,s) }
+        if south && east { nav_relax(mut w,c,c+COLS+1,d,s) }
     }
     true
 }

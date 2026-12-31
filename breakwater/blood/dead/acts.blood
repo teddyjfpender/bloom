@@ -77,7 +77,11 @@ priv fn kin_savage(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
         b.fb = v3(-0.14,0.16*air+0.005,-0.42*air-0.28+0.18*fall)
         b.toe = v3(1.1*air,1.2*air,0.0)
         b.prop = v3(-0.08-0.44*fall,0.0,0.0)
-        b.jaw = 1.0-0.85*kin_soft(u,0.97,1.03)
+        // The release is a launch. A longer leap may not meet the
+        // keeper for another half second. Let the closing distance
+        // drive the bite, with a final snap on landing after a miss.
+        let bite = frame_soft((u-0.94)/0.06)*frame_soft(k.look/0.67)
+        b.jaw = 1.0-0.85*bite
         b.air = 1.0
         let c = roam
         c.hip = v3(0.0,0.37,-0.16)
@@ -88,7 +92,7 @@ priv fn kin_savage(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
         c.gb = v3(-0.26,0.005,0.38)
         c.fa.z = -0.02
         c.fb.z = -0.10
-        c.jaw = 0.5
+        c.jaw = 0.94-0.77*std.f32.max(bite,frame_soft((u-1.44)/0.11))
         c.prop = v3(-1.0,0.0,0.0)
         let fly = frame_beat(u,0.04,0.0).1
         let down = frame_soft((u-1.25)/0.27)
@@ -115,9 +119,9 @@ priv fn kin_savage(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
     a.hipr = v3(0.60,0.28*s,0.0)
     a.spine = v3(-0.05,0.34*s,-0.10*s)
     a.neck = v3(0.06,0.0,-0.18*s)
-    let high = v3(0.42*s,1.34,0.36)
-    let off = v3(-0.24*s,0.62,0.62)
-    if s > 0.0 { a.ga = high; a.gb = off } else { a.gb = high; a.ga = off }
+    let high = v3(0.40*s,1.20,0.46)
+    let off = v3(-0.25*s,0.50,0.62)
+    if s > 0.0 { a.gb = off } else { a.ga = off }
     a.prop = v3(-1.35,0.0,0.0)
     a.jaw = 0.95
     a.fa.z = -0.10
@@ -128,10 +132,18 @@ priv fn kin_savage(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
     b.neck = v3(0.12,0.0,0.24*s)
     let rake = v3(-0.14*s,0.05,0.80)
     let plant = v3(-0.26*s,0.005,0.34)
-    if s > 0.0 { b.ga = rake; b.gb = plant } else { b.gb = rake; b.ga = plant }
+    if s > 0.0 { b.gb = plant } else { b.ga = plant }
     b.jaw = 0.12
     b.prop = v3(-0.30,0.0,0.0)
-    kin_swing(roam,a,b,u,0.0)
+    let p = kin_swing(roam,a,b,u,0.0)
+    // Clear the socket on the way up, then hook over the snout. A
+    // straight line to the deck folds the claw through its own elbow.
+    let load = frame_soft(u/0.66)*(1.0-frame_soft((u-1.26)/0.66))
+    let cut = frame_soft((u-0.65)/0.35)
+    let arc = 4.0*cut*(1.0-cut)
+    let paw = high.lerp(rake,cut).add(v3(0.27*s*arc,0.0,0.22*arc+0.70*load*(1.0-load)))
+    if s > 0.0 { p.ga = roam.ga.lerp(paw,load) } else { p.gb = roam.gb.lerp(paw,load) }
+    p
 }
 
 /// A pose on one of the two trunks frame.blood gives an act.
@@ -228,9 +240,11 @@ priv fn kin_act(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
             // The leading claw reaches higher. Both close around the
             // keeper only after the hit, then fall back toward the ribs.
             let high = 0.12*sp*(1.0-0.5*follow)
-            let reach = 0.37+0.18*air-0.15*follow
-            b.ha = v3(0.23-0.02*follow,reach+high,0.49)
-            b.hb = v3(-0.23+0.02*follow,reach-high,0.49)
+            let close = frame_soft((k.look-0.30)/0.70)
+            let reach = 0.37+0.18*air-0.15*follow-0.13*close
+            let wide = 0.23-0.02*follow+0.046*close
+            b.ha = v3(wide,reach+high,0.49)
+            b.hb = v3(-wide,reach-high,0.49)
             b.spine.y -= 0.16*sp*follow
             b.wa.x = -0.3+0.9*kin_soft(u,0.96,1.10)
             b.wb.x = b.wa.x
@@ -260,12 +274,20 @@ priv fn kin_act(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
             let raised = frame_soft(u/0.63)
             let strike = frame_beat(u,0.0,heavy).1
             let lower = frame_soft((u-1.43)/0.49)
-            let angle = 0.15+2.61*raised-1.75*frame_soft((u-0.60)/0.40)-0.80*lower
-            let radius = 0.49+0.084*strike
-            let hand = v3(0.285-0.085*strike,0.41-radius*std.f32.cos(angle),0.07+radius*std.f32.sin(angle))
+            // Keep the elbows loaded while the chest pitches. The fists
+            // should pass belt height on the blow and land low afterwards.
+            let drop = frame_soft((u-0.77)/0.25)
+            let sink = frame_soft((u-1.03)/0.25)
+            let angle = 0.15+2.61*raised-1.33*drop-0.42*sink-0.80*lower
+            let radius = 0.49+0.023*strike
+            // Sweep outside the face, then close as the elbows extend.
+            let width = 0.285-0.076*strike+0.14*frame_soft((u-0.58)/0.24)*(1.0-frame_soft((u-0.86)/0.17))
+            let hand = v3(width,0.41-radius*std.f32.cos(angle),0.07+radius*std.f32.sin(angle))
             let load = (1.0-lower)*raised
-            p.ha = roam.ha.lerp(hand.add(v3(0.0,tight,0.0)),load)
-            p.hb = roam.hb.lerp(v3(-hand.x,hand.y-tight,hand.z),load)
+            // Lead with one knuckle as the other elbow folds over it.
+            let lead = tight+0.18*sp*frame_soft((u-0.86)/0.14)*(1.0-sink)
+            p.ha = roam.ha.lerp(hand.add(v3(0.0,lead,0.0)),load)
+            p.hb = roam.hb.lerp(v3(-hand.x,hand.y-lead,hand.z),load)
             return p
         }
         4 => {
@@ -282,9 +304,12 @@ priv fn kin_act(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
             b.spine.y = 0.50+roam.spine.y
             b.spine.z += roam.spine.z
             b.hip.y += roam.hip.y-post.y
-            // The plated shoulder goes first.
-            b.ha = v3(0.16,0.10,0.30)
-            b.hb = v3(-0.44,0.02,-0.16-0.10*roam.hipr.y)
+            // Carry the iron ahead of the ribs through the whole rush.
+            // Support its rim with the other hand. The elbows give when
+            // the keeper is too close to keep both arms extended.
+            let fold = kin_soft(k.look,0.34,0.92)
+            b.ha = v3(0.16,0.45-0.32*fold*fold,0.54-0.10*fold*fold)
+            b.hb = v3(-0.32,0.53-0.11*k.look-0.25*fold,0.36+0.24*k.look-0.13*fold)
             b.wa.x = 0.9
             b.jaw = 0.8
         }
@@ -463,10 +488,20 @@ priv fn kin_act(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
         p.hb = roam.hb.lerp(a.hb.lerp(b.hb,strike),active)
         if s > 0.0 { p.ha.z += arc } else { p.hb.z += arc }
     } else if act == 2 {
-        let strike = frame_beat(u,0.0,heavy).1
-        let arc = 0.44*strike*(1.0-strike)
-        p.ha.x += arc
-        p.hb.x -= arc
+        // Throw the hands forward below the sockets, then up. Holding
+        // them at the rear until the chest has gone past would force an
+        // abrupt reversal of the elbow as the wrist crosses the ribs.
+        let strike = frame_soft((u-0.66)/0.34)
+        let active = frame_soft(u/0.66)*(1.0-frame_soft((u-1.32)/0.66))
+        let arc = 4.0*strike*(1.0-strike)
+        p.ha = roam.ha.lerp(a.ha.lerp(b.ha,strike).add(v3(0.10*arc,-0.10*arc,0.10*arc)),active)
+        p.hb = roam.hb.lerp(a.hb.lerp(b.hb,strike).add(v3(-0.10*arc,-0.10*arc,0.10*arc)),active)
+    } else if act == 4 {
+        // The charge can travel well into the recovery beat. Keep
+        // the guard ahead until Watch actually releases the rush.
+        let guard = frame_soft((u-1.32)/0.25)*(1.0-frame_soft((u-1.79)/0.21))
+        p.ha = p.ha.lerp(b.ha,guard)
+        p.hb = p.hb.lerp(b.hb,guard)
     }
     p
 }

@@ -190,7 +190,7 @@ export function createHud(root, { keep } = {}) {
     step({ dt, state, me, events, look, camera, view, words, foes, calm }) {
       const { me: now, world: w } = state, over = w.over > 0, arm = state.arms[now.slot], g = guns[arm.id] ?? guns[1], other = state.arms[1 - now.slot], left = w.spare[0]
       const mission = state.mission, run = runs[mission.mode]
-      orders.step(state,look.yaw,words.swap,words.jump)
+      orders.step(state,look.yaw,words.swap,words.jump,words.gaff)
       const captions = keep?.settings.entries ?? 'behind'
       if (source && (w.clock - soundAt > 1.25 || captions === 'off')) source = null
       if (events.length && captions !== 'off' && w.clock - soundAt > 2.2) {
@@ -217,6 +217,7 @@ export function createHud(root, { keep } = {}) {
           if (e.b) pop(crewOf(e.kind).name+' · Tag recovered','upgrade')
           else if (e.a===2) pop('+2 marks','upgrade')
         }
+        if (e.tag === 102 && e.kind===7) pop('Charged hook · '+e.value+' down','upgrade')
         if (e.tag === 102 && e.kind===6) pop(guns[e.value].name+' · Spare magazine','upgrade')
         if (e.tag === 102 && e.kind===1) pop(e.value===2 ? 'Dressings · +1 life' : 'Fuel secured','upgrade')
         if (e.tag === 102 && e.kind===2) pop('Signal sent · Reserves full','upgrade')

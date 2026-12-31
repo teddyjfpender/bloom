@@ -220,14 +220,42 @@ pub fn frame_blow(act: u32, build: f32, p: Post) -> (Post, Post) {
 }
 @inline priv fn frame_heavy(build: f32) -> f32 { if build > 4.5 && build < 5.5 { 1.0 } else if build > 3.5 && build < 4.5 { 0.45 } else { 0.0 } }
 
+/// With no arms the mouth is the striking surface. A held keeper takes
+/// a bite every 0.8 seconds. Lead that beat by one tick so interpolation
+/// still shows the teeth together when the damage reaches the display.
+pub fn frame_bite(f: Foe) -> f32 {
+    if f.state == 5 {
+        if f.u < 0.4 { return 0.0 }
+        let t = f.u+0.2
+        let phase = t-0.8*std.f32.floor(t/0.8)
+        return frame_soft(phase/0.18)*(1.0-frame_soft((phase-0.21)/0.09))
+    }
+    if f.lost&15 == 3 && (f.state == 2 || f.state == 3) && (f.act == 1 || f.act == 2) {
+        return frame_soft((f.u-0.67)/0.26)*(1.0-frame_soft((f.u-1.06)/0.27))
+    }
+    0.0
+}
+/// Bite below the keeper's eye line. Fold at the waist and take the
+/// weight back over the heels at close range instead of driving the
+/// whole face forward into the view.
+pub fn frame_bent(f: Foe, bite: f32) -> Post {
+    let tall = std.f32.max(f.size*stature(f.kind)/stature(0)-1.0,0.0)
+    let y = 0.690-0.51*tall-0.24*(1.0-bite)
+    let z = if f.state == 5 { -0.225f32 } else { std.f32.min(0.090,0.74-0.90*f.look) }
+    post_of(y,z-0.25*tall-0.32*(1.0-bite),0.42+0.20*tall,0.54+0.74*tall,0.0,0.31+0.30*tall)
+}
+
 /// How the trunk of this body is held this instant.
 pub fn frame_stand(f: Foe) -> Post {
     let p = frame_stance(f)
-    if f.kind == 1 || f.kind == 5 || f.lost&12 != 0 || f.state == 0 || f.state == 7 || f.state == 8 || f.look <= 0.0 { return p }
+    if f.kind == 1 || f.kind == 5 || f.lost&12 != 0 || f.state == 0 || f.state == 7 || f.state == 8 { return p }
+    let bite = frame_bite(f)
+    if f.look <= 0.0 && bite == 0.0 { return p }
     // Bring the brow back over the planted feet. A full lunge would put
     // the face inside the keeper's eye. Both hit volumes and bones use this.
     let brace = post_of(p.y,std.f32.min(-0.065,p.z),0.0,std.f32.min(0.09,p.b),p.r*0.5,p.n)
-    post_mix(p,brace,clamp01(f.look))
+    let q = post_mix(p,brace,clamp01(f.look))
+    if bite > 0.0 { post_mix(q,frame_bent(f,bite),bite) } else { q }
 }
 priv fn frame_stance(f: Foe) -> Post {
     let build = frame_build(f.kind)

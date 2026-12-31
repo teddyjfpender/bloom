@@ -257,18 +257,18 @@ function stations(root,piece,spark) {
     reset,
     step(state,clock,calm,events,dt) {
       const w=state.world, m=state.mission
-      const id=w.over || (m.mode===2 && m.progress===m.target) ? 0 : m.post
+      const id=w.over || (m.mode===2 && m.progress===m.target && !m.charge) ? 0 : m.post
       if(prior!==id) { reset(); prior=id }
       if(!id) return
       const p=posts[id], y=heightAt(p.x,p.z), float=Math.max(y,w.water+.022)
       const wet=float>y, ripple=calm ? 0 : Math.sin(clock*2.25)
-      if (id>=4 && feedback<=0 && events.some(e=>e.tag===102 && e.kind===5)) feedback=.7
+      if (id>=4 && feedback<=0 && events.some(e=>e.tag===102 && (e.kind===5 || e.kind===7))) feedback=.7
       if(circles[id]) {
         const line=circles[id]
         line.visible=id!==3 || w.boat===2
         line.position.y=float+(wet ? .09:.034)
         feedback=Math.max(0,feedback-dt)
-        paint.color.setHex(feedback>0 ? 0xeaf5cf : m.inside ? 0x83f5d4 : 0xffbd5e)
+        paint.color.setHex(feedback>0 ? 0xeaf5cf : m.charge && m.inside ? 0x92dbff : m.inside ? 0x83f5d4 : 0xffbd5e)
         paint.opacity=.8+feedback*.2
       }
       if(id===3) {

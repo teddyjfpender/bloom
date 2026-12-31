@@ -276,6 +276,7 @@ pub struct Mission {
     distance: f32
     climb: u32
     legacy: u32
+    charge: u32
 }
 
 @repr(C)

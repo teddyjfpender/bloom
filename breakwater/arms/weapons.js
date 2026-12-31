@@ -640,16 +640,44 @@ function handRig(base, left) {
 }
 const legs = (x, y) => { const b = x > 0 ? 41 : 44; return y > .82 ? [36, b, step(y, .98, .82)] : y > .60 ? [b, b, 0] : y > .44 ? [b, b + 1, step(y, .60, .44)] : [b + 1, b + 1, 0] }
 const trunk = (x, y, z) => y > 1.50 ? [39, 39, 0] : y > 1.40 ? [38, 39, step(y, 1.44, 1.52)] : y > 1.10 ? [37, 38, step(y, 1.12, 1.30)] : y > .985 ? [36, 37, step(y, .99, 1.10)] : [36, (x > 0 ? 47 : 49) + (z > 0 ? 1 : 0), step(y, 1.0, .90)]
+// A snug strap compresses the two raised wrist tendons. Fit the skin
+// under its rigid band in bind space, releasing pressure behind the lip.
+// The shared casting is untouched, and both hands reuse the fitted mesh.
+const wrists = new WeakMap()
+function strapped(mesh) {
+  if (wrists.has(mesh)) return wrists.get(mesh)
+  const position = mesh.position.slice(), normal = mesh.normal.slice(), wear = mesh.wear.slice()
+  for (let i = 0, n = 0; i < position.length; i += 3, n += 4) {
+    const x = position[i], y = position[i + 1], z = position[i + 2]
+    if (z <= .005 || z >= .062) continue
+    const t = Math.min(1, (z - .005) / .015, (.062 - z) / .019)
+    const c = .78 * t*t*(3 - 2*t), slope = .78 * 6*t*(1-t) / (z < .03 ? .015 : -.019)
+    // Same ellipse as ar_strap. Leave a little relief under the leather.
+    const k = 1.18, r = Math.hypot(x/k, y), pull = .023/r - 1, s = 1 + c*pull
+    position[i] *= s
+    position[i + 1] *= s
+    // Inverse transpose of the radial squeeze, including its axial taper.
+    const h = (x*normal[n] + y*normal[n + 1]) / (1 - c)
+    const a = h*c*.023/(r*r*r)
+    v.set((normal[n] + x*a/(k*k))/s, (normal[n + 1] + y*a)/s, normal[n + 2] - h*slope*pull)
+    v.setLength(127).toArray(normal, n)
+    wear[n/2] *= 1 - .38*c
+  }
+  const result = { ...mesh, source: mesh, position, normal, wear }
+  wrists.set(mesh, result)
+  return result
+}
 export function keeper(get) {
   const table = [skin, nail, wool, S.leather, S.brass, S.bright, oil, trouser, boot, S.walnut], arms = [], body = [], glass = []
   for (const left of [false, true]) { const b = left ? 18 : 0, mirror = left, side = left ? 1 : 0, elbow = (x, y, z) => z > .20 ? [b + 1, b, step(z, .20, .27) * .5] : z < .024 ? [b + 2, b + 1, step(z, -.015, .024)] : [b + 1, b + 1, 0]
-    arms.push({ mesh: get(350, 2), rig: handRig(b, left), mirror, stuff: 0, tag: 1 + side }, { mesh: get(350, 6), rig: handRig(b, left), mirror, stuff: 1, tag: 1 + side }, { mesh: get(351, 2), rig: elbow, mirror, stuff: 0, tag: 3 + side }, { mesh: get(352, 2), at: [0, 0, .25], rig: (x, y, z) => z < .30 ? [b, b + 1, step(z, .30, .19)] : [b, b, 0], mirror, stuff: 2, tag: 3 + side }) }
-  // The wider cuff follows the bend. The compass itself stays rigid.
+    arms.push({ mesh: get(350, 2), rig: handRig(b, left), mirror, stuff: 0, tag: 1 + side }, { mesh: get(350, 6), rig: handRig(b, left), mirror, stuff: 1, tag: 1 + side }, { mesh: strapped(get(351, 2)), rig: elbow, mirror, stuff: 0, tag: 3 + side }, { mesh: get(352, 2), at: [0, 0, .25], rig: (x, y, z) => z < .30 ? [b, b + 1, step(z, .30, .19)] : [b, b, 0], mirror, stuff: 2, tag: 3 + side }) }
+  // The wider cuff follows the bend. Allow another 0.6 mm at the
+  // compass wrist as the support palm folds beneath a longer barrel.
   for (const b of [0, 18]) arms.push({
-    mesh: get(353, 2), at: [0, 0, .009], stretch: [1.04, 1.06, 1.34], tag: 5, stuff: 3,
+    mesh: get(353, 2), at: [0, 0, .009], stretch: [b ? 1.06 : 1.04, 1.06, 1.34], tag: 5, stuff: 3,
     rig: (x, y, z) => [b + 2, b + 1, step(z, -.015, .024)]
   })
-  arms.push({ mesh: get(353, 2), bone: 1, at: [0, 0, .026], stuff: 3 }, { mesh: get(353, 2), bone: 79, stuff: 3 }, { mesh: get(353, 1), bone: 79, stuff: 4 }, { mesh: get(353, 6), bone: 79, stuff: 5 }, { mesh: get(353, 7), bone: 79, tag: 6, stuff: 5 })
+  arms.push({ mesh: get(353, 2), bone: 1, at: [0, 0, .026], stuff: 3 }, { mesh: get(353, 2), bone: 79, stuff: 3 }, { mesh: get(353, 1), bone: 79, stuff: 4 }, { mesh: get(353, 6), bone: 79, tag: 5, stuff: 5 }, { mesh: get(353, 7), bone: 79, tag: 6, stuff: 5 })
   body.push({ mesh: get(354, 0), rig: trunk, stuff: 6, tag: 7 }, { mesh: get(354, 1), rig: trunk, stuff: 4, tag: 7 }, { mesh: get(354, 2), rig: (x, y, z) => y > 1.3 ? [38, 39, step(y, 1.46, 1.54)] : y > .985 && Math.hypot(x, z) > .1 ? [36, 37, .3] : legs(x, y), stuff: 7, tag: 7 }, { mesh: get(354, 4), rig: (x, y) => [39, 40, step(y, 1.48, 1.56)], stuff: 0, tag: 7 }, { mesh: get(354, 3), bone: 40, stuff: 6, tag: 7 }, { mesh: get(354, 6), rig: (x, y) => { const b = x > 0 ? 42 : 45; return y > .16 ? [b, b, 0] : [b, b + 1, step(y, .16, .08)] }, stuff: 8, tag: 7 })
   return { table, arms, body }
 }

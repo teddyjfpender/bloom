@@ -572,6 +572,7 @@ priv fn arms_swing(mut w: Watch) {
         if killed && arms_ink(w,4) { w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+25.0) }
     }
     w.arms.struck = 1
+    if done != 0 && w.s.mission.charge > 0 { signal_strike(mut w) }
     if done != 0 || cut { w.legs.kick_vx -= 0.35
         w.legs.kick_vy -= 0.25 }
 }

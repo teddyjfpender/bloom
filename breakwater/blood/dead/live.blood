@@ -486,6 +486,17 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
     l.phase -= std.f32.floor(l.phase)
     let roam = kin_roam(k,l)
     let work = kin_act(k,l,roam)
+    let bite = frame_bite(f)
+    if f.state == 5 {
+        let phase = f.u-0.8*std.f32.floor(f.u/0.8)
+        let grasp = 0.10*frame_soft(f.u/0.24)
+        work.ha.x += grasp
+        work.hb.x -= grasp
+        work.jaw = std.f32.lerp(work.jaw,1.0,frame_soft((phase-0.42)/0.21))
+    }
+    if bite > 0.0 {
+        work.jaw = std.f32.lerp(work.jaw,0.035,kin_soft(bite,0.55,0.98))
+    }
     if kin_melee(k) {
         // Keep stepping under a moving shoulder. Give the legs back to
         // the attack pose when planted or airborne.
@@ -624,7 +635,7 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
     let free = l.stride*(1.0-shoved)*(1.0-smoother(hurt.trip))
     if hurt_crawls(k) || k.act == 12.0 || k.act == 14.0 { free = 1.0 }
     thump += kin_plant(mut l,k,mut bent,free,l.slip,dt,pack)
-    if !beast && k.build != 1.0 && !hurt_crawls(k) && k.look > 0.0 && f.state != 0 && f.state != 7 && f.state != 8 {
+    if !beast && k.build != 1.0 && !hurt_crawls(k) && (k.look > 0.0 || bite > 0.0) && f.state != 0 && f.state != 7 && f.state != 8 {
         // Settle back from the lunge without shortening the arm swing.
         let t = clamp01(k.look)
         let angle = std.f32.max(0.0,bent.hipr.x+bent.spine.x-0.09)*t
@@ -632,6 +643,21 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
         bent.spine.x -= angle*0.70
         bent.neck.x += angle*0.9
         bent.hip.z = std.f32.lerp(bent.hip.z,std.f32.min(-0.065,bent.hip.z),t)
+        if bite > 0.0 {
+            let jaw = frame_bent(f,bite)
+            bent.hip = bent.hip.lerp(v3(0.0,jaw.y,jaw.z),bite)
+            bent.hipr.x = std.f32.lerp(bent.hipr.x,jaw.a,bite)
+            bent.spine.x = std.f32.lerp(bent.spine.x,jaw.b,bite)
+            bent.neck.x = std.f32.lerp(bent.neck.x,jaw.n-0.95*(jaw.a+jaw.b),bite)
+            if f.state == 5 {
+                // Counter the pitch of the chest in its own frame. The
+                // palms stay on the keeper while the elbows pull down.
+                let arc = bite*(1.0-bite)
+                let pull = v3(0.035*bite,0.47*bite+0.28*arc,0.54*arc-0.26*bite)
+                bent.ha = bent.ha.add(pull)
+                bent.hb = bent.hb.add(v3(-pull.x,pull.y,pull.z))
+            }
+        }
     }
     // Foot drag shifts the pelvis too. Align the head after both impulses.
     live_aim(k,mut l,mut bent,aim,f)

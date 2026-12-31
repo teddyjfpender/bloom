@@ -6,7 +6,7 @@ import { createWater } from '../place/water.js'
 
 const code = new WebAssembly.Module(readFileSync(new URL('../wasm/sea.wasm', import.meta.url)))
 async function grid() {
-  const e = await load(code), [pack] = rooms(e, ['SeaPack'])
+  const e = await load(code), [pack] = rooms(e, ['SeaPack', e.sea_words()])
   return { pack, run: () => e.sea(pack.ptr) }
 }
 
@@ -49,6 +49,55 @@ test('the near grid follows the same crests as the open sea, including after six
     }
     assert.ok(worst < .000002, `wave error at ${t}s was ${worst} m`)
   }
+})
+
+test('foam follows the highest actual neighbour through changing tides and all four borders', async () => {
+  const { pack: p, run } = await grid()
+  const width = 144, cells = p.height.length
+  p.dt = 1 / 30
+  p.storm = .87
+  for (let i = 0; i < cells; i++) p.ground[i] = ((i * 17 + (i % width) * 7) % 67) * .05 - 2.6
+  for (const tide of [-1.6, -.4, .35, -1.2]) {
+    p.water = tide
+    p.clock += .17
+    const was = p.height.slice(), foam = p.foam.slice()
+    run()
+    for (let c = 0; c < cells; c++) {
+      const h = p.height[c]
+      if (h <= f(p.ground[c] - f(.05))) {
+        assert.equal(p.foam[c], 0)
+        continue
+      }
+      let high = -Infinity
+      if (c % width) high = Math.max(high, p.ground[c - 1])
+      if ((c + 1) % width) high = Math.max(high, p.ground[c + 1])
+      if (c >= width) high = Math.max(high, p.ground[c - width])
+      if (c + width < cells) high = Math.max(high, p.ground[c + width])
+      const edge = f(h - high), crest = f(f(h - p.water) - .5)
+      const rush = Math.min(1, Math.max(0, (h - was[c]) / p.dt * .9))
+      let expected = foam[c] * (1 - .42 * p.dt)
+      if (edge < f(.1)) expected = Math.max(expected, .22 + .75 * rush * (.4 + p.storm))
+      else if (edge < f(.7)) expected = Math.max(expected, .55 * rush * (.3 + p.storm) * (1 - edge))
+      if (crest > 0) expected = Math.max(expected, Math.min(1, crest * 1.6))
+      assert.ok(Math.abs(p.foam[c] - expected) < .000002, `foam at ${c} with tide ${tide}`)
+    }
+  }
+})
+
+test('a stain can travel through initially empty rows in the same update', async () => {
+  const { pack: p, run } = await grid()
+  p.dt = .1
+  p.wind[1] = 1
+  p.blood[16] = 1
+  p.pokes.set([3.25, 4.25, 1, 1])
+  p.pokes_n = 1
+  run()
+  // An old stain on the top edge propagates three cells before thinning
+  // below the transport threshold. The fresh poke spans rows 53 to 59.
+  assert.ok(p.blood[3 * 144 + 16] > 0)
+  assert.equal(p.blood[4 * 144 + 16], 0)
+  assert.ok(p.blood[60 * 144 + 78] > 0)
+  assert.equal(p.blood[61 * 144 + 16], 0)
 })
 
 test('splash bounds preserve fractional foam and blood footprints on all four edges', async () => {
@@ -109,6 +158,7 @@ test('a held view keeps its full water texture and only uploads again when the s
   step(0)
   const { data, width, height } = map.image
   assert.deepEqual([width, height], [144, 116])
+  assert.equal(data.buffer, pack.f.buffer)
   for (let i = 0; i < pack.height.length; i++) {
     assert.equal(data[4 * i], f(pack.height[i] - pack.water))
     assert.equal(data[4 * i + 1], pack.foam[i])
@@ -127,4 +177,11 @@ test('a held view keeps its full water texture and only uploads again when the s
   step(0)
   step(0)
   assert.equal(map.version, version + 1)
+  water.poke(.25, .25, .75, 1)
+  step()
+  step()
+  assert.equal(map.image.data, data)
+  const marks = pack.blood.findIndex(value => value > 0)
+  assert.ok(marks >= 0)
+  assert.equal(data[marks * 4 + 2], pack.blood[marks])
 })

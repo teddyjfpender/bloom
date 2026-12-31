@@ -10,6 +10,7 @@
 //   node breakwater/tools/drive.cjs wakes                     trace the keeper’s wake into the sea shader
 //   node breakwater/tools/drive.cjs controls                  guide, hot-plug, remap, station details and purchase
 //   node breakwater/tools/drive.cjs feel                      live controls, response and shutter pixel checks
+//   node breakwater/tools/drive.cjs signal                    first pulse and charged boathook on pad and keyboard
 //   node breakwater/tools/drive.cjs hurdle                    jump over a knocked runner by pad and keyboard
 //   node breakwater/tools/drive.cjs footing                   rendered runner and Slip on the terrace
 //   node breakwater/tools/drive.cjs arrival                   count visible pixels on the first real vault
@@ -71,6 +72,7 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
     if (what === 'wakes') await require('./wakes.cjs')({ page, tap, shot, rest })
     if (what === 'controls') await require('./controls.cjs')({ page, tap, shot })
     if (what === 'feel') await require('./feel.cjs')({ page, tap, shot, rest })
+    if (what === 'signal') await require('./signal.cjs')({ page,tap,shot })
     if (what === 'hurdle') await require('./hurdle.cjs')({ page,tap,shot })
     if (what === 'footing') await require('./footing.cjs')({ page, tap, shot })
     if (what === 'arrival') await require('./arrival.cjs')({ page, tap, shot })

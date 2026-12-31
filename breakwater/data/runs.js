@@ -28,7 +28,7 @@ export const runs = [
   {
     name: 'Dead Air', win: 5, style: 'Zone defence', length: '3 transmissions', icon: 'radio',
     pitch: 'Stay near each transmitter long enough to relay a distress call.',
-    brief: 'The wireless repeats half a name. Trace the call from the yard to the terrace. Leaving the signal circle pauses the transmission. Headshot kills inside save a second. Two pulses stun light enemies before the final signal refills both weapons.',
+    brief: 'Leaving the circle pauses the call. Headshot kills inside save a second. Two pulses stagger light enemies and charge your boathook. Hit one in the circle to knock nearby Hands down. Sending refills both weapons.',
     plan: ['Tune the yard', 'Choose a relay', 'Send the message'],
     question: 'Whose call goes first?',
     voice: 'Tam', message: 'Two stations on the same frequency. I can only save one.',
@@ -135,6 +135,11 @@ const waves = {
   ]
 }
 
+// Each refit in the last chapter gets two fittings from Bell Hunt. Bring up
+// a Crier and a faster second group for the last two tags. A stand-alone
+// relay keeps the smaller patrol, as does a campaign on Calm.
+const lastRoll = patrol(21,14,304,.68,.84,1,{crier:1})
+
 // Only completed chapters travel with the deck. Check each index before
 // writing to the integer view so a missing, fractional or string route
 // cannot become a valid choice by conversion.
@@ -156,4 +161,5 @@ export function packRun(deck,night) {
     Object.assign(deck.posts[i],{x:p.x,z:p.z,radius:p.radius,ticks:p.ticks ?? 0})
   })
   waves[mode].forEach((row,i) => Object.assign(deck.tally[i],row))
+  if (mode===SIX_NAMES && deck.voyage[2] && night.wind!==0) Object.assign(deck.tally[2],lastRoll)
 }

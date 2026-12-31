@@ -8,7 +8,7 @@ import { load, rooms } from '../abi.js'
 import { createHands, probeClearance } from '../arms/hands.js'
 import { createGear } from '../arms/gear.js'
 import { room } from '../arms/skin.js'
-import { guns, modern, QUICKDRAW } from '../data/guns.js'
+import { capacity, guns, modern, QUICKDRAW } from '../data/guns.js'
 import { yard } from './yard.js'
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url))
@@ -21,7 +21,7 @@ const point = (p, bone, x = 0, y = 0, z = 0) => [0, 4, 8].map(row => {
 })
 
 // Drive the real rules and the hands solver on the same 60 Hz clock.
-async function player(id, third = 0) {
+async function player(id, third = 0, dt = 1 / 60) {
   const r = yard(id, { x: 3, z: 14 }), e = await load(code), [p] = rooms(e, ['HandsPack'])
   p.third = third
   p.water = -3
@@ -32,7 +32,7 @@ async function player(id, third = 0) {
     const events = r.tick(keys, move)
     p.me.copy(r.me)
     p.arms[0].copy(r.s.arms[0])
-    p.dt = 1 / 60
+    p.dt = dt
     p.eye[0] = turn
     p.eye[2] = events.some(shot) ? 0 : p.eye[2] + p.dt
     p.eye[5] += p.dt
@@ -312,6 +312,126 @@ test('point-blank reports stay in front of the player and on their side of the w
     for (const e of shots) {
       assert.ok(Math.abs(e.nz) < .0001, guns[id].name)
       assert.ok(e.z > e.nz + .07 && e.z < r.me.z)
+    }
+  }
+})
+
+test('firing the last round during a box change never sends the palm to an empty-gun latch', async () => {
+  for (const id of modern) for (const mods of [0, QUICKDRAW | 7]) {
+    const { r, p, step } = await player(id)
+    const a = r.s.arms[0]
+    Object.assign(a, { mag: 1, mods, refit: mods ? 1 : 0 })
+    step(['reload'])
+    const phase = [.4, .44, .742, .68, .84, .42][id - 21]
+    while (r.me.act === 2 && r.me.act_t < phase * r.me.act_len) step()
+    assert.equal(r.me.act, 2)
+    for (let i = 0; i < 21; i++) {
+      const old = [point(p, 2), point(p, 20)]
+      const events = step(i === 0 ? ['fire'] : [])
+      assert.equal(events.some(shot), i === 0, guns[id].name + ' fire timing')
+      assert.equal(a.mag, 0)
+      for (const [j, b] of [2, 20].entries()) {
+        assert.ok(distance(old[j], point(p, b)) < .16, guns[id].name + ' jumped on tick ' + i)
+      }
+    }
+    assert.equal(r.me.act, 2, guns[id].name + ' missed the next automatic reload')
+  }
+})
+
+test('resupply releases the Meridian hand even halfway to the charging pin', async () => {
+  for (const phase of [.66, .695, .735, .79, .85]) {
+    const { r, p, step } = await player(23)
+    const a = r.s.arms[0]
+    Object.assign(a, { mag: 0, mods: 7 })
+    const grip = inReceiver(p, 20)
+    step(['reload'])
+    while (r.me.act === 2 && r.me.act_t < phase * r.me.act_len) step()
+    assert.equal(r.me.act, 2)
+    // A supply pickup fills the box before Watch closes the action.
+    a.mag = capacity(a)
+    for (let i = 0; i < 16; i++) {
+      const last = point(p, 20)
+      step()
+      assert.ok(distance(last, point(p, 20)) < .12, 'wrist skipped the fore-end near ' + phase)
+    }
+    assert.equal(r.me.act, 0)
+    assert.ok(distance(grip, inReceiver(p, 20)) < .0001)
+  }
+})
+
+test('a 120 Hz display fills the space between Watch ticks without moving the shot or aim deadline', async () => {
+  for (const id of modern) {
+    const hand = id === 24 ? 2 : 20
+    for (const task of ['reload', 'inspect', 'aim']) {
+      const { p, r, draw, step } = await player(id, 0, 1 / 120)
+      const a = r.s.arms[0]
+      a.mag--
+      a.mods = QUICKDRAW | 7
+      const lastTick = task === 'aim' ? [3, 4, 5, 8, 10, 6][id - 21] : 36
+      let gaps = 0, steps = 0
+      for (let i = 1; i <= lastTick; i++) {
+        const before = point(p, hand)
+        step(i === 1 || task === 'aim' ? [task] : [])
+        const now = point(p, hand)
+        if (task === 'aim') assert.equal(r.me.aim === 1, i === lastTick)
+        const time = r.me.act_t
+        p.eye[5] += p.dt
+        draw()
+        const mid = point(p, hand)
+        assert.equal(p.me.act_t, time)
+        if (distance(before, now) > .002) {
+          steps++
+          if (distance(now, mid) < .0001) gaps++
+        }
+      }
+      assert.ok(steps > 1 && gaps < 3, guns[id].name + ' ' + task + ' repeated ' + gaps + '/' + steps)
+      assert.ok(step(['fire']).some(shot))
+      assert.equal(p.eye[2], 0)
+    }
+  }
+})
+
+test('inspecting, shouldering and firing leave the sleeves attached without sudden twists', async () => {
+  for (const id of modern) {
+    const { p, step, r } = await player(id)
+    r.s.arms[0].mods = QUICKDRAW | 7
+    const arms = () => [0, 18].map(b => {
+      const i = b * 12, m = p.bones
+      return {
+        base: point(p, b, 0, 0, .52), palm: point(p, b + 2),
+        angle: new T.Quaternion().setFromRotationMatrix(new T.Matrix4().set(
+          m[i], m[i+1], m[i+2], 0, m[i+4], m[i+5], m[i+6], 0,
+          m[i+8], m[i+9], m[i+10], 0, 0, 0, 0, 1))
+      }
+    })
+    let last = arms()
+    for (let i = 0; i <= 95; i++) {
+      const events = step(i === 0 ? ['inspect'] : i === 73 ? ['fire'] : i > 80 ? ['aim'] : [])
+      if (i === 73) assert.ok(events.some(shot))
+      const now = arms()
+      now.forEach(({ angle, palm, base }, j) => {
+        const name = guns[id].name + ' sleeve ' + j + ' tick ' + i
+        assert.ok(angle.angleTo(last[j].angle) < 1.16, name + ' twist')
+        assert.ok(distance(last[j].palm, palm) < .165, name + ' hand jumped')
+        assert.ok(distance(last[j].base, base) < .18, name + ' shoulder jumped')
+      })
+      last = now
+    }
+  }
+})
+
+test('a reload at a wall leaves the tucked pose over several frames', async () => {
+  for (const id of modern) {
+    const { r, p, step } = await player(id)
+    r.s.arms[0].mag--
+    p.parts[100] = p.parts[101] = .42
+    for (let i = 0; i < 22; i++) step()
+    for (let i = 0; i < 12; i++) {
+      const tip = Array.from(p.muzzle), hand = point(p, 20)
+      step(!i ? ['reload'] : [])
+      assert.equal(r.me.act, 2)
+      assert.ok(distance(hand, point(p, 20)) < .11, guns[id].name + ' support palm')
+      assert.ok(distance(tip, p.muzzle) < .18, guns[id].name + ' muzzle snapped forward')
     }
   }
 })

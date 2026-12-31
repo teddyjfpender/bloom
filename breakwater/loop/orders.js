@@ -7,7 +7,7 @@ import { runIcon } from './run-art.js'
 
 // The chart, the corner of the screen and the journal describe the same
 // objective. Distance and the next visible waypoint come from Watch.
-export function orderOf(state, swap='Switch') {
+export function orderOf(state, swap='Switch', hook='Boathook') {
   const { mission:m,world:w } = state
   const run = runs[m.mode], route = run.routes?.[m.route-1], p = posts[m.post]
   let action = run.plan[Math.min(2,Math.max(0,m.stage-1))]
@@ -42,6 +42,7 @@ export function orderOf(state, swap='Switch') {
       track = !m.inside
       action = (track ? m.progress ? 'Resume signal' : 'Reach the relay' : !w.phase ? 'Stand by' : 'Hold the signal')+' · '+left+'s'
     }
+    if (m.charge && m.inside) detail='Charged hook · '+hook
   } else if (m.mode === SIX_NAMES) {
     const slot=state.me.slot, total=m.target
     const shown=k=>guns[state.arms[k].id].name+' '+m.scores[k]+'/'+total
@@ -102,7 +103,7 @@ export function createOrders(root) {
   const set = (el,text)=>{ if (el.textContent!==text) el.textContent=text }
   return {
     reset() { card.hidden=true; mode=0 },
-    step(state,yaw,swap,jump='Jump') {
+    step(state,yaw,swap,jump='Jump',hook) {
       const m=state.mission
       const supply=state.supply
       const ammo=!m.mode && supply?.tracking ? supplyOrder(state) : null
@@ -110,7 +111,7 @@ export function createOrders(root) {
         if (mode) { mode=0; card.hidden=true }
         return
       }
-      const { run,action:text,detail:place,progress,track,post }=ammo ?? orderOf(state,swap)
+      const { run,action:text,detail:place,progress,track,post }=ammo ?? orderOf(state,swap,hook)
       const screen=ammo ? -1 : m.mode
       if (mode!==screen) {
         mode=screen

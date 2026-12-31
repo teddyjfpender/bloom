@@ -46,6 +46,13 @@ the horn. The boat waits if you leave the landing. In Dead Air, leaving
 a circle pauses progress. Each headshot kill inside saves one second.
 At one and two thirds, feedback staggers light enemies in the circle.
 
+Each pulse charges your boathook. When **Charged hook** appears, hit
+a body with **V** or **R3** while you're inside the circle. The shock
+knocks down other standing Hands within 4.5 metres, even behind you.
+Walls stop it. A miss, a lone target or swinging outside the circle
+keeps the charge. You can keep one charge and use it after sending.
+It expires when you move on to the next station.
+
 ![Joss leaves the west landing with the injured crew aboard.](frames/launch.jpg)
 
 ### The Seventh Voice
@@ -77,6 +84,11 @@ reloading the page takes you back to the start of the current chapter
 with the same seed, kit, starting gun and wind. Only winning attempts
 add time. Choose **Start over** and confirm to replace the checkpoint
 with your current loadout. Standalone and daily records stay separate.
+
+Listen for the crew at the start of each chapter. They tell you how
+your last decision affects the fight. On Squall and Gale the final
+patrol in the campaign brings a Crier and six more runners. Calm and
+standalone Six Names keep the smaller patrol.
 
 ### Six Names
 
@@ -339,6 +351,14 @@ A six-weapon check of the refits with Extended Mags and Rapid Fire sampled
 penetration into an individual part fell from 7.77 to 2.74 mm. Discrete
 mesh samples can miss intersections between frames or between vertices.
 
+Closing the hand on a charging handle now starts the pull. An interrupted
+reload follows the current grip back to the gun. This includes refilling
+an empty weapon by purchase, pickup or mission reward. The Osprey
+charger tilts outside the scope as it seats. In sampled reloads the
+support wrist cleared all six modern guns. The leather on the firing
+wrist still touched the Meridian by up to 2.7 mm and the Osprey by
+2.5 mm.
+
 On a reload the support hand releases the fore-end, moves clear of the
 receiver and rotates into the next grip. When it has the magazine, the
 hand and magazine travel together. The elbow bends to reach the wrist
@@ -541,25 +561,26 @@ a player who gets boxed in before needing ammunition.
 
 ### Campaign playthroughs
 
-`voyages.mjs` plays each chapter through normal inputs and reloads the
-saved checkpoint after each attempt. With the Keeper on Squall, seeds
-1–16 each took a different path. Each starter faced the same 16 paths,
-with one retry per chapter, no shopping and a five-minute limit per
-attempt. Here is how often the regular pilot finished the entire story.
+`voyages.mjs` uses ordinary inputs and reloads the saved checkpoint
+after each attempt. Seeds 1–32 cover the sixteen paths twice per gun.
+In this comparison the regular pilot used Keeper on Squall, skipped
+shopping and had one retry per chapter and five minutes per attempt.
 
-| Starter | Without a fall | Including retries |
-|---|---:|---:|
-| Kestrel | 7 | 16 |
-| Vectorline | 8 | 13 |
-| Meridian | 13 | 15 |
-| Osprey | 7 | 13 |
-| Bastion | 10 | 15 |
-| Barrage | 3 | 12 |
+| Starter | Starts | Finished without a fall | Finished including retries |
+|---|---:|---:|---:|
+| Kestrel | 32 | 15 | 31 |
+| Vectorline | 32 | 11 | 27 |
+| Meridian | 32 | 18 | 29 |
+| Osprey | 32 | 13 | 26 |
+| Bastion | 32 | 15 | 29 |
+| Barrage | 32 | 12 | 26 |
 
-The pilot finished 48 of 96 on its first try and 84 with retries.
-Dead Air accounted for 40 of 68 failed attempts. All 414 attempts
-ended in a win or a death. These are comparisons for one play style.
-The browser test skips combat to check menus, choices and saving.
+Of 192 campaigns, 84 finished without a fall and 168 with retries.
+All 863 chapter attempts ended in victory or death. The novice pilot
+on Calm completed 91 of 96 campaigns on seeds 1–16. The skilled pilot
+on Gale completed 87 of 96. These figures describe three different
+players in a simulation. The browser test skips combat to check menus,
+choices and saving.
 
 ### Zombie visibility
 
@@ -586,6 +607,22 @@ enemy. This check examines draw lists. The browser checks read pixels.
 | 29 | 30 min | 24 | 851 | 672,297 |
 | 71 | 30 min | 24 | 815 | 588,743 |
 
+In an earlier live browser test, a simulated controller drove a
+refitted Vectorline through rounds 13 to 44 for 125 minutes on seed
+141. Chromium on Metal averaged 59.5 FPS at 1280 × 800 with adaptive
+resolution. The renderer reported a body in 2,824,968 in-view checks,
+with no shadow-only cases. The colour buffer contained tagged pixels
+in 279 of 292 close probes. Scenery and other actors can obscure a
+submitted body. This test replenishes health and ammunition and does
+not establish that every enemy is visible to a player.
+
+In a contact test, damage from 360 stationary attacks landed within
+five centimetres of the striking part. In 32 of 696 moving attacks the
+gap exceeded that distance on the exact frame. The worst was 25.3 cm
+on a late sidestep. All came within five centimetres within two ticks.
+The timing of warnings, damage and release stayed the same. See
+`tests/contact.test.js` for the checks on the posed models.
+
 ### Rendering and verification
 
 The table uses headless Chromium with Metal, 1512 × 982 CSS pixels,
@@ -607,8 +644,24 @@ Each run ended at 62% render scale. The median frame gap was 16.7 ms.
 These short tests exclude loading and weapon selection. The browser
 reported tasks of 55–59 ms during warm-up on the three modern runs.
 Earlier tests over longer intervals and with screenshots recorded gaps
-up to 83 ms. The 34 ms worst-frame target remains open.
+up to 83 ms. A later 45-second run with no screenshots also had one
+83 ms gap with the Meridian, averaging 59.9 FPS with a 95th percentile
+of 18.2 ms (4–26 enemies). The Osprey held 60 FPS in the same test,
+with 21–28 enemies, a 95th percentile of 18 ms and a 19 ms maximum.
+The 34 ms worst-frame target remains open.
 
+- A separate CPU comparison replayed crowded round 39, 49 and 60
+  inputs in Node. Filtering distant walls and cells that cannot shorten a
+  route reduced simulation CPU time by 28–40% on the sampled intervals.
+  A replay of 90,920 ticks including story runs matched every public
+  and private word before and after those two changes.
+- Sea reuses its wave coefficients and writes directly into the water
+  texture. Measured water CPU time fell by 30–47% in paired Node runs
+  at 60 and 120 updates per second. All public values and texture
+  channels matched in 4,800 updates. These timings exclude GPU cost.
+- The third-person camera checks nearby wall segments at each step along
+  the shoulder and boom. Its decisions matched the full wall list in
+  518,112 sampled queries, including door edges and shoreline clearances.
 - Across 11 island views the peak was 333,289 triangles in the powered
   starting yard run and 314,143 in the unpowered round-eight run. Both
   peaked at 31 draws, including weather, water and shadow passes.
@@ -666,6 +719,17 @@ up to 83 ms. The 34 ms worst-frame target remains open.
   This samples the 3D canvas. Browser controls and the HTML overlay
   are outside the measurement.
 
+- A later Comfort run found a change beside the north wall. Strafing
+  beside it while swinging the hook reproduced five large changes in
+  one rolling second. Comfort now softens nearby world surfaces and
+  leaves the first-person weapon alone. Repeating that wall check for
+  50 seconds and 69 swings gave zero large or saturated-red changes
+  over 3,000 frames. The largest affected area was 16%.
+- Across all six modern refits on seed 52, round 9, 62 seconds each,
+  Comfort recorded zero large changes over 22,273 frames. Standard
+  recorded 14 over 22,242 frames and peaked at one in a rolling second.
+  Neither mode had a saturated-red change.
+
 ## Reproduce the checks
 
 Run from the repository root. Browser tools need Playwright and a compatible
@@ -683,6 +747,7 @@ node breakwater/tools/drive.cjs shell
 node breakwater/tools/drive.cjs controls
 node breakwater/tools/drive.cjs arrival    # includes a turn away at the first attack
 node breakwater/tools/drive.cjs footing    # synthetic slope crossing in the rendered map
+node breakwater/tools/drive.cjs signal     # first pulse and charged boathook with both inputs
 node breakwater/tools/drive.cjs hurdle     # knock down a runner and jump clear with both inputs
 node breakwater/tools/drive.cjs campaign   # menu, carry-over, reload and ending with combat skipped
 node breakwater/tools/drive.cjs supply     # map pins, three sizes, shop and controls
@@ -696,10 +761,13 @@ ROUTE=1 GUN=23 QUERY=seed=36 node breakwater/tools/drive.cjs relay
 node breakwater/tools/patrols.mjs 1 31     # 144 input-driven missions on one seed
 MODE=4 node breakwater/tools/patrols.mjs 6 33
 MODE=1,2,3 WIND=1,2 GUN=26 node breakwater/tools/patrols.mjs 8 31
-node breakwater/tools/voyages.mjs --count=16 --gun=21,22,23,24,25,26
+node breakwater/tools/voyages.mjs --count=32 --gun=21,22,23,24,25,26
+node breakwater/tools/voyages.mjs --count=16 --gun=21,22,23,24,25,26 --wind=0 --profile=novice
+node breakwater/tools/voyages.mjs --count=16 --gun=21,22,23,24,25,26 --wind=2 --profile=skilled
 node breakwater/tools/mastery.mjs          # paired refit trials
 node breakwater/tools/pairs.mjs            # 36 late waves with and without a supply run
 GUN=23 QUERY=seed=71 node breakwater/tools/drive.cjs endurance 2700 .91
+ROUND=39 GUN=23 QUERY=seed=233 node breakwater/tools/drive.cjs endurance 7200 .91
 node breakwater/tools/armoury.mjs           # rebuild the seven starter previews
 ROUND=0 POWER=1 node breakwater/tools/place.mjs
 ROUND=8 POWER=0 node breakwater/tools/place.mjs
@@ -718,6 +786,7 @@ QUERY=seed=11 node breakwater/tools/drive.cjs load 90
 QUERY=seed=11 node breakwater/tools/drive.cjs play 60 .8
 SEED=77 node breakwater/tools/flash.cjs 60
 CALM=1 SEED=77 node breakwater/tools/flash.cjs 60
+WALL=1 CALM=1 REFIT=1 GUN=24 MODS=1023 SEED=52 node breakwater/tools/flash.cjs 50 9
 CALM=1 GUN=11 SEED=44 node breakwater/tools/flash.cjs 60
 CALM=1 GUN=11 SEED=17 node breakwater/tools/flash.cjs 55
 GUN=20 MODS=1023 SEED=22 node breakwater/tools/flash.cjs 60

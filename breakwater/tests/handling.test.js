@@ -15,7 +15,7 @@ const receivers = guns.flatMap((g, id) => g?.reserve || id === 11 ? [id] : [])
 
 // Follow a complete reach, including opening, repeated feeds and recovery.
 // The Wreck Gun has no reload. Inspect it to check heavy handling instead.
-async function cycle(id, third, mods, visit, fire = false) {
+async function cycle(id, third, mods, visit, fire = false, hz = 60) {
   const e = await load(code), [p] = rooms(e, ['HandsPack'])
   Object.assign(p.me, { hp: 100, hp_max: 100, eye: 1.62 })
   const arm = p.arms[0]
@@ -24,11 +24,11 @@ async function cycle(id, third, mods, visit, fire = false) {
   p.third = third
   p.parts[25] = 1
   p.water = -3
-  p.dt = 1 / 60
-  let frame = -30
+  p.dt = 1 / hz
+  let frame = -hz / 2
   function run(act, duration) {
-    for (let i = 0; i < Math.ceil(duration * 60); i++) {
-      Object.assign(p.me, { act, act_t: i / 60, act_len: duration })
+    for (let i = 0; i < Math.ceil(duration * hz); i++) {
+      Object.assign(p.me, { act, act_t: i / hz, act_len: duration })
       p.eye[2] += p.dt
       p.eye[5] += p.dt
       e.hands(p.ptr)
@@ -105,7 +105,8 @@ function samples() {
     const bone = w > .5 ? b : a
     // The support index contacts the narrow Kestrel box on its curved
     // pad. Keep the full tip instead of discarding that patch in a bin.
-    const key = bone === 23 ? i : [bone, ...point.toArray().map(x => Math.floor(x / .007))].join('/')
+    const tip = bone % 18 === 5 || bone % 18 === 17 || bone === 8
+    const key = bone === 23 ? i : [bone, ...point.toArray().map(x => Math.floor(x / (tip ? .002 : .007)))].join('/')
     if (bone < 36 && !bins.has(key)) bins.set(key, { point, a, b, w, bone })
   }
   return [...bins.values()]
@@ -115,12 +116,13 @@ const skin = samples()
 const point = new Vector3(), other = new Vector3()
 const matrices = Array.from({ length: 36 }, () => new Matrix4())
 
-function contactField([form, bone, offset = {}], filter) {
+function contactField([form, bone, offset = {}], filter, margin = 0) {
   const bounds = new Box3()
   for (let layer = 0; layer < 16; layer++) {
     const cast = get(form, layer)
     if (cast) bounds.union(new Box3().setFromArray(cast.position))
   }
+  bounds.expandByScalar(margin)
   const scale = new Vector3(...offset.stretch ?? [1, 1, 1]).multiplyScalar(offset.scale ?? 1)
   const part = new Matrix4().compose(new Vector3(...offset.at ?? [0, 0, 0]),
     new Quaternion().setFromEuler(new Euler(...offset.turn ?? [0, 0, 0])), scale).invert()
@@ -245,13 +247,15 @@ test('interrupted reaches clear the moving receivers, chargers and extended maga
     Object.assign(p.arms[0], { id, mods, mag: guns[id].mag - 2 })
     p.dt = 1 / 120
     p.water = -3
-    for (const phase of [.04, .16, .26, .35, .42, .56, .62, .79, .86]) {
+    for (const phase of [.04, .096, .111, .16, .18, .26, .35, .42, .56, .62, .638, .685, .742, .79, .86, .895]) {
       p.parts.fill(0)
+      p.arms[0].mag = phase > .65 && phase < .75 ? 1 : 3
       p.eye.set([0, 0, 9, 9, 9, 0])
       const len = guns[id].reload * .7
       Object.assign(p.me, { act: 2, act_len: len, act_t: phase * len })
       e.hands(p.ptr)
       p.me.act = 1
+      p.arms[0].mag--
       p.me.act_len = 1 / guns[id].rate
       for (let i = 0; i <= 12; i++) {
         p.eye[2] = p.me.act_t = i * p.dt
@@ -349,4 +353,68 @@ test('the Meridian shows the extension during removal and seating without maskin
     }
   })
   assert.equal(seen.size, 2)
+})
+
+test('the modern controls are pinched on both sides when the hand pulls back', async () => {
+  for (const id of [22, 23, 24, 25, 26]) {
+    const side = id === 23 ? 18 : 0
+    const latch = kits[id].parts.find(([form]) => form === (id === 24 ? 306 : 316))
+    const clip = kits[id].parts.find(([form, bone]) => form === 348 && bone === 66)
+    for (const part of clip ? [latch, clip] : [latch]) {
+      const index = contactField(part, b => b === side + 5, .004)
+      const thumb = contactField(part, b => b === side + 17, .004)
+      await cycle(id, 0, EXTENDED | RAPID, p => {
+        if (p.me.act !== 2) return
+        const t = p.me.act_t / p.me.act_len
+        const closed = part === clip ? [.32, .62] : id === 24 ? [.12, .18] : [.79, .83]
+        if (t < closed[0] || t > closed[1]) return
+        index.sample(p)
+        thumb.sample(p)
+      })
+      const name = guns[id].name + ' part ' + part[0]
+      index.verify(name + ' index', true)
+      thumb.verify(name + ' thumb', true)
+    }
+  }
+})
+
+test('the hand pulls each charging handle through its stroke without slipping', async () => {
+  for (const id of [22, 23, 24, 25, 26]) for (const mods of [0, EXTENDED | RAPID | 4]) {
+    const pin = id === 24 ? 57 : 58
+    const wrist = id === 23 ? 20 : 2
+    // Measure the Osprey knob itself. Its cam turns beneath the palm.
+    const grab = id === 24 ? new Vector3(.048, -.0015, .058) : new Vector3()
+    let previous, locked, distance = 0
+    await cycle(id, 0, mods, p => {
+      if (p.me.act !== 2) return
+      const knob = grab.clone().applyMatrix4(joint(p, pin))
+      const z = knob.clone().applyMatrix4(joint(p, 56).invert()).z
+      if (previous !== undefined && z > previous + .0001) {
+        const hand = knob.applyMatrix4(joint(p, wrist).invert())
+        locked ??= hand
+        assert.ok(hand.distanceTo(locked) < .001, guns[id].name + ' slipped during charging')
+        distance += z - previous
+      }
+      previous = z
+    }, false, 360)
+    assert.ok(distance > .06, guns[id].name + ' incomplete stroke')
+  }
+})
+
+test('the top of a full Osprey charger clears the scope while the bottom reaches the port', async () => {
+  const { solid } = assemble(kits[24], get, true, true)
+  const rounds = build(solid.filter(o => o.bone === 66)).attributes.position
+  const [form, bone, scope] = kits[24].parts.find(([f]) => f === 376)
+  const at = new Vector3(...scope.at), data = new Float32Array(rounds.count * 3)
+  let checked = 0, low = Infinity
+  await cycle(24, 0, EXTENDED | RAPID, p => {
+    if (!p.bones[66 * 12 + 11] || p.me.act_t / p.me.act_len < .52) return
+    const clip = joint(p, bone).invert().multiply(joint(p, 66))
+    low = Math.min(low, clip.elements[13])
+    for (let i = 0; i < rounds.count; i++) point.fromBufferAttribute(rounds, i).applyMatrix4(clip).sub(at).toArray(data, i * 3)
+    const depths = forge.feel({ form }, data)
+    assert.ok(depths.every(d => d > .001), 'a round touched the optical tube')
+    checked++
+  })
+  assert.ok(checked > 6 && low < .031)
 })
