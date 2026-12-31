@@ -154,8 +154,39 @@ async function run() {
     assert.equal(persisted.turn, 3)
     assert.equal(persisted.victories, 1)
     assert.equal(persisted.last.mode, 'minster')
+    await pad(6)
+    await page.waitForSelector('#fleet-book[open]')
+    assert.equal(await page.locator('#ships button:enabled').count(), 1)
+    await pad(1)
+    // Stage an advanced saved campaign in this disposable profile. Its last
+    // sortie failed, so the selected boon has to come from a rescued ship.
+    await page.evaluate(async () => {
+      const { initialWar, settleWar, planOperation, warKey } = await import('/design/war.js')
+      const { fronts } = await import('/design/fronts.js')
+      let w = initialWar()
+      for (const id of ['shoals','shoals','pines','pines','pines','caldera']) {
+        const won = id !== 'caldera'
+        w = settleWar(w, { ...planOperation(w, id, w.turn), sites: won ? fronts[id].sites.map(p => p.id) : [],
+          caches: [], rooms: [], risks: 0, outcome: won ? 'extracted' : 'fallen' })
+      }
+      localStorage.setItem(warKey, JSON.stringify(w))
+      dispatchEvent(new Event('vigil:war'))
+    })
+    await pad(6)
+    assert.equal(await page.locator('#ships button:enabled').count(), 3)
+    await pad(13)
+    await shot('fleet')
+    await pad(0)
+    assert.equal(await page.locator('#fleet-book[open]').count(), 0)
+    assert.ok((await page.getAttribute('#minster', 'href')).endsWith('&ship=shoals'))
+    await shot('fleet-equipped')
+    await navigate(0, '?front=caldera&ship=shoals')
+    await ready()
+    await play()
+    assert.ok(await page.evaluate(() => stage.play.state.boons.includes('secondwind')))
+    assert.equal(await page.evaluate(() => stage.play.state.field.deployment.ship), 'shoals')
     assert.deepEqual(errors, [])
-    console.log('Passed board, field, controller, reward, extraction, transfer, minster and return.')
+    console.log('Passed board, field, controller, reward, extraction, transfer, minster, return and fleet support.')
   } finally {
     await browser.close()
     if (errors.length) console.error(errors.slice(0, 12))

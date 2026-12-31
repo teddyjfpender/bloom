@@ -357,7 +357,7 @@ export function createArmFx({ doc, code, map }) {
       const c = Math.cos(yaw), e = Math.sin(yaw), ox = from.x - x, oz = from.z - z, u = c * ox - e * oz, v = e * ox + c * oz, du = c * dir.x - e * dir.z || 1e-6, dv = e * dir.x + c * dir.z || 1e-6
       const a = Math.max(Math.min((-w - u) / du, (w - u) / du), Math.min((-h - v) / dv, (h - v) / dv)), b = Math.min(Math.max((-w - u) / du, (w - u) / du), Math.max((-h - v) / dv, (h - v) / dv)); if (b > a && a > .3) d = Math.min(d, a)
     }
-    if (from.y < 1.35) for (const [x, z] of map.stones) meet(x, z, .95); if (!through && !ends) for (const f of foes) if (!f.out) meet(f.x, f.z, .62); return Math.max(.6, ends && !through ? Math.min(d, ends) : d)
+    if (map.field || from.y < 1.35) for (const [x, z] of map.stones) meet(x, z, .95); if (!through && !ends) for (const f of foes) if (!f.out) meet(f.x, f.z, .62); return Math.max(.6, ends && !through ? Math.min(d, ends) : d)
   }
   const small = Math.sqrt(doc.gun.bore / .055)
   const blast = {

@@ -105,12 +105,18 @@ function makeRoad(id) {
 }
 const buttons = new Map(), roads = new Map()
 const survey = el('survey')
+const book = el('fleet-book')
+let ship = new URL(location.href).searchParams.get('ship')
+const crew = () => state.fronts.find(area => area.rescued && area.id === ship)
+const shipQuery = () => crew() ? '&ship=' + ship : ''
 let state, current, siteIndex = 0
 const selected = () => state.fronts.find(f => f.id === current)
 const body = document.body
 
 function refresh() {
   state = readWar()
+  if (!crew()) ship = null
+  say('company', 'Fleet' + (crew() ? ' · ' + crew().ship : '  ' + state.ships))
   for (const front of state.fronts) {
     const { id, name, control, threat, priority, secured } = front
     if (!buttons.has(id)) {
@@ -121,8 +127,11 @@ function refresh() {
     target.classList.toggle('priority', priority)
     target.classList.toggle('secured', !!secured)
     target.classList.toggle('besieged', threat >= 3)
+    target.classList.toggle('raid', !!front.raid)
+    if (front.raid) target.title = front.raid.name + ' · Win here or lose up to ' + front.raid.loss + '% control'
+    else target.removeAttribute('title')
     target.setAttribute('aria-label', `${name}. ${control}% control. Threat ${threat} of 5.${priority ? ' Priority front.' : ''}${secured ? ' Secured for this order.' : ''}`)
-    target.querySelector('.held').textContent = control + '%'
+    target.querySelector('.held').textContent = (front.rescued ? '✦ ' : '') + control + '%'
     target.querySelector('.risk').innerHTML = severity(threat)
   }
   say('turn', state.turn)
@@ -142,7 +151,7 @@ function refresh() {
     const origin = state.fronts.find(f => f.id === last.id)
     const won = last.outcome === 'extracted'
     const minster = last.mode === 'minster'
-    const deed = !won ? 'Fallen' : minster ? 'Prior slain' : 'Extracted'
+    const deed = !won ? 'Fallen' : minster ? 'Prior slain' : last.bounty ? 'Captain slain' : 'Extracted'
     const tally = minster ? `${last.rooms} ${last.rooms === 1 ? 'room' : 'rooms'}` : `${last.sites} ${plural(last.sites)}`
     say('outcome', `${deed} · ${tally}`)
     say('from', origin.name)
@@ -153,6 +162,7 @@ function refresh() {
   const requested = new URL(location.href).searchParams.get('front')
   const initial = state.fronts.find(f => f.priority) ?? state.fronts[0]
   choose(buttons.has(current) ? current : buttons.has(requested) ? requested : initial.id, false)
+  if (book.open) fillBook()
 }
 
 const severity = n => repeat(5, i => `<i${i < n ? ' class="lit"' : ''}></i>`)
@@ -166,16 +176,19 @@ function choose(id, announce = true) {
     el('road-' + key).classList.toggle('active', key === id)
   }
   say('name', front.name)
-  say('priority', front.priority ? 'Priority front' : front.secured ? 'Secured for this order' : 'Open front')
-  el('priority').classList.toggle('urgent', front.priority)
+  say('priority', front.raid ? 'Under attack · ' + front.raid.name : front.priority ? 'Priority front' : front.secured ? 'Secured for this order' : 'Open front')
+  el('priority').classList.toggle('urgent', front.priority || !!front.raid)
   say('control', front.control + '%')
   el('hold').style.width = front.control + '%'
   el('threat').innerHTML = severity(front.threat)
   el('threat').setAttribute('aria-label', front.threat + ' of 5')
-  say('objective', front.objective)
-  say('description', front.description)
+  say('objective', front.raid ? 'Defend ' + front.name : front.objective)
+  say('description', front.raid ? front.raid.tactic : front.description)
   const need = fieldRules.required, total = map.sites.length
-  say('mission', `Clear any ${need} of ${total} sites to extract. Each site grants a boon.`)
+  say('mission', front.raid ? 'Win here or clear all five sites elsewhere to prevent a ' + front.raid.loss + '% loss.'
+    : front.control + controlGain(front, total) >= 100
+    ? 'Reach 100% to send ' + front.ship + ' to safety. Its boon joins your fleet.'
+    : `Clear any ${need} of ${total} sites to extract. Each site grants a boon.`)
   for (const [key, sites] of [['minimum', need], ['sweep', total]]) {
     const gain = controlGain(front, sites)
     el(key).innerHTML = `${sites} sites <b>+${gain}%</b>`
@@ -188,11 +201,11 @@ function choose(id, announce = true) {
   strong.textContent = name
   el('reward').replaceChildren(strong, benefit ? ' · ' + benefit : '')
   for (const link of all('.deploy')) {
-    link.href = '/vigil?front=' + encodeURIComponent(id)
+    link.href = '/vigil?front=' + encodeURIComponent(id) + shipQuery()
     link.setAttribute('aria-label', 'Deploy to ' + front.name)
   }
   say('gain', '+' + minsterGain(front) + '%')
-  el('minster').href = '/vigil?minster=' + encodeURIComponent(id)
+  el('minster').href = '/vigil?minster=' + encodeURIComponent(id) + shipQuery()
   if (announce) {
     say('announce', `${front.name}. ${front.objective}. ${front.control}% control. Threat ${front.threat} of 5.`)
     const url = new URL(location.href)
@@ -215,7 +228,9 @@ function scout() {
   const draw = (list, render) => list.map(render).join('')
   const orient = (x, z, yaw) => `translate(${x} ${z}) rotate(${-yaw * 180 / Math.PI})`
   say('siteTitle', field.name)
-  say('surveyGoal', `Clear any ${fieldRules.required} sites. Hold extraction for ${fieldRules.hold} seconds to leave.`)
+  const raid = selected().raid
+  say('surveyGoal', raid ? raid.name + ' · Strike ' + raid.objective + ' to stop the raid.' :
+    `Clear any ${fieldRules.required} sites. Hold extraction for ${fieldRules.hold} seconds to leave.`)
   el('chart').innerHTML = `<defs>
     <pattern id="mesh" width="20" height="20" patternUnits="userSpaceOnUse">
       <path d="M0 20V0H20" stroke="currentColor" fill="none" stroke-opacity=".2" stroke-width=".35"/>
@@ -258,23 +273,76 @@ function inspect(index) {
 }
 
 function toggleSurvey() {
+  if (book.open) return
   if (survey.open) return survey.close()
   siteIndex = 0
   scout()
   survey.showModal()
 }
+function fillBook() {
+  const automatic = state.last?.outcome === 'extracted' && state.fronts.find(a => a.id === state.last.id)
+  say('fleet-count', state.ships + (state.ships === 1 ? ' ship rescued' : ' ships rescued') + ' · One boon per sortie')
+  const rows = el('ships')
+  rows.replaceChildren()
+  for (const area of [null, ...state.fronts]) {
+    const row = document.createElement('button')
+    const active = area ? area.id === ship : !crew()
+    const bonus = area || automatic
+    row.type = 'button'
+    row.disabled = !!area && !area.rescued
+    row.setAttribute('aria-pressed', String(active))
+    const title = area ? area.ship : 'Follow the fleet'
+    const where = area ? area.name : 'Last victory'
+    const blurb = bonus ? bonus.reward : 'Win a sortie to gain support on your next mission.'
+    const status = row.disabled ? area.control + '% control' : active ? 'Equipped' : area ? '× ' + area.rescued : 'Auto'
+    row.innerHTML = '<span><small>' + where + '</small><strong>' + title + '</strong></span><span>' + blurb + '</span><em>' + status + '</em>'
+    row.onclick = () => {
+      ship = area?.id ?? null
+      const url = new URL(location.href)
+      if (ship) url.searchParams.set('ship', ship)
+      else url.searchParams.delete('ship')
+      history.replaceState(history.state, '', url)
+      book.close()
+      refresh()
+      say('announce', title + ' selected. ' + blurb)
+    }
+    rows.append(row)
+  }
+}
+function toggleBook() {
+  if (survey.open) return
+  if (book.open) return book.close()
+  fillBook()
+  book.showModal()
+  book.querySelector('[aria-pressed="true"]').focus()
+}
+el('fleet').onclick = toggleBook
+el('close-fleet').onclick = () => book.close()
+book.addEventListener('click', event => {
+  if (event.target !== book) return
+  const box = book.getBoundingClientRect()
+  if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) book.close()
+})
 function navigate(step) {
-  if (survey.open) inspect(siteIndex + step)
+  if (book.open) {
+    const rows = all('#ships button:enabled'), i = rows.indexOf(document.activeElement)
+    rows[(Math.max(0, i) + step + rows.length) % rows.length].focus()
+  } else if (survey.open) inspect(siteIndex + step)
   else cycle(step)
 }
 function deploy() {
+  if (book.open) {
+    if (book.contains(document.activeElement)) document.activeElement.click()
+    return
+  }
   document.querySelector(survey.open ? '#survey .deploy' : '#brief .deploy').click()
 }
 function minster() {
-  if (!survey.open) el('minster').click()
+  if (!survey.open && !book.open) el('minster').click()
 }
 function back() {
-  if (survey.open) survey.close()
+  if (book.open) book.close()
+  else if (survey.open) survey.close()
   else el('back').click()
 }
 el('previous').onclick = () => cycle(-1)
@@ -290,13 +358,13 @@ survey.addEventListener('click', event => {
   }
 })
 
-const keys = { deploy: 'Enter', back: 'Esc', cycle: '← →', scout: 'M', sites: '↑ ↓', minster: 'P' }
+const keys = { deploy: 'Enter', back: 'Esc', cycle: '← →', scout: 'M', sites: '↑ ↓', minster: 'P', fleet: 'F' }
 let device
 function prompts(id = '') {
   if (device === id) return
   device = id
   const [deploy, back, scout, minster] = buttonNames('auto', id)
-  const labels = id ? { deploy, back, scout, minster, cycle: '◀ ▶', sites: '▲ ▼' } : keys
+  const labels = id ? { deploy, back, scout, minster, cycle: '◀ ▶', sites: '▲ ▼', fleet: buttonNames('auto', id)[6] } : keys
   body.classList.toggle('pad', !!id)
   for (const key of all('[data-key]')) key.textContent = labels[key.dataset.key]
 }
@@ -318,13 +386,14 @@ document.addEventListener('keydown', event => {
   const forward = ['ArrowRight', 'ArrowDown', 'KeyS', 'KeyD'].includes(key)
   const backward = ['ArrowLeft', 'ArrowUp', 'KeyA', 'KeyW'].includes(key)
   const digit = Number(key.match(/^Digit([1-5])$/)?.[1]) - 1
-  const direct = digit < (survey.open ? frontOf(current).sites.length : state.fronts.length)
-  if (!forward && !backward && !direct && !['Enter', 'Space', 'Escape', 'KeyM', 'KeyP'].includes(key)) return
+  const direct = !book.open && digit < (survey.open ? frontOf(current).sites.length : state.fronts.length)
+  if (!forward && !backward && !direct && !['Enter', 'Space', 'Escape', 'KeyM', 'KeyP', 'KeyF'].includes(key)) return
   event.preventDefault()
   if (event.repeat) return
   tabbing = false
   if (forward || backward) navigate(forward ? 1 : -1)
   else if (key === 'KeyM') toggleSurvey()
+  else if (key === 'KeyF') toggleBook()
   else if (key === 'KeyP') minster()
   else if (key === 'Escape') back()
   else if (direct) survey.open ? inspect(digit) : choose(state.fronts[digit].id)
@@ -351,7 +420,7 @@ function poll() {
     const direction = down(12) || down(14) || down(4) ? -1
       : down(13) || down(15) || down(5) ? 1
       : Math.abs(axis) > (last?.direction ? .32 : .58) ? Math.sign(axis) : 0
-    const action = down(1) ? back : down(2) ? toggleSurvey : down(3) ? minster : down(0) ? deploy : null
+    const action = down(1) ? back : down(2) ? toggleSurvey : down(3) ? minster : down(0) ? deploy : down(6) ? toggleBook : null
     pads.set(pad.index, { id, direction, action })
     // Ignore button holds carried over from a preceding game or page.
     if (last?.id !== id || !((direction && direction !== last.direction) || (action && action !== last.action))) continue
@@ -409,7 +478,7 @@ function twinkle(t) {
 }
 function animate(time) {
   if (document.hasFocus()) poll()
-  if (sky && !survey.open && !reduced.matches && time - lastFrame >= 1000 / 24) {
+  if (sky && !survey.open && !book.open && !reduced.matches && time - lastFrame >= 1000 / 24) {
     lastFrame = time
     twinkle(time / 1000)
   }

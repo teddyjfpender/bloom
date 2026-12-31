@@ -202,3 +202,15 @@ test('a lethal wick ends a tired dash cut while more bodies are still in its arc
   tick(140)
   assert.equal(s.over, 'lost')
 })
+
+test('missing repeated finishers never drives a vowed target below its one-point minimum', () => {
+  const { s, tick } = match([[0, 6, { kind: 'bearer', hp: 1, max: 85, vow: true, daze: 0 }]])
+  const f = s.foes[0]
+  for (let i = 0; i < 65; i++) {
+    f.reel = .001
+    tick()
+    assert.ok(f.max >= 1 && f.max >= f.hp)
+  }
+  assert.equal(f.max, 1)
+  assert.equal(f.hp, 1)
+})

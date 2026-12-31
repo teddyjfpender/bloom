@@ -59,6 +59,10 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   const beat = createBeat(code)
   // What stands, swings and burns, for the view, the squad and the bots.
   s.arena = solid
+  // Stone in the minster includes low breakable tombs. Field colliders
+  // represent full height piers, machinery, rock and tree trunks.
+  const exposed = f => !map.field || clear(solid, s.x, s.z, f.x, f.z, .98)
+  const shotLane = f => map.field ? exposed(f) : clear({ stones: [], walls: solid.walls }, s.x, s.z, f.x, f.z)
   const has = id => s.boons.includes(id), live = () => s.foes.filter(f => !f.out), far = f => Math.hypot(f.x - s.x, f.z - s.z), toward = f => Math.atan2(s.x - f.x, s.z - f.z), is = (...list) => list.includes(s.clip)
   // Things that just happened, for sound, sparks and the camera. Drained by the view.
   const tell = (type, more = {}) => { s.events.push({ type, ...more }); if (s.events.length > 120) s.events.shift(); run.hear(type, more)
@@ -215,6 +219,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   const dodging = () => is('charge') && s.time < (s.stale ? .12 : charge.safe), untouchable = () => s.grace > 0 || dodging() || is('burst', 'death', ...kills)
   // Every blow aimed at the suit comes through here. Says how it ended.
   function blow(f, a) {
+    if (!exposed(f)) return 'missed'
     if (dodging()) { evade(f); return 'evaded' }
     if (!a.red && parrying()) {
       parried(f.x, f.z, heavy(f)); if (f.kind === 'prior') { f.move = null; f.wait = 1; f.daze = .9; hurt(f, 2, 'parry', { poise: 55 }) } else if (heavy(f) && f.kind !== 'warder') { f.move = null; f.daze = .8; hurt(f, 2, 'parry', { poise: 70 }) } else stagger(f, 3, 'parry'); return 'parried'
@@ -394,12 +399,12 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     const swinging = is(...strikes), land = swinging ? is('whirl') ? beats.whirl[0] : lands[s.clip] : 0, all = live(), jogged = s.time > before ? before : 0
     // A strike goes to the closest foe, preferring the way the stick points, and
     // keeps that foe for the whole swing, so a slow weapon never dithers.
-    if (swinging && (!s.mark || s.mark.out)) s.mark = all.map(f => [far(f) - (moving ? 1.8 * Math.cos(toward(f) - course) : 0), f]).filter(([, f]) => !f.bound && far(f) < 4.4 * scale).sort((a, b) => a[0] - b[0])[0]?.[1]
+    if (swinging && (!s.mark || s.mark.out)) s.mark = all.map(f => [far(f) - (moving ? 1.8 * Math.cos(toward(f) - course) : 0), f]).filter(([, f]) => !f.bound && far(f) < 4.4 * scale && exposed(f)).sort((a, b) => a[0] - b[0])[0]?.[1]
     // A round goes to whatever the crosshair is on. Without a camera (tests, the
     // studio's own drives) it goes to whoever stands nearest the way faced.
-    const open = f => clear({ stones: [], walls: solid.walls }, s.x, s.z, f.x, f.z); s.point = is('fire') && input.look ? sightOn(input.look, all.filter(f => far(f) < 24 && open(f)).map(f => ({ x: f.x, z: f.z, body: kinds[f.kind].body, tall: kinds[f.kind].tall, foe: f }))) : null
+    s.point = is('fire') && input.look ? sightOn(input.look, all.filter(f => far(f) < 24 && shotLane(f)).map(f => ({ x: f.x, z: f.z, body: kinds[f.kind].body, tall: kinds[f.kind].tall, foe: f }))) : null
     if (s.point?.foe) s.point.foe = s.point.foe.foe; s.line = s.point ? input.aim + Math.max(-.7, Math.min(.7, wrap(lineTo(s, s.point.foe ?? s.point) - input.aim))) : null
-    s.sight = s.point ? s.point.foe : is('fire') ? all.map(f => [Math.abs(wrap(toward(f) - input.aim)) * Math.min(6, far(f)), f]).filter(([k, f]) => far(f) < 24 && k < Math.min(6, far(f)) * .30 && clear({ stones: [], walls: solid.walls }, s.x, s.z, f.x, f.z)).sort((a, b) => a[0] - b[0])[0]?.[1] ?? null : null
+    s.sight = s.point ? s.point.foe : is('fire') ? all.map(f => [Math.abs(wrap(toward(f) - input.aim)) * Math.min(6, far(f)), f]).filter(([k, f]) => far(f) < 24 && k < Math.min(6, far(f)) * .30 && shotLane(f)).sort((a, b) => a[0] - b[0])[0]?.[1] ?? null : null
     s.aiming += ((is('fire') && input.hold ? 1 : 0) - s.aiming) * (1 - Math.exp(-own * 12))
     const heading = swinging ? (s.mark ? toward(s.mark) : course) : is('fire') ? s.line ?? (s.sight ? toward(s.sight) : input.aim) : course
     if (is('fire') || swinging && s.time < land || is('walk', 'run') && moving) s.yaw = wrap(s.yaw + wrap(heading - s.yaw) * (1 - Math.exp(-own * doc.gait.turn * (is('fire') ? 3 : 2))))
@@ -442,7 +447,17 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   }
   // Whoever is about to land a blow, so a parry faces it.
   function threat() { let best = null, soon = .75; for (const f of live()) if (f.move && !f.landed && !f.move.red && !f.move.far && far(f) < 7) { const left = f.move.wind * f.pace + (f.move.air ?? 0) - f.t; if (left < soon) { soon = left; best = f } } if (!best) for (const b of s.bolts) if (!b.mine) { const d = Math.hypot(b.x - s.x, b.z - s.z); if (d < 5) return b } return best }
-  function pick(yaw) { let best = null, least = 1e9; const reach = (has('reaper') ? 7 : 3.5) * scale; for (const f of s.foes) if (!f.out && f.reel > 0 && !f.gripped) { const d = far(f); if (d > reach) continue; const w = d - Math.cos(toward(f) - yaw) - (f.kind === 'prior' ? 3 : heavy(f) ? .6 : 0); if (w < least) { least = w; best = f } } return best }
+  function pick(yaw) {
+    let best = null, least = 1e9
+    const reach = (has('reaper') ? 7 : 3.5) * scale
+    for (const f of s.foes) if (!f.out && f.reel > 0 && !f.gripped) {
+      const d = far(f)
+      if (d > reach || !exposed(f)) continue
+      const w = d - Math.cos(toward(f) - yaw) - (f.kind === 'prior' ? 3 : heavy(f) ? .6 : 0)
+      if (w < least) { least = w; best = f }
+    }
+    return best
+  }
   function dash(course) {
     s.prey = null
     // Was that early, or did it cut it fine?
@@ -533,7 +548,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
       const [from, to] = beats.whirl, at = t => -1.1 + (Math.PI * 2 + .3) * Math.min(1, Math.max(0, (t - from) / (to - from))), a = at(was), b = at(s.time), base = s.yaw
       if (was < from && s.time >= from) s.force = arms.blow(clip, scale); const f0 = s.force
       if (f0 && was < to && s.time >= to) smite(s.x, s.z, (girth + f0.reach) * .8, 1, 'player')
-      if (b > a && f0) for (const f of all) if (!f.out && !s.cut?.has(f) && far(f) < girth + f0.reach + (has('fullcircle') ? 1 : .25) + kinds[f.kind].body) { let w = wrap(toward(f) - base); while (w < a) w += Math.PI * 2; if (w <= b) cut(f, has('fullcircle') && !heavy(f) ? 99 : arms.share(f0, 0, f), { push: f0.shove, poise: f0.poise }) }
+      if (b > a && f0) for (const f of all) if (!f.out && !s.cut?.has(f) && far(f) < girth + f0.reach + (has('fullcircle') ? 1 : .25) + kinds[f.kind].body) { let w = wrap(toward(f) - base); while (w < a) w += Math.PI * 2; if (w <= b && exposed(f)) cut(f, has('fullcircle') && !heavy(f) ? 99 : arms.share(f0, 0, f), { push: f0.shove, poise: f0.poise }) }
       s.swept = (was < from ? 0 : s.swept ?? 0) + fell; if (s.swept > 2) { impact('sweep', 'big', [s.x, 1.1, s.z], way(-1, 0, 0)); s.swept = -9 }
       if (was < to && s.time >= to && f0) arms.landed(f0, s.cut?.size ?? 0)
     } else if (was < land && s.time >= land) {
@@ -541,7 +556,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
       const wide = Math.min(4, girth + b.reach); smite(s.x - Math.sin(s.yaw) * wide * .6, s.z - Math.cos(s.yaw) * wide * .6, wide * .45, cleave ? 3 : 1, 'player')
       const set = arms.strikeShells(b, me), met = []; temper(b, set)
        if (set) tell('setoff', { n: set })
-      for (const f of [...all].sort((p, q) => first(p) - first(q))) if (!f.out && touches(b, me, { x: f.x, z: f.z, body: kinds[f.kind].body })) { met.push(f); cut(f, arms.share(b, n++, f), { push: b.shove, poise: b.poise }) }
+      for (const f of [...all].sort((p, q) => first(p) - first(q))) if (!f.out && touches(b, me, { x: f.x, z: f.z, body: kinds[f.kind].body }) && exposed(f)) { met.push(f); cut(f, arms.share(b, n++, f), { push: b.shove, poise: b.poise }) }
       const won = arms.earned(b, met, set); if (won) { mend(won); s.furnace = Math.min(1, s.furnace + .012 * won) }
       arms.landed(b, hits); if (b.lance) loose(arms.volley(), me, all)
       if (b.heat > .5) { s.blasts.push({ x: s.x - Math.sin(s.yaw), z: s.z - Math.cos(s.yaw), age: 0, radius: b.shape === 'ring' ? b.reach : 2 }); jar(.05); if (b.red) impact('slam', b.heat > .85 && hits > 2 ? 'big' : 'medium', [s.x - Math.sin(s.yaw) * 1.6, 1.2, s.z - Math.cos(s.yaw) * 1.6], way(0, 0, 1)) }
@@ -607,7 +622,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     if (shot.shell) return arms.launch(shot, { x: gx + dx * 1.1, y: 1.3 * scale, z: gz + dz * 1.1 }, yaw, s.sight ? far(s.sight) - 1.1 : s.point ? off - 1.6 : 9)
     if (has('piercing')) shot.pierce = Math.max(shot.pierce, 5)
     // Walls stop a round, and a pillar or a chain takes it if nobody stood in front.
-    const met = trace(shot, me, all.filter(f => !f.out && clear({ stones: [], walls: solid.walls }, s.x, s.z, f.x, f.z)).map(f => (f.body = kinds[f.kind].body, f)), { yaw, aim: s.aiming > .5 ? s.point ? toward(s.point) : s.aim : undefined }); let fell = 0
+    const met = trace(shot, me, all.filter(f => !f.out && shotLane(f)).map(f => (f.body = kinds[f.kind].body, f)), { yaw, aim: s.aiming > .5 ? s.point ? toward(s.point) : s.aim : undefined }); let fell = 0
     const mark = arena.along(gx, gz, dx, dz, met[0]?.along ?? (s.point ? Math.min(shot.reach, off + 1.2) : shot.reach)); if (mark) { smite(mark.x, mark.z, .1, Math.min(3, Math.max(1, shot.damage)), 'player'); if (!met[0] && !s.point) shot.told.to = { x: mark.x, y: 1.4, z: mark.z } }
     if (!met[0] && s.point) { const a = yaw + (shot.stray ?? 0); shot.told.to = { x: gx - Math.sin(a) * off, y: s.point.y, z: gz - Math.cos(a) * off } }
     if (met[0]) { const f = met[0].foe; shot.told.met = true; shot.told.to = s.point?.foe === f ? { x: s.point.x, y: s.point.y, z: s.point.z } : { x: f.x, y: (met[0].head ? 1.55 : 1.05) * kinds[f.kind].tall, z: f.z } } if (shot.mend && met.length) mend(shot.mend * Math.min(4, met.length))
@@ -643,7 +658,12 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   // Pressed twice, because a pack in a corner needs the second push.
   function settle(dt, own, moving) {
     Object.assign(suit, { x: s.x, z: s.z, room: girth })
-    s.foes.forEach((f, i) => { const k = kinds[f.kind]; Object.assign(bodies[i + 1], { x: f.x, z: f.z, room: k.body, girth: k.girth, mass: f.gripped ? 60 : k.mass, slip: 0, solid: f.out ? -1 : f.rise < .75 ? 1 : 0 }) })
+    s.foes.forEach((f, i) => {
+      const k = kinds[f.kind], size = s.field ? f.size ?? 1 : 1
+      Object.assign(bodies[i + 1], { x: f.x, z: f.z, room: k.body * size,
+        girth: size > 1 ? Math.max(k.girth, 1.1 + k.body * size) : k.girth, mass: f.gripped ? 60 : k.mass * size,
+        slip: 0, solid: f.out ? -1 : f.rise < .75 ? 1 : 0 })
+    })
     const shift = moving || is('charge') || is(...kills); solids(bodies, shift, s.yaw + 1); for (const b of bodies) b.slip = 0; solids(bodies, shift, s.yaw + 1); s.x = suit.x; s.z = suit.z
     const ease = 1 - Math.exp(-dt * 14); s.foes.forEach((f, i) => { if (f.out) return; f.x = bodies[i + 1].x; f.z = bodies[i + 1].z; if (dt < 1e-6) return
       const vx = (f.x - f.ox - f.kx) / dt, vz = (f.z - f.oz - f.kz) / dt, sn = Math.sin(f.yaw), cs = Math.cos(f.yaw), cap = v => Math.max(-12, Math.min(12, v)); f.fwd += (cap(vx * sn + vz * cs) - f.fwd) * ease; f.side += (cap(vx * cs - vz * sn) - f.side) * ease })

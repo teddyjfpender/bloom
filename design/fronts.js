@@ -1,8 +1,13 @@
 // One plan feeds the Blood crowd, hunting grid, camera, landscape and chart.
 // +Z is south. The first five circular colliders are the objective structures.
 export const fieldRules = Object.freeze({
-  approach: 15, pad: 2.6, cache: 2.2, extraction: 5, required: 3, hold: 9
+  approach: 15, pad: 2.6, cache: 2.2, extraction: 5, required: 3, hold: 9, bounty: 8
 })
+const captains = {
+  shoals: { name: 'The Drowned Bell', kind: 'bearer', hp: 72, size: 1.26, escort: ['wick', 'wick'] },
+  pines: { name: 'Rimefang', kind: 'vastling', hp: 55, size: 1.54, escort: ['vastling', 'vastling'] },
+  caldera: { name: 'The Iron Widow', kind: 'warder', hp: 64, size: 1.35, escort: ['cantor', 'cantor'] }
+}
 // Shallows, hot slag and ice share the same elliptical footprints in the
 // renderer and rules. The objective pads and extraction stay on solid ground.
 const pools = {
@@ -16,7 +21,7 @@ function region(id, name, sites, caches, [x, z], walls, stones) {
     ...(kind === 'relay' ? { pads: [-5, 5].map(dx => ({ x: x + dx, z })) } : {})
   }))
   return {
-    field: true, id, name, start: [0, 68], hall: [86, -86, 86],
+    field: true, id, name, captain: captains[id], start: [0, 68], hall: [86, -86, 86],
     sites: locations, caches: caches.map(([x, z], i) => ({ id: 'cache-' + i, x, z })), exit: { x, z },
     pools: pools[id], walls, stones: [...locations.map(p => [p.x, p.z - 4]), ...stones]
   }
@@ -93,5 +98,5 @@ export const siteIntel = {
   hunt: { tactic: 'Slay the marked pack mother.', prize: 'Blade', benefit: 'Disperse hunting packs' },
   choir: { tactic: 'Hunt both singers. Lure their curses into the crowd.', prize: 'Gun', benefit: 'Silence enemy curses' },
   convoy: { tactic: 'Break the two guards, then reach the convoy.', prize: 'Gravebind', benefit: 'Field medics and a reroll' },
-  forge: { tactic: 'Execute the iron keeper when it glows.', prize: 'Sunblade', benefit: 'Stop armoured patrols' }
+  forge: { tactic: 'Stagger the keeper, then strike up close to execute.', prize: 'Sunblade', benefit: 'Stop armoured patrols' }
 }

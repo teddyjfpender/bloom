@@ -150,7 +150,11 @@ export function createFieldHud(front, el) {
     const war = readWar()
     return [war, war.fronts.find(area => area.id === front.id)]
   }
-  const brief = () => 'Take any three sites to open evacuation. Stay for all five to protect the other fronts.'
+  const brief = () => {
+    const area = summary()[1]
+    return area.raid ? area.raid.name + ' threatens ' + front.name + '. ' + area.raid.tactic :
+      'Take any three sites to open evacuation. Stay for all five to protect the other fronts.'
+  }
   const put = (id, value) => { el(id).hidden = !value; el(id).textContent = value || '' }
   const draw = play => {
     const s = play.state, field = s.field
@@ -166,7 +170,13 @@ export function createFieldHud(front, el) {
       button.setAttribute('aria-pressed', String(current))
       button.innerHTML = '<strong>' + (exit ? '◉' : done ? '✓' : i+1) + '</strong><span>' + site.name +
         '<small>' + (done ? 'Secure' : exit ? site.open ? 'Open' : 'Take 3 sites' : siteIntel[site.kind].benefit) + '</small></span>'
-      if (!exit) button.title = siteIntel[site.kind].benefit
+      if (!exit) {
+        button.title = siteIntel[site.kind].benefit
+        if (!done && field.deployment.raid?.site === site.id) {
+          button.querySelector('small').textContent = 'Stop ' + field.deployment.raid.name
+          button.classList.add('enemy')
+        }
+      }
       button.onclick = () => { if (play.pin(site.id)) { draw(play); put('description', s.goal.line); el('start').focus() } }
       list.append(button)
     }
@@ -209,7 +219,7 @@ export function createFieldHud(front, el) {
     el('lobby').textContent = intro ? 'War map' : 'Leave for war map'
     el('record').textContent = [war.order.title, war.order.progress + ' / ' + war.order.target, best && 'Best ' + best.toLocaleString('en-US')].filter(Boolean).join('   ·   ')
     put('headline', intro ? '' : pause ? front.name : won ? 'Extracted' : 'Lost in the field')
-    put('rank', end && won ? 'Rank ' + s.rank : '')
+    put('rank', end && won ? 'Rank ' + s.rank + (field.exit.bounty ? '   ·   Captain slain' : '') : '')
     put('stats', intro ? 'Threat ' + area.threat + ' / 5   ·   ' + area.control + '% control' + (area.priority ? '   ·   Priority' : '') :
       [s.journey.cleared + ' / 5 sites', field.caches.filter(c => c.taken).length + ' caches', s.felled + ' slain', minutes(s.clock)].join('   ·   '))
     put('description', intro ? brief() : pause ? s.offer ? 'Resume to choose a boon.' : s.goal.line :

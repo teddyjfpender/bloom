@@ -6,7 +6,7 @@ import { kinds } from './foes.js'
 import { fieldRules as rules, siteIntel } from './fronts.js'
 import { relics, fusions } from './powers.js'
 import { boons, rankOf } from './run.js'
-import { initialWar, planOperation } from './war.js'
+import { controlGain, initialWar, planOperation } from './war.js'
 
 const reach = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const nearest = (from, choices) => choices.reduce((best, p) => !best || reach(from, p) < reach(from, best) ? p : best, null)
@@ -57,11 +57,12 @@ const wave = {
 export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, blast, strikeBrand, options }) {
   const pools = map.pools.map(([x, z, w, d, a]) => ({ x, z, w, d, c: Math.cos(a), s: Math.sin(a) }))
   const hazard = point => pools.some(pool => inside(point, pool))
-  let field, journey, op, q, targets, elapsed, nextBrand, reinforcement, pending, draftSite, stop, patrol, pulse
+  let field, journey, op, q, targets, elapsed, nextBrand, reinforcement, pending, draftSite, stop, patrol, pulse, captain
   const roll = () => (q = q * 16807 % 2147483647) / 2147483647
   const has = id => s.boons.includes(id)
   const at = () => field.active
   const held = kind => journey.path.some(a => a.id === kind)
+  const raiding = kind => op.raid?.site === kind && !held(kind)
   const reserves = () => wave[map.id].map(kind =>
     kind === 'vastling' && held('hunt') || (kind === 'warder' || kind === 'bearer') && held('forge')
       ? 'pilgrim' : kind)
@@ -117,10 +118,10 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     s.grace = Math.max(s.grace, 1.2)
     if (!journey.cleared && !field.started) {
       field.started = true
-      dispatch(report[map.id][op.seed % 2])
+      dispatch(op.raid?.tactic || report[map.id][op.seed % 2])
       // A sentry patrol is already crossing the road ahead of the player.
       group({ x: s.x, z: s.z - 11 }, [wave[map.id][0], 'pilgrim', 'pilgrim'], 3.5, true)
-    } else if (draftSite) dispatch(fieldNotes[draftSite.kind])
+    } else if (draftSite) dispatch(draftSite.id === op.raid?.site ? op.raid.name + ' has broken. The road is ours.' : fieldNotes[draftSite.kind])
     navigate()
     return true
   }
@@ -131,7 +132,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     q = op.seed
     targets = []
     pending = []
-    draftSite = stop = null
+    draftSite = stop = captain = null
     pulse = elapsed = 0
     patrol = 6
     field = s.field = {
@@ -141,7 +142,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
         pads: place.pads?.map(p => ({ ...p, lit: false, progress: 0 }))
       })),
       active: null, pin: null, waypoint: null, caches: map.caches.map(c => ({ ...c, taken: false })),
-      exit: { ...map.exit, id: 'exit', name: 'Evacuation', open: false, progress: 0, hot: false },
+      exit: { ...map.exit, id: 'exit', name: 'Evacuation', open: false, progress: 0, hot: false, bounty: false },
       signals: 1, strikes: [], started: false, terrain: '', pace: 1, grip: 1
     }
     journey = s.journey = {
@@ -156,6 +157,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     if (op.support) receive(boons.find(b => b.id === op.support))
     if (op.reinforced) s.furnace = 1
     journey.echo = [op.support && 'Fleet support · ' + support[op.support], op.reinforced && 'Furnace full'].filter(Boolean).join('   •   ') || 'Secure three sites, then reach evacuation.'
+    if (op.raid) journey.echo = op.raid.name + '   ·   ' + op.raid.objective + ' commands the raid.'
     navigate()
     offer('starter', first)
   }
@@ -198,7 +200,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
   // Arrivals use real cover. Never send a patrol inside a wall, a body,
   // a live extraction circle, the player's sword reach or the burning slag.
   function spawn(kind, origin, radius, angle, ready, flags) {
-    const k = kinds[kind], room = Math.max(k.girth, k.body + 1.1)
+    const k = kinds[kind], room = Math.max(k.girth, k.body * (flags?.size ?? 1) + 1.1)
     for (let i = 0; i < 16; i++) {
       const a = angle + i * 2.39996, d = radius + (i ? i * .44 : 0)
       const [x, z] = outside(map, origin.x + Math.cos(a) * d, origin.z + Math.sin(a) * d, room + .2)
@@ -246,11 +248,12 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     // On later sites the enemy responds from positions left under its control.
     const guard = mixes[site.kind].map(kind => kind === 'warder' && held('forge') ? 'pilgrim' : kind)
     group(site, [...guard, ...reserves().slice(0, Math.max(0, level - 2))], 6.2)
-    if (journey.cleared >= 1 && site.kind !== 'hunt' && !held('hunt')) {
-      group(site, ['vastling', 'vastling'], 9.5)
+    if ((journey.cleared >= 1 || raiding('hunt')) && site.kind !== 'hunt' && !held('hunt')) {
+      group(site, raiding('hunt') ? ['vastling', 'vastling', 'vastling'] : ['vastling', 'vastling'], 9.5)
     }
-    if (journey.cleared >= 2 && site.kind !== 'forge' && !held('forge')) {
+    if ((journey.cleared >= 2 || raiding('forge')) && site.kind !== 'forge' && !held('forge')) {
       spawn('bearer', site, 8, roll() * Math.PI * 2, false, { elite: true, size: 1.15 })
+      if (raiding('forge')) group(site, ['warder','warder'], 10)
     }
     s.tale.duet = site.kind === 'choir'
     tell('contact', { id: site.id, name: site.name, x: site.x, z: site.z })
@@ -281,8 +284,8 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     s.grace = 2
     s.goal.progress = 1
     journey.echo = site.name + '   ·   ' + siteIntel[site.kind].benefit
-    journey.warning = journey.cleared === 3 ? 'Evacuation open. Stay for more boons and control.' :
-      journey.cleared === 5 ? 'Full sweep. Extract to shield every front.' : ''
+    journey.warning = journey.cleared === 3 ? 'Evacuation open. Take all five to draw out ' + map.captain.name + '.' :
+      journey.cleared === 5 ? map.captain.name + ' will contest the lift. Slay the captain for a bounty or hold the ring.' : ''
     tell('silence', { title: site.name + ' secure', x: site.x, z: site.z })
     patrol = 6
   }
@@ -290,16 +293,28 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     if (!source || source.reel > 0 || source.gripped) { journey.brand = null; nextBrand = elapsed + 1; return }
     if (elapsed >= nextBrand && !journey.brand) {
       journey.brand = { x: s.x, z: s.z, r: 2.8, red: true, k: 0 }
+      if (raiding('choir')) {
+        // The line is locked at the warning. A sidestep takes the player
+        // clear, a dash straight down the warning lane remains risky.
+        const a = s.speed > 1 ? Math.atan2(s.vx, s.vz) : s.aim
+        journey.brand.flanks = [-5.1, 5.1].map(d => ({
+          x: s.x + d * Math.sin(a), z: s.z + d * Math.cos(a), r: 2.4, red: true, k: 0
+        }))
+      }
       tell('omen', { x: s.x, z: s.z })
     }
     const mark = journey.brand
     if (!mark) return
     mark.k += dt / (1.5 * s.laws.warn)
-    if (mark.k < 1) s.rings.push(mark)
+    if (mark.k < 1) {
+      s.rings.push(mark)
+      for (const side of mark.flanks ?? []) { side.k = mark.k; s.rings.push(side) }
+    }
     else {
       journey.brand = null
       nextBrand = elapsed + 3
       strikeBrand(mark)
+      for (const side of mark.flanks ?? []) if (s.clip !== 'death') strikeBrand(side)
     }
   }
   function fight(site, dt) {
@@ -310,7 +325,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     let goal = nearest(s, targets) || site
     let progress = 0, done = false, radius = 1.8
     if (site.kind === 'choir') brand(dt, targets[0])
-    else if (journey.cleared && !held('choir')) brand(dt, site)
+    else if ((journey.cleared || raiding('choir')) && !held('choir')) brand(dt, site)
     if (s.clip === 'death') return
     if (site.kind === 'relay') {
       for (const pad of site.pads) {
@@ -339,7 +354,8 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
       done = !pending.length && !left.length && (!convoy || reach(s, site) < radius)
       progress = 1 - (pending.length + left.reduce((sum, f) => sum + Math.max(0, f.hp / f.max), 0)) / count
       if (convoy) progress *= .85
-      if (goal.reel > 0) line = 'Close the gap and strike to execute.'
+      if (goal.reel > 0) line = 'Get close. Tap Strike to execute.'
+      else if (site.kind === 'forge' && goal.hp <= 1) line = 'Only an execution can finish the keeper. Strike up close.'
     }
     s.goal = { type: goal.kind && goal !== site ? 'slay' : 'hold', title: site.name, line, progress, x: goal.x, z: goal.z, r: radius }
     field.waypoint = goal
@@ -410,8 +426,36 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     for (const f of s.foes) if (!f.out && hazard(f)) hurt(f, 5, 'fire')
   }
 
+  // A full sweep draws the regional commander. The lift always runs on
+  // time. Pursuing the bounty beyond it risks the hold and the whole run.
+  function challenge(exit) {
+    if (captain || journey.cleared !== field.sites.length) return
+    const { kind, hp, size, escort, name } = map.captain
+    const foe = spawn(kind, exit, 8.2, roll() * 6.28, false, {
+      mark: true, elite: true, stout: true, size, rush: true, hp: hp + op.threat * 4
+    })
+    if (!foe) return
+    captain = { foe, seed: foe.seed }
+    exit.captain = { name, life: 1, reward: controlGain(op, 5, true) - controlGain(op, 5) }
+    group(exit, escort, 12)
+    tell('omen', { x: foe.x, z: foe.z })
+    dispatch(name + ' is here. Stay in the ring or take the bounty.')
+  }
+  function updateCaptain() {
+    if (!captain || field.exit.bounty) return
+    const exit = field.exit, f = captain.foe
+    const alive = !f.out && captain.seed === f.seed
+    exit.captain.life = alive ? Math.max(0, f.hp) / f.max : 0
+    if (alive) return
+    exit.bounty = true
+    s.score += 900
+    s.furnace = 1
+    tell('toll', { x: exit.x, z: exit.z, radius: rules.extraction })
+    dispatch('Their captain is down. Bring it home.')
+  }
   function evacuate(dt) {
     const exit = field.exit
+    challenge(exit)
     if (!exit.hot) {
       exit.hot = true
       exit.alarm = 0
@@ -433,7 +477,11 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     field.waypoint = exit
     exit.progress = Math.min(1, exit.progress + dt / rules.hold)
     const seconds = Math.ceil((1 - exit.progress) * rules.hold)
-    s.goal = { type: 'hold', title: 'Hold the ring  ·  ' + seconds + ' s', line: 'Stay inside to escape with your supplies.', progress: exit.progress, x: exit.x, z: exit.z, r: rules.extraction }
+    const line = exit.bounty ? 'Bounty secured. Hold to extract.' : exit.captain
+      ? exit.captain.name + '  ' + Math.ceil(100 * exit.captain.life) + '%  ·  ' +
+        (exit.captain.reward ? '+' + exit.captain.reward + '% control for the kill' : '900 points for the kill')
+      : 'Stay inside to escape with your supplies.'
+    s.goal = { type: 'hold', title: 'Hold the ring  ·  ' + seconds + ' s', line, progress: exit.progress, x: exit.x, z: exit.z, r: rules.extraction }
     if ((exit.reinforcement -= dt) <= 0) {
       exit.reinforcement = 2.5
       group(exit, [...reserves(), ...(op.threat >= 3 && !held('hunt') ? ['vastling'] : [])], 9)
@@ -459,6 +507,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     if (s.clip === 'death') return
     for (const cache of field.caches) if (!cache.taken && reach(s, cache) <= rules.cache) loot(cache)
     if (field.strikes.length) barrage(dt)
+    updateCaptain()
     if (at() && reach(s, at()) > 34 && !s.victim) {
       // Breaking contact leaves the survivors in pursuit. They cease to
       // count as targets if this site is approached a second time.
@@ -486,6 +535,10 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     if ((patrol -= dt) <= 0 && s.speed > 1.5 && s.foes.filter(live).length < 4 && reach(s, next) > 20) {
       const direction = Math.atan2(next.z - s.z, next.x - s.x) + (roll() < .5 ? -.62 : .62)
       group({ x: s.x + 14 * Math.cos(direction), z: s.z + 14 * Math.sin(direction) }, reserves().slice(0, 2 + op.threat % 2), 3)
+      if (raiding('hunt')) {
+        // A second pair cuts in from the blind side, not the road ahead.
+        for (const side of [-1, 1]) spawn('vastling', s, 11, direction + side * 1.72, true, { rush: true })
+      }
       patrol = 7 + roll() * 3
     }
   }

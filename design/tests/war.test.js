@@ -166,3 +166,73 @@ test('a readable save at quota keeps the next turn in memory, then accepts a new
   data = JSON.stringify(settleWar(initialWar(), field(initialWar(), 'shoals')))
   assert.equal(readWar(storage).last.id, 'shoals')
 })
+
+test('sailing rescues a ship, releases the garrison and permanently offers its support after a defeat', () => {
+  const start = initialWar()
+  const first = settleWar(start, field(start, 'shoals', 5))
+  const second = settleWar(first, field(first, 'shoals', 5))
+  assert.equal(second.last.delta, 100 - first.control.shoals)
+  assert.equal(second.last.launched, true)
+  assert.equal(second.ships.shoals, 1)
+  assert.equal(second.control.shoals, 25)
+  assert.equal(describeWar(second).ships, 1)
+  assert.match(describeWar(second).last.dispatch, /Kestrel/)
+  const after = settleWar(second, field(second, 'caldera', 1, 0, 'fallen'))
+  assert.equal(planOperation(after, 'pines', 89).support, null)
+  for (const mode of ['field','minster']) {
+    const op = planOperation(after, 'pines', 89, mode, 'shoals')
+    assert.equal(op.support, 'secondwind')
+    const record = { ...(mode === 'field' ? field(after, 'pines') : minster(after, 'pines')), ...op }
+    assert.equal(settleWar(after, record).turn, after.turn + 1)
+    assert.equal(settleWar(after, { ...record, ship: null }), after)
+    assert.equal(settleWar(after, { ...record, ship: 'caldera' }), after)
+  }
+  assert.throws(() => planOperation(after, 'pines', 89, 'field', 'caldera'))
+  assert.equal(startOperation('pines', 89, 'field', { getItem: () => JSON.stringify(after) }, 'pines').ship, null)
+  assert.deepEqual(first.ships, initialWar().ships)
+  assert.equal(isCampaign({ ...after, ships: { ...after.ships, pines: -1 } }), false)
+})
+test('old campaigns can embark without losing a turn, and passive control alone cannot launch a ship', () => {
+  const state = initialWar()
+  delete state.ships
+  state.control.shoals = 98
+  assert.ok(isCampaign(state))
+  const a = settleWar(state, field(state, 'caldera', 5))
+  const b = settleWar(a, field(a, 'pines'))
+  assert.equal(b.control.shoals, 99)
+  assert.equal(b.ships.shoals, 0)
+  const c = settleWar(b, minster(b, 'shoals'))
+  assert.equal(c.ships.shoals, 1)
+  assert.equal(c.last.delta, 1)
+})
+
+test('the visible enemy move has consequences that match the selected operation', () => {
+  const a = settleWar(initialWar(), field(initialWar(), 'shoals'))
+  const b = settleWar(a, field(a, 'pines'))
+  const view = describeWar(b)
+  const defended = view.fronts.find(front => front.raid)
+  const other = view.fronts.find(front => !front.raid)
+  assert.equal(view.raid.id, defended.id)
+  assert.equal(planOperation(b, defended.id, 12).raid.site, view.raid.site)
+  assert.equal(planOperation(b, other.id, 12).raid, null)
+  const raided = settleWar(b, field(b, other.id, 3))
+  assert.equal(raided.control[defended.id], defended.control - view.raid.loss)
+  assert.equal(raided.last.repelled, false)
+  assert.notEqual(describeWar(raided).raid?.id, defended.id)
+  for (const report of [field(b, defended.id), field(b, other.id, 5), minster(b, other.id)]) {
+    const next = settleWar(b, report)
+    assert.equal(next.last.repelled, true)
+    assert.ok(next.control[defended.id] >= defended.control || next.last.launched)
+  }
+})
+
+test('the optional captain is worth extra control only on a successful full sweep', () => {
+  const w = initialWar(), normal = field(w, 'pines', 5)
+  const win = settleWar(w, { ...normal, bounty: true })
+  assert.equal(win.last.delta, settleWar(w, normal).last.delta + 8)
+  assert.ok(win.last.bounty)
+  const defeat = settleWar(w, { ...normal, bounty: true, outcome: 'fallen' })
+  assert.equal(defeat.last.bounty, false)
+  assert.equal(defeat.last.delta, settleWar(w, { ...normal, outcome: 'fallen' }).last.delta)
+  for (const r of [field(w,'shoals',4), minster(w,'pines')]) assert.equal(settleWar(w, { ...r, bounty: true }), w)
+})

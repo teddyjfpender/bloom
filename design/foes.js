@@ -115,9 +115,11 @@ export function createDirector({ s, rnd, tell, map, squad, react, bled, solid, s
   // Head down and no turning back. Stone stops it dead, and that is your chance.
   function run(f, a, dt) {
     const t = f.t - a.wind, vx = Math.sin(f.yaw) * a.speed, vz = Math.cos(f.yaw) * a.speed; f.mx = vx; f.mz = vz; f.u = Math.min(1.25, .9 + t * 1.6); f.glow = -1
-    const ahead = Math.abs(f.x + vx * dt) > half - .05 && Math.abs(vx) > a.speed * .5 || f.z + vz * dt < near + .05 || f.z + vz * dt > end - .05 || against(solid, f.x, f.z, vx, vz, kinds[f.kind].body, kinds[f.kind].girth, .14)
+    const k = kinds[f.kind], size = s.field ? f.size ?? 1 : 1, radius = k.body * size
+    const girth = size > 1 ? Math.max(k.girth, 1.1 + radius) : k.girth
+    const ahead = Math.abs(f.x + vx * dt) > half - .05 && Math.abs(vx) > a.speed * .5 || f.z + vz * dt < near + .05 || f.z + vz * dt > end - .05 || against(solid, f.x, f.z, vx, vz, radius, girth, .14)
     if (ahead) { smite(f.x + Math.sin(f.yaw) * .8, f.z + Math.cos(f.yaw) * .8, kinds[f.kind].body + .3, 6, 'foe'); tell('wallhit', { x: f.x, z: f.z }); tell('staggered', { x: f.x, z: f.z, kind: f.kind }); f.move = null; f.mx = f.mz = 0; f.reel = 3.4; f.glow = 1; return }
-    if (far(f) < room() + kinds[f.kind].body + .30) { blow(f, a); f.landed = true; f.t = 0; f.glow = 0; return }
+    if (far(f) < room() + radius + .30) { blow(f, a); f.landed = true; f.t = 0; f.glow = 0; return }
     if (t > a.run) { f.landed = true; f.t = 0; f.glow = 0 }
   }
   // Shots are led, but not perfectly: change direction and they miss.
@@ -173,7 +175,21 @@ export function createDirector({ s, rnd, tell, map, squad, react, bled, solid, s
         if (f.fuse > 0 && (f.fuse -= dt) <= 0) { burst(f); continue }
         const limp = 1 - Math.exp(-dt * 9), held = react.step(f, dt); if (held === 'dead') { bled(f); continue }
         if (f.gripped) { f.act = 'gripped'; f.u = f.held ?? 0; f.mx = f.mz = 0; f.glow = Math.max(0, .5 - f.u * 3); continue }
-        if (f.reel > 0) { f.reel -= dt; f.act = 'reel'; f.u = 1; f.glow = .65 + .35 * Math.sin(s.clock * 9); f.mx -= f.mx * limp; f.mz -= f.mz * limp; if (f.reel <= 0) { f.poise = 0; f.wait = .6; if (f.vow) { f.max *= .85; f.hp = Math.min(f.max, f.hp + f.max * .15) } if (f.kind === 'prior') { f.hp = Math.min(f.max, f.hp + f.max * .05); f.wait = .2 } } continue }
+        if (f.reel > 0) {
+          f.reel -= dt; f.act = 'reel'; f.u = 1; f.glow = .65 + .35 * Math.sin(s.clock * 9)
+          f.mx -= f.mx * limp; f.mz -= f.mz * limp
+          if (f.reel <= 0) {
+            f.poise = 0; f.wait = .6
+            if (f.vow) {
+              // Vowed enemies keep one point until executed. Even after
+              // many missed openings their maximum must cover that point.
+              f.max = Math.max(1, f.max * .85)
+              f.hp = Math.min(f.max, f.hp + f.max * .15)
+            }
+            if (f.kind === 'prior') { f.hp = Math.min(f.max, f.hp + f.max * .05); f.wait = .2 }
+          }
+          continue
+        }
         if (f.daze > 0) { f.daze -= dt; f.act = 'reel'; f.u = 1; f.mx -= f.mx * limp; f.mz -= f.mz * limp; continue }
         if (f.bound) { f.mx = f.mz = f.vx = f.vz = 0; face(f, toward(f), 3, dt); continue }
         if (f.rise > 0) { f.rise = Math.max(0, f.rise - dt / (s.boss === f ? 1.4 : .8)); f.mx = f.mz = 0; face(f, toward(f), 6, dt); continue }

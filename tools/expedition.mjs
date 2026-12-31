@@ -17,9 +17,9 @@ const angle = a => Math.atan2(Math.sin(a), Math.cos(a))
 const range = (a, b) => Math.hypot(b.x - a.x, b.z - a.z)
 const bearing = (a, b) => Math.atan2(a.x - b.x, a.z - b.z)
 
-export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = initialWar(), style = 'casual', starter = 'dash', sweep = false, limit = 210, trace = null, spells = true, signals = true, path = [] } = {}) {
+export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = initialWar(), style = 'casual', starter = 'dash', sweep = false, limit = 210, trace = null, spells = true, signals = true, path = [], ship = null, guided = false } = {}) {
   const map = fronts[id], doc = resolve(suits, suit)
-  const deployment = planOperation(war, id, seed)
+  const deployment = planOperation(war, id, seed, 'field', ship)
   const p = createPlay({ code, map, seed, ...rig(suit, doc), contact: clip => contactTime(doc, clip), night: () => ({ class: suit, deployment }) })
   if (!paths.has(map)) paths.set(map, createWays(map))
   const around = paths.get(map), girth = suitRadius(doc)
@@ -55,6 +55,12 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
     const target = n && n.d < 19 ? n.f : g
     aim = angle(aim + angle(bearing(s, target) - aim) * .11)
     const a = { x: 0, y: 0, aim, ...act(s,n,t,girth) }
+    if (guided) {
+      // A beginner responds to the explicit execution prompt, and releases
+      // the attack button while sprinting between groups.
+      if (style === 'mash' && (!n || n.d > 4.2)) a.slash = false
+      if (s.prey && style === 'gunner') { a.fire = false; a.slash = t % 12 < 4 }
+    }
     const hold = g.type === 'hold', dist = range(g,s)
     const site = field.active
     const next = hold || dist > 4 || !n ? g : n.f
@@ -98,6 +104,7 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
   return {
     id, suit, seed, style, starter, sweep, spells, signals, threat: deployment.threat, result: s.over || 'timeout', seconds: Math.round(s.clock), elapsed: Math.round(t/60),
     sites: s.journey.cleared, caches: field.caches.filter(c => c.taken).length, kills: s.felled, wounds: s.wounds, health: s.health, lowest: Math.round(100 * closest), executions: s.executions,
+    raid: deployment.raid?.site, support: deployment.support, bounty: field.exit.bounty, score: s.score, rank: s.rank,
     firstStrike, busy: Math.round(100 * busy / t), deaths, extraction, gap: Math.round(longestGap), by: s.last,
     casts: count.gravebind ?? 0, sun: count.sunblade ?? 0, fire: count.signal ?? 0, taken, route,
     ...(s.over ? { report: operationReport(s) } : { stalled: { x: s.x, z: s.z, path: way, target: s.goal } })

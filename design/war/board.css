@@ -842,3 +842,81 @@ body:has(dialog[open]) { overflow: hidden; }
   nav { height: 32px; }
   .shortcut { min-height: 30px; }
 }
+
+/* Fleet captains occupy the quiet margin beneath the turn counter. */
+#fleet {
+  pointer-events: auto;
+  position: absolute;
+  top: 2.45em;
+  right: 0;
+  padding: .38em .7em;
+  font-size: .91em;
+  background: linear-gradient(110deg, #2b231ac9, #100f11ba);
+  border: 1px solid var(--hairline);
+  color: var(--gold);
+  gap: .6em;
+}
+#fleet-book {
+  margin: auto;
+  width: min(50em, 93vw);
+  max-height: 92dvh;
+  padding: clamp(17px, 3vw, 42px);
+  border: 1px solid var(--brass);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 4px var(--paper), inset 0 0 0 5px var(--hairline), 0 12px 60px #0009;
+  background: radial-gradient(ellipse at 80% 0%, #27343766, transparent 71%), var(--paper);
+}
+#fleet-book::backdrop { background: #09070bd1; backdrop-filter: blur(6px); }
+#fleet-book h2 { font-size: 2.35em; margin-top: .23em; }
+#commission { margin: 1em 0 1.5em; }
+#ships { border-top: 1px solid var(--hairline); }
+#ships button {
+  display: grid;
+  grid-template-columns: 1.2fr 2.45fr 6.4em;
+  gap: 1.2em;
+  width: 100%;
+  text-align: left;
+  align-items: center;
+  border-bottom: 1px solid var(--hairline);
+  padding: 1.05em .85em;
+}
+#ships small { color: var(--brass); text-transform: uppercase; letter-spacing: .1em; font-size: .72em; font-weight: 650; }
+#ships strong { display: block; font: 1.35em var(--book); color: var(--bone); }
+#ships em { color: var(--spruce); text-align: right; font-size: .86em; font-style: normal; }
+#ships button:disabled { cursor: default; color: #b7aea2; }
+#ships button:disabled em { color: var(--brass); }
+#ships button[aria-pressed="true"] { background: #4c715524; }
+#ships button:enabled:is(:hover, :focus) { background: #cda0601f; outline: 1px solid var(--gold); outline-offset: -1px; }
+.fleet-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 1.7em; }
+@media (max-width: 640px) {
+  #fleet-book { font-size: 13px; }
+  #fleet-book h2 { font-size: 1.8em; }
+  #ships button { grid-template-columns: 1fr 6em; gap: .38em; padding: .8em; }
+  #ships button span:nth-child(2) { grid-column: 1 / -1; }
+  #ships em { grid-column: 2; grid-row: 1; }
+}
+@media (max-width: 460px) {
+  #fleet { top: 3.25em; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #fleet { font-size: 11px; top: 1.75em; }
+  #fleet-book { font-size: 12px; }
+  #fleet-book h2 { font-size: 1.55em; }
+  #commission, .fleet-foot { margin: .55em 0; }
+  #ships button { padding: .35em .7em; }
+}
+
+.front.raid .place b { color: #ffb28a; }
+.front.raid .pin { filter: drop-shadow(0 0 12px #f448186b) }
+.front.raid .place b::before {
+  content: '!';
+  display: inline-block;
+  color: #231510;
+  text-align: center;
+  background: var(--ember);
+  font: 750 .64em/1.26 var(--type);
+  width: 1.26em;
+  border-radius: 50%;
+  margin-right: .38em;
+  vertical-align: .18em;
+}

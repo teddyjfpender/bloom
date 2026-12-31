@@ -153,7 +153,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false, fr
     }
     fx = createVfx(doc)
     carrier.add(warden.root, fx.root); scene.add(world.root); if (cinders?.ember !== doc.palette.ember) { if (cinders) { cinders.root.removeFromParent(); retired.push(cinders) } cinders = createCinders(doc.palette.ember, code, map); scene.add(cinders.root); lens.soft = cinders.smoke
-    if (armfx) { armfx.root.removeFromParent(); retired.push(armfx) } armfx = createArmFx({ doc, code, map: { hall: map.hall, get stones() { return play.state.arena.stones }, get walls() { return play.state.arena.walls } } }); armfx.dress(warden); scene.add(armfx.root) }
+    if (armfx) { armfx.root.removeFromParent(); retired.push(armfx) } armfx = createArmFx({ doc, code, map: { field: map.field, hall: map.hall, get stones() { return play.state.arena.stones }, get walls() { return play.state.arena.walls } } }); armfx.dress(warden); scene.add(armfx.root) }
     // The roster stands every class side by side at true scale.
     line = []; if (view.subject === 'roster') buildLine()
     if (skeleton) scene.remove(skeleton); skeleton = new T.Group(); skeleton.renderOrder = 10; scene.add(skeleton)

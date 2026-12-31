@@ -8,6 +8,14 @@ Open [the war map](http://127.0.0.1:47935/vigil/war) with `npm start`. The desig
 | [Crownwood](http://127.0.0.1:47935/vigil?front=pines) | Sprint across the ice for a burst of speed. Allow room to stop. | Long Nails lets shots pass through bodies and shields. |
 | [Ember Vale](http://127.0.0.1:47935/vigil?front=caldera) | Keep moving in the slag. Lure pursuers into it. | Pyre makes executions explode. |
 
+## Sailing a fleet
+
+Filling a front’s control bar sends its survivors out under escort. Three quarters of the garrison leave with the ship, so the port has 25% control at the start of the next turn. The ship permanently unlocks its support boon. An ally can reinforce a port to 99%, but you have to win there to secure its passengers.
+
+Press **F** or **L2** at the war map. Choose a rescued ship to lock in its boon for both mission types, even after a defeat. The default **Follow the fleet** grants support from your most recent mission if you won it. A completed major order also sends you into the next mission with a full furnace.
+
+From turn three, look for an orange exclamation mark on the map. An ignored raid costs up to 15% control. Win on the threatened front, clear all five sites elsewhere, finish a major order or defeat the Prior to stop it. A raid raises the local threat. In the field, attack the named command post to end flanking attacks by the Red Hunt, break the Iron Guard’s escort or silence the Tolling’s triple curse.
+
 ## In the field
 
 Start with one power. The first patrol is on the road ahead. Walk into any site to start its encounter. If the fight turns against you, retreat beyond 34 metres and regroup. Survivors can follow you. Each site you take earns a choice of boons and changes the rest of the battle.
@@ -18,7 +26,7 @@ Start with one power. The first patrol is on the road ahead. Walk into any site 
 * Silence the **choir** by killing the singers who cast curses. Until then you can lure a crowd onto a curse mark.
 * At the **forge**, execute the keeper to cut off armoured reinforcements.
 
-After three sites the lift opens. Stay in its ring for nine seconds to extract. Leaving the ring pauses the countdown. A full sweep earns extra control and shields the other fronts from the immediate counterattack. Supplies refill armour, charge the furnace and give a fleet strike. During the second order, bring them home.
+After three sites the lift opens. Stay in its ring for nine seconds to extract. Leaving the ring pauses the countdown. A full sweep earns extra control and shields the other fronts from the immediate counterattack. The regional captain will contest the lift. Slay the captain for 900 points, a full furnace and up to 8% additional control on extraction. You can also hold the ring and escape. Supplies refill armour, charge the furnace and give a fleet strike. During the second order, bring them home.
 
 | PlayStation | Keyboard and mouse | Action |
 | --- | --- | --- |
@@ -78,7 +86,9 @@ window.vigilCampaign = {
 }
 ```
 
-The adapter is synchronous. Preload a valid snapshot before mounting a screen. The seed provider is optional. Return `true` only after accepting the turn and making the next snapshot readable. On a conflict return `false`. Dispatch a `vigil:war` event on the board page to refresh an externally updated snapshot.
+The adapter is synchronous. Preload a valid snapshot before mounting a screen. The optional seed provider receives the turn, front ID, mode and selected ship. Pass a rescued ship’s home front as the fifth argument of `planOperation` to equip its boon. The ship is part of the deployment key. A report also includes the optional captain bounty. Read `describeWar(snapshot).raid` for the next enemy move. Use the current control value for the map, since `last.delta` records the award before a newly launched escort leaves port.
+
+Return `true` only after accepting the turn and making the next snapshot readable. On a conflict return `false`. Dispatch a `vigil:war` event on the board page to refresh an externally updated snapshot.
 
 For a shared campaign, keep the authoritative record in the parent service. Check the issued deployment, player and contribution before applying a report. Compare the expected turn and save the next snapshot atomically. Local settlement checks shape and progression. It cannot verify remote gameplay or coordinate concurrent clients. A shared service can aggregate many personal campaigns by consuming accepted reports instead of sharing a single turn slot among all players.
 
@@ -89,4 +99,5 @@ The prebuilt survey module uses the pinned Bloodshot distance primitives to bake
 * `npm run test:design` exercises the map geometry, bindings, effects, progression and receipts.
 * `node tools/expedition.mjs 1` runs every front, suit and opening family with real fixed-step simulation.
 * `node tools/coast-campaign.mjs 6 15` carries six different player habits through fifteen deployment attempts each.
+* `node tools/flotilla.mjs 6 30` interleaves both mission types and checks settlement, fleet support and chapter progression. Use `RAID=1` with the real-time controller test to defend an established fleet.
 * Set `VIGIL_URL` to the game URL including `/vigil` for the browser checks. `node tools/coast.cjs` checks controller navigation and both mission types with scripted checkpoints. `node tools/coast-pad.cjs 3` plays each front in real time using simulated controller input. Set `OUT` to a temporary directory for captures. Both tools need Playwright with Chromium. They use isolated browser profiles.

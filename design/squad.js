@@ -24,6 +24,7 @@ const leads = { bearer: 1, prior: 1 }
 const lasts = { ring: [3, 5], screen: [6, 8], gather: [.5, 1.1], rout: [1.2, 1.5] }
 // able(foe) is the share of its usual speed a hurt body can still manage.
 export function createSquad({ code, map, seed = 7, budget = 700, able = () => 1 }) {
+  const field = map.field
   const e = new WebAssembly.Instance(code).exports; e.__wasm_call_ctors?.()
   const base = e.blood_alloc(WORDS * 4, 16); if (!base) throw Error('Could not allocate the hunt')
   const f32 = new Float32Array(e.memory.buffer, base, WORDS), u32 = new Uint32Array(e.memory.buffer, base, STONE)
@@ -282,7 +283,9 @@ export function createSquad({ code, map, seed = 7, budget = 700, able = () => 1 
       m.tx = x; m.tz = z; const away = Math.hypot(x - f.x, z - f.z), pace = m.pace || stride(m, away), quick = pace > g.walk * 1.35 && away > 1.3
       // Far off, face the way you run. Close in, keep your eyes on the prey.
       const look = m.look && !(quick && m.role !== 'shield') ? 1 : 0
-      f32.set([1, busy ? 1 : 0, f.x, f.z, vx, vz, f.yaw, g.room, g.girth, g.mass, x, z, pace * able(f) * (m.stuck > .5 ? .8 : 1), m.stuck > .5 ? 0 : m.mode, look, g.nerve, g.acc, g.brake, g.turn, g.fast, g.side, g.back, look ? 0 : g.carve, g.limber], o)
+      const size = field ? f.size ?? 1 : 1, room = g.room * size
+      const girth = size > 1 ? Math.max(g.girth, 1.1 + room) : g.girth
+      f32.set([1, busy ? 1 : 0, f.x, f.z, vx, vz, f.yaw, room, girth, g.mass * size, x, z, pace * able(f) * (m.stuck > .5 ? .8 : 1), m.stuck > .5 ? 0 : m.mode, look, g.nerve, g.acc, g.brake, g.turn, g.fast, g.side, g.back, look ? 0 : g.carve, g.limber], o)
     })
     u32[5] = n; e.hunt(base, 1)
     // Whoever comes from out of sight says so first, and strikes only after that.

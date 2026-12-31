@@ -45,3 +45,5 @@
   #journeys button { font-size:14px; padding:0 1px }
 }
 #menu #journeys[hidden] { display:none }
+
+.field-chart button.enemy small { color: #ffad8e; }

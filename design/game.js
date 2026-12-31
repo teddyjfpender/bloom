@@ -31,7 +31,8 @@ const query = new URLSearchParams(location.search)
 const front = frontOf(query.get('front'))
 const minster = !front && frontOf(query.get('minster'))
 const campaign = front || minster
-const board = () => location.assign('/vigil/war' + (campaign ? '?front=' + campaign.id : ''))
+const ship = frontOf(query.get('ship'))?.id
+const board = () => location.assign('/vigil/war' + (campaign ? '?front=' + campaign.id + (ship ? '&ship=' + ship : '') : ''))
 const testing = !campaign && Object.hasOwn(trials, query.get('trial'))
 let route = front ? 'field' : testing ? 'trial' : !minster && query.get('mode') === 'siege' ? 'siege' : 'pilgrimage'
 let trial = testing ? query.get('trial') : 'dash'
@@ -41,14 +42,14 @@ const recordKey = key => front ? 'field.' + front.id + '.' + key : route === 'si
 function tonight() {
   const on = recall('won') ? list('extras') : list('extras').filter(id => ['steady', 'slow'].includes(id)); const dated = route !== 'trial' && on.includes('tonight')
   if (front) {
-    const deployment = startOperation(front.id, 1 + Math.floor(Math.random() * 2147483645))
+    const deployment = startOperation(front.id, 1 + Math.floor(Math.random() * 2147483645), 'field', undefined, ship)
     return {
       class: chosen, seed: deployment.seed, deployment,
       steady: on.includes('steady'), slow: on.includes('slow'), falls: count(recordKey('falls'))
     }
   }
   if (minster) {
-    const deployment = startOperation(minster.id, 1 + Math.floor(Math.random() * 2147483645), 'minster')
+    const deployment = startOperation(minster.id, 1 + Math.floor(Math.random() * 2147483645), 'minster', undefined, ship)
     return {
       class: chosen, seed: deployment.seed, deployment,
       pilgrimage: true, names: names(), keepsake: recall('keepsake'), legacy: recall('legacy'),

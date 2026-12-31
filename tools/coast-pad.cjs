@@ -2,6 +2,8 @@
 // simulated sticks and the ordinary controller buttons, and measure actual
 // rendered frames. No adjustments to the clock, world or player state.
 // VIGIL_URL=http://127.0.0.1:47945/vigil node tools/coast-pad.cjs [runs] [offset]
+// Set RAID=1 for an established fleet defending a front against one of
+// three raiding companies. WIDTH and HEIGHT are physical viewport pixels.
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright')
 const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
@@ -43,7 +45,9 @@ async function drive({ id, starter, sweep, limit }) {
       log.over = s.over || 'timeout'
       Object.assign(log, { time: Math.round(s.clock), elapsed: Math.round(seconds), kills: s.felled, wounds: s.wounds,
         lowest: Math.round(100 * lo), hp: Math.ceil(s.health), sites: s.journey.cleared, shaders: window.links - launcher,
-        minWidth, maxAlive, goal: s.goal?.title, aimDelta: Math.round(turn) })
+        minWidth, maxAlive, goal: s.goal?.title, aimDelta: Math.round(turn),
+        threat: f.deployment.threat, raid: f.deployment.raid?.site, support: f.deployment.support,
+        captain: f.exit.captain?.name, bounty: f.exit.bounty, rank: s.rank })
       return
     }
     if (s.offer) {
@@ -143,7 +147,8 @@ async function play(browser, index) {
     page.setDefaultTimeout(75000)
     page.on('pageerror', e => errors.push(String(e)))
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
-    await page.addInitScript(seed => {
+    const raid = process.env.RAID === '1'
+    await page.addInitScript(({ seed, turn, id }) => {
       window.pad = { id: 'DualSense', connected: true, index: 0, mapping: 'standard', axes: [0,0,0,0], buttons: Array(17).fill(0) }
       navigator.getGamepads = () => [window.pad]
       const gl = WebGL2RenderingContext.prototype, link = gl.linkProgram
@@ -157,15 +162,23 @@ async function play(browser, index) {
         seedFor: () => seed,
         commit: ({ next }) => { snapshot = next; return true }
       }
-      window.startWar = w => { snapshot = w }
-    }, 17 + 8971 * index)
+      window.startWar = w => {
+        if (turn) {
+          Object.assign(w, { turn, chapter: 3, cycle: 3, victories: 15,
+            control: { shoals: 22, pines: 39, caldera: 36, [id]: 66 },
+            ships: { shoals: 2, pines: 1, caldera: 2 } })
+        }
+        snapshot = w
+      }
+    }, { seed: 17 + 8971 * index, turn: raid ? 17 + Math.floor(index / 12) % 3 : 0, id })
     await page.route('**/design/game.js', async route => {
       const response = await route.fetch()
       const source = "import { initialWar } from './war.js'; window.startWar(initialWar());\n" +
         (await response.text()).replace("stage.set({ subject: 'play'", "window.stage = stage; stage.set({ subject: 'play'")
       await route.fulfill({ response, body: source })
     })
-    await page.goto(url + '?front=' + id)
+    const sponsor = ['shoals','pines','caldera'][(index + Math.floor(index / 3)) % 3]
+    await page.goto(url + '?front=' + id + (raid ? '&ship=' + sponsor : ''))
     const wait = () => page.waitForFunction(() => window.stage && !document.getElementById('start').disabled)
     await wait()
     const choice = page.locator('#classes [data-name="' + suit + '"]')
@@ -193,7 +206,8 @@ async function play(browser, index) {
     const { frames, position, ...stats } = log
     if (out) require('node:fs').writeFileSync(join(out, name + '.json'), JSON.stringify(log))
     const groups = Object.fromEntries(['fight','travel','exit'].map(k => [k,aggregate(frames.filter(a => a[1] === k))]))
-    console.log(JSON.stringify({ index, id, suit, starter, sweep, ...stats, frames: aggregate(frames), ...groups, errors: [...log.errors, ...errors], trail: position.slice(-3) }))
+    console.log(JSON.stringify({ index, id, suit, starter, sweep, width, height, ...stats, frames: aggregate(frames), ...groups, errors: [...log.errors, ...errors], trail: position.slice(-3) }))
+    if (raid && (!log.raid || !log.support)) process.exitCode = 1
     if (errors.length || log.errors.length || log.reports.length !== 1 || log.shaders || log.over === 'timeout') process.exitCode = 1
   } finally { await page.close() }
 }

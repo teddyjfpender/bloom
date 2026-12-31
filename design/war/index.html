@@ -30,6 +30,7 @@
           <h1 id="campaign">The Last Coast</h1>
         </div>
         <div class="history">
+          <button id="fleet" class="shortcut" type="button" aria-haspopup="dialog" aria-controls="fleet-book"><kbd data-key="fleet">F</kbd><span id="company">Fleet</span></button>
           <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3a10 10 0 1 0 5 14 10 10 0 0 1-5-14ZM18 6l-1 4-3 1 3 1 1 4 1-4 3-1-3-1Z"/></svg>Turn <b id="turn"></b></span>
           <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 22V2m.4 2c4-5 10 3 16-1l-3 6 2 5c-6 5-10-5-16 0" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Victories <b id="victories"></b></span>
         </div>
@@ -143,6 +144,21 @@
     </div>
   </dialog>
   <span id="announce" role="status"></span>
+  <dialog id="fleet-book" aria-labelledby="fleet-title">
+    <div class="survey-head">
+      <div>
+        <p class="rubric" id="fleet-count">Fleet support</p>
+        <h2 id="fleet-title">Ships of the coast</h2>
+      </div>
+      <button class="shortcut" id="close-fleet" type="button"><kbd data-key="back">Esc</kbd> Back</button>
+    </div>
+    <p id="commission">Reach 100% control to send a ship of survivors to safety. Three quarters of the garrison sail as escorts. Their ship’s boon stays available, even after a defeat.</p>
+    <div id="ships" role="group" aria-label="Choose one boon for the next mission"></div>
+    <div class="fleet-foot">
+      <span class="shortcut"><kbd data-key="sites">↑ ↓</kbd> Select</span>
+      <span class="shortcut"><kbd data-key="deploy">Enter</kbd> Take support</span>
+    </div>
+  </dialog>
   <script type="module" src="/design/war/board.js"></script>
 </body>
 </html>

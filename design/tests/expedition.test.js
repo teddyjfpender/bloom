@@ -194,3 +194,83 @@ test('a complete unassisted run can pay its receipt and send support into a mins
   assert.equal(p.state.dashes, 2)
   assert.equal(p.state.journey.deployment, contract)
 })
+
+test('the three raiding companies change the fight on the advertised front and can be disabled at source', () => {
+  const first = turn => ({ ...initialWar(), turn, control: { pines: 37, caldera: 22, shoals: 63 } })
+  for (const [turn, counter] of [[3,'hunt'], [4,'forge'], [5,'choir']]) {
+    const { p, s, f, quiet, tick, visit } = deploy('shoals', first(turn))
+    assert.equal(f.deployment.raid.site, counter)
+    p.choose(0)
+    quiet()
+    visit(f.sites[0])
+    if (counter === 'hunt') assert.ok(s.foes.filter(a => !a.out && a.kind === 'vastling').length >= 3)
+    if (counter === 'forge') assert.ok(s.foes.some(a => !a.out && a.kind === 'bearer' && a.elite))
+    if (counter === 'choir') {
+      quiet()
+      tick(230)
+      assert.equal(s.journey.brand.flanks.length, 2)
+      assert.ok(s.rings.includes(s.journey.brand.flanks[0]))
+    }
+    quiet()
+    visit(f.sites.find(a => a.id === counter))
+    assert.equal(f.active.id, counter)
+    quiet()
+    tick(50)
+    assert.equal(s.journey.cleared, 1)
+    p.choose(0)
+    visit(f.sites[0])
+    if (counter === 'hunt') assert.ok(!s.foes.some(a => !a.out && a.kind === 'vastling'))
+    if (counter === 'forge') assert.ok(!s.foes.some(a => !a.out && a.kind === 'bearer'))
+    if (counter === 'choir') {
+      quiet()
+      tick(230)
+      assert.equal(s.journey.brand, null)
+    }
+  }
+})
+
+test('the captain is optional, uses the same clock and cannot pay twice or attach to a reused slot', () => {
+  for (const id of Object.keys(fronts)) {
+    const { p, s, f, map, quiet, tick, visit } = deploy(id)
+    p.choose(0)
+    quiet()
+    for (const site of f.sites) site.status = 'cleared'
+    s.journey.path.push(...f.sites)
+    f.exit.open = true
+    s.journey.cleared = 5
+    visit(f.exit)
+    const captain = s.foes.find(a => a.mark && !a.out)
+    assert.equal(captain.kind, map.captain.kind)
+    assert.equal(f.exit.captain.name, map.captain.name)
+    assert.ok(f.exit.captain.reward > 0)
+    assert.ok(captain.size > 1.2 && captain.hp > 45)
+    const score = s.score
+    captain.seed += 501
+    tick(2)
+    assert.equal(f.exit.bounty, true)
+    assert.equal(s.score, score + 900)
+    for (let i = 0; i < 560; i++) { quiet(); tick() }
+    assert.equal(s.over, 'won')
+    assert.equal(operationReport(s).bounty, true)
+    assert.equal(s.score, score + 900)
+  }
+})
+
+test('a pier stops gunfire, targeting and a finishing lunge even when the foe is in reach', () => {
+  for (const cover of [true, false]) {
+    const { p, s, map, tick, quiet } = deploy()
+    p.choose(0)
+    quiet()
+    const [x, z] = map.stones[0], lane = x + (cover ? 0 : 3.4)
+    Object.assign(s, { x: lane, z: z + 2.2 })
+    const foe = s.foes[0]
+    Object.assign(foe, { kind: 'pilgrim', hp: 90, max: 90, out: false, idle: 0, rise: 0, daze: 40,
+      x: lane, z: z - 1.9, vx: 0, vz: 0, reel: 15 })
+    s.boons = ['reaper', 'piercing']
+    tick(1)
+    assert.equal(s.prey === foe, !cover)
+    tick(24, { fire: true })
+    assert.equal(foe.hp < 90, !cover)
+    assert.equal(s.sight === foe, !cover)
+  }
+})
