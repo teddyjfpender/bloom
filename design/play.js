@@ -495,6 +495,9 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
       }
       tell('cutHit', { x: f.x, y: kinds[f.kind].tall * f.size, z: f.z, yaw: s.dash })
       if (f.out) relicEffects.swords(f)
+      // An exploding wick can kill a tired dasher on contact. Starting the
+      // death clip ends this stroke and clears its set of struck bodies.
+      if (!s.dashCut) break
     }
   }
   function rush(own, push, all) {

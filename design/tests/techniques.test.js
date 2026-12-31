@@ -186,3 +186,19 @@ test('the stick directs a throw, while aiming overrides a sideways strafe', () =
     assert.ok(hold ? dz < -.99 : dx > .99)
   }
 })
+
+test('a lethal wick ends a tired dash cut while more bodies are still in its arc', () => {
+  const { s, tick, events } = match([[-2.1, 3.55, { kind: 'wick', hp: 1 }], [-3, .4], [0, 12]])
+  s.dashed = s.clock
+  s.health = 1
+  s.grace = 0
+  tick(1, { charge: true, slash: true })
+  tick(30)
+  assert.equal(s.clip, 'death')
+  assert.equal(s.last, 'wick')
+  assert.equal(s.dashCut, false)
+  assert.equal(events('cutHit').length, 1)
+  assert.equal(events('wounded').length, 1)
+  tick(140)
+  assert.equal(s.over, 'lost')
+})
