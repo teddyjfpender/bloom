@@ -1,0 +1,227 @@
+/// Bloodshot's Tessendorf FFT in the loading worker. Store a three-second
+/// loop as sixteen spatial slices of one volume. At runtime trilinear
+/// sampling in X, Z, time interpolates displaced normals, height and foam.
+namespace bloodshot
+
+priv fn tide(mut out: Packet) {
+    let config = OceanConfig {
+        resolution: 64, wind_speed: 9.5, wind_dir_rad: 0.41
+        amplitude_scale: 1.18, choppiness: 1.24
+        depth_m: 7.0, fetch_m: 14000.0, seed: 537
+        loop_period_s: .Some(3.0)
+    }
+    let shape = OceanCascade { length_m: 28.0, k_max: 6.0 }
+    let spectrum = build_cascade_spectrum(config,shape,0)
+    for i in 0..16 {
+        let field = evaluate_cascade(spectrum,64,i.to_f64()*3.0/16.0,6.0)
+        for j in 0..4096 {
+            let acc = OceanAccum {
+                dy: field.dy[j].to_f64()
+                sx: field.sx[j].to_f64(), sz: field.sz[j].to_f64()
+                dxx: field.dxx[j].to_f64(), dzz: field.dzz[j].to_f64()
+                dxz: field.dxz[j].to_f64()
+            }
+            let sample = finish_ocean_sample(acc,0.84,4.0)
+            out.triangles[i*4096+j] = rgba(v3(0.5+sample.normal.x,0.5+sample.normal.z,
+                0.5+sample.disp.y),sample.foam)
+        }
+    }
+}
+
+// A cetacean-shaped survey craft. Local +Z faces forward. A flexible tail
+// extends aft of the pressure envelope. Its two fins share a pivot at runtime.
+priv fn aerostat(mut out: Packet) {
+    let envelope = [
+        profile3d(0.0,-6.8),profile3d(0.53,-6.6),profile3d(0.99,-5.5),
+        profile3d(1.52,-4.2),profile3d(2.25,-2.33),profile3d(2.68,-0.38),
+        profile3d(2.75,1.5),profile3d(2.55,3.04),profile3d(2.13,4.04),
+        profile3d(1.61,4.72),profile3d(0.8,5.12),profile3d(0.0,5.26)
+    ]
+    let hull = at(0.0,0.0,0.0).pitch(HALF_PI)
+    stamp(mut out,mesh_lathe_fluted(envelope,24,8,0.019),hull,CREAM)
+    // Teal back and ivory belly wrap the lifting cells. Shape the dorsal
+    // stripe and rising waterline from local coordinates in one pass.
+    for i in 0..out.vertices.to_u64() {
+        let j = i*8
+        let y = out.data[j+1]
+        let z = out.data[j+2]
+        let color = if y < -0.9+0.044*z*z { CREAM } else if y < 0.57 { 0x18afc9u32 } else { 0x126481u32 }
+        out.data[j+6] = color.to_f32()
+        out.data[j+7] = 0.85+0.08*y
+    }
+    for i in 0..2 {
+        let s = 2.0*i.to_f32()-1.0
+        // Orange safety bands follow the balloon taper, clear of the ribs.
+        let collar = if i == 0 { [profile3d(1.99,-3.17),profile3d(2.24,-2.55)] }
+            else { [profile3d(2.78,0.39),profile3d(2.81,0.82)] }
+        stamp(mut out,mesh_lathe_fluted(collar,24,8,0.016),hull,RED)
+        let fin = [profile3d(0.57,-0.13),profile3d(0.88,0.54),profile3d(0.79,1.57),
+            profile3d(0.4,2.65),profile3d(0.0,2.99)]
+        let tail = Transform3D.align_y(v3(0.18*s,0.0,-6.1),v3(s,0.19,-0.61))
+        stamp(mut out,Mesh3D.lathe(fin,7),tail.scaled(1.11,1.0,0.38),RED)
+        let wing = Transform3D.align_y(v3(1.8*s,-1.11,1.5),v3(s,-0.47,-0.56))
+        stamp(mut out,Mesh3D.lathe(fin,7),wing.scaled(1.18,1.13,0.27),0x136584)
+        // Twin eye-like portholes and navigation lamps.
+        let eye = Transform3D.align_y(v3(1.97*s,0.08,3.88),v3(s,0.05,0.63))
+        disc(mut out,eye,0.62,0.22,GOLD,10)
+        disc(mut out,eye.compose(at(0.0,0.19,0.0)),0.49,0.09,INK,10)
+        disc(mut out,eye.compose(at(0.13*s,0.29,0.08)),0.16,0.04,MINT,7)
+        // Canted engines mounted below the side fins.
+        let engine = [profile3d(0.44,-1.17),profile3d(0.67,-0.68),
+            profile3d(0.68,0.71),profile3d(0.49,1.03),profile3d(0.0,1.03)]
+        let axis = at(s*3.21,-2.29,0.61).pitch(HALF_PI)
+        stamp(mut out,Mesh3D.lathe_profile(engine,LatheOptions { segments: 10, crease_deg: 39.0 }),axis,GOLD)
+        disc(mut out,axis.compose(at(0.0,1.0,0.0)),0.48,0.1,INK,9)
+        disc(mut out,axis.compose(at(0.0,1.08,0.0)),0.18,0.15,RED,7)
+        disc(mut out,axis.compose(at(0.0,-1.16,0.0)).pitch(std.f32.PI),0.48,0.21,INK,9)
+        disc(mut out,axis.compose(at(0.0,-1.37,0.0)).pitch(std.f32.PI),0.3,0.05,MINT,9)
+        for j in 0..2 {
+            let z = j.to_f32()*2.31-0.51
+            let strut = at(0.92*s,-2.98,z).rotated_about(v3(0.0,0.0,1.0),-0.43*s)
+            plate(mut out,strut,v3(0.115,1.76,0.13),0.0,STEEL)
+        }
+    }
+    let crest = Transform3D.align_y(v3(0.0,2.43,-0.64),v3(0.0,0.82,-1.0))
+    plate(mut out,crest,v3(0.27,2.87,1.16),0.11,RED)
+    plate(mut out,crest.compose(at(0.0,1.28,0.0)),v3(0.29,0.17,1.19),0.0,CREAM)
+    // Pressurized observatory beneath the lifting body.
+    plate(mut out,at(0.0,-3.65,0.48),v3(1.93,1.24,4.04),0.47,INK)
+    plate(mut out,at(0.0,-3.36,0.48),v3(2.08,0.44,4.21),0.18,RED)
+    for i in 0..4 {
+        plate(mut out,at(0.0,-3.86,i.to_f32()*0.73-0.61),v3(1.96,0.33,0.51),0.0,MINT)
+    }
+    disc(mut out,at(0.0,-4.19,0.84).pitch(std.f32.PI),0.49,0.39,RED,9)
+    disc(mut out,at(0.0,-4.58,0.84).pitch(std.f32.PI),0.28,0.15,0x1ffe395,8)
+}
+
+// A low-resolution contact field stores horizontal pressure and trample
+// depth. All ribbons read one texture, irrespective of enemy count. The
+// tall planter flowers additionally have a damped hinge at the stem.
+@repr(C)
+@derive(Copy)
+pub struct Footfall {
+    point: V3, force: f32
+}
+
+@repr(C)
+pub struct Garden {
+    steps: [Footfall; 33]
+    roots: [V3; 4], angles: [V3; 4], rates: [V3; 4]
+    impact: V3, strength: f32
+    trail: [V3; 4096]
+    contact: [u32; 4096]
+    live: [u32; 4096]
+    used: u32
+}
+
+@inline
+priv fn pressure(delta: V3, weight: f32) -> V3 {
+    let d2 = delta.x*delta.x+delta.z*delta.z
+    if d2 >= 1.36*1.36 { return v3(0.0,0.0,0.0) }
+    let r = std.f32.sqrt(d2)
+    let f = weight*smoother((1.36-r)*0.96)
+    let k = f / std.f32.max(r,0.17)
+    v3(delta.x*k,f,delta.z*k)
+}
+
+@export("growth")
+pub fn growth(mut g: Garden, active: u32, seconds: f32, time: f32, storm: f32, slam: f32) -> u32 {
+    let dt = std.f32.clamp(seconds,0.0,0.1)
+    let recover = std.f32.exp(-4.2*dt)
+    let press = 1.0-std.f32.exp(-39.0*dt)
+    let count = std.num.min<u32>(active,33)
+    if slam > g.strength && count > 0 { g.impact = g.steps[0].point }
+    g.strength = slam
+    let shock = (1.0-slam)*6.6
+    // Positive pressure doubles as the membership bit. Retire a footprint
+    // once even its strongest component falls below half an 8-bit step.
+    let changed = 0u32
+    let nlive = 0u32
+    for j in 0..g.used {
+        let k = g.live[j]
+        let faded = g.trail[k].mul(recover)
+        if faded.y < 0.0019 {
+            g.trail[k] = v3(0.0,0.0,0.0)
+            g.contact[k] = 0xff008080
+            changed = 1
+        } else {
+            g.trail[k] = faded
+            g.live[nlive] = k
+            nlive += 1
+        }
+    }
+
+    // Scatter only in the five-by-five footprint around each moving body.
+    // No work at ground level when the boots clear the tallest grass.
+    for j in 0..count {
+        let step = g.steps[j]
+        let force = step.force*clamp01(1.18-step.point.y*1.55)
+        if force <= 0.0 { continue }
+        let cx = std.f32.floor(step.point.x*1.28+32.0).to_i32()
+        let cz = std.f32.floor(step.point.z*1.28+32.0).to_i32()
+        for y in 0i32..5i32 {
+            let z = cz+y-2
+            if z<0 || z>=64 { continue }
+            for x in 0i32..5i32 {
+                let u = cx+x-2
+                if u<0 || u>=64 { continue }
+                let k = (z*64+u).to_u32()
+                let p = v3(u.to_f32()-31.5,0.0,z.to_f32()-31.5).mul(0.78125)
+                let foot = pressure(p.sub(step.point),force)
+                if press > 0.0 && foot.y > g.trail[k].y {
+                    if g.trail[k].y == 0.0 {
+                        g.live[nlive] = k
+                        nlive += 1
+                    }
+                    g.trail[k] = g.trail[k].add(foot.sub(g.trail[k]).mul(press))
+                }
+            }
+        }
+    }
+    g.used = nlive
+    for j in 0..nlive {
+        let k = g.live[j]
+        let t = g.trail[k]
+        let color = rgba(v3(0.5+t.x*0.46,0.5+t.z*0.46,t.y),1.0)
+        if color != g.contact[k] {
+            g.contact[k] = color
+            changed = 1
+        }
+    }
+
+    // Continuous periodic wind, foot contact, and a travelling impulse.
+    // Reuse Bloodshot's exact drag integrals between spring evaluations.
+    let wind = Noise { seed: 209 }
+    let n = std.num.max<u32>(1,std.f32.ceil(dt*100.0).to_u32())
+    let (a,b,decay) = particle_motion(dt.to_f64()/n.to_f64(),12.2)
+    for i in 0..4 {
+        let root = g.roots[i]
+        let gust = wind.value2_tile(root.x*0.041-time*0.077,root.z*0.041-time*0.031,9,7)
+        let sway = (gust-0.36)*(0.27+storm*0.4)
+        let target = v3(sway,0.0,sway*0.51)
+        for j in 0..count {
+            let f = g.steps[j]
+            let delta = root.sub(f.point)
+            let push = pressure(delta,f.force*clamp01(1.33-std.f32.abs(delta.y)*1.38))
+            if push.y > target.y {
+                target = push.add(v3(sway,0.0,sway*0.51))
+            }
+        }
+        if slam>0.0 {
+            let d = root.sub(g.impact)
+            let r = std.f32.sqrt(d.x*d.x+d.z*d.z)
+            let pulse = slam*smoother(1.19-std.f32.abs(r-shock))
+            target = target.add(v3(d.x,0.0,d.z).mul(2.0*pulse/(r+0.22)))
+        }
+        let angle = g.angles[i]
+        let rate = g.rates[i]
+        for j in 0..n {
+            let force = target.sub(angle).mul(282.0)
+            angle = angle.add(rate.mul(a)).add(force.mul(b))
+            rate = rate.mul(decay).add(force.mul(a))
+        }
+        g.angles[i] = angle
+        g.rates[i] = rate
+    }
+    changed
+}

@@ -1,0 +1,1511 @@
+/// The dead: how they come in, go round each other, take turns to strike, take
+/// harm and fall. Here is the Hand, the ordinary one.
+/// The other kinds are in dead_kinds.blood and the Diver in dead_diver.blood.
+namespace breakwater
+
+/// What only the rules know of each body.
+@repr(C)
+@derive(Copy)
+pub struct Soul {
+    pace: f32, legs: f32, aim_x: f32, aim_z: f32
+    from_x: f32, from_y: f32, from_z: f32, to_x: f32
+    to_y: f32, to_z: f32, top: f32, len: f32
+    spot: u32, side: f32, stuck: f32, rest: f32
+    force_x: f32, force_z: f32, spin: f32
+    gone: f32, think: f32, entry_t: f32
+    turn: f32, bumped: f32, direct: u32, landed: u32
+    arms: f32, cool: f32, seat: f32, impact: f32
+}
+/// Location and time of a casualty eligible for a Crier's call.
+@repr(C)
+@derive(Copy)
+pub struct Fallen { x: f32, z: f32, t: f32 }
+@repr(C)
+pub struct DeadMind {
+    soul: [Soul; 32]
+    lull: f32, striking: u32
+    /// Which way is in from each spot, how high the wall over it is and when it was last used.
+    in_x: [f32; 96]
+    in_z: [f32; 96]
+    over: [f32; 96]
+    used: [f32; 96]
+    /// Each spot's place among the shutters, from 1.
+    boards: [u32; 96]
+    fell: [Fallen; 12]
+    fell_n: u32, special_r: u32, calling: f32
+    /// Netted or held: how much longer, and by whom.
+    snare: f32, snared_by: u32, hose: f32, free_ticks: u32
+    hose_was: [f32; 96]
+    trail_x: [f32; 128]
+    trail_z: [f32; 128]
+    trail_t: f32, trail_n: u32, trail_kills: u32, trail_gap: u32
+    cutters: u32, lap_at: u32, lap_len: u32, learned: u32
+}
+@repr(C)
+@derive(Copy)
+pub struct Blow { how: u32, part: u32, damage: f32, at: V3, dir: V3, push: f32, plane: V3, height: f32, cut: u32 }
+@repr(C)
+@derive(Copy)
+pub struct DeadHit { foe: u32, part: u32, t: f32, at: V3, n: V3 }
+
+/// Three bits a shutter: how many boards it still has, five when whole.
+pub fn boards_of(w: Watch, spot: u32) -> u32 {
+    let k = w.dead.boards[spot]
+    if k == 0 { return 0 }
+    (w.s.world.boards>>((k-1)*3))&7
+}
+pub fn boards_set(mut w: Watch, spot: u32, n: u32) {
+    let k = w.dead.boards[spot]
+    if k == 0 { return }
+    let at = (k-1)*3
+    let old = (w.s.world.boards>>at)&7
+    w.s.world.boards = w.s.world.boards-(old<<at)+(n<<at)
+}
+pub fn dead_boot(mut w: Watch) {
+    let windows = 0u32
+    for i in 0..w.deck.spots_n {
+        let p = w.deck.spots[i]
+        if p.kind > 5 { continue }
+        let best = 9.0f32
+        let room = floor_of(w,p.x,p.z)
+        for k in 0..w.deck.walls_n {
+            let a = w.deck.walls[k]
+            if a.floor != room || a.door > 0 { continue }
+            let dx = p.x-std.f32.clamp(p.x,a.x0,a.x1)
+            let dz = p.z-std.f32.clamp(p.z,a.z0,a.z1)
+            let d = hyp2(dx,dz)
+            if d >= best || dx*a.nx+dz*a.nz < 0.0 { continue }
+            best = d
+            w.dead.in_x[i] = a.nx
+            w.dead.in_z[i] = a.nz
+            w.dead.over[i] = a.top
+        }
+        w.dead.used[i] = -9.0
+        if p.kind == 3 && windows < 10 {
+            windows += 1
+            w.dead.boards[i] = windows
+            boards_set(mut w,i,5)
+        }
+    }
+}
+/// Is there a window here in the wall, that a shot can pass through?
+pub fn window_at(w: Watch, x: f32, y: f32, z: f32) -> bool {
+    for i in 0..w.deck.spots_n {
+        let p = w.deck.spots[i]
+        if p.kind != 3 { continue }
+        let dx = x-p.x
+        let dz = z-p.z
+        if dx*dx+dz*dz > 2.0 { continue }
+        let along = std.f32.abs(dx*w.dead.in_z[i])+std.f32.abs(dz*w.dead.in_x[i])
+        let h = y-floor_at(w,p.x,p.z)
+        if along < 0.62 && h > 0.75 && h < 2.1 { return true }
+    }
+    false
+}
+
+/// Send one in by a spot. Returns its slot, or NONE if there is no room.
+pub fn dead_enter(mut w: Watch, kind: u32, spot: u32) -> u32 {
+    let i = NONE
+    for k in 0..FOES { if w.s.foes[k].on == 0 && w.dead.soul[k].gone <= 0.0 { i = k
+        break } }
+    if i == NONE { return NONE }
+    let p = w.deck.spots[spot]
+    let row = w.deck.tally[round_row(w.s.world.round)]
+    let body = w.deck.kin[kind]
+    let f = w.s.foes[i]
+    let s = w.dead.soul[i]
+    // Space the gaits through the wave, even in a six-person round. A golden
+    // ratio step with a little jitter always puts a runner over the rocks first.
+    let phase = w.round.sent.to_f32()*0.618034+0.18*roll(mut w)
+    let r = phase-std.f32.floor(phase)
+    let gait = if r < row.run { body.run } else { if r < row.run+row.lurch { 3.55 } else { body.walk } }
+    if w.s.world.round > 13 && r < row.run { gait += 0.25 }
+    f.on = 1
+    f.kind = kind
+    f.state = 0
+    f.way = p.kind
+    fresh_body(mut f)
+    f.hp_max = round_health(w,w.s.world.round)
+    f.hp = f.hp_max
+    f.seed = (roll(mut w)*65535.0).to_u32()
+    f.size = 0.94+0.12*roll(mut w)
+    let cutters = if sworn(w,5) { std.f32.min(0.7,row.cutters+0.25) } else { row.cutters }
+    f.role = if roll(mut w) < cutters { 1 } else { 0 }
+    f.fresh = 1
+    let nx = w.dead.in_x[spot]
+    let nz = w.dead.in_z[spot]
+    let floor = floor_at(w,p.x,p.z)
+    s.pace = std.f32.min(7.7,gait*(0.93+0.14*roll(mut w)))
+    s.legs = 0.0
+    s.side = if roll(mut w) < 0.5 { 1.0 } else { -1.0 }
+    s.spot = spot
+    s.stuck = 0.0
+    // A scrape or splash at the entrance leads the body into view.
+    s.rest = if p.kind == 5 { 0.4 } else { 0.25 }
+    s.direct = 0
+    s.think = 0.0
+    s.bumped = 0.0
+    s.landed = 0
+    s.arms = 0.0
+    s.impact = 0.0
+    s.cool = 0.0
+    s.seat = 0.55+0.75*roll(mut w)
+    s.gone = 0.0
+    s.to_x = p.x
+    s.to_y = floor
+    s.to_z = p.z
+    s.from_x = p.x
+    s.from_z = p.z
+    s.top = floor
+    let hidden = std.f32.max(2.3,body.tall*f.size+0.35)+(if kind == 5 { 1.7f32 } else { 0.0 })
+    s.from_y = floor-hidden
+    s.entry_t = 0.0
+    s.len = 1.25
+    // Every spawn comes over a marked climb, through a window or out of water.
+    if p.kind == 1 || p.kind == 3 {
+        s.from_x = p.x-nx*1.35
+        s.from_z = p.z-nz*1.35
+        s.top = if p.kind == 3 { floor+0.95 } else { std.f32.max(floor+0.6,w.dead.over[spot]) }
+        // An open window shows a new arrival straight away. Begin out of
+        // sight below the sill and pull up during the scrape.
+        s.from_y = if p.kind == 3 { floor+0.30-1.50*f.size*stature(kind) } else { s.top-hidden }
+        s.len = if s.top-floor > 2.0 { 1.7 } else { 1.35 }
+    }
+    if kind == 0 {
+        if s.pace > 5.0 { s.len *= 0.70 }
+        else if s.pace > 3.0 { s.len *= 0.86 }
+    }
+    f.x = s.from_x
+    f.y = s.from_y
+    f.z = s.from_z
+    f.yaw = std.f32.atan2(nx,nz)
+    if p.kind == 5 { f.yaw = std.f32.atan2(w.s.me.x-p.x,w.s.me.z-p.z) }
+    if kind > 0 { kind_begin(w,mut f,mut s) }
+    if kind == 5 && p.kind == 3 { f.look = 0.0 }
+    // A Lantern can only begin its lure after crossing the sill.
+    f.act = if p.kind == 3 { 16 } else { 15 }
+    f.nh = s.top
+    s.force_x = 0.0
+    s.force_z = 0.0
+    s.spin = 0.0
+    s.aim_x = p.x
+    s.aim_z = p.z
+    w.s.foes[i] = f
+    w.dead.soul[i] = s
+    w.dead.used[spot] = w.s.world.clock
+    emit(mut w,said(40,i,p.kind,spot.to_f32(),p.x,floor,p.z))
+    i
+}
+priv fn fresh_body(mut f: Foe) {
+    f.u = 0.0
+    f.vx = 0.0
+    f.vy = 0.0
+    f.vz = 0.0
+    f.fwd = 0.0
+    f.side = 0.0
+    f.lost = 0
+    f.plate = 0.0
+    f.wet = 0.0
+    f.shock = 0.0
+    f.burn = 0.0
+    f.slow = 0.0
+    f.tether = 0
+    f.fate = 0
+    f.blow_x = 0.0
+    f.blow_y = 0.0
+    f.blow_z = 0.0
+    f.nx = 0.0
+    f.ny = 1.0
+    f.nz = 0.0
+    f.nh = 0.0
+    f.hit_high = 0.0
+    f.hit_side = 0.0
+    f.reel = 0.0
+    f.look = 0.0
+}
+@inline pub fn living(f: Foe) -> bool { f.on > 0 && f.state != 8 }
+pub fn dead_alive(w: Watch) -> u32 {
+    let n = 0u32
+    for i in 0..FOES { if living(w.s.foes[i]) { n += 1 } }
+    n
+}
+/// Everyone alive within r of a place, by slot. Gives how many.
+pub fn dead_near(w: Watch, x: f32, z: f32, r: f32, mut out: [u32; 32]) -> u32 {
+    let n = 0u32
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if living(f) && hyp2(f.x-x,f.z-z) < r {
+            out[n] = i
+            n += 1
+        }
+    }
+    n
+}
+
+priv fn ray_ball(from: V3, dir: V3, cx: f32, cy: f32, cz: f32, r: f32) -> f32 {
+    let ox = from.x-cx
+    let oy = from.y-cy
+    let oz = from.z-cz
+    let b = ox*dir.x+oy*dir.y+oz*dir.z
+    let c = ox*ox+oy*oy+oz*oz-r*r
+    let d = b*b-c
+    if d < 0.0 { return -1.0 }
+    let t = -b-std.f32.sqrt(d)
+    if t < 0.0 && c < 0.0 { return 0.0 }
+    t
+}
+/// Where a line enters a rod with round ends.
+pub fn ray_rod(from: V3, dir: V3, a: V3, b: V3, r: f32) -> f32 {
+    let bx = b.x-a.x
+    let by = b.y-a.y
+    let bz = b.z-a.z
+    let ox = from.x-a.x
+    let oy = from.y-a.y
+    let oz = from.z-a.z
+    let bb = bx*bx+by*by+bz*bz
+    let bd = bx*dir.x+by*dir.y+bz*dir.z
+    let bo = bx*ox+by*oy+bz*oz
+    let od = ox*dir.x+oy*dir.y+oz*dir.z
+    let oo = ox*ox+oy*oy+oz*oz
+    let k = bb-bd*bd
+    let h = bb*od-bo*bd
+    let c = bb*oo-bo*bo-r*r*bb
+    if k > 0.00001 {
+        let d = h*h-k*c
+        if d < 0.0 { return -1.0 }
+        let t = (-h-std.f32.sqrt(d))/k
+        let y = bo+t*bd
+        if y > 0.0 && y < bb { return t }
+    }
+    let p = ray_ball(from,dir,a.x,a.y,a.z,r)
+    let q = ray_ball(from,dir,b.x,b.y,b.z,r)
+    if p < 0.0 { return q }
+    if q < 0.0 { return p }
+    std.f32.min(p,q)
+}
+/// The first of the dead a line meets. skip has a bit for each slot to pass over.
+/// part: 0 trunk, 1 head, 2 legs.
+pub fn dead_ray(w: Watch, from: V3, dir: V3, far: f32, skip: u32) -> DeadHit {
+    let h = DeadHit { foe: NONE, part: 0, t: far, at: from, n: v3(0.0,1.0,0.0) }
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || skip&(1<<i) != 0 { continue }
+        // Near enough to the line to be worth a look?
+        let ox = f.x-from.x
+        let oy = f.y+0.9-from.y
+        let oz = f.z-from.z
+        let along = ox*dir.x+oy*dir.y+oz*dir.z
+        let wide = if f.kind == 7 { 6.5f32 } else { if f.kind == 5 { 9.0 } else { 2.4 } }
+        if along < -2.4 || along > h.t+2.4 { continue }
+        if ox*ox+oy*oy+oz*oz-along*along > wide { continue }
+        let b = frame_of(f)
+        let t = ray_ball(from,dir,b.hx,b.hy,b.hz,b.head)
+        let part = 1u32
+        let u = ray_rod(from,dir,v3(b.nx,b.ny,b.nz),v3(b.px,b.py,b.pz),b.trunk)
+        if u >= 0.0 && (t < 0.0 || u < t-0.02) {
+            t = u
+            part = 0
+        }
+        if b.leg > 0.0 {
+            let l = ray_rod(from,dir,v3(b.px,b.py-0.2,b.pz),v3(f.x,f.y+0.18,f.z),b.leg)
+            if l >= 0.0 && (t < 0.0 || l < t-0.02) {
+                t = l
+                part = 2
+            }
+        }
+        if t < 0.0 || t >= h.t { continue }
+        let at = v3(from.x+dir.x*t,from.y+dir.y*t,from.z+dir.z*t)
+        let mx = if part == 1 { b.hx } else { f.x }
+        let mz = if part == 1 { b.hz } else { f.z }
+        let d = std.f32.max(0.01,hyp2(at.x-mx,at.z-mz))
+        h = DeadHit { foe: i, part, t, at, n: v3((at.x-mx)/d,0.0,(at.z-mz)/d) }
+    }
+    // The Diver's hose counts as part 4 of her.
+    if w.s.world.boss > 0 && skip&(1<<(w.s.world.boss-1)) == 0 {
+        let t = hose_ray(w,from,dir,h.t)
+        if t >= 0.0 { h = DeadHit { foe: w.s.world.boss-1, part: 4, t, at: v3(from.x+dir.x*t,from.y+dir.y*t,from.z+dir.z*t), n: v3(0.0,1.0,0.0) } }
+    }
+    h
+}
+
+/// The only way to harm the dead. True if it killed.
+/// how: 1 a round, 2 the gaff, 3 a machine, 4 the sea, 5 a trap, 6 a blast, 7 a body thrown at it.
+pub fn dead_hurt(mut w: Watch, i: u32, blow: Blow) -> bool {
+    let b = blow
+    if i >= FOES { return false }
+    let f = w.s.foes[i]
+    if !living(f) { return false }
+    let s = w.dead.soul[i]
+    if f.kind == 7 {
+        if b.part == 4 {
+            hose_hurt(mut w,b.how,b.damage,b.at)
+            return false
+        }
+        b.damage = b.damage*diver_share(w,f,b.part)
+        b.push = 0.0
+    }
+    // Machines and blasts keep up with the rounds, guns do not: that is what the tank is for.
+    if (b.how == 3 || b.how == 6) && f.kind != 7 { b.damage = b.damage*std.f32.max(1.0,round_health(w,w.s.world.round)/240.0) }
+    // Iron in front: what strikes it wears it away, and little gets through.
+    let stopped = false
+    if f.kind == 3 && f.plate > 0.0 && b.part < 2 && b.how != 4 && b.dir.x*std.f32.sin(f.yaw)+b.dir.z*std.f32.cos(f.yaw) < -0.25 {
+        stopped = true
+        f.plate -= b.damage*(if b.how == 6 { 2.0f32 } else { 1.0 })/(f.hp_max*0.55)
+        b.damage = b.damage*0.12
+        b.push = b.push*0.2
+    }
+    f.hp = f.hp-b.damage
+    let share = b.damage/std.f32.max(1.0,f.hp_max)
+    // Which way it rocks: back from the front, and round from the side.
+    let sy = std.f32.sin(f.yaw)
+    let cy = std.f32.cos(f.yaw)
+    f.hit_high = std.f32.clamp(-(b.dir.x*sy+b.dir.z*cy),-1.0,1.0)
+    f.hit_side = std.f32.clamp(b.dir.x*cy-b.dir.z*sy+(if b.part == 1 { 0.4f32 } else { 0.0 })*s.side,-1.0,1.0)
+    f.reel = std.f32.max(f.reel,0.12+0.5*clamp01(share))
+    f.slow = std.f32.max(f.slow,0.35)
+    let e = said(30,i,b.part,b.damage,b.at.x,b.at.y,b.at.z)
+    e.nx = b.dir.x
+    e.ny = b.dir.y
+    e.nz = b.dir.z
+    e.a = b.how.to_f32()
+    e.b = if stopped { 1.0 } else { 0.0 }
+    emit(mut w,e)
+    let mass = w.deck.kin[f.kind].mass/80.0
+    let entering = f.state == 0
+    // A rescue line can already be taut during a climb. Its pull is
+    // not a running stride and must not pitch a survivor off the wall.
+    let trips = !entering && b.part == 2 && b.how == 1 && f.kind == 0 && f.lost&12 == 0 && f.state != 7 && hyp2(f.vx,f.vz) > 4.0
+    // Let the rifle's weight and the sum of the pellets in a blast matter.
+    // Keep damage, armour and the original head/limb rules independent.
+    let impulse = b.push
+    if b.how == 1 {
+        let gun = w.deck.guns[w.s.arms[w.s.me.slot].id]
+        if gun.pellets == 1 { impulse = std.f32.min(4.8,b.push*std.f32.clamp(gun.damage/55.0,0.7,4.5)) }
+    }
+    impulse /= mass
+    if !entering {
+        if b.how == 1 {
+            impulse = std.f32.min(impulse,std.f32.max(0.0,8.0-s.impact))
+            s.impact += impulse
+        } else { s.impact = std.f32.max(s.impact,impulse) }
+        let kick = if trips { 0.20*impulse } else { impulse }
+        if trips || kick > 2.0 { s.force_x = 0.0
+            s.force_z = 0.0 }
+        f.vx += b.dir.x*kick
+        f.vz += b.dir.z*kick
+    }
+    if f.hp <= 0.0 {
+        f.hp = 0.0
+        f.fate = if b.part == 1 && b.how < 3 { 4 } else { if b.how == 6 || (b.how == 1 && b.push > 5.0) { 3 } else { if b.how == 4 { 5 } else { if b.cut > 0 { 2 } else { 1 } } } }
+        if f.fate == 4 { f.lost = f.lost|16 }
+        f.state = 8
+        f.u = 0.0
+        let last = w.s.world.phase == 1 && w.s.world.left == 0 && w.round.owed == 0 && dead_alive(w) == 1
+        let force = (1.6+std.f32.max(impulse,s.impact))*(if last { 1.38f32 } else { 1.0 })
+        f.blow_x = b.dir.x*force
+        f.blow_y = 0.55+force*0.17
+        f.blow_z = b.dir.z*force
+        f.nx = b.plane.x
+        f.ny = b.plane.y
+        f.nz = b.plane.z
+        f.nh = b.height
+        s.gone = 0.35
+        w.s.foes[i] = f
+        w.dead.soul[i] = s
+        let k = said(31,i,b.how,f.fate.to_f32(),f.x,f.y,f.z)
+        k.nx = b.dir.x
+        k.nz = b.dir.z
+        k.a = b.part.to_f32()
+        // A short watch can replace both guns before the page reads
+        // this event. Remember which one actually made the shot.
+        if b.how == 1 { k.b = w.s.arms[w.s.me.slot].id.to_f32() }
+        emit(mut w,k)
+        pay(mut w,i,b.how,entering)
+        // Only whole bodies on dry ground can fuel the Crier's next call.
+        if f.kind == 0 && f.fate == 1 && f.lost == 0 && !entering {
+            let n = w.dead.fell_n%12
+            w.dead.fell[n] = Fallen { x: f.x, z: f.z, t: w.s.world.clock }
+            w.dead.fell_n += 1
+        }
+        let_go(mut w,i)
+        if f.kind == 5 { buoy_burst(mut w,i) }
+        if f.kind == 7 { diver_end(mut w) }
+        return true
+    }
+    if f.kind == 3 && f.plate <= 0.0 && f.lost&32 == 0 {
+        w.s.foes[i] = f
+        plate_off(mut w,i)
+        f = w.s.foes[i]
+        // The armour breaks immediately, even with both boots outside
+        // the map. Finish the crossing before yielding to ground physics.
+        if !entering {
+            f.state = 4
+            f.act = 0
+            f.u = 0.0
+        }
+        f.reel = 1.2
+    }
+    // An arm goes the same way: hit out at the shoulder often enough, or blown off.
+    if b.part == 0 && f.kind != 1 && f.kind != 5 && f.kind != 7 && f.state != 0 && !stopped {
+        let m = frame_of(f)
+        let out = (b.at.x-f.x)*std.f32.cos(f.yaw)-(b.at.z-f.z)*std.f32.sin(f.yaw)
+        let high = b.at.y > m.ny-0.42*f.size
+        if high && (std.f32.abs(out) > m.trunk*0.40 || b.how == 6 || b.how == 2) {
+            s.arms += b.damage
+            let bit = if out > 0.0 { 1u32 } else { 2 }
+            if f.lost&bit != 0 { bit = 3-bit }
+            if s.arms > f.hp_max*0.42 && f.lost&bit == 0 {
+                s.arms = 0.0
+                f.lost = f.lost|bit
+                emit(mut w,said(32,i,bit-1,bit.to_f32(),b.at.x,b.at.y,b.at.z))
+            }
+        }
+    }
+    // A leg only takes so much. Without it, it comes on its elbows.
+    if b.part == 2 {
+        s.legs += b.damage
+        if s.legs > f.hp_max*0.45 && f.lost&12 == 0 && f.state != 0 && (f.kind == 0 || f.kind == 2 || f.kind == 6) {
+            f.lost = f.lost|(if roll(mut w) < 0.5 { 4u32 } else { 8 })
+            f.state = 6
+            f.u = 0.0
+            f.act = 0
+            s.pace = 1.1
+            emit(mut w,said(32,i,2,(f.lost&12).to_f32(),f.x,f.y+0.5,f.z))
+        }
+    }
+    // Hard enough, and it loses its footing and its turn; harder, and it goes over.
+    let heavy = f.kind == 3 || f.kind == 4 || f.kind == 7
+    // A low hook takes a standing Hand off its feet even at a standstill.
+    // Keep the lighter impulse. A crawler or a body already on its back
+    // cannot lose its footing again, or restart the climb to its feet.
+    let sweep = b.how == 2 && b.part == 2 && f.kind == 0 && f.state > 0 && f.state < 6 && f.lost&12 == 0
+    if trips || sweep {
+        // The knee buckles, but the rest of the runner still moves forward.
+        let speed = std.f32.max(0.01,hyp2(f.vx,f.vz))
+        f.state = 7
+        f.u = 0.0
+        f.act = 0
+        f.nx = f.vx/speed
+        f.ny = 0.0
+        f.nz = f.vz/speed
+    } else if f.kind == 2 && f.act == 5 && f.state == 2 && (b.part == 1 || share > 0.14) {
+        // Struck in the throat with its breath drawn.
+        f.state = 4
+        f.act = 0
+        f.u = 0.0
+        f.reel = 0.9
+        s.cool = 7.0
+    } else { if (share > (if heavy { 0.55f32 } else { 0.33 }) || (s.impact > 3.5 && !heavy)) && f.state != 0 && f.state != 7 && f.lost&12 == 0 && f.kind != 7 && f.kind != 5 {
+        if s.impact > 3.5 && f.kind != 1 && !heavy {
+            let m = std.f32.max(0.01,hyp2(b.dir.x,b.dir.z))
+            f.state = 7
+            f.nx = b.dir.x/m
+            f.ny = 0.0
+            f.nz = b.dir.z/m
+        } else {
+            f.state = 4
+            f.reel = 0.45
+        }
+        f.act = 0
+        f.u = 0.0
+    } }
+    if f.state == 4 || f.state == 6 || f.state == 7 || f.lost&3 != 0 { let_go(mut w,i) }
+    w.s.foes[i] = f
+    w.dead.soul[i] = s
+    false
+}
+
+/// Share the same contact distance in both movement passes. Even a few
+/// millimetres of disagreement pushes a trapped body deeper into the
+/// next one every tick that the keeper leans against the crowd.
+/// An ordinary runner on its back has a low contact while it is flat
+/// (frame_of). Include the jacket and the elbows above the chest.
+@inline priv fn prone_top(f: Foe) -> f32 { f.y+0.38*f.size }
+@inline priv fn prone(f: Foe) -> bool { f.state == 7 && f.kind == 0 && f.u >= 0.30 && f.u < 1.5 }
+
+/// Both movement passes must use the same clearance, including a player
+/// who stopped moving in the air. Gradually make room as the runner rises.
+@inline priv fn keeper_gap(w: Watch, f: Foe) -> f32 {
+    let r = ME_R+girth_of(w,f)+0.006
+    if !prone(f) || w.s.me.y < prone_top(f)-0.002 { return r }
+    r*clamp01((f.u-1.25)*4.0)
+}
+
+/// Land on the jacket instead of ejecting a stationary jumper sideways.
+/// A normal walking step still needs to go round. The runner gets up
+/// on schedule even when the player is still above it.
+pub fn dead_support(w: Watch, under: f32) -> f32 {
+    let floor = under
+    let m = w.s.me
+    if m.y < under+0.25 { return floor }
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if f.on == 0 || !prone(f) { continue }
+        let top = prone_top(f)
+        if top > m.y+0.002 || top <= floor { continue }
+        let r = ME_R+girth_of(w,f)+0.006
+        if hyp2(m.x-f.x,m.z-f.z) < r { floor = top }
+    }
+    floor
+}
+
+/// The player walks into x, z: one body gives way, two abreast do not, and a
+/// slide takes the legs from under whoever it meets.
+pub fn dead_shoulder(mut w: Watch, x: f32, z: f32) -> (f32,f32) {
+    let sliding = w.s.me.stance == 2
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.state == 0 || std.f32.abs(f.y-w.s.me.y) > 1.2 { continue }
+        let r = keeper_gap(w,f)
+        let dx = f.x-x
+        let dz = f.z-z
+        let d = std.f32.max(0.01,hyp2(dx,dz))
+        if d >= r { continue }
+        let v = hyp2(w.s.me.vx,w.s.me.vz)
+        if sliding && w.dead.soul[i].bumped <= 0.0 && w.deck.kin[f.kind].mass < 150.0 {
+            w.dead.soul[i].bumped = 1.0
+            let sx = w.s.me.vx/std.f32.max(0.1,v)
+            let sz = w.s.me.vz/std.f32.max(0.1,v)
+            let _ = dead_hurt(mut w,i,Blow { how: 7, part: 2, damage: 12.0, at: v3(f.x,f.y+0.4,f.z), dir: v3(sx*0.6+dx/d*0.4,0.0,sz*0.6+dz/d*0.4), push: 4.6, plane: v3(0.0,1.0,0.0), height: 0.4, cut: 0 })
+            continue
+        }
+        if w.deck.kin[f.kind].mass > 150.0 { continue }
+        // Only where there is somewhere for it to go.
+        let give = (r-d)*(if sliding { 1.0f32 } else { 0.55 })
+        let gx = f.x+dx/d*give
+        let gz = f.z+dz/d*give
+        let room = true
+        for k in 0..FOES {
+            let o = w.s.foes[k]
+            if k == i || !living(o) { continue }
+            if hyp2(o.x-gx,o.z-gz) < girth_of(w,f)+girth_of(w,o)+0.01 { room = false }
+        }
+        if !room { continue }
+        let (px,pz) = place_push(w,gx,gz,f.y,girth_of(w,f),MANTLE)
+        w.s.foes[i].x = px
+        w.s.foes[i].z = pz
+    }
+    (x,z)
+}
+/// And whoever would not give way holds the player off.
+pub fn dead_block(w: Watch, x0: f32, z0: f32) -> (f32,f32) {
+    let x = x0
+    let z = z0
+    for _ in 0..3u32 {
+        for i in 0..FOES {
+            let f = w.s.foes[i]
+            if !living(f) || std.f32.abs(f.y-w.s.me.y) > 1.2 { continue }
+            let r = keeper_gap(w,f)
+            let dx = x-f.x
+            let dz = z-f.z
+            let d = std.f32.max(0.01,hyp2(dx,dz))
+            if d >= r { continue }
+            x = f.x+dx/d*r
+            z = f.z+dz/d*r
+        }
+    }
+    // Pressed from both sides: stand still sooner than stand in somebody.
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || std.f32.abs(f.y-w.s.me.y) > 1.2 { continue }
+        let r = keeper_gap(w,f)
+        let now = hyp2(x-f.x,z-f.z)
+        if now < r-0.012 && now < hyp2(w.s.me.x-f.x,w.s.me.z-f.z) { return (w.s.me.x,w.s.me.z) }
+    }
+    (x,z)
+}
+@inline pub fn girth_of(w: Watch, f: Foe) -> f32 { w.deck.kin[f.kind].girth*f.size }
+
+/// Coming in. u runs 0 to 1.
+priv fn dead_in(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    let s = w.dead.soul[i]
+    if s.rest > 0.0 {
+        let left = std.f32.max(0.0,s.rest-DT)
+        if f.act == 16 {
+            w.s.foes[i].y = mix(s.to_y,s.from_y,ease(left*4.0))
+        }
+        w.dead.soul[i].rest = left
+        return
+    }
+    if f.act == 16 {
+        // At a boarded window: a board a blow, then in over the sill.
+        if boards_of(w,s.spot) == 0 {
+            w.dead.soul[i].from_y = s.to_y
+            f.act = 15
+            f.u = 0.0
+        } else {
+            f.u += DT/(if s.pace > 5.0 { 0.74f32 } else { 1.05 })
+            if f.u >= 1.0 {
+                f.u = 0.0
+                boards_set(mut w,s.spot,boards_of(w,s.spot)-1)
+                emit(mut w,said(42,i,s.spot,boards_of(w,s.spot).to_f32(),s.to_x-w.dead.in_x[s.spot]*0.6,s.to_y+1.3,s.to_z-w.dead.in_z[s.spot]*0.6))
+            }
+        }
+        w.s.foes[i] = f
+        return
+    }
+    f.nh = if f.way == 1 || f.way == 3 { s.top } else { s.to_y }
+    // Count the stagger from impact. Only the unspent time remains
+    // when the Plater reaches the floor.
+    let stripped = f.kind == 3 && f.lost&32 != 0
+    if stripped { f.reel = std.f32.max(0.0,f.reel-DT) }
+    s.entry_t += DT
+    let t = s.entry_t
+    f.u = clamp01(t/s.len)
+    if f.way == 1 || f.way == 3 {
+        // Only the pull-up depends on the runner's pace. Below the lip
+        // gravity matches the keeper's, even on the high yard walls.
+        let drop = std.f32.sqrt(2.0*(s.top-s.to_y)/14.5)
+        let settle = 0.11f32
+        let pull = s.len-drop-settle
+        let up = clamp01(t/pull)
+        let down = clamp01((t-pull)/drop)
+        let land = clamp01((t-pull-drop)/settle)
+        // The pose, hit volumes and ground contact share this phase.
+        f.u = 0.6*up+0.28*down+0.12*land
+        if t >= s.len { f.u = 1.0 }
+        f.y = if t < pull { mix(s.from_y,s.top,ease(up)) } else { mix(s.top,s.to_y,down*down) }
+        if f.way == 3 && f.kind == 5 && t >= pull {
+            // Float up on the inside, once the Buoy has cleared the lintel.
+            let lift = ease((f.u-0.60)/0.40)
+            f.y = mix(s.top,s.to_y,lift)
+            f.look = 1.6*lift
+        }
+        let k = ease(clamp01((f.u-0.35)/0.5))
+        f.x = mix(s.from_x,s.to_x,k)
+        f.z = mix(s.from_z,s.to_z,k)
+    } else { f.y = mix(s.from_y,s.to_y,ease(f.u)) }
+    if f.u >= 1.0 {
+        f.state = if f.lost&12 != 0 { 6 } else { 1 }
+        if stripped && f.reel > 0.0 { f.state = 4 }
+        f.act = if f.kind == 6 && w.s.world.special == 1 { 9 } else { 0 }
+        f.u = 0.0
+        f.y = s.to_y
+        // A keeper can run right past a signalled entrance before
+        // the vault ends. Let the second foot land before a close blow.
+        if hyp2(f.x-w.s.me.x,f.z-w.s.me.z) < 3.5 { s.rest = 0.18 }
+        // Start loading the lead foot as the landing ends. Speed builds
+        // through the next push rather than jumping by 2.2 m/s in one tick.
+        if s.pace > 5.0 && f.kind == 0 && f.state == 1 {
+            let power = w.deck.kin[f.kind].mass*12.0
+            s.force_x = std.f32.sin(f.yaw)*power
+            s.force_z = std.f32.cos(f.yaw)*power
+        }
+    }
+    w.s.foes[i] = f
+    w.dead.soul[i] = s
+}
+
+/// Nearby bodies and the sum of the two radii. Reuse the same sample
+/// throughout the fan of possible headings.
+@derive(Copy)
+priv struct Neighbour { x: f32, z: f32, vx: f32, vz: f32, gap: f32 }
+
+/// The way to walk that makes most ground without running into anybody.
+pub fn dead_way(w: Watch, i: u32, wx: f32, wz: f32, v: f32) -> (f32,f32,f32) {
+    let f = w.s.foes[i]
+    let s = w.dead.soul[i]
+    let mine = girth_of(w,f)
+    let n = 0u32
+    let others = [Neighbour { x: 0.0, z: 0.0, vx: 0.0, vz: 0.0, gap: 0.0 }; 32]
+    for j in 0..FOES {
+        if j == i { continue }
+        let o = w.s.foes[j]
+        if !living(o) || (o.state == 0 && o.act == 16) || std.f32.abs(o.y-f.y) > 1.6 { continue }
+        let rx = o.x-f.x
+        let rz = o.z-f.z
+        let far = rx*rx+rz*rz
+        if far > 12.0 { continue }
+        let r = mine+girth_of(w,o)+0.065
+        others[n] = Neighbour { x: rx, z: rz, vx: o.vx, vz: o.vz, gap: far-r*r }
+        n += 1
+    }
+    let speed = hyp2(f.vx,f.vz)
+    let length = std.f32.max(0.001,hyp2(wx,wz))
+    let sx = wx/length
+    let sz = wz/length
+    let best = -99.0f32
+    let tx = sx
+    let tz = sz
+    let slow = 1.0f32
+    let inv = 1.0/std.f32.max(0.1,v)
+    let horizon = 0.48f32
+    let look = std.f32.clamp(speed*0.20,0.55,1.35)
+    let inertia = 0.25/std.f32.max(3.0,speed)
+    for k in 0..9u32 {
+        let step = match (k+1)/2 {
+            0 => 0.0f32
+            1 => 0.22
+            2 => 0.48
+            3 => 0.84
+            _ => 1.32
+        }
+        let t = if k%2 == 1 { step*s.side } else { -step*s.side }
+        let sn = std.f32.sin(t)
+        let cs = std.f32.cos(t)
+        let dx = sx*cs+sz*sn
+        let dz = sz*cs-sx*sn
+        let score = cs+inertia*((dx-sx)*f.vx+(dz-sz)*f.vz)
+        if score <= best { continue }
+        if !nav_walk(w,cell_of(f.x+dx*0.55,f.z+dz*0.55)) { score -= 1.6 }
+        else if look > 0.56 && !nav_walk(w,cell_of(f.x+dx*look,f.z+dz*look)) { score -= 0.38 }
+        if score <= best { continue }
+        let loss = 0.0f32
+        for j in 0..n {
+            let o = others[j]
+            if o.x*dx+o.z*dz <= 0.0 { continue }
+            let ux = dx*v-o.vx
+            let uz = dz*v-o.vz
+            let toward_it = o.x*ux+o.z*uz
+            if toward_it <= 0.0 { continue }
+            let ttc = 0.0f32
+            if o.gap > 0.0 {
+                let q = ux*ux+uz*uz
+                let e = toward_it*toward_it-q*o.gap
+                if e < 0.0 { continue }
+                ttc = (toward_it-std.f32.sqrt(e))/std.f32.max(0.001,q)
+                if ttc >= horizon { continue }
+            }
+            // Matching the pace ahead is often enough. Braking hard or
+            // changing sides to gain a few centimetres makes a queue weave.
+            let flow = clamp01((o.vx*dx+o.vz*dz)*inv)
+            loss = std.f32.max(loss,(1.0-flow)*(1.0-ttc/horizon))
+        }
+        score -= 1.25*loss
+        if k == 0 && score == 1.0 { return (dx,dz,1.0) }
+        if score > best+0.001 {
+            best = score
+            tx = dx
+            tz = dz
+            slow = std.f32.max(0.25,1.0-loss)
+        }
+    }
+    (tx,tz,slow)
+}
+
+/// A committed blow reaches along the arms, with a rounded end where
+/// only the fingertips reach. Include the keeper's radius once. A circle
+/// around the attacker would also hit people passing its shoulder.
+pub fn strike_reaches(dx: f32, dz: f32, yaw: f32, reach: f32, spread: f32) -> bool {
+    let sx = std.f32.sin(yaw)
+    let sz = std.f32.cos(yaw)
+    let front = dx*sx+dz*sz
+    let side = dx*sz-dz*sx
+    let width = ME_R+spread
+    let beyond = std.f32.max(0.0,front-reach+width)
+    front > ME_R && side*side+beyond*beyond < width*width
+}
+
+/// Wind up facing the keeper, then plant. The shoulders lead the hand
+/// by a few frames, so take the turn out before the arm comes through.
+@inline pub fn strike_turn(u: f32, commit: f32) -> f32 {
+    1.0-frame_soft((u-commit+0.30)/0.30)
+}
+
+/// A broken grip releases both the movement penalty and the visible
+/// holder. Leave a step of freedom before another pair of hands can lock.
+pub fn let_go(mut w: Watch, i: u32) {
+    if w.dead.snared_by != i || w.dead.snare <= 0.0 { return }
+    w.dead.snare = 0.0
+    w.dead.snared_by = NOBODY
+    w.dead.free_ticks = 24
+    w.s.me.held_by = 0
+}
+/// A gaff cuts the rope on contact. It cannot free a Hand's grip
+/// without actually striking the Hand.
+pub fn net_cut(mut w: Watch) -> bool {
+    if w.dead.snare <= 0.0 { return false }
+    let i = w.dead.snared_by
+    if w.s.foes[i].kind != 4 { return false }
+    let_go(mut w,i)
+    true
+}
+/// Only an attached net can still haul you. Pulling out the iron
+/// weights or swinging clear on the rescue line sheds the net.
+priv fn net_held(w: Watch, i: u32) -> bool {
+    let c = w.s.cables[0]
+    if c.on != 0 && c.kind == 2 && c.state == 1 { return false }
+    for k in 88..96u32 {
+        let t = w.s.things[k]
+        if t.on != 0 && t.kind == 8 && t.state == 2 && t.owner == i { return true }
+    }
+    false
+}
+@inline pub fn can_grip(w: Watch) -> bool {
+    w.dead.snare <= 0.0 && w.dead.free_ticks == 0 && w.s.me.down <= 0.0
+}
+priv fn dead_think(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    let s = w.dead.soul[i]
+    let body = w.deck.kin[f.kind]
+    let row = w.deck.tally[round_row(w.s.world.round)]
+    let me = w.s.me
+    let dx = me.x-f.x
+    let dz = me.z-f.z
+    let d = std.f32.max(0.01,hyp2(dx,dz))
+    let crawls = f.lost&12 != 0
+    let face = std.f32.atan2(dx,dz)
+    let off = wrap(face-f.yaw)
+    s.rest = std.f32.max(0.0,s.rest-DT)
+    s.bumped = std.f32.max(0.0,s.bumped-DT)
+    f.slow = std.f32.max(0.0,f.slow-DT)
+    f.reel = std.f32.max(0.0,f.reel-DT)
+    f.shock = std.f32.max(0.0,f.shock-DT)
+    let pace = s.pace
+    let few = w.s.world.left+w.s.world.alive+w.round.owed <= 2
+    if few && !crawls && f.kind == 0 { pace = std.f32.max(pace,body.run) }
+    if f.slow > 0.0 { pace = pace*0.62 }
+    let depth = std.f32.max(0.0,w.s.world.water-f.y)
+    if depth > 0.1 { pace = pace*0.85 }
+    f.wet = if depth > 0.1 { 1.0 } else { std.f32.max(0.0,f.wet-DT*0.05) }
+    // On its back: it slides to a stop, lies a moment, and gets up.
+    if f.state == 7 {
+        f.u += if f.u < 1.0 { DT/(0.9+0.5*s.seat) } else { DT/1.15 }
+        dead_drive(mut f,mut s,body.mass,0.0,0.0,f.yaw,0.0,7.0)
+        if f.u >= 2.0 {
+            f.state = if crawls { 6 } else { 1 }
+            f.u = 0.0
+            f.reel = 0.0
+            f.way = 0
+            s.rest = 0.3
+            s.think = 0.0
+        }
+        w.s.foes[i] = f
+        w.dead.soul[i] = s
+        return
+    }
+    // It has hold of you.
+    if f.state == 5 {
+        let was = f.u
+        f.u += DT
+        let held = w.dead.snare > 0.0 && w.dead.snared_by == i && f.lost&3 == 0
+            && d < body.reach && std.f32.abs(me.y-f.y) < 1.5
+            && clear_line(w,v3(f.x,f.y+1.1,f.z),v3(me.x,me.y+0.9,me.z))
+        if held && std.f32.floor(was/0.8) != std.f32.floor(f.u/0.8) {
+            w.s.foes[i] = f
+            hurt_me(mut w,12.0,v3(f.x,f.y+1.2,f.z),3,i)
+        }
+        dead_drive(mut f,mut s,body.mass,if d > 0.8 { dx/d*2.0 } else { 0.0 },if d > 0.8 { dz/d*2.0 } else { 0.0 },face,body.turn,16.0)
+        if f.u > 1.7 || !held {
+            let_go(mut w,i)
+            f.state = 3
+            f.act = 3
+            f.u = 1.55
+            s.cool = 6.0
+        }
+        w.s.foes[i] = f
+        w.dead.soul[i] = s
+        return
+    }
+    w.s.foes[i] = f
+    w.dead.soul[i] = s
+    if dead_kind(mut w,i) { return }
+    f = w.s.foes[i]
+    s = w.dead.soul[i]
+    if f.kind > 0 { pace = s.pace*(if depth > 0.1 && f.kind != 1 { 0.85f32 } else { 1.0 })*(if f.slow > 0.0 && f.kind != 7 { 0.75f32 } else { 1.0 }) } else { s.cool = std.f32.max(0.0,s.cool-DT) }
+    // When only stragglers remain, take the direct field and close the
+    // distance. Let the regular drive handle acceleration and braking.
+    if w.round.dull > 0.0 && f.state == 1 && f.kind < 7 && !crawls && f.slow <= 0.0 {
+        let far = nav_far(w,1,cell_of(f.x,f.z))
+        if far >= AWAY { far = d } else { far = std.f32.max(d,far) }
+        let urgency = clamp01((far-5.5)/6.0)*clamp01(w.round.dull/2.0)
+        // Bring distant enemies into range without changing a special's
+        // close attack speed or undoing a broken leg or slowing effect.
+        let catch_up = if f.kind == 0 {
+            if w.s.world.round < 3 { 4.5f32 } else { 6.4 }
+        } else {
+            let jog = if f.kind == 5 { 4.1f32 } else { std.f32.max(3.5,body.run) }
+            mix(jog,std.f32.max(jog,5.4),clamp01((far-11.0)/7.0))
+        }
+        pace = mix(pace,std.f32.max(pace,catch_up),urgency)
+    }
+    let (windup,recover) = dead_times(w,f)
+    let want_x = 0.0f32
+    let want_z = 0.0f32
+    let turn_to = f.yaw
+    let quick = body.turn
+    let runs = f.kind == 0 && pace > 4.0 && !crawls
+    let grip = if runs { 29.0f32 } else { 13.0 }
+    let level = std.f32.abs(me.y-f.y) < 1.5
+
+    if f.state == 4 {
+        // Off its feet or nearly: carried by the blow till it has its balance back.
+        grip = 5.0
+        if f.reel <= 0.0 {
+            f.state = 1
+            s.think = 0.0
+        }
+    } else { if f.state == 2 {
+        f.u += DT/windup
+        turn_to = face
+        let lunges = f.act == 2 && f.kind == 0
+        let holds = f.act == 3
+        quick = body.turn*0.5*strike_turn(f.u,if lunges { 0.57 } else if holds { 0.61 } else { 0.68 })
+        let sx = std.f32.sin(f.yaw)
+        let sz = std.f32.cos(f.yaw)
+        let front = dx*sx+dz*sz
+        let speed = if lunges { std.f32.min(pace,6.85) } else { std.f32.min(pace,3.4)*0.85 }
+        // Load the rear leg. Leave enough room to spring forward in time
+        // with the arms. A sidestep cannot draw extra speed out of a blow.
+        let press = frame_soft((f.u-0.52)/0.40)
+        let plant = if lunges { 1.62f32 } else { 1.10 }
+        let contact = if lunges { 0.88f32 } else { 0.83 }
+        let gap = front-mix(plant,contact,press)
+        let opening = if lunges { std.f32.max(0.0,sx*me.vx+sz*me.vz) } else { 0.0 }
+        let v = std.f32.clamp(gap*8.0+opening,0.0,speed)
+        want_x = sx*v
+        want_z = sz*v
+        if f.u >= 1.0 {
+            f.state = 3
+            let ducked = me.stance == 2 && me.slide > 0.12
+            let bite = f.lost&3 == 3
+            // The same proportions that scale the bone palette also
+            // scale reach. A grab needs both arms at the contact, too.
+            let ready = !holds || (f.lost&3 == 0 && can_grip(w))
+            let length = if bite || crawls { 0.98f32 } else if holds { 1.14 } else if lunges { 1.30 } else { 1.20 }
+            let reach = std.f32.min(body.reach,length*f.size*stature(f.kind)/stature(0))
+            let spread = if holds || bite { 0.17f32 } else if lunges { 0.28 } else { 0.36 }
+            if ready && level && !ducked && strike_reaches(dx,dz,f.yaw,reach,spread*f.size)
+                && clear_line(w,v3(f.x,f.y+1.0,f.z),v3(me.x,me.y+0.9,me.z)) {
+                if holds {
+                    // Hold Fast takes the initial knock, then slips
+                    // free before the grip can slow movement or bite.
+                    if inked(w,2) { s.cool = 6.0 }
+                    else {
+                        f.state = 5
+                        f.u = 0.0
+                        f.vx = 0.0
+                        f.vz = 0.0
+                        w.dead.snare = 1.8
+                        w.dead.snared_by = i
+                        w.s.me.held_by = i+1
+                    }
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    hurt_me(mut w,8.0,v3(f.x,f.y+1.2,f.z),3,i)
+                    return
+                }
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                hurt_me(mut w,oath_harm(w,body.harm)*(if crawls || f.lost&3 == 3 { 0.6f32 } else { 1.0 }),v3(f.x,f.y+1.2,f.z),0,i)
+            }
+        }
+    } else { if f.state == 3 {
+        f.u += DT/recover
+        // Pull the striking shoulder back and give the next one a lane.
+        // Otherwise a stationary ring can pin both player and attackers.
+        if f.kind == 0 && !crawls && f.u > 1.24 && d < 1.85 {
+            want_x = (-dx+0.5*s.side*dz)/d*2.45
+            want_z = (-dz-0.5*s.side*dx)/d*2.45
+            turn_to = face
+        }
+        if f.u >= 2.0 {
+            f.state = if crawls { 6 } else { 1 }
+            f.act = 0
+            f.u = 0.0
+            s.think = 0.0
+            s.rest = 0.25+0.5*roll(mut w)
+            // A Slip which got close enough to rake with one foreleg
+            // still needs room to coil again. Do not pin it at the feet.
+            if f.kind == 1 { s.cool = 2.7 }
+        }
+    } else {
+        // Choose a way a few times a second, in turn, so no tick is heavier than another.
+        s.think -= DT
+        if s.think <= 0.0 {
+            s.think = if runs { DT*(3.0+(i%3).to_f32()) } else { 0.07+0.03*(i%3).to_f32() }
+            let field = 1u32
+            let ahead = nav_far(w,2,cell_of(f.x,f.z))
+            if f.kind == 7 {
+                // She cannot win a footrace. Meet a moving keeper at
+                // the next bend when it is cheaper than chasing his wake.
+                if d > 7.0 && ahead < AWAY && ahead > 2.0 && hyp2(me.vx,me.vz) > 1.8
+                    && ahead < nav_far(w,1,cell_of(f.x,f.z))+3.0 { field = 2 }
+            } else if w.round.dull <= 0.0 && d > 5.0 && ahead < AWAY {
+                // Only the chosen four hold the crossing. Keep the rest
+                // of the pack following rather than piling into a door.
+                if f.role == 2 { field = 2 }
+                else if f.role == 1 && w.dead.learned == 0 && ahead > 1.5 {
+                    // A reversal behind cover can send the forecast back to
+                    // our side of the same obstacle. Round the corner first
+                    // and resume cutting across once the keeper is in sight.
+                    let near = nav_far(w,1,cell_of(f.x,f.z))
+                    // The last four runners can be held in reserve.
+                    // No fresh pursuer may arrive to break the loop.
+                    let detour = d < 12.0 && near < AWAY
+                        && (w.s.world.left <= 4 || (near > d+1.25 && ahead <= near))
+                    if !detour || clear_line(w,v3(f.x,f.y+body.tall*f.size*0.87,f.z),v3(me.x,me.y+me.eye,me.z)) { field = 2 }
+                }
+            }
+            s.direct = 0
+            // Squares beside a wall are nobody's way, so close to, plain sight will do:
+            // or a player with his back in a corner could not be touched.
+            let close = d < 2.4 && level && clear_line(w,v3(f.x,f.y+1.0,f.z),v3(me.x,me.y+0.9,me.z))
+            if d < 16.0 && field == 1 && (close || nav_line(w,f.x,f.z,me.x,me.z)) {
+                s.direct = 1
+                s.aim_x = me.x
+                s.aim_z = me.z
+                // Cut across a moving target's line, then chase the body
+                // itself for the final steps. Never aim through a wall.
+                if (runs || f.kind == 7) && d > 3.5 {
+                    let lead = if f.kind == 7 { std.f32.min(1.15,(d-3.5)*0.18) } else { std.f32.min(0.24,(d-3.5)*0.055)*s.seat }
+                    let x = me.x+me.vx*lead
+                    let z = me.z+me.vz*lead
+                    if nav_line(w,f.x,f.z,x,z) {
+                        s.aim_x = x
+                        s.aim_z = z
+                    }
+                }
+            } else {
+                let (ax,az) = nav_aim(w,field,f.x,f.z)
+                s.aim_x = ax
+                s.aim_z = az
+            }
+            let gx = s.aim_x-f.x
+            let gz = s.aim_z-f.z
+            let g = std.f32.max(0.01,hyp2(gx,gz))
+            let v = pace
+            // The last step to the player is taken slower, so they press and do not bounce.
+            if s.direct > 0 { v = std.f32.clamp((d-1.10)*5.0,-1.0,pace) }
+            // Without a turn to take, go round him rather than stand behind the next one.
+            if s.direct > 0 && d < 3.4 && d > 1.2 && (s.rest+w.dead.lull > 0.0 || w.dead.striking >= row.turns) && f.kind == 0 {
+                let m = 1.35*s.side*s.seat
+                let bx = gx/g-gz/g*m
+                let bz = gz/g+gx/g*m
+                let l = std.f32.max(0.01,hyp2(bx,bz))
+                gx = bx/l*g
+                gz = bz/l*g
+            }
+            w.dead.soul[i] = s
+            if v > 0.1 && g > 0.011 {
+                let (nx,nz,k) = dead_way(w,i,gx/g,gz/g,v)
+                s.turn = std.f32.atan2(nx,nz)
+                // Passing on one side, it keeps to that side.
+                let bent = wrap(s.turn-std.f32.atan2(gx,gz))
+                if bent > 0.3 { s.side = 1.0 }
+                if bent < -0.3 { s.side = -1.0 }
+                s.landed = (k*100.0).to_u32()
+            } else {
+                s.landed = 0
+                s.turn = face
+            }
+        }
+        let gap = std.f32.max(0.0,(d-0.86)*5.0)
+        let v = if s.direct > 0 { std.f32.min(pace,gap) } else { pace }
+        v = v*std.f32.min(1.0,s.landed.to_f32()/100.0)
+        want_x = std.f32.sin(s.turn)*v
+        want_z = std.f32.cos(s.turn)*v
+        turn_to = if d < 2.4 && s.direct > 0 { face } else { s.turn }
+        // Somebody near enough, facing, with a turn to take.
+        if w.round.dull <= 0.0 && f.role == 2 && d > 5.0 && nav_far(w,2,cell_of(f.x,f.z)) < 1.25 {
+            // In place, across the way he means to come.
+            v = 0.0
+            want_x = 0.0
+            want_z = 0.0
+            let near = w.dead.lap_at%128
+            let prev = (w.dead.lap_at-1)%128
+            turn_to = std.f32.atan2(w.dead.trail_x[prev]-w.dead.trail_x[near],w.dead.trail_z[prev]-w.dead.trail_z[near])
+            s.stuck = 0.0
+        }
+        // When the keeper is already running away, spend the last
+        // metre chasing instead of winding up out of range.
+        let retreat = (dx*me.vx+dz*me.vz)/d
+        let close = frame_soft((retreat-1.3)/3.5)
+        let start = if runs { body.reach+1.55-0.96*close } else if pace > 4.0 { body.reach+0.55 } else { body.reach+0.05 }
+        // A Buoy can only burst. The Diver has her own attacks. A
+        // generic swipe would use up her turn and restart her cooldown
+        // without ever dealing a blow.
+        if f.kind != 5 && f.kind != 7 && d < start && std.f32.abs(off) < 0.6 && level && s.rest <= 0.0 && s.direct > 0 && w.dead.striking < (if w.dead.snare > 0.0 { 1u32 } else { row.turns }) && w.dead.lull <= 0.0 && me.down <= 0.0 {
+            f.state = 2
+            // From behind, or for a change, some take hold instead; never two at once.
+            let behind = dx*std.f32.sin(me.yaw)+dz*std.f32.cos(me.yaw) < 0.0
+            let holds = f.kind == 0 && w.s.world.round > 2 && can_grip(w) && s.cool <= 0.0 && f.lost&3 == 0 && !crawls && roll(mut w) < (if behind { 0.30f32 } else { 0.14 })
+            let act = if runs && d > 1.5 { 2u32 } else { if holds { 3 } else { 1 } }
+            dead_begin(mut w,i,mut f,act)
+        }
+        // Not getting anywhere: try the other side, and after six seconds start again elsewhere.
+        if v > 0.5 && hyp2(f.vx,f.vz) < 0.35 && d > 2.5 { s.stuck += DT } else { s.stuck = std.f32.max(0.0,s.stuck-DT*2.0) }
+        if s.stuck > 0.6 && s.stuck < 0.62 { s.side = -s.side }
+        if s.stuck > (if few { 4.0f32 } else { 6.0 }) {
+            w.s.foes[i] = f
+            w.dead.soul[i] = s
+            dead_again(mut w,i)
+            if !living(w.s.foes[i]) || w.s.foes[i].state == 0 { return }
+            // If no legal unseen return is possible, keep driving. A
+            // failed recovery must not freeze the actor on every tick.
+            s.think = 0.0
+            s.stuck = 0.0
+        }
+    } } }
+    dead_drive(mut f,mut s,body.mass,want_x,want_z,turn_to,quick,if hyp2(f.vx,f.vz) > pace+0.6 { 9.0 } else { grip })
+    w.s.foes[i] = f
+    w.dead.soul[i] = s
+}
+@inline priv fn dead_mass(base: f32, size: f32) -> f32 {
+    std.f32.max(1.0,base)*size*size*size
+}
+/// Accelerate the root at the fixed simulation rate. Muscles can only
+/// build force over time. Impacts change momentum immediately, independently
+/// of this drive. Larger bodies have more strength but more inertia still.
+pub fn dead_drive(mut f: Foe, mut s: Soul, base: f32, want_x: f32, want_z: f32, turn_to: f32, quick: f32, grip: f32) {
+    let size = std.f32.clamp(f.size,0.8,1.2)
+    let kg = dead_mass(base,size)
+    let strength = (0.35*base+0.65*std.f32.sqrt(80.0*base))*size*size
+    let ex = want_x-f.vx
+    let ez = want_z-f.vz
+    let error = hyp2(ex,ez)
+    // A planted foot can absorb more momentum than it can generate.
+    // Limit the vector, not both axes separately. Taper effort as the
+    // requested pace is reached to avoid hard starts and stops.
+    let brace = clamp01(-(ex*f.vx+ez*f.vz)/std.f32.max(1.0,error*2.4))
+    let limit = grip*strength*(1.0+0.20*brace)
+    let push = std.f32.min(kg*17.0,limit/std.f32.max(0.001,error))
+    let rate = std.f32.min(0.62,0.50*strength/kg)
+    s.force_x = mix(s.force_x,ex*push,rate)
+    s.force_z = mix(s.force_z,ez*push,rate)
+    let force = hyp2(s.force_x,s.force_z)
+    if force > limit {
+        s.force_x *= limit/force
+        s.force_z *= limit/force
+    }
+    // Release pressure when the next impulse would run past the
+    // requested velocity. In particular, never backslide after braking.
+    let inc_x = s.force_x*DT/kg
+    let inc_z = s.force_z*DT/kg
+    if inc_x*ex+inc_z*ez >= error*error {
+        f.vx = want_x
+        f.vz = want_z
+        s.force_x = 0.0
+        s.force_z = 0.0
+    } else {
+        f.vx += inc_x
+        f.vz += inc_z
+    }
+
+    // Brake early enough to face the target without snapping at the last
+    // frame. A committed strike has a hard ceiling on the remaining turn.
+    let angle = wrap(turn_to-f.yaw)
+    let torque = quick*12.0*strength/kg
+    let brake = std.f32.sqrt(2.0*torque*std.f32.abs(angle))
+    let aim = std.f32.clamp(angle*16.0,-brake,brake)
+    s.spin = std.f32.clamp(toward(s.spin,aim,DT*torque),-quick,quick)
+    if s.spin*angle > 0.0 && std.f32.abs(s.spin*DT) > std.f32.abs(angle) { s.spin = angle/DT }
+    f.yaw = wrap(f.yaw+s.spin*DT)
+}
+@repr(C)
+pub struct DriveStrip { speed: [f32; 600] }
+
+/// Studio acceleration strip. Use the exact flat-ground drive at 60 Hz.
+@export("drive_sample")
+pub fn drive_sample(w: Watch, mut out: DriveStrip, count: u32, mass: f32, speed: f32, grip: f32, start: u32, brake: u32) {
+    let f = w.s.foes[0]
+    let s = w.dead.soul[0]
+    f.size = 1.0
+    f.vx = 0.0
+    f.vz = 0.0
+    f.yaw = 0.0
+    s.force_x = 0.0
+    s.force_z = 0.0
+    s.spin = 0.0
+    for tick in 0..std.num.min<u32>(count,600) {
+        let pace = if tick >= start && tick < brake { speed } else { 0.0 }
+        dead_drive(mut f,mut s,mass,0.0,pace,0.0,0.0,grip)
+        out.speed[tick] = f.vz
+    }
+}
+
+/// Out of sight, and in again by a better way.
+pub fn dead_again(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    // Stuck recovery must never erase an actor beside the keeper or in
+    // open sight. Test both the chest and head from either camera.
+    let me = w.s.me
+    if hyp2(f.x-me.x,f.z-me.z) < 10.0 || f.tether > 0 { return }
+    let eye = v3(me.x,me.y+me.eye,me.z)
+    let height = w.deck.kin[f.kind].tall*f.size
+    let base = f.y+(if f.kind == 5 { f.look } else { 0.0 })
+    let head = v3(f.x,base+height,f.z)
+    let chest = v3(f.x,base+height*0.55,f.z)
+    if clear_line(w,eye,head) || clear_line(w,eye,chest) { return }
+    if w.s.input.view == 1 {
+        let cam = v3(w.s.input.cam_x,w.s.input.cam_y,w.s.input.cam_z)
+        if clear_line(w,cam,head) || clear_line(w,cam,chest) { return }
+    }
+    let spot = round_spot_for(mut w,f.kind)
+    if spot == NONE { return }
+    let hp = f.hp
+    let lost = f.lost
+    let full = f.hp_max
+    let seed = f.seed
+    let size = f.size
+    let plate = f.plate
+    let pace = w.dead.soul[i].pace
+    w.s.foes[i].on = 0
+    w.dead.soul[i].gone = 0.0
+    let k = dead_enter(mut w,f.kind,spot)
+    if k == NONE { return }
+    w.s.foes[k].hp = hp
+    w.s.foes[k].lost = lost
+    w.s.foes[k].hp_max = full
+    w.s.foes[k].seed = seed^1
+    w.s.foes[k].size = size
+    w.s.foes[k].plate = plate
+    if f.kind == 7 { w.s.world.boss = k+1 }
+    w.dead.soul[k].pace = pace
+}
+
+// A body thrown through a crowd can knock over the first person it meets.
+// Resolve this after the whole volley so a pierced target is still available
+// to the bullet and a pellet cannot start a chain of free knockdowns.
+priv fn dead_bowl(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    if f.state != 7 && f.state != 8 { return }
+    let speed = hyp2(f.vx,f.vz)
+    if speed < 3.2 { return }
+    let sx = f.vx/speed
+    let sz = f.vz/speed
+    let first = NONE
+    let near = std.f32.min(2.0,0.55+0.16*speed)
+    for j in 0..FOES {
+        let b = w.s.foes[j]
+        if j == i || !living(b) || b.state == 0 || b.state == 7 || std.f32.abs(b.y-f.y) > 0.75 { continue }
+        let x = b.x-f.x
+        let z = b.z-f.z
+        let along = x*sx+z*sz
+        if along <= 0.0 || along >= near || std.f32.abs(x*sz-z*sx) > 0.8*(girth_of(w,f)+girth_of(w,b)) { continue }
+        if !clear_line(w,v3(f.x,f.y+0.8,f.z),v3(b.x,b.y+0.8,b.z)) { continue }
+        near = along
+        first = j
+    }
+    if first != NONE { dead_floor(mut w,first,sx,sz,std.f32.min(4.6,speed*0.70)) }
+}
+
+/// Let a runner with a clear approach spend its momentum. A square
+/// approach in view wins a close tie, but a lone attacker can always
+/// take its turn from behind.
+priv fn dead_first(w: Watch) -> u32 {
+    if w.dead.lull > 0.0 || w.s.me.down > 0.0 || w.dead.striking >= w.deck.tally[round_row(w.s.world.round)].turns { return 0 }
+    let me = w.s.me
+    let best = 0u32
+    let cost = 9.0f32
+    let bx = std.f32.sin(me.yaw)
+    let bz = std.f32.cos(me.yaw)
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if f.on == 0 || f.kind != 0 || (f.state != 1 && f.state != 6) || w.dead.soul[i].rest > DT { continue }
+        let x = me.x-f.x
+        let z = me.z-f.z
+        let q = x*x+z*z
+        if q > 9.0 || q < 0.01 || std.f32.abs(me.y-f.y) >= 1.5 { continue }
+        let d = std.f32.sqrt(q)
+        let front = (x*std.f32.sin(f.yaw)+z*std.f32.cos(f.yaw))/d
+        if front < 0.825 { continue }
+        let rear = clamp01(-(x*bx+z*bz)/d)
+        let run = if d > 1.5 && f.fwd > 3.0 { 0.70f32 } else { 0.0 }
+        let score = std.f32.abs(d-1.30)+3.0*(1.0-front)+1.25*rear-run
+        if score >= cost || !clear_line(w,v3(f.x,f.y+1.0,f.z),v3(me.x,me.y+0.9,me.z)) { continue }
+        cost = score
+        best = i
+    }
+    best
+}
+pub fn dead_step(mut w: Watch) {
+    w.dead.lull = std.f32.max(0.0,w.dead.lull-DT)
+    w.dead.calling = std.f32.max(0.0,w.dead.calling-DT)
+    if w.dead.free_ticks > 0 { w.dead.free_ticks -= 1 }
+    if w.dead.snare > 0.0 {
+        let i = w.dead.snared_by
+        let holder = w.s.foes[i]
+        if w.dead.snare <= DT || !living(holder) || holder.state == 4 || holder.state == 7
+            || (holder.kind != 4 && holder.state != 5) || w.s.me.down > 0.0 || inked(w,2)
+            || (holder.kind == 4 && !net_held(w,i)) {
+            let_go(mut w,i)
+        } else { w.dead.snare -= DT }
+    }
+    learn_step(mut w)
+    // Wait for the route field to reach this crossing before selecting
+    // anyone. Use nearby Hands that are already on their feet.
+    let (known,x,z) = learned_place(w)
+    if known && w.round.dull <= 0.0 && nav_far(w,2,cell_of(x,z)) < 1.5 {
+        let n = 0u32
+        for i in 0..FOES { if living(w.s.foes[i]) && w.s.foes[i].role == 2 { n += 1 } }
+        for i in 0..FOES {
+            if n >= 4 { break }
+            let f = w.s.foes[i]
+            if !living(f) || f.kind != 0 || f.state != 1 || f.role == 2 { continue }
+            if nav_far(w,2,cell_of(f.x,f.z)) >= 14.0 { continue }
+            let bit = 1u32<<i
+            w.dead.cutters = (w.dead.cutters&~bit)|(f.role<<i)
+            w.s.foes[i].role = 2
+            n += 1
+        }
+    } else if known { leave_crossing(mut w) }
+    let busy = 0u32
+    for i in 0..FOES {
+        let s = w.dead.soul[i]
+        if s.impact > 0.0 {
+            if s.impact > 3.5 { dead_bowl(mut w,i) }
+            s.impact = 0.0
+            w.dead.soul[i].impact = 0.0
+        }
+        if s.gone > 0.0 {
+            s.gone = s.gone-DT
+            w.dead.soul[i] = s
+            if s.gone <= 0.0 {
+                w.s.foes[i].on = 0
+                w.dead.soul[i].gone = 0.0
+            }
+        }
+        if living(w.s.foes[i]) && w.s.foes[i].state == 2 { busy += 1 }
+    }
+    w.dead.striking = busy
+    // Let a ready special claim a turn before the common Hands. The same
+    // warning period, shared cooldown and limit on concurrent blows apply.
+    for pass in 0..2u32 {
+        let first = if pass == 1 { dead_first(w) } else { 0u32 }
+        for k in 0..FOES {
+            let i = if k == 0 { first } else if k == first { 0u32 } else { k }
+            let f = w.s.foes[i]
+            if !living(f) || (f.kind == 0) != (pass == 1) { continue }
+            if f.state == 0 { dead_in(mut w,i) } else { dead_think(mut w,i) }
+            if f.fresh > 0 && (f.u > 0.05 || f.state != 0) { w.s.foes[i].fresh = 0 }
+        }
+    }
+    // Step, then settle: nobody inside anybody, nobody inside a wall.
+    let active = [0u32; 32]
+    let mass = [0.0f32; 32]
+    let count = 0u32
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || (f.state == 0 && f.act == 16) { continue }
+        active[count] = i
+        mass[i] = dead_mass(w.deck.kin[f.kind].mass,std.f32.clamp(f.size,0.8,1.2))
+        count += 1
+        if f.state == 0 { continue }
+        w.dead.soul[i].from_x = f.x
+        w.dead.soul[i].from_z = f.z
+        w.s.foes[i].x = f.x+f.vx*DT
+        w.s.foes[i].z = f.z+f.vz*DT
+    }
+    // Only project a body against the map again if a neighbour moved it.
+    // Open ground normally settles in one pass. A crush still gets all eight.
+    let dirty = 0xffffffffu32
+    for _ in 0..8u32 {
+        let again = false
+        for ai in 0..count {
+            let i = active[ai]
+            let a = w.s.foes[i]
+            let ra = girth_of(w,a)
+            for bj in (ai+1)..count {
+                let j = active[bj]
+                let b = w.s.foes[j]
+                if a.state == 0 && b.state == 0 { continue }
+                let dx = b.x-a.x
+                let dz = b.z-a.z
+                let r = ra+girth_of(w,b)+0.004
+                let q = dx*dx+dz*dz
+                if q >= r*r || std.f32.abs(b.y-a.y) > 1.6 { continue }
+                dirty = dirty|(1u32<<i)|(1u32<<j)
+                again = true
+                let d = std.f32.sqrt(q)
+                // Exactly on top of each other: part them by their numbers.
+                if d < 0.001 {
+                    dx = 0.001
+                    d = 0.001
+                }
+                // Resolve contact around the pair's centre of mass. A
+                // much lighter runner must yield to a charging Plater.
+                // Bodies climbing through a window are pinned to it.
+                let k = if a.state == 0 { 1.0f32 } else { if b.state == 0 { 0.0 } else { mass[i]/(mass[i]+mass[j]) } }
+                let m = (r-d)/d
+                w.s.foes[j].x += dx*m*k
+                w.s.foes[j].z += dz*m*k
+                w.s.foes[i].x -= dx*m*(1.0-k)
+                w.s.foes[i].z -= dz*m*(1.0-k)
+                a = w.s.foes[i]
+            }
+        }
+        let pushed = 0u32
+        for ai in 0..count {
+            let i = active[ai]
+            if dirty&(1u32<<i) == 0 { continue }
+            let f = w.s.foes[i]
+            if f.state == 0 { continue }
+            let r = keeper_gap(w,f)
+            let dx = f.x-w.s.me.x
+            let dz = f.z-w.s.me.z
+            let q = dx*dx+dz*dz
+            if q < r*r && std.f32.abs(f.y-w.s.me.y) < 1.6 {
+                // A jumper can land straight over the hips. If there is
+                // no separating axis yet, roll the waking runner back.
+                if q < 0.000001 {
+                    dx = -std.f32.sin(f.yaw)*0.001
+                    dz = -std.f32.cos(f.yaw)*0.001
+                }
+                let d = std.f32.max(0.001,std.f32.sqrt(q))
+                f.x = w.s.me.x+dx/d*r
+                f.z = w.s.me.z+dz/d*r
+            }
+            let (x,z) = place_push(w,f.x,f.z,f.y,girth_of(w,f),MANTLE)
+            f.x = x
+            f.z = z
+            // Squeezed right through a shut door or a wall: back to where it stood.
+            if !open_at(w,x,z) && open_at(w,w.dead.soul[i].from_x,w.dead.soul[i].from_z) {
+                f.x = w.dead.soul[i].from_x
+                f.z = w.dead.soul[i].from_z
+            }
+            if f.x != w.s.foes[i].x || f.z != w.s.foes[i].z { pushed = pushed|(1u32<<i) }
+            w.s.foes[i] = f
+        }
+        if !again && pushed == 0 { break }
+        dirty = pushed
+    }
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.state == 0 { continue }
+        let s = w.dead.soul[i]
+        let vx = (f.x-s.from_x)/DT
+        let vz = (f.z-s.from_z)/DT
+        // Nobody is thrown by being squeezed: the walk only ever loses speed to a crowd.
+        let own = hyp2(f.vx,f.vz)
+        let got = hyp2(vx,vz)
+        if got < own || f.state == 4 {
+            f.vx = mix(f.vx,vx,0.5)
+            f.vz = mix(f.vz,vz,0.5)
+        }
+        let sy = std.f32.sin(f.yaw)
+        let cy = std.f32.cos(f.yaw)
+        f.fwd = mix(f.fwd,vx*sy+vz*cy,0.25)
+        f.side = mix(f.side,vx*cy-vz*sy,0.25)
+        // Up over low blocks on hands and knees; down off them at a drop.
+        let h = floor_at(w,f.x,f.z)
+        let low = low_block(w,f.x,f.z)
+        if low > h { h = low }
+        // A rising tide can catch a Slip halfway across the reef. Keep
+        // its dorsal ridge above the surface while it swims to the ramp.
+        if f.kind == 1 { h = std.f32.max(h,w.s.world.water-0.42) }
+        if h > f.y+0.25 {
+            f.y = f.y+2.6*DT
+            f.vx = f.vx*0.86
+            f.vz = f.vz*0.86
+            f.vy = 0.0
+        } else if f.y-h > 0.30 || f.vy < 0.0 {
+            // A drop off a crate should accelerate until the feet land.
+            f.vy -= 9.81*DT
+            f.y = std.f32.max(h,f.y+f.vy*DT)
+            if f.y <= h { f.vy = 0.0 }
+        } else { f.y = toward(f.y,h,3.5*DT) }
+        // At contact the shoulders stop driving forwards but the hands
+        // can still reach. Measure after wall and neighbour corrections.
+        // The Buoy uses look for its height. The Diver is restrained by
+        // her hose and has a separate stance when the hose is cut.
+        if f.kind != 5 && f.kind != 7 {
+            let gap = hyp2(f.x-w.s.me.x,f.z-w.s.me.z)
+            f.look = frame_soft((1.38-gap)/0.64)
+        }
+        w.s.foes[i] = f
+    }
+    missile_step(mut w)
+    hose_step(mut w)
+}

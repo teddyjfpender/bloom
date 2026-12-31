@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "bloom-design": {
+      "command": "node",
+      "args": [
+        "design/mcp.mjs"
+      ]
+    }
+  }
+}

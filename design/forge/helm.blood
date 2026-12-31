@@ -1,0 +1,174 @@
+/// Helms. Each is one closed shell read in a glance: a dome, a brow band, a
+/// single dark visor cut through the face, and cheeks that fall to a chin.
+/// All patterns are drawn on the shell itself, in (u, v): u is the distance
+/// round the face from its centre line and v the height, both in metres.
+namespace bloodshot
+
+/// Walls that taper to the chin, flattened at the cheeks, under a dome.
+priv fn helm_shell(q: V3, wide: f32, chin: f32, prow: f32, crown: f32) -> f32 {
+    let t = clamp01((0.115-q.y)/0.235)
+    let ax = wide-(wide-chin)*t*t
+    let az = if q.z < 0.0 { 0.172+prow*t } else { 0.166-0.030*t*t }
+    let m = hyp(q.x/ax,q.z/az)
+    let wall = 0.86*(m-1.0)*sdf_min(ax,az)
+    // Cheek flats meet the front in a soft vertical edge.
+    let cheek = 0.66*q.x-0.75*q.z-0.170-0.55*prow*t+0.030*t
+    let side = both(both(wall,cheek,0.018),ab(q.y-0.005)-0.130,0.012)
+    let dome = egg(q,v3(0.0,0.118,0.0),v3(wide,crown,0.170))
+    meld(side,both(dome,0.09-q.y,0.01),0.012)
+}
+priv fn seg(u: f32, v: f32, a: f32, b: f32, c: f32, d: f32) -> f32 {
+    let x = c-a
+    let y = d-b
+    let t = clamp01(((u-a)*x+(v-b)*y)/(x*x+y*y))
+    hyp(u-a-x*t,v-b-y*t)
+}
+priv fn visor(kind: u32, u: f32, v: f32) -> f32 {
+    match kind {
+        // Lantern: a stooping brow over a flame-shaped fall.
+        0 => {
+            let wing = sdf_max(0.95*(v-0.112-0.20*u),sdf_max(0.95*(0.056+0.26*u-v),0.8*u+0.6*(v-0.10)-0.128))
+            let fall = sdf_max(u-0.013-0.17*clamp01(v+0.075),sdf_max(-0.082-v,v-0.09))
+            meld(wing,fall,0.016)
+        }
+        // Casket: a cross cut in a flat war mask.
+        1 => join(sdf_max(ab(v-0.088)-0.0155,u-0.150),sdf_max(u-0.0125,sdf_max(-0.040-v,v-0.165)))
+        // Halo: two almond eyes that run together beneath the nasal.
+        2 => {
+            let a = u-0.062
+            let e = v-0.082-0.26*a
+            let eye = 0.72*(hyp(a/0.058,e/0.0265)-1.0)*0.034
+            meld(eye,sdf_max(0.94*(u-0.011-0.14*clamp01(-0.02-v)),sdf_max(-0.115-v,v-0.070)),0.012)
+        }
+        // Grille: one long slot under a brow like a shelf.
+        _ => sdf_max(ab(v-0.094+0.03*u)-0.0205,u-0.168)
+    }
+}
+/// The stare: a hot sliver behind the glass on each side.
+priv fn stare(kind: u32, u: f32, v: f32) -> f32 {
+    match kind {
+        0 => seg(u,v,0.034,0.078,0.092,0.099)-0.0065+0.035*sdf_max(u-0.05,0.0)
+        1 => sdf_max(ab(v-0.088)-0.0050,ab(u-0.062)-0.030)
+        2 => seg(u,v,0.042,0.076,0.082,0.088)-0.0060
+        _ => sdf_max(ab(v-0.094)-0.0075,ab(u-0.074)-0.026)
+    }
+}
+
+priv fn helm(l: u32, p: V3, style: f32) -> f32 {
+    let q = mir(p)
+    let kind = style.to_u32()
+    let (wide,chin,prow,crown): (f32, f32, f32, f32) = match kind {
+        0 => (0.148f32,0.098f32,0.016f32,0.196f32)
+        1 => (0.156,0.128,0.010,0.150)
+        2 => (0.140,0.086,0.030,0.202)
+        _ => (0.162,0.140,0.012,0.142)
+    }
+    let raw = helm_shell(q,wide,chin,prow,crown)
+    // The casket's crown is sawn flat, as a great helm's is.
+    let shell = if kind == 1 { both(raw,p.y-0.232,0.014) } else { raw }
+    let r = hyp(p.x,p.z)
+    let u = std.f32.atan2(q.x,-p.z)*0.158
+    let v = p.y
+    let see = visor(kind,u,v)
+    let front = if p.z > 0.06 { 1.0 } else { 0.0 }
+    let rim = v+0.108
+    let hub = v3(p.y-0.062,q.x,p.z-0.022)
+    let neck = turned(p,-0.17,0.118,0.02,0.100,0.02)+0.004*std.f32.sin(p.y*230.0)
+    match l {
+        0 => {
+            let d = carve(shell,sdf_max(see+front,-shell-0.016),0.004)
+            // Dome and face are separate forgings.
+            d = groove(d,v-0.150-0.10*clamp01(u-0.12)*(if kind == 1 { 0.0 } else { 1.0 }),0.0032,0.006)
+            if kind == 0 {
+                // A sunk cheek panel follows the fall of the visor.
+                let c = sdf_max(sdf_max(0.050+0.10*(v+0.02)-u,u-0.150),sdf_max(v-0.030-0.24*u,-0.066-v+0.10*u))
+                d = carve(d,sdf_max(c+front,-shell-0.0075),0.004)
+                let w = v+0.018-0.55*(u-0.10)
+                let vent = sdf_max(0.88*(ab(w-0.024*std.f32.clamp(std.f32.floor(w/0.024+0.5),-1.0,1.0))-0.0048),ab(u-0.100)-0.026)
+                carve(d,sdf_max(vent+front,-shell-0.017),0.002)
+            } else if kind == 1 {
+                // Breaths pierce the lower mask in a lozenge of small holes.
+                let a = u-0.074
+                let b = v+0.018
+                let hu = a-0.021*std.f32.floor(a/0.021+0.5)
+                let row = std.f32.floor(b/0.021+0.5)
+                let hv = b-0.021*row
+                let hole = sdf_max(hyp(hu,hv)-0.0062,0.7*(ab(a)+ab(b))-0.036)
+                d = carve(d,sdf_max(hole+front,-shell-0.017),0.002)
+                groove(d,u-0.158,0.0032,0.006)
+            } else if kind == 2 {
+                // Flutes fan back over the dome from the brow.
+                let f = std.f32.atan2(q.x,p.y-0.02)
+                let n = f-0.30*std.f32.floor(f/0.30+0.5)
+                d = groove(d,(ab(n)*sdf_min(0.17,hyp(q.x,p.y-0.02))+(if v < 0.165 { 1.0 } else { 0.0 })),0.0030,0.0055)
+                let c = sdf_max(sdf_max(0.046-u,u-0.140),sdf_max(v-0.022-0.20*u,-0.088-v+0.28*(u-0.046)))
+                carve(d,sdf_max(c+front,-shell-0.0065),0.004)
+            } else {
+                // A boxed snout carries the louvres; filter cans sit beside it.
+                let snout = block(tilt(p.sub(v3(0.0,-0.030,-0.168)),0.10),v3(0.0,0.0,0.0),v3(0.078,0.074,0.036),0.020)
+                d = meld(d,snout,0.010)
+                let w = v+0.030
+                let slot = sdf_max(ab(w-0.026*std.f32.clamp(std.f32.floor(w/0.026+0.5),-2.0,2.0))-0.0068,q.x-0.058)
+                carve(d,sdf_max(slot,sdf_max(p.z+0.170,-0.196-p.z-0.10)),0.003)
+            }
+        }
+        1 => {
+            // The lip of the visor, the brow, the rim and one mark of rank.
+            let lip = both(ab(shell-0.002)-0.0075,ab(see-0.0065)-0.0060,0.004)+front
+            let hem = both(ab(shell)-0.0095,ab(rim-0.004)-0.0105,0.005)
+            let d = join(lip,hem)
+            if kind == 0 {
+                let brow = both(ab(shell-0.003)-0.012,sdf_max(ab(v-0.136-0.17*u)-0.0115,u-0.200),0.006)+front
+                let keel = both(ab(shell-0.007)-0.017,sdf_max(q.x-0.0095-0.05*clamp01(p.z+0.1),0.118-v),0.006)
+                join(d,join(brow,keel))
+            } else if kind == 1 {
+                let cross = both(ab(shell-0.002)-0.010,sdf_max(join(see-0.021,sdf_max(u-0.034,sdf_max(v-0.225,-0.11-v))),0.006-see),0.005)+front
+                let cap = both(ab(shell-0.001)-0.010,ab(v-0.214)-0.013,0.005)
+                join(d,join(cross,cap))
+            } else if kind == 2 {
+                // The nasal drops from a brow drawn like two wings.
+                let nasal = both(ab(shell-0.004)-0.013,sdf_max(u-0.0095-0.05*clamp01(v-0.05),sdf_max(-0.004-v,v-0.165)),0.005)
+                let wing = both(ab(shell-0.003)-0.0105,sdf_max(ab(v-0.122-0.34*u+0.75*u*u)-0.0095+0.03*u,u-0.185),0.005)+front
+                let ring = both(hyp(hyp(p.x,p.y-0.115)-0.248,p.z-0.105)-0.0125,ab(std.f32.atan2(p.x,p.y-0.115))*0.25-0.545,0.006)
+                let a = std.f32.atan2(p.x,p.y-0.115)
+                let e = hyp(p.x,p.y-0.115)
+                let ray = a-0.40*std.f32.clamp(std.f32.floor(a/0.40+0.5),-5.0,5.0)
+                let spike = both(hyp(ray*e,p.z-0.105)-0.0145*clamp01((0.345-e)/0.095),0.248-e,0.003)
+                let stay = tube(q,v3(0.085,0.18,0.06),v3(0.165,0.295,0.105),0.0095)
+                join(join(d,join(nasal,wing)),join(ring,join(spike,stay)))
+            } else {
+                // The shelf brow, and a ridge plate bolted along the crown.
+                let brow = both(ab(shell-0.012)-0.020,sdf_max(ab(v-0.129+0.03*u)-0.0125,u-0.196),0.006)+front
+                let ridge = both(ab(shell-0.004)-0.013,sdf_max(q.x-0.036,0.15-v),0.006)
+                join(d,join(brow,ridge))
+            }
+        }
+        2 => join(neck,shell+0.024)
+        3 => {
+            // Ear hubs, with a bolted cap over a recessed ring.
+            let far = wide-0.012
+            let cup = turned(hub,far-0.03,0.050,far+0.022,0.042,0.006)
+            let cap = turned(hub,far,0.024,far+0.031,0.020,0.004)
+            let d = join(carve(cup,turned(hub,far+0.012,0.034,far+0.05,0.034,0.002),0.003),cap)
+            if kind == 0 {
+                // A listening vane stands off the left ear only.
+                let vane = both(slab(sdf_round_box(v3(p.z-0.034,p.y-0.150,0.0),v3(0.017-0.05*clamp01(p.y-0.13),0.092,1.0),0.006),p.x+far+0.016,0.0060,0.003),0.055-p.y,0.003)
+                join(d,vane)
+            } else if kind == 1 {
+                join(d,studs(shell-0.009,v-0.214,std.f32.atan2(p.x,p.z)*0.150,0.0589,0.0068))
+            } else if kind == 2 { d } else {
+                let can = v3(q.x-0.112,-(p.z+0.142),p.y+0.052)
+                let body = turned(can,-0.02,0.036,0.052,0.036,0.006)
+                let grid = ab(can.x-0.014*std.f32.floor(can.x/0.014+0.5))-0.0035
+                join(join(d,carve(body,both(sdf_max(grid,hyp(can.x,can.z)-0.027),0.044-can.y,0.002),0.002)),studs(shell-0.017,q.x-0.0,p.z,0.052,0.0085)+(if v < 0.2 { 1.0 } else { 0.0 }))
+            }
+        }
+        4 => if kind == 2 { both(ab(shell)-0.0085,mark(2.0,p.x*1.5,(v-0.196)*1.5)*0.6,0.003)+(if p.z > 0.0 { 1.0 } else { 0.0 }) } else { NONE }
+        5 => {
+            let hot = both(ab(shell+0.0095)-0.0035,stare(kind,u,v),0.002)+front
+            if kind == 3 { join(hot,block(p,v3(0.0,-0.030,-0.160),v3(0.056,0.058,0.004),0.002)) } else { hot }
+        }
+        7 => both(ab(shell+0.0125)-0.0035,see-0.004,0.002)+front
+        _ => NONE
+    }
+}

@@ -1,0 +1,134 @@
+/* Controller and keyboard reference. Keep every action available at
+   large text sizes and on short windows, including via the D-pad. */
+#menu:has(.intro,.pause,.details){justify-content:safe center}
+.menu-tools{grid-column:1/-1;display:grid;grid-template-columns:1.12fr 1fr 1.05fr .95fr .66fr;gap:8px}
+.menu-tools button{grid-column:auto}
+#controls{background:#193638}
+#controls span{display:flex;align-items:center;gap:8px;color:var(--sea)}
+#menu:has(.grid.keyboard,.grid.controller){
+  align-items:center;padding:4vh 4vw;gap:clamp(10px,2.8vh,32px);
+  background:radial-gradient(ellipse at center,#0d2126ed,#071316f7 75%);
+}
+#menu:has(.grid.keyboard,.grid.controller) header{width:min(1180px,100%)}
+#menu:has(.keyboard,.controller) h1{font-size:calc(clamp(29px,5.7vh,48px)*var(--k))}
+#menu:has(.keyboard,.controller) #line{font-size:calc(16px*var(--k));max-width:100%;margin:5px 0 0}
+.grid.controller,.grid.keyboard{display:flex;flex-direction:column;width:min(1180px,100%);gap:clamp(14px,3.2vh,32px)}
+.guide-head,.guide-actions{display:flex;gap:9px;align-items:stretch}
+.guide-head{border-bottom:1px solid #e4efdd40}
+.guide-actions{padding:0 0 4px;justify-content:flex-end}
+.guide-head button,.guide-actions button{
+  flex-direction:row;align-items:center;gap:10px;min-height:44px;padding:8px 20px;font-size:calc(16px*var(--k))
+}
+.guide-head button{color:var(--dim);background:none;box-shadow:none;border-radius:2px 2px 0 0}
+.guide-head svg{flex-shrink:0}
+.guide-head [aria-pressed=true]{color:var(--sea);background:#83dccb12;box-shadow:inset 0 -3px var(--sea)}
+.guide-head #prompts{margin-left:auto;padding-right:6px}
+.guide-head b{color:var(--bone);font-weight:600}
+#test-pad[aria-pressed=true]{background:var(--sea);color:var(--ink)}
+.guide-actions #back{margin-right:auto;min-width:140px;background:var(--amber);color:#1d1204}
+.pad-map{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2.08fr) minmax(220px,1fr);gap:clamp(10px,2vw,32px)}
+.legend,.key-map{display:grid;gap:clamp(5px,.85vh,10px)}
+.legend{grid-template-rows:repeat(8,1fr)}
+.key-map{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:18px}
+.grid .binding{
+  position:relative;grid-column:auto;flex-direction:row;align-items:center;justify-content:space-between;
+  background:linear-gradient(100deg,#172a2de0,#17282aaa);padding:5px 10px 5px 14px;gap:7px;
+  min-height:clamp(35px,5.4vh,48px);font-size:calc(15px*var(--k));line-height:1.14;box-shadow:inset 0 0 0 1px #e6fffb12
+}
+.grid .binding small{flex-shrink:0;padding:2px 8px;min-width:2.35em;font-size:calc(14px*var(--k));font-weight:700;text-align:center;
+  background:#070f126e;color:var(--sea);border:1px solid #83dccb59;border-radius:5px}
+.grid .binding:disabled{opacity:.85;cursor:default}
+.grid .binding:disabled small{color:var(--dim);border-color:#e6fffb40}
+.grid .binding:is(.lit,.selected,.on){background:#243733;box-shadow:inset 3px 0 var(--amber)}
+.grid .binding:is(.lit,.selected,.on) small{color:var(--amber);border-color:#ffc16380}
+.grid .binding.down{background:#224944;box-shadow:inset 3px 0 var(--sea)}
+.grid .binding.down small{background:var(--sea);color:var(--ink)}
+.diagram{width:100%;height:auto;align-self:center;max-height:53vh;overflow:visible}
+.diagram text{text-anchor:middle;fill:currentColor;font:700 17px var(--text)}
+.diagram .face{font-size:21px}
+.diagram .leader{fill:none;stroke:#85ada6;stroke-width:1.5}
+.diagram .stick-label{font:600 20px var(--text);fill:var(--sea)}
+.diagram .part{color:#f0f4e9;cursor:pointer}
+.diagram [data-physical="9"]{cursor:default}
+.diagram .cap{fill:url(#cap);stroke:#8da29c;stroke-width:1.1}
+.diagram .glyph{fill:currentColor}
+.diagram .part:is(.lit,.selected){color:var(--amber)}
+.diagram .part:is(.lit,.selected) .cap{stroke:var(--amber);stroke-width:3}
+.diagram .part.down{color:var(--ink)}
+.diagram .down .cap{fill:var(--sea);stroke:#bcfcec;stroke-width:2}
+.diagram .down [data-pressure]{fill:#183833}
+@media(max-width:950px){
+  .key-map{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .menu-tools{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:830px){
+  .pad-map{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .diagram{grid-column:1/-1;grid-row:1;max-width:510px;max-height:40vh;justify-self:center}
+}
+@media(max-width:650px){
+  .guide-head,.guide-actions{flex-wrap:wrap}
+  .guide-head button,.guide-actions button{flex:1 0 auto;font-size:calc(14px*var(--k));padding:6px 8px;gap:6px}
+  .guide-head #prompts{margin-left:0}
+  .grid .binding{font-size:calc(14px*var(--k));padding:6px 8px;gap:4px;flex-wrap:wrap}
+  .grid .binding small{font-size:calc(13px*var(--k))}
+  .menu-tools{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:470px){
+  .key-map{grid-template-columns:1fr}
+  .legend .binding{flex-direction:column;align-items:flex-start}
+}
+
+@media(max-width:900px){
+  .grid.intro,.grid.pause,.grid.end{grid-template-columns:repeat(12,minmax(0,1fr))}
+  .grid:is(.settings,.records) button{grid-column:span 3;overflow-wrap:anywhere}
+  .grid:is(.settings,.records) #back{grid-column:1/-1}
+}
+@media(max-width:720px){
+  .grid:is(.intro,.pause,.end) button:is(.big,.side),.grid.intro button.third{grid-column:1/-1}
+  .grid.intro>button:not(.big,.side,.third),.grid.pause>button:not(.big,.side),.grid.end>button:not(.big,.side){grid-column:span 6}
+}
+@media(max-width:420px){
+  #menu:not(:has(.grid.controller,.grid.keyboard,.grid.details)){padding-inline:4vw}
+  .menu-tools button,.grid.intro>button,.grid.pause>button{padding-inline:10px}
+  #controls span{gap:5px}
+  .grid.settings button{grid-column:1/-1}
+}
+
+/* Pausing at an interaction leaves the object visible behind its card. */
+body[data-view=details] #menu{
+  --width:min(610px,100%);gap:0;align-items:center;justify-content:safe center;
+  background:#06101493;backdrop-filter:blur(3px);padding:4vh 4vw
+}
+#menu:has(.details) header,.grid.details{
+  width:var(--width);padding:clamp(16px,2.5vw,32px);
+  background:#0f1f22fa;border:1px solid #c8ded431
+}
+#menu:has(.details) header{display:flex;flex-direction:column-reverse;gap:4px;border-top:3px solid var(--amber);border-bottom:0;
+  padding-bottom:16px;background:linear-gradient(100deg,#223638,#112325);border-radius:6px 6px 0 0}
+#menu:has(.details) h1{font-size:calc(clamp(26px,4.4vh,40px)*var(--k));line-height:1.14}
+#menu:has(.details) #line{margin:0;color:var(--sea);font:700 calc(13px*var(--k)) var(--text);letter-spacing:.13em;text-transform:uppercase}
+.grid.details{display:flex;flex-direction:column;gap:17px;padding-top:18px;border-radius:0 0 6px 6px;
+  font-variant-numeric:tabular-nums;font-size:calc(17px*var(--k));box-shadow:0 28px 46px #0006}
+.details .receipt{display:flex;align-items:center;flex-wrap:wrap;gap:13px 28px;padding-bottom:17px;border-bottom:1px solid #ffffff24}
+.receipt svg{width:44px;height:44px;padding:7px;border-radius:5px;color:#0d1d1d;background:var(--amber)}
+.receipt div,.details dl div{display:flex;flex-direction:column}
+.receipt small,.details dt{color:var(--dim);font-size:calc(14px*var(--k))}
+.receipt b,.details dd{font:700 calc(23px*var(--k))/1.24 var(--fig);margin:0}
+.receipt div:first-of-type b,.details .blocked{color:var(--amber)}
+.receipt :is(span,.blocked){margin-left:auto}
+.receipt .blocked:first-letter{text-transform:uppercase}
+.details kbd{margin:0;padding:0 6px;font-size:.88em}
+.details p{margin:0;color:#d9e1d7}
+.details dl{display:flex;flex-wrap:wrap;gap:12px 20px;margin:0}
+.details dl div{min-width:72px;flex:1 0 auto}
+.details ul{list-style:none;margin:0;padding:0;font-size:calc(15px*var(--k))}
+.details li{padding:10px 12px;display:grid;grid-template-columns:1fr 1.45fr auto;gap:10px;align-items:center;border-top:1px solid #ffffff14}
+.details li span{color:var(--dim)}
+.details li.current{background:#234443;box-shadow:inset 3px 0 var(--sea)}
+.details li.current span{color:var(--sea)}
+.details #start{align-self:flex-end;min-height:44px;padding:10px 24px;background:var(--amber);color:#201505}
+@media(max-width:550px){
+  .details .receipt{gap:10px 20px}
+  .details li{grid-template-columns:1fr auto;gap:3px}
+  .details li span{grid-row:2;grid-column:1/-1}
+}

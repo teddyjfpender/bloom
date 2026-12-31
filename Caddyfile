@@ -10,7 +10,12 @@
 	header /doom1.wad Cache-Control "public, max-age=31536000, immutable"
 	header /doom1.wad Content-Type application/octet-stream
 	header /doom.wasm Content-Type application/wasm
+	rewrite / /afterglow/index.html
+	rewrite /afterglow /afterglow/index.html
+	rewrite /classic /index.html
 	rewrite /play /index.html
+	rewrite /vigil /design/game.html
+	rewrite /vigil/ /design/game.html
 	file_server {
 		precompressed br gzip
 	}

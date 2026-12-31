@@ -1,0 +1,280 @@
+/// Everything small that flies, and what it leaves: 1,536 motes and 512 stains.
+/// task 0 is a frame, 1 clears everything. The second half of the motes is the
+/// speed of the first half: x y z, size is how fast it goes, tone its weight.
+///
+/// Gore in, `kind`: 0 blood along n, 1 pieces, 2 a pool, 3 sparks and grit off
+///   something hard, 4 water, 5 a mist of blood, 6 a spent case (amount is which,
+///   n its speed), 7 fire, 8 smoke along n, 9 a hole at n, 10 a scorch at n, 11 an
+///   ember that hangs, 12 lightning's sparks, 13 a spurt that goes on from a neck
+///   or a shoulder (amount seconds). `wet` picks the hue of 8 and 11.
+/// Motes out: 0 a drop of blood, 1 a piece, 2 a spark, 3 dust, 4 water, 5 blood
+///   mist, 6 a case, 7 fire, 8 smoke, 9 an ember, 10 a blue spark, 11 a chip.
+/// Stains out: 0 blood on the floor, 1 blood on a wall, 2 a hole, 3 a scorch.
+namespace breakwater
+priv const HALF: u32 = 1536
+priv const STAINS: u32 = 512
+
+@overflow(wrap)
+priv fn chance(n: u32) -> f32 {
+    let t = n*747796405+2891336453
+    t = ((t>>((t>>28)+4))^t)*277803737
+    (((t>>22)^t)&65535).to_f32()/65536.0
+}
+@inline priv fn off(n: u32) -> f32 { chance(n)*2.0-1.0 }
+priv fn floor_under(p: SprayPack, x: f32, z: f32) -> f32 {
+    for i in 0..p.floors_n {
+        let f = p.floors[i]
+        if f.reach > 0.0 || x < f.x0 || x > f.x1 || z < f.z0 || z > f.z1 { continue }
+        if f.axis == 0 { return f.h0 }
+        let t = if f.axis == 1 { (x-f.x0)/(f.x1-f.x0) } else { (z-f.z0)/(f.z1-f.z0) }
+        return f.h0+(f.h1-f.h0)*t
+    }
+    -50.0
+}
+priv fn stain(mut p: SprayPack, kind: u32, x: f32, y: f32, z: f32, nx: f32, ny: f32, nz: f32, size: f32, long: f32, turn: f32) {
+    // The oldest gives way, holes and drips before pools. A drop on a stain that is
+    // already there makes it bigger and wets it again.
+    let k = 0u32
+    let old = -1.0f32
+    let free = false
+    for i in 0..STAINS {
+        let s = p.stains[i]
+        if s.size <= 0.0 { if !free { k = i
+                free = true }
+            if i >= p.stains_n { break }
+            continue }
+        if s.kind == kind && kind < 2 {
+            let dx = s.x-x
+            let dy = s.y-y
+            let dz = s.z-z
+            if dx*dx+dy*dy+dz*dz < s.size*s.size*(if size > 0.30 { 0.05f32 } else { 0.09 }) && s.nx*nx+s.ny*ny+s.nz*nz > 0.9 {
+                let most = if kind == 0 { 0.39f32 } else { 0.16 }
+                p.stains[i].size = std.f32.max(s.size,std.f32.min(most,std.f32.sqrt(s.size*s.size+size*size*0.30)))
+                p.stains[i].wet = 1.0
+                p.stains[i].age = std.f32.min(s.age,8.0)
+                return
+            }
+        }
+        let worth = s.age*(1.6-std.f32.min(1.2,s.size))
+        if !free && worth > old {
+            old = worth
+            k = i
+        }
+    }
+    p.stains[k] = Stain { x, y, z, nx, ny, nz, size, turn, kind, wet: 1.0, age: 0.0, stretch: long }
+    p.stains_n = std.num.max<u32>(p.stains_n,k+1)
+}
+/// How each kind falls, slows and lasts: weight, drag, seconds.
+priv fn nature(kind: u32) -> (f32,f32,f32) {
+    match kind {
+        0 => (9.8,0.35,1.7)
+        1 => (11.0,0.25,7.0)
+        2 => (7.0,1.6,0.42)
+        3 => (0.35,3.4,1.1)
+        4 => (9.8,0.5,1.1)
+        5 => (0.9,4.2,0.19)
+        6 => (11.5,0.2,14.0)
+        7 => (-2.6,3.0,0.55)
+        8 => (-0.45,2.3,1.9)
+        9 => (0.5,1.3,1.6)
+        10 => (3.0,2.6,0.30)
+        _ => (12.0,0.3,2.2)
+    }
+}
+priv fn birth(mut p: SprayPack, mut next: u32, kind: u32, seed: u32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, size: f32, tone: f32, long: f32) -> bool {
+    // Look on from where the last one was found; when all are in use, go without.
+    let tries = 0u32
+    while tries < HALF && p.motes[next].life > 0.0 { next = if next+1 >= HALF { 0 } else { next+1 }
+        tries += 1 }
+    if tries >= HALF { return false }
+    let (g,_,last) = nature(kind)
+    p.motes[next] = Mote { x, y, z, size, spin: chance(seed)*6.283, life: 1.0, kind, tone }
+    p.motes[HALF+next] = Mote { x: vx, y: vy, z: vz, size: std.f32.sqrt(vx*vx+vy*vy+vz*vz), spin: off(seed+3)*(if kind == 8 || kind == 5 || kind == 3 { 1.4f32 } else { 22.0 }), life: 1.0/(last*long*(0.7+0.6*chance(seed+5))), kind: seed, tone: g }
+    next = if next+1 >= HALF { 0 } else { next+1 }
+    true
+}
+
+@export("spray")
+pub fn spray(mut p: SprayPack) {
+    if p.task == 1 {
+        for i in 0..HALF*2 { p.motes[i].life = 0.0
+            p.motes[i].kind = 0 }
+        for i in 0..STAINS { p.stains[i].size = 0.0 }
+        p.motes_n = 0
+        p.stains_n = 0
+        return
+    }
+    let dt = std.f32.clamp(p.dt,0.0,0.05)
+    // Count the frames in a mote's speed that is never read as a speed.
+    let beat = p.motes_n+1
+    p.motes_n = beat&0xffffff
+    for i in 0..HALF {
+        let m = p.motes[i]
+        if m.life <= 0.0 { continue }
+        let v = p.motes[HALF+i]
+        let (g,drag,_) = nature(m.kind)
+        let light = m.kind == 3 || m.kind == 5 || m.kind == 7 || m.kind == 8
+        let resting = (m.kind == 1 || m.kind == 6 || m.kind == 11) && v.size == 0.0
+        m.life = m.life-dt*v.life
+        if resting {
+            // It lies where it stopped, till the water has it.
+            if p.water > m.y { m.life = m.life-dt*0.5 }
+            p.motes[i] = m
+            continue
+        }
+        let k = std.f32.max(0.0,1.0-drag*dt)
+        v.y = (v.y-g*dt)*k
+        v.x = v.x*k
+        v.z = v.z*k
+        if light {
+            v.x += p.wind[0]*dt*1.5
+            v.z += p.wind[1]*dt*1.5
+        }
+        let x = m.x+v.x*dt
+        let y = m.y+v.y*dt
+        let z = m.z+v.z*dt
+        m.spin = m.spin+v.spin*dt
+        v.size = std.f32.sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+        if !light {
+            let h = floor_under(p,x,z)
+            if y < h+0.012 && m.y > h-0.6 {
+                let s = std.f32.sqrt(v.x*v.x+v.z*v.z)
+                if m.kind == 0 {
+                    if p.water < h { stain(mut p,0,x,h+0.010,z,0.0,1.0,0.0,m.size*(4.0+5.0*chance(beat*31+i)),1.0+std.f32.min(2.2,s*0.30),std.f32.atan2(v.x,v.z)) }
+                    m.life = 0.0
+                } else { if m.kind == 1 || m.kind == 6 || m.kind == 11 {
+                    if m.kind == 1 && v.y < -1.5 && p.water < h { stain(mut p,0,x,h+0.010,z,0.0,1.0,0.0,m.size*(2.0+1.6*chance(beat*31+i)),1.0+std.f32.min(1.6,s*0.25),std.f32.atan2(v.x,v.z)) }
+                    y = h+0.012
+                    let up = if m.kind == 6 { 0.42f32 } else { 0.25 }
+                    if v.y > -0.9 { v.x = 0.0
+                        v.y = 0.0
+                        v.z = 0.0
+                        v.size = 0.0 } else {
+                        v.y = -v.y*up
+                        v.x = v.x*0.55+off(beat+i)*0.35
+                        v.z = v.z*0.55+off(beat+i*7)*0.35
+                        v.spin = v.spin*0.6 }
+                } else { if m.kind == 2 || m.kind == 9 { y = h+0.012
+                    v.y = -v.y*0.35 } else { m.life = 0.0 } } }
+            }
+            // Water takes what falls in it.
+            if y < p.water && h < p.water && m.kind != 4 { m.life = if m.kind == 0 { 0.0 } else { m.life-dt*2.0 }
+                v.y = v.y*0.86 }
+        } else { if m.kind == 7 || m.kind == 8 { m.size = m.size*(1.0+dt*(if m.kind == 8 { 1.5f32 } else { 2.2 })) } else { m.size = m.size*(1.0+dt*2.0) } }
+        if (m.kind == 0 || m.kind == 1) && m.life > 0.0 && v.size > 0.8 && (i+beat)%2 == 0 {
+            // Every other frame, over the way of two.
+            let fx = x-v.x*dt*2.0
+            let fz = z-v.z*dt*2.0
+            for q in 0..p.walls_n {
+                let a = p.walls[q]
+                if y > a.top || y < a.base || a.door > 0 { continue }
+                let now = (x-a.x0)*a.nx+(z-a.z0)*a.nz
+                if now >= 0.0 || now < -0.8 { continue }
+                let was = (fx-a.x0)*a.nx+(fz-a.z0)*a.nz
+                if was < 0.0 { continue }
+                if a.nx != 0.0 { if z < a.z0 || z > a.z1 { continue } } else { if x < a.x0 || x > a.x1 { continue } }
+                if m.kind == 1 { let into = v.x*a.nx+v.z*a.nz
+                    v.x -= a.nx*into*1.4
+                    v.z -= a.nz*into*1.4
+                    x = fx
+                    z = fz }
+                stain(mut p,1,if a.nx != 0.0 { a.x0+a.nx*0.010 } else { x },y,if a.nz != 0.0 { a.z0+a.nz*0.010 } else { z },a.nx,0.0,a.nz,m.size*(4.0+5.0*chance(beat*31+i)),1.0+chance(beat*17+i),off(beat*13+i)*0.5)
+                if m.kind == 0 { m.life = 0.0 }
+                break
+            }
+        }
+        m.x = x
+        m.y = y
+        m.z = z
+        p.motes[i] = m
+        p.motes[HALF+i] = v
+    }
+    let next = (beat*149)%HALF
+    for g in 0..std.num.min<u32>(p.gore_n,128) { burst(mut p,mut next,p.gore[g],beat*7919+g*1313) }
+    p.gore_n = 0
+    for i in 0..p.stains_n {
+        let s = p.stains[i]
+        if s.size <= 0.0 { continue }
+        s.age = s.age+dt
+        s.wet = std.f32.max(0.0,s.wet-dt*0.022)
+        // The rain takes them in the end, and the sea at once.
+        let stay = if s.kind == 2 { 40.0f32 } else { 80.0 }
+        if s.age > stay { s.size = s.size-dt*0.10 }
+        if s.ny > 0.5 && s.y < p.water-0.02 { s.size = s.size-dt*0.5 }
+        p.stains[i] = s
+    }
+}
+
+priv fn burst(mut p: SprayPack, mut next: u32, e: Gore, seed: u32) {
+    let sp = e.speed
+    match e.kind {
+        0 => {
+            // A tight forward spray. Several pellets and the exit wound may
+            // arrive together, so keep an individual impact small.
+            let hit = std.f32.clamp(e.amount,0.0,1.0)
+            let n = (2.0+hit*12.0).to_u32()
+            for j in 0..n {
+                let r = seed+j*17
+                let v = sp*(0.37+0.69*chance(r))
+                let w = sp*(0.12+0.15*chance(r+1))
+                let size = 0.002+0.006*chance(r+1)*chance(r+6)
+                let _ = birth(mut p,mut next,0,r,e.x,e.y,e.z,e.nx*v+off(r+3)*w,e.ny*v+off(r+4)*w,e.nz*v+off(r+5)*w,size,chance(r+2),0.81)
+            }
+            if hit > 0.34 { mist(mut p,mut next,e,seed,sp*0.19,0.052+0.048*hit) }
+        }
+        1 => {
+            let n = (1.0+std.f32.clamp(e.amount,0.0,1.0)*2.0).to_u32()
+            for j in 0..n {
+                let r = seed+j*23
+                let v = sp*(0.28+0.50*chance(r))
+                let _ = birth(mut p,mut next,1,r,e.x,e.y,e.z,e.nx*v+off(r+3)*sp*0.23,e.ny*v+off(r+4)*sp*0.19,e.nz*v+off(r+5)*sp*0.23,0.006+0.009*chance(r+1),chance(r+2),0.5)
+            }
+        }
+        2 => stain(mut p,0,e.x,floor_under(p,e.x,e.z)+0.011,e.z,0.0,1.0,0.0,(0.18+0.12*chance(seed))*std.f32.sqrt(std.f32.clamp(e.amount,0.0,1.0)),1.2,chance(seed+9)*6.28)
+        3 => {
+            let n = (5.0+e.amount*16.0).to_u32()
+            for j in 0..n {
+                let r = seed+j*19
+                let v = sp*(0.5+1.6*chance(r))
+                let _ = birth(mut p,mut next,if j%4 == 3 { 11 } else { 2 },r,e.x,e.y,e.z,e.nx*v+off(r+3)*sp*0.8,e.ny*v+(off(r+4)+0.2)*sp*0.8,e.nz*v+off(r+5)*sp*0.8,if j%4 == 3 { 0.008+0.010*chance(r+1) } else { 0.0045 },chance(r+2),1.0)
+            }
+            for j in 0..2u32 { let r = seed+j*77
+                let _ = birth(mut p,mut next,3,r,e.x+e.nx*0.05,e.y+e.ny*0.05,e.z+e.nz*0.05,e.nx*sp*0.5+off(r)*0.3,e.ny*sp*0.5+0.2,e.nz*sp*0.5+off(r+1)*0.3,0.07+0.07*chance(r+2),chance(r+3),1.0) }
+        }
+        4 => {
+            let n = (8.0+e.amount*44.0).to_u32()
+            for j in 0..n {
+                let r = seed+j*13
+                let a = chance(r)*6.283
+                let v = sp*(0.5+0.8*chance(r+1))
+                let out = 0.42*v*chance(r+2)
+                let _ = birth(mut p,mut next,4,r,e.x+std.f32.cos(a)*0.08,e.y,e.z+std.f32.sin(a)*0.08,std.f32.cos(a)*out+e.nx*sp*0.3,v*(1.1-0.4*chance(r+2)),std.f32.sin(a)*out+e.nz*sp*0.3,0.008+0.022*chance(r+4)*chance(r+5),chance(r+6),1.0)
+            }
+            for j in 0..2u32 { let r = seed+j*91
+                let _ = birth(mut p,mut next,3,r,e.x,e.y+0.1,e.z,off(r)*0.5,sp*0.35,off(r+1)*0.5,0.14+0.16*e.amount,1.6,0.6) }
+        }
+        5 => mist(mut p,mut next,e,seed,sp*0.31,0.062+0.04*std.f32.clamp(e.amount,0.0,1.0))
+        6 => { let _ = birth(mut p,mut next,6,seed,e.x,e.y,e.z,e.nx+off(seed+1)*0.35,e.ny+off(seed+2)*0.35,e.nz+off(seed+3)*0.35,1.0,e.amount,1.0) }
+        7 => {
+            let n = (3.0+e.amount*14.0).to_u32()
+            for j in 0..n { let r = seed+j*29
+                let v = sp*(0.3+0.9*chance(r))
+                let _ = birth(mut p,mut next,7,r,e.x+off(r+7)*0.12*e.amount,e.y+off(r+8)*0.10*e.amount,e.z+off(r+9)*0.12*e.amount,e.nx*v+off(r+3)*sp*0.45,e.ny*v+off(r+4)*sp*0.45,e.nz*v+off(r+5)*sp*0.45,0.07+0.14*e.amount*chance(r+1),chance(r+2),0.7+0.5*e.amount) }
+        }
+        8 => for j in 0..(1.0+e.amount*6.0).to_u32() { let r = seed+j*37
+            let v = sp*(0.4+0.9*chance(r))
+            let _ = birth(mut p,mut next,8,r,e.x,e.y,e.z,e.nx*v+off(r+3)*0.16,e.ny*v+off(r+4)*0.16+0.08,e.nz*v+off(r+5)*0.16,0.030+0.05*chance(r+1)*(1.0+e.amount*2.0),e.wet,0.6+0.7*e.amount) }
+        9 => stain(mut p,2,e.x+e.nx*0.006,e.y+e.ny*0.006,e.z+e.nz*0.006,e.nx,e.ny,e.nz,0.05+0.05*e.amount,1.0,chance(seed)*6.28)
+        10 => stain(mut p,3,e.x+e.nx*0.009,e.y+e.ny*0.009,e.z+e.nz*0.009,e.nx,e.ny,e.nz,0.4+1.6*e.amount,1.0,chance(seed)*6.28)
+        11 => for j in 0..(1.0+e.amount*10.0).to_u32() { let r = seed+j*43
+            let _ = birth(mut p,mut next,9,r,e.x+off(r+7)*0.2,e.y+off(r+8)*0.2,e.z+off(r+9)*0.2,e.nx*sp*chance(r)+off(r+3)*sp*0.5,e.ny*sp*chance(r)+off(r+4)*sp*0.5+0.3,e.nz*sp*chance(r)+off(r+5)*sp*0.5,0.006+0.006*chance(r+1),e.wet,1.0) }
+        12 => for j in 0..(3.0+e.amount*14.0).to_u32() { let r = seed+j*47
+            let _ = birth(mut p,mut next,10,r,e.x,e.y,e.z,e.nx*sp+off(r+3)*sp,e.ny*sp+off(r+4)*sp+0.6,e.nz*sp+off(r+5)*sp,0.0050,chance(r+2),1.0) }
+        _ => for j in 0..2u32 { let r = seed+j*53
+            let v = sp*(0.85+0.3*chance(seed))
+            let _ = birth(mut p,mut next,0,r,e.x,e.y,e.z,e.nx*v+off(r+3)*0.25,e.ny*v+off(r+4)*0.25,e.nz*v+off(r+5)*0.25,0.003+0.003*chance(r+1),0.4,0.78) }
+    }
+}
+priv fn mist(mut p: SprayPack, mut next: u32, e: Gore, r: u32, v: f32, size: f32) {
+    let _ = birth(mut p,mut next,5,r,e.x+off(r+7)*0.05,e.y+off(r+8)*0.05,e.z+off(r+9)*0.05,e.nx*v*1.6+off(r+3)*v*0.7,e.ny*v*1.6+off(r+4)*v*0.7+0.2,e.nz*v*1.6+off(r+5)*v*0.7,size*(0.6+0.7*chance(r+1)),chance(r+2),1.0)
+}

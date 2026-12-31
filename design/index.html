@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bloom design studio</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="/design/studio.css"><link rel="stylesheet" href="/design/hud.css"><script type="importmap">{"imports":{"three":"/three/three.module.js","three/addons/":"/three/"}}</script></head>
+<body><header><strong>Bloom design studio</strong><nav class="games" aria-label="Game"><a href="/design/" aria-current="page">Ashen Vigil</a><a href="/design/?game=breakwater">Breakwater</a></nav><div id="classes" role="group" aria-label="Class"></div><nav id="subjects" aria-label="Subject"></nav><select id="who" aria-label="Game character" hidden></select><select id="map" aria-label="Game map" hidden></select><button id="undo">Undo</button><span id="link" role="status">Connecting…</span></header>
+<main><canvas id="view" aria-label="Studio view. Drag to orbit, scroll to zoom, click a part to select it"></canvas><div id="picked" hidden></div><div id="hud" hidden></div><div id="toast" role="status" hidden></div></main>
+<aside id="settings" aria-label="Settings"></aside>
+<footer><button id="play">Pause</button><div id="clips" role="group" aria-label="Animation"></div><input id="time" type="range" min="0" max="1" step="0.001" value="0" aria-label="Time"><output id="clock"></output>
+<label>Speed<select id="speed"><option>0.1</option><option>0.25</option><option>0.5</option><option selected>1</option></select></label>
+<label>Overlay<select id="overlay"><option>none</option><option>skeleton</option><option>wireframe</option><option>clay</option><option>normals</option></select></label></footer>
+<script type="module" src="/design/app.js"></script></body></html>

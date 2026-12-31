@@ -1,0 +1,26 @@
+{
+  "name": "bloom-afterglow",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node serve.js",
+    "build": "node site.js",
+    "build:offline": "node tools/offline.mjs",
+    "test": "node --test afterglow/tests/*.test.js afterglow/sim/*.test.js",
+    "bench": "node afterglow/sim/bench.js --abilities",
+    "bench:studio": "node afterglow/studio/bench.js",
+    "bench:rigs": "node tools/rigs.mjs",
+    "test:browser": "node tools/browser.cjs",
+    "build:sim": "sh afterglow/sim/build.sh",
+    "build:studio": "sh afterglow/studio/build.sh",
+    "build:forge": "sh design/forge/build.sh",
+    "build:casts": "node tools/cast.mjs",
+    "design": "node design/server.mjs",
+    "test:design": "node --test design/tests/*.test.js",
+    "build:breakwater": "sh breakwater/build.sh",
+    "test:breakwater": "node --test breakwater/tests/*.test.js"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  }
+}

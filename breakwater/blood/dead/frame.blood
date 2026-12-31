@@ -1,0 +1,364 @@
+/// Where a body's head, neck and hips are, given its row. The rules aim at this
+/// and the bones are hung on it, so what is seen is what can be shot. Built into
+/// both modules: change it here and rebuild both. Nothing here may look at
+/// anything but the row, so gait, posture and size all follow from the seed.
+namespace breakwater
+
+@repr(C)
+@derive(Copy)
+pub struct Frame { hx: f32, hy: f32, hz: f32, nx: f32, ny: f32, nz: f32, px: f32, py: f32, pz: f32, head: f32, trunk: f32, leg: f32 }
+
+/// How a trunk is held, as shares of the body's scale and in radians: hips so
+/// high and so far ahead of the feet, pelvis and back pitched, the whole rolled
+/// to one side, and the face tipped off the level.
+@derive(Copy)
+pub struct Post { y: f32, z: f32, a: f32, b: f32, r: f32, n: f32 }
+
+/// A fixed chance for this body, 0 to 1.
+pub fn frame_dice(seed: f32, n: f32) -> f32 {
+    let x = std.f32.sin(seed*12.9898+n*78.233+0.37)*4375.85
+    x-std.f32.floor(x)
+}
+/// The seed as the poses use it: a number small enough to keep its fractions.
+@inline pub fn frame_seed(seed: u32) -> f32 { (seed%8191).to_f32()/83.0 }
+@inline pub fn frame_soft(x: f32) -> f32 { let k = std.f32.clamp(x,0.0,1.0)
+    k*k*(3.0-2.0*k) }
+/// The size of each kind, against which every pose is measured.
+pub fn stature(kind: u32) -> f32 {
+    match kind {
+        0 => 1.10
+        1 => 1.10
+        2 => 1.27
+        3 => 1.30
+        4 => 1.20
+        5 => 1.16
+        6 => 1.34
+        _ => 1.86
+    }
+}
+/// 0 a man, 1 swollen, 3 tall and thin, 4 broad, 5 the Diver, 6 on all fours.
+pub fn frame_build(kind: u32) -> f32 {
+    match kind {
+        0 => 0.0
+        1 => 6.0
+        2 => 3.0
+        3 => 4.0
+        4 => 4.0
+        5 => 1.0
+        6 => 3.0
+        _ => 5.0
+    }
+}
+/// Which way a Hand is broken: 0 drags a leg, 1 reaches ahead, 2 folds forward
+/// with its arms behind, 3 goes low, 4 leads with its face, 5 is stiff and
+/// upright, 6 is wrung round to one side.
+@inline pub fn frame_manner(seed: f32) -> u32 { std.f32.floor(frame_dice(seed,1.0)*6.999).to_u32() }
+/// The side a body is bad on.
+@inline pub fn frame_bad(seed: f32) -> f32 { if frame_dice(seed,2.0) > 0.5 { 1.0 } else { -1.0 } }
+/// Stride length, share of it spent on the ground, lift, and how much of a run
+/// it is, by build and by speed in its own sizes a second.
+pub fn frame_gait(build: f32, v: f32) -> (f32, f32, f32, f32) {
+    let run = std.f32.clamp((v-1.5)/2.0,0.0,1.0)
+    match build.to_u32() {
+        0 => {
+            // Past a jog, the extra distance comes from time in the air.
+            // Keeping the same stance time would pull the hips to the floor
+            // as soon as the feet travel further than the legs can reach.
+            let stride = 0.66+0.42*v
+            let hold = std.f32.min(0.63-0.27*run,0.89/stride)
+            let sprint = std.f32.clamp((v-3.5)/3.0,0.0,1.0)
+            (stride,hold,0.085+0.20*run+0.095*sprint,run)
+        }
+        1 => (0.9,0.7,0.05,0.0)
+        3 => {
+            let stride = 0.74+0.36*v
+            (stride,std.f32.min(0.64-0.20*run,0.91/stride),0.07+0.12*run,run)
+        }
+        4 => {
+            let stride = 0.76+0.43*v
+            (stride,std.f32.min(0.68-0.22*run,0.91/stride),0.11+0.12*run,run)
+        }
+        5 => {
+            let stride = 0.86+0.47*v
+            (stride,std.f32.min(0.72-0.18*run,0.91/stride),0.08+0.12*run,run)
+        }
+        6 => (0.70+0.45*v,0.62-0.38*run,0.10+0.13*run,run)
+        _ => (0.66+0.42*v,0.63-0.27*run,0.085+0.20*run,run)
+    }
+}
+/// How it carries itself when it is only going somewhere.
+pub fn frame_post(build: f32, kind: u32, seed: f32, v: f32) -> Post {
+    let (stride,hold,_,run) = frame_gait(build,v)
+    let go = std.f32.clamp(v*2.0,0.0,1.0)
+    let reach = 0.5*hold*stride*go
+    let big = if build > 3.5 && build < 5.5 { 1.0f32 } else { 0.0 }
+    let tall = std.f32.min(0.880-0.05*big,0.125+std.f32.sqrt(std.f32.max(0.10,0.625-reach*reach)))-0.035*run
+    let bad = frame_bad(seed)
+    let p = Post { y: tall, z: 0.0, a: 0.08+0.14*run, b: 0.22+0.18*run, r: 0.0, n: 0.02 }
+    match build.to_u32() {
+        0 => {
+            let d = frame_dice(seed,4.0)
+            let manner = frame_manner(seed)
+            let sprint = frame_soft((v-2.5)/2.8)
+            p.b += 0.14*d
+            p.n -= 0.10*sprint
+            match manner {
+                0 => {
+                    p.y -= 0.02
+                    p.r = -0.12*bad*(1.0-0.5*run)
+                }
+                1 => { p.n = -0.08 }
+                2 => {
+                    p.b += 0.16+0.20*run
+                    p.y -= 0.03
+                }
+                3 => {
+                    p.y -= 0.13
+                    p.a += 0.18
+                    p.b += 0.16
+                }
+                4 => {
+                    p.a -= 0.02
+                    p.b -= 0.10*(1.0-run)
+                    p.n = -0.14
+                }
+                5 => {
+                    p.y += 0.012
+                    p.a -= 0.05
+                    p.b -= 0.20*(1.0-0.6*run)+0.10*d
+                    p.r = 0.05*bad
+                }
+                _ => {
+                    p.b += 0.06
+                    p.r = 0.16*bad
+                }
+            }
+            // A shamble can hang from the waist. In a sprint the pelvis
+            // comes up over the push leg and the chest opens for the arms.
+            // Match each broken posture in both the aim and render frames.
+            if sprint > 0.0 {
+                let (rise,tilt) = match manner {
+                    0 => (0.762f32,0.51f32)
+                    1 => (0.788f32,0.40f32)
+                    2 => (0.752f32,0.69f32)
+                    3 => (0.708f32,0.63f32)
+                    4 => (0.780f32,0.47f32)
+                    5 => (0.795f32,0.33f32)
+                    _ => (0.769f32,0.47f32)
+                }
+                p.y += (rise-p.y)*sprint
+                p.a += (0.155+0.055*d-p.a)*sprint
+                p.b += (tilt+0.11*d-p.a-p.b)*sprint
+            }
+        }
+        1 => { p = Post { y: 0.92, z: 0.0, a: 0.05, b: 0.12, r: 0.0, n: 0.25 } }
+        3 => {
+            p.a = 0.02+0.05*run
+            p.b = if kind == 6 { 0.52+0.10*run } else { 0.06+0.14*run }
+            p.y += if kind == 6 { -0.05 } else { 0.012 }
+        }
+        4 => {
+            p.b = 0.36+0.08*run
+            p.y -= 0.02*go
+        }
+        5 => {
+            p.a = 0.03+0.05*run
+            p.b = 0.14+0.08*run
+        }
+        6 => { p = Post { y: 0.50-0.03*run, z: -0.30, a: 1.22, b: 0.10, r: 0.0, n: 0.10 } }
+        _ => {}
+    }
+    p
+}
+/// A blow gathers, lands and lets go: how far into each a body is.
+pub fn frame_beat(u: f32, lead: f32, heavy: f32) -> (f32, f32) {
+    let t = u+lead
+    // A heavier body must commit earlier to arrive on the same beat.
+    // Keep both the head target and the visible trunk on this clock.
+    let w = frame_soft(t/(0.66-0.06*heavy))
+    let span = 0.245+0.080*heavy
+    let x = std.f32.clamp((t-1.0+span)/span,0.0,1.0)
+    let hit = x*x*(3.0-2.0*x)
+    let start = 1.32+0.14*heavy
+    let back = frame_soft((t-start)/(1.98-start))
+    (w*(1.0-hit),hit*(1.0-back))
+}
+@inline pub fn post_mix(p: Post, q: Post, t: f32) -> Post {
+    Post { y: p.y+(q.y-p.y)*t, z: p.z+(q.z-p.z)*t, a: p.a+(q.a-p.a)*t, b: p.b+(q.b-p.b)*t, r: p.r+(q.r-p.r)*t, n: p.n+(q.n-p.n)*t }
+}
+@inline pub fn post_of(y: f32, z: f32, a: f32, b: f32, r: f32, n: f32) -> Post { Post { y, z, a, b, r, n } }
+/// Lean into the boards, with the head below the window frame.
+pub fn frame_shutter(p: Post, lip: f32) -> Post {
+    // Start behind the outer face, then reach as the eyes clear the sill.
+    let back = 0.44*frame_soft((lip-0.95)/0.90)
+    post_of(std.f32.min(p.y-0.04,0.78),0.07-back,0.15,0.34,0.0,-0.10)
+}
+/// A vault and its landing. Watch gives the crest, first contact and
+/// push off the same phases regardless of the height of the wall.
+pub fn frame_vault(p: Post, u: f32, window: bool) -> Post {
+    let rise = frame_soft(u/0.50)*(1.0-frame_soft((u-0.55)/0.24))
+    let float_ = frame_soft((u-0.55)/0.24)*(1.0-frame_soft((u-0.84)/0.10))
+    let brace = frame_soft((u-0.86)/0.081)*(1.0-frame_soft((u-0.941)/0.059))
+    let q = post_mix(p,post_of(p.y-0.16,0.02,0.46,0.53,0.0,-0.13),rise)
+    if window {
+        // Turn the shoulders down over the sill. Even a tall caller must
+        // keep its head clear of the lintel until it is in the room.
+        let tuck = frame_soft(u/0.36)*(1.0-frame_soft((u-0.53)/0.24))
+        if u < 0.36 { q = frame_shutter(p,0.95) }
+        q = post_mix(q,post_of(0.56,0.07,0.82,0.62,0.0,0.08),tuck)
+    }
+    q.y += 0.015*float_-0.16*brace
+    q.z -= 0.084*brace
+    q.a += 0.16*brace
+    q.b += 0.11*brace
+    q.n += 0.20*float_+0.11*brace
+    q
+}
+/// The drawn-back and the struck trunk of each act. The poses in acts.blood are
+/// built on the same two, so a head is where its blow has taken it.
+pub fn frame_blow(act: u32, build: f32, p: Post) -> (Post, Post) {
+    let low = p.y
+    match act {
+        1 => (post_of(low-0.10,-0.10,0.10,0.10,0.0,-0.04),post_of(low-0.06,0.16,0.24,0.46,0.0,0.0))
+        2 => if build > 5.5 { (post_of(0.40,-0.36,1.36,0.16,0.0,0.0),post_of(0.70,0.06,1.30,-0.10,0.0,0.0)) } else { (post_of(low-0.20,-0.12,0.30,0.36,0.0,-0.02),post_of(low-0.02,0.24,0.42,0.40,0.0,0.05)) }
+        3 => (post_of(low+0.02,-0.08,-0.10,-0.16,0.0,0.10),post_of(low-0.20,0.18,0.42,0.62,0.0,-0.05))
+        4 => (post_of(low-0.10,-0.10,0.34,0.44,0.0,0.05),post_of(low-0.08,0.0,0.36,0.50,0.0,0.05))
+        5 => (post_of(low-0.02,0.0,-0.04,-0.06,0.0,-0.05),post_of(low-0.06,0.14,0.20,0.40,0.0,-0.05))
+        7 => (post_of(low-0.10,-0.08,0.08,0.18,0.0,0.10),post_of(low-0.12,0.14,0.18,0.30,0.0,0.10))
+        10 => (post_of(low+0.01,-0.04,-0.06,0.08,0.10,0.10),post_of(low-0.12,0.10,0.22,0.36,-0.04,0.10))
+        11 => (post_of(low-0.04,-0.04,0.04,0.02,0.0,-0.10),post_of(low-0.05,0.20,0.22,0.34,0.0,-0.12))
+        17 => (post_of(low-0.05,-0.12,-0.10,-0.10,0.0,-0.05),post_of(low-0.08,0.16,0.24,0.42,0.0,0.0))
+        _ => (p,p)
+    }
+}
+@inline priv fn frame_heavy(build: f32) -> f32 { if build > 4.5 && build < 5.5 { 1.0 } else if build > 3.5 && build < 4.5 { 0.45 } else { 0.0 } }
+
+/// With no arms the mouth is the striking surface. A held keeper takes
+/// a bite every 0.8 seconds. Lead that beat by one tick so interpolation
+/// still shows the teeth together when the damage reaches the display.
+pub fn frame_bite(f: Foe) -> f32 {
+    if f.state == 5 {
+        if f.u < 0.4 { return 0.0 }
+        let t = f.u+0.2
+        let phase = t-0.8*std.f32.floor(t/0.8)
+        return frame_soft(phase/0.18)*(1.0-frame_soft((phase-0.21)/0.09))
+    }
+    if f.lost&15 == 3 && (f.state == 2 || f.state == 3) && (f.act == 1 || f.act == 2) {
+        return frame_soft((f.u-0.67)/0.26)*(1.0-frame_soft((f.u-1.06)/0.27))
+    }
+    0.0
+}
+/// Bite below the keeper's eye line. Fold at the waist and take the
+/// weight back over the heels at close range instead of driving the
+/// whole face forward into the view.
+pub fn frame_bent(f: Foe, bite: f32) -> Post {
+    let tall = std.f32.max(f.size*stature(f.kind)/stature(0)-1.0,0.0)
+    let y = 0.690-0.51*tall-0.24*(1.0-bite)
+    let z = if f.state == 5 { -0.225f32 } else { std.f32.min(0.090,0.74-0.90*f.look) }
+    post_of(y,z-0.25*tall-0.32*(1.0-bite),0.42+0.20*tall,0.54+0.74*tall,0.0,0.31+0.30*tall)
+}
+
+/// How the trunk of this body is held this instant.
+pub fn frame_stand(f: Foe) -> Post {
+    let p = frame_stance(f)
+    if f.kind == 1 || f.kind == 5 || f.lost&12 != 0 || f.state == 0 || f.state == 7 || f.state == 8 { return p }
+    let bite = frame_bite(f)
+    if f.look <= 0.0 && bite == 0.0 { return p }
+    // Bring the brow back over the planted feet. A full lunge would put
+    // the face inside the keeper's eye. Both hit volumes and bones use this.
+    let brace = post_of(p.y,std.f32.min(-0.065,p.z),0.0,std.f32.min(0.09,p.b),p.r*0.5,p.n)
+    let q = post_mix(p,brace,clamp01(f.look))
+    if bite > 0.0 { post_mix(q,frame_bent(f,bite),bite) } else { q }
+}
+priv fn frame_stance(f: Foe) -> Post {
+    let build = frame_build(f.kind)
+    let seed = frame_seed(f.seed)
+    let s = f.size*stature(f.kind)
+    let v = std.f32.sqrt(f.fwd*f.fwd+f.side*f.side)/s
+    if f.lost&12 != 0 && build < 5.5 {
+        let p = post_of(0.175,-0.40,1.42,-0.42,0.0,0.06)
+        if f.state != 2 && f.state != 3 { return p }
+        let (w,h) = frame_beat(f.u,0.03,0.0)
+        return post_mix(post_mix(p,post_of(0.19,-0.40,1.42,-0.80,0.0,-0.10),w),post_of(0.175,-0.28,1.42,-0.30,0.0,0.06),h)
+    }
+    let p = frame_post(build,f.kind,seed,v)
+    if f.state == 2 || f.state == 3 {
+        if f.act == 5 {
+            // The breath goes in, the ribs open, and then the call.
+            let w = frame_soft(f.u/0.62)*(1.0-frame_soft((f.u-1.5)/0.45))
+            return post_mix(p,post_of(p.y+0.03,-0.05,-0.12,-0.30,0.0,-0.55),w)
+        }
+        if f.act == 14 { return post_mix(p,post_of(0.50,-0.06,0.34,0.48,0.0,0.42),frame_soft(f.u*3.0)*(1.0-frame_soft((f.u-1.6)/0.4))) }
+        let act = match f.act {
+            1 => 1u32
+            2 | 4 => 2
+            3 => 11
+            6 => 4
+            7 => 5
+            10 => 3
+            11 => 10
+            12 => 7
+            13 => 17
+            _ => 0
+        }
+        let (a,b) = frame_blow(act,build,p)
+        let (w,h) = frame_beat(f.u,0.04,frame_heavy(build))
+        return post_mix(post_mix(p,a,w),b,h)
+    }
+    if f.state == 5 { return post_mix(p,post_of(p.y-0.05,0.10,0.22,0.36,0.0,-0.12),0.9) }
+    if f.state == 0 && f.act == 16 { return frame_shutter(p,f.nh-f.y) }
+    if f.state == 0 && f.act == 15 && (f.way == 1 || f.way == 3) {
+        if (build != 1.0 || f.way == 3) && build < 5.5 { return frame_vault(p,f.u,f.way == 3) }
+        let k = frame_soft(f.u/0.5)*(1.0-frame_soft((f.u-0.78)/0.22))
+        return post_mix(p,post_of(p.y-0.10,0.02,0.40,0.50,0.0,-0.20),k)
+    }
+    if f.state == 4 {
+        // Rocked off its balance: back from the front, over to the side.
+        let k = std.f32.min(1.0,f.reel*2.2)
+        p.b -= 0.30*k*f.hit_high
+        p.r -= 0.22*k*f.hit_side
+        p.y -= 0.05*k
+        p.z -= 0.06*k*f.hit_high
+        p.n -= 0.10*k
+    }
+    p
+}
+
+pub fn frame_of(f: Foe) -> Frame {
+    let kind = f.kind
+    let s = f.size*stature(kind)
+    let p = frame_stand(f)
+    let sy = std.f32.sin(f.yaw)
+    let cy = std.f32.cos(f.yaw)
+    let t = p.a+p.b
+    let ct = std.f32.cos(t)
+    let st = std.f32.sin(t)
+    let h = t+std.f32.clamp(p.n-0.95*t,-1.55,0.95)
+    // Up and ahead, in shares of its scale: loins, neck, middle of the skull.
+    let ly = p.y+0.09*std.f32.cos(p.a)
+    let lz = p.z+0.09*std.f32.sin(p.a)
+    let ny = ly+0.455*ct-0.075*st
+    let nz = lz+0.455*st+0.075*ct
+    let hy = ny+0.135*std.f32.cos(h)-0.055*std.f32.sin(h)
+    let hz = nz+0.135*std.f32.sin(h)+0.055*std.f32.cos(h)
+    let tip = -std.f32.sin(p.r)
+    let nx = tip*0.5
+    let hx = tip*0.60
+    let up = f.y+frame_lift(f)
+    let o = Frame { hx: f.x+(cy*hx+sy*hz)*s, hy: up+hy*s, hz: f.z+(cy*hz-sy*hx)*s
+        nx: f.x+(cy*nx+sy*nz)*s, ny: up+ny*s, nz: f.z+(cy*nz-sy*nx)*s
+        px: f.x+sy*p.z*s, py: up+p.y*s, pz: f.z+cy*p.z*s
+        head: (if kind == 7 { 0.185f32 } else if kind == 5 { 0.12 } else { 0.128 })*s
+        trunk: (match kind { 1 => 0.17f32, 2 => 0.17, 3 => 0.29, 4 => 0.27, 5 => 0.42, 6 => 0.17, 7 => 0.25, _ => 0.195 })*s
+        leg: if kind == 1 || kind == 5 || f.lost&12 != 0 { 0.0 } else { (if kind == 3 || kind == 4 || kind == 7 { 0.19 } else { 0.155 })*s } }
+    if f.state != 7 { return o }
+    // Knocked down: it lies along the way it was thrown until it gets up.
+    let k = frame_soft(f.u*3.4)*(1.0-frame_soft((f.u-1.25)/0.6))
+    let dx = f.nx
+    let dz = f.nz
+    let l = Frame { hx: f.x+dx*0.66*s, hy: f.y+0.13*s, hz: f.z+dz*0.66*s, nx: f.x+dx*0.46*s, ny: f.y+0.13*s, nz: f.z+dz*0.46*s, px: f.x, py: f.y+0.13*s, pz: f.z, head: 0.15*s, trunk: o.trunk, leg: 0.0 }
+    Frame { hx: o.hx+(l.hx-o.hx)*k, hy: o.hy+(l.hy-o.hy)*k, hz: o.hz+(l.hz-o.hz)*k, nx: o.nx+(l.nx-o.nx)*k, ny: o.ny+(l.ny-o.ny)*k, nz: o.nz+(l.nz-o.nz)*k
+        px: o.px, py: o.py+(l.py-o.py)*k, pz: o.pz, head: o.head, trunk: o.trunk, leg: if k > 0.5 { 0.0 } else { o.leg } }
+}
+/// A Buoy hangs in the air and bobs; `look` carries how high, set by the rules.
+@inline pub fn frame_lift(f: Foe) -> f32 { if f.kind == 5 { f.look } else { 0.0 } }

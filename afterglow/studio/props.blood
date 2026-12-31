@@ -1,0 +1,337 @@
+/// Original kit built on Bloodshot's pure mesh builders. Each prop is one
+/// indexed draw, regardless of how many times we stamp a detail.
+namespace bloodshot
+
+priv fn clamp01(x: f32) -> f32 { std.f32.clamp(x, 0.0, 1.0) }
+priv fn at(x: f32, y: f32, z: f32) -> Transform3D { Transform3D.at(v3(x, y, z)) }
+priv const INK: u32 = 0x12243a
+priv const STEEL: u32 = 0x426079
+priv const MINT: u32 = 0x154ffeb
+priv const CREAM: u32 = 0xffeac1
+priv const GOLD: u32 = 0xffaa27
+priv const RED: u32 = 0xef4926
+priv const HALF_PI: f32 = std.f32.PI * 0.5
+
+@repr(C)
+pub struct Packet {
+    vertices: u32
+    indices: u32
+    data: [f32; 196608]
+    triangles: [u32; 294912]
+}
+
+// Position, normal, packed sRGB and shading. JS splits these once, then
+// drops the Wasm heap before play starts.
+priv fn stamp(mut out: Packet, move m: Mesh3D, xf: Transform3D, color: u32) {
+    mesh_transform(mut m, xf)
+    for i in 0..m.positions.len() {
+        let k = (out.vertices.to_u64() + i) * 8
+        let p = m.positions[i]
+        let n = m.normals[i]
+        out.data[k] = p.x
+        out.data[k+1] = p.y
+        out.data[k+2] = p.z
+        out.data[k+3] = n.x
+        out.data[k+4] = n.y
+        out.data[k+5] = n.z
+        out.data[k+6] = (color & 0xffffff).to_f32()
+        out.data[k+7] = if color > 0xffffff { 3.0 } else { 0.72 + 0.28 * m.uvs[i].v }
+    }
+    for i in 0..m.indices.len() {
+        out.triangles[out.indices.to_u64() + i] = m.indices[i] + out.vertices
+    }
+    out.vertices += m.positions.len().to_u32()
+    out.indices += m.indices.len().to_u32()
+}
+
+priv fn plate(mut out: Packet, xf: Transform3D, size: V3, r: f32, color: u32) {
+    stamp(mut out, Mesh3D.slab_segs(size, r, 1), xf, color)
+}
+
+priv fn disc(mut out: Packet, xf: Transform3D, r: f32, h: f32, color: u32, sides: u64) {
+    let path = [profile3d(r * 0.96, 0.0), profile3d(r, h * 0.16), profile3d(r, h * 0.82),
+        profile3d(r * 0.91, h), profile3d(0.0, h)]
+    stamp(mut out, Mesh3D.lathe_profile(path, LatheOptions { segments: sides.to_u32(), crease_deg: 47.0 }), xf, color)
+}
+
+priv fn flower(mut out: Packet) {
+    let trunk = [profile3d(0.04, -0.03),profile3d(0.102,0.21),profile3d(0.078,0.56),profile3d(0.044,0.74)]
+    stamp(mut out, mesh_lathe_fluted(trunk, 16, 4, 0.22), Transform3D {}, 0x127576)
+    let leaf = [profile3d(0.01,0.0), profile3d(0.086,0.17), profile3d(0.072,0.30), profile3d(0.0,0.424)]
+    for i in 0..13 {
+        let a = i.to_f32() * 2.4
+        let h = i.to_f32() * 0.034
+        let xf = at(0.0, h + 0.08, 0.0).yaw(a).pitch(1.22-h).scaled(1.0,1.0,0.35)
+        stamp(mut out, Mesh3D.lathe(leaf, 5), xf, if i % 2 == 0 { 0x10c4a6 } else { 0x53e698 })
+    }
+    let petals = [profile3d(0.04,0.62),profile3d(0.15,0.763),profile3d(0.165,0.845),profile3d(0.096,0.796)]
+    stamp(mut out, mesh_lathe_fluted(petals, 24, 6, 0.29), Transform3D {}, 0xff4860)
+    disc(mut out, at(0.0,0.755,0.0), 0.086, 0.17, 0x1ffb82d, 8)
+}
+
+priv fn fan(mut out: Packet) {
+    let face = at(0.0,0.0,0.0).pitch(HALF_PI)
+    disc(mut out, face, 0.49, 0.066, INK, 20)
+    let rim = [profile3d(0.50,0.03),profile3d(0.49,0.118),profile3d(0.46,0.14),
+        profile3d(0.414,0.14),profile3d(0.395,0.065)]
+    stamp(mut out, Mesh3D.lathe_profile(rim, LatheOptions { segments: 24 }), face, CREAM)
+    for i in 0..9 {
+        let xf = face.yaw(i.to_f32() * std.f32.TAU / 9.0)
+        plate(mut out, xf.compose(at(0.26,0.101,0.0)).yaw(0.31).pitch(0.25), v3(0.25,0.02,0.105), 0.0, STEEL)
+    }
+    disc(mut out, face, 0.14, 0.146, RED, 12)
+    disc(mut out, at(0.0,0.0,0.146).pitch(HALF_PI), 0.07, 0.024, MINT, 8)
+}
+
+priv fn pack(mut out: Packet) {
+    plate(mut out, at(0.0,0.0,0.040), v3(0.256,0.354,0.09), 0.04, INK)
+    plate(mut out, at(0.0,0.0,0.052), v3(0.222,0.375,0.095), 0.026, STEEL)
+    for i in 0..2 {
+        let s = i.to_f32() * 2.0 - 1.0
+        let x = s * 0.113
+        let bottle = [profile3d(0.0,-0.165),profile3d(0.022,-0.152),profile3d(0.031,-0.13),
+            profile3d(0.031,0.121),profile3d(0.022,0.143),profile3d(0.0,0.151)]
+        stamp(mut out, Mesh3D.lathe(bottle, 12), at(x,0.0,0.076), GOLD)
+        for j in 0..3 {
+            disc(mut out, at(x,j.to_f32()*0.111-0.126,0.076),0.035,0.023, INK, 12)
+        }
+        plate(mut out, at(0.0, s * 0.161,0.089), v3(0.18,0.054,0.045), 0.012, CREAM)
+        for j in 0..3 {
+            plate(mut out, at(j.to_f32()*0.033-0.033,s*0.161,0.113), v3(0.022,0.014,0.003), 0.0, INK)
+        }
+    }
+    let face = at(0.0,0.008,0.086).pitch(HALF_PI)
+    disc(mut out, face, 0.111, 0.030, INK, 24)
+    stamp(mut out, mesh_torus(0.091,0.011,32,6), at(0.0,0.008,0.115).pitch(HALF_PI), RED)
+    stamp(mut out, mesh_torus(0.066,0.006,32,6), at(0.0,0.008,0.121).pitch(HALF_PI), MINT)
+    for i in 0..10 {
+        let xf = face.yaw(i.to_f32() * std.f32.TAU / 10.0)
+        plate(mut out, xf.compose(at(0.080,0.038,0.0)), v3(0.015,0.012,0.009), 0.0, CREAM)
+    }
+    disc(mut out, face, 0.048, 0.047, STEEL, 6)
+    disc(mut out, face, 0.033, 0.055, MINT, 6)
+    disc(mut out, face, 0.021, 0.057, INK, 6)
+}
+
+priv fn sentry(mut out: Packet) {
+    let base = [profile3d(0.49,0.0),profile3d(0.49,0.115),profile3d(0.37,0.16),
+        profile3d(0.20,0.25),profile3d(0.16,0.83),profile3d(0.31,0.87)]
+    stamp(mut out, mesh_lathe_fluted(base,24,6,0.09),Transform3D {}, INK)
+    disc(mut out,at(0.0,0.256,0.0),0.22,0.45,RED,12)
+    disc(mut out,at(0.0,0.7,0.0),0.195,0.045,MINT,12)
+    plate(mut out,at(0.0,1.078,0.0),v3(0.77,0.465,0.68),0.09,STEEL)
+    plate(mut out,at(0.0,1.266,0.0),v3(0.80,0.235,0.72),0.082,CREAM)
+    plate(mut out,at(0.0,1.237,-0.352),v3(0.4,0.09,0.036),0.02,INK)
+    plate(mut out,at(0.0,1.237,-0.374),v3(0.27,0.042,0.018),0.0,MINT)
+    for i in 0..2 {
+        let x = i.to_f32() * 0.43 - 0.215
+        disc(mut out, at(x,1.02,-0.26).pitch(-HALF_PI),0.112,0.54,INK,10)
+        disc(mut out, at(x,1.02,-0.59).pitch(-HALF_PI),0.126,0.172,GOLD,10)
+        disc(mut out, at(x,1.02,-0.8).pitch(-HALF_PI),0.06,0.015,MINT,8)
+    }
+    // Four hydraulic outriggers and exposed piston collars. Keep the
+    // feet inside the collision footprint as the tracked assembly turns.
+    for i in 0..4 {
+        let leg = at(0.0,0.0,0.0).yaw(i.to_f32()*HALF_PI+0.7854)
+        plate(mut out,leg.compose(at(0.0,0.096,0.36)),v3(0.195,0.155,0.276),0.037,STEEL)
+        plate(mut out,leg.compose(at(0.0,0.177,0.32)).pitch(0.47),v3(0.16,0.067,0.284),0.0,GOLD)
+        disc(mut out,leg.compose(at(0.0,0.172,0.407)),0.039,0.033,INK,6)
+    }
+    disc(mut out,at(0.0,0.28,0.0),0.237,0.066,STEEL,12)
+    disc(mut out,at(0.0,0.58,0.0),0.236,0.103,INK,12)
+    disc(mut out,at(0.0,0.769,0.0),0.299,0.081,STEEL,16)
+    // Cooling vanes wrap the motor. A rear battery gauge remains legible
+    // to the defending player even when the barrels face the other way.
+    for j in 0..7 {
+        let collar = at(0.0,0.457,0.0).yaw(j.to_f32()*std.f32.TAU/7.0)
+        plate(mut out,collar.compose(at(0.0,0.0,0.215)),v3(0.057,0.201,0.041),0.0,INK)
+    }
+    plate(mut out,at(0.0,1.105,0.339),v3(0.482,0.244,0.088),0.033,INK)
+    for i in 0..5 {
+        plate(mut out,at(i.to_f32()*0.076-0.152,1.131,0.386),v3(0.051,0.075,0.013),0.0,MINT)
+    }
+    plate(mut out,at(0.0,1.048,0.386),v3(0.356,0.021,0.011),0.0,GOLD)
+    plate(mut out,at(0.0,1.383,0.0),v3(0.407,0.088,0.45),0.029,RED)
+    for i in 0..4 {
+        plate(mut out,at(0.0,1.43,i.to_f32()*0.078-0.118),v3(0.284,0.014,0.043),0.0,INK)
+    }
+    disc(mut out,at(-0.266,1.331,0.214),0.044,0.12,INK,8)
+    disc(mut out,at(-0.266,1.429,0.214),0.013,0.29,STEEL,6)
+    disc(mut out,at(-0.266,1.704,0.214),0.022,0.044,0x1ff4422,6)
+    for i in 0..2 {
+        let sign = i.to_f32()*2.0-1.0
+        let hub = at(sign*0.37,1.06,-0.014).yaw(sign*HALF_PI).pitch(HALF_PI)
+        disc(mut out,hub,0.195,0.067,INK,12)
+        disc(mut out,hub.compose(at(0.0,0.065,0.0)),0.144,0.043,RED,10)
+        disc(mut out,hub.compose(at(0.0,0.104,0.0)),0.074,0.018,CREAM,6)
+        plate(mut out,at(sign*0.298,1.076,0.328),v3(0.054,0.292,0.056),0.0,GOLD)
+    }
+}
+
+priv fn barrier(mut out: Packet) {
+    plate(mut out,at(0.0,0.49,0.0),v3(0.974,0.94,0.66),0.04,INK)
+    for i in 0..4 {
+        let y = i.to_f32()*0.208+0.186
+        plate(mut out,at(0.0,y,0.0),v3(0.895,0.192,0.796),0.03,if i == 3 { GOLD } else { STEEL })
+    }
+    for i in 0..2 {
+        let s = i.to_f32()*2.0-1.0
+        plate(mut out,at(0.451*s,0.5,0.0),v3(0.095,1.0,0.96),0.025,CREAM)
+        plate(mut out,at(0.451*s,0.5,0.0),v3(0.1,0.32,1.0),0.02,RED)
+        // Compression braces and warning lamps on both sides of the wall.
+        for k in 0..2 {
+            let side = k.to_f32()*2.0-1.0
+            let hinge = at(0.206*side,0.383,s*0.409).rotated_about(v3(0.0,0.0,1.0),-0.55*side)
+            plate(mut out,hinge,v3(0.064,0.63,0.055),0.0,INK)
+            plate(mut out,hinge.compose(at(0.0,0.0,0.017*s)),v3(0.029,0.46,0.029),0.0,0x799aa9)
+            plate(mut out,at(0.453*side,0.511,0.501*s),v3(0.048,0.049,0.021),0.0,MINT)
+        }
+        plate(mut out,at(0.0,0.256,0.424*s),v3(0.143,0.255,0.093),0.024,INK)
+        plate(mut out,at(0.0,0.291,0.471*s),v3(0.09,0.058,0.014),0.0,GOLD)
+        for j in 0..5 {
+            plate(mut out,at(j.to_f32()*0.158-0.316,0.81,s*0.399).rotated_about(v3(0.0,0.0,1.0),0.53),
+                v3(0.054,0.205,0.012),0.0,INK)
+        }
+    }
+    plate(mut out,at(0.0,0.973,0.0),v3(0.7,0.04,0.32),0.01,MINT)
+}
+
+priv fn supply(mut out: Packet, kind: u32) {
+    let tint = [0xffb236u32, 0xff465eu32, 0x29adffu32, 0x65e8a4u32]
+    let color = tint[kind.to_u64()]
+    plate(mut out,Transform3D {},v3(0.66,0.47,0.4),0.055,INK)
+    plate(mut out,Transform3D {},v3(0.60,0.51,0.43),0.045,color)
+    for i in 0..2 {
+        let x = (i.to_f32()*2.0-1.0)*0.224
+        plate(mut out,at(x,0.0,0.0),v3(0.051,0.518,0.439),0.0,INK)
+        plate(mut out,at(x,0.069,0.0),v3(0.063,0.075,0.448),0.0,CREAM)
+        plate(mut out,at(x*0.58,0.29,0.0),v3(0.039,0.084,0.061),0.0,STEEL)
+    }
+    plate(mut out,at(0.0,0.323,0.0),v3(0.298,0.051,0.067),0.0,INK)
+    if kind == 1 {
+        plate(mut out,Transform3D {},v3(0.110,0.35,0.446),0.0,0x1fff6ce)
+        plate(mut out,Transform3D {},v3(0.348,0.11,0.447),0.0,0x1fff6ce)
+    } else if kind == 2 {
+        for i in 0..2 {
+            let s = i.to_f32()*2.0-1.0
+            disc(mut out,at(0.0,0.0,s*0.215).pitch(s*HALF_PI),0.154,0.02,CREAM,6)
+        }
+    } else {
+        for i in 0..3 {
+            let x = i.to_f32()*0.14-0.14
+            plate(mut out,at(x,0.0,0.0).rotated_about(v3(0.0,0.0,1.0),if kind == 0 { 0.0 } else { -0.41 }),
+                v3(0.074,0.286,0.446),0.01,INK)
+        }
+    }
+}
+
+// RGBA8 in the same scratch space. Two cloud layers, cellular edges and grain.
+priv fn weather(mut out: Packet) {
+    let n = Noise { seed: 731 }
+    for i in 0..65536 {
+        let x = (i % 256).to_f32()/256.0
+        let y = (i / 256).to_f32()/256.0
+        let a = n.fbm2_tile(x,y,TileNoiseOptions { octaves: 6, gain: 0.52 })
+        let b = n.fbm2_tile(x,y,TileNoiseOptions { period_x: 13, period_y: 13 })
+        let cell = n.worley2_tile(x,y,9,9)
+        let grain = n.hash1(i.to_u32())
+        out.triangles[i] = (a*255.0).to_u32() | ((b*255.0).to_u32()<<8) |
+            ((clamp01(cell.1)*255.0).to_u32()<<16) | ((grain*255.0).to_u32()<<24)
+    }
+}
+
+// A 32-cube color transform. Sample more densely near black by storing
+// a quadratic input domain. The output stores sqrt(display-linear) to retain
+// shadow detail in RGBA8. One filtered texture lookup replaces per-pixel AgX.
+priv fn axis(i: u64) -> f64 {
+    let x = (i % 32).to_f64() / 31.0
+    x * x * 6.0
+}
+
+priv fn channel(x: f64, y: f64) -> u32 {
+    let vibrant = y + (x-y) * 1.36
+    (std.f64.sqrt(cm_clamp01(vibrant)) * 255.0 + 0.5).to_u32()
+}
+
+priv fn grade(mut out: Packet, era: u32) {
+    for i in 0..32768 {
+        let c = agx_forward(RgbF { r: axis(i), g: axis(i/32), b: axis(i/1024) }, 1.24)
+        let y = c.r*0.2126 + c.g*0.7152 + c.b*0.0722
+        // Light the stone with warm highlights, mute the field prints,
+        // and give the forge violet shadows. Bake once in display space.
+        let shadow = y*(1.0-y)
+        if era==1 {
+            c.r = c.r*1.04+0.069*shadow
+            c.g = 0.87*c.g+0.13*y
+            c.b = 0.79*c.b+0.15*y
+        } else if era==2 {
+            c.r = 0.49*c.r+0.56*y
+            c.g = 0.53*c.g+0.47*y
+            c.b = 0.45*c.b+0.47*y+0.028*shadow
+        } else if era==3 {
+            c.r = 0.92*c.r+0.11*shadow
+            c.g = 0.79*c.g+0.065*y
+            c.b = 1.06*c.b+0.28*shadow
+        }
+        out.triangles[i] = channel(c.r,y) | (channel(c.g,y)<<8) |
+            (channel(c.b,y)<<16) | 0xff000000
+    }
+}
+
+// The solar disk is analytic so even a modest HDR sky can resolve a crisp
+// edge. Encode sqrt(radiance / 8) for filterable reflections on WebGL 2.
+priv fn radiance(x: f32) -> u32 {
+    (std.f32.sqrt(clamp01(x * 0.125)) * 255.0 + 0.5).to_u32()
+}
+
+priv fn atmosphere(mut out: Packet) {
+    let sun = sun_direction()
+    out.data[0] = sun.x
+    out.data[1] = sun.y
+    out.data[2] = sun.z
+    let sky = bake_physical_sky(768, 384, PhysicalSkyOptions {
+        sun_dir: .Some(sun)
+        turbidity: 2.35
+        ozone_density: 1.65
+        ground_albedo: v3(0.21, 0.15, 0.16)
+        clouds: CloudLayerOptions {
+            coverage: 0.58, density: 1.18, scale: 0.82, cirrus: 0.42, seed: 524
+        }
+    })
+    for i in 0..294912 {
+        out.triangles[i] = radiance(sky.r[i]) | (radiance(sky.g[i])<<8) |
+            (radiance(sky.b[i])<<16) | (octet(1.0-sky.a[i])<<24)
+    }
+}
+
+@export("produce")
+pub fn produce(mut out: Packet, id: u32) {
+    out.vertices = 0
+    out.indices = 0
+    match id {
+        0 => flower(mut out)
+        1 => fan(mut out)
+        2 => pack(mut out)
+        3 => sentry(mut out)
+        4 => barrier(mut out)
+        5 | 6 | 7 | 8 => supply(mut out, id-5)
+        9 => weather(mut out)
+        10 => grade(mut out,0)
+        11 => atmosphere(mut out)
+        14000 => aerostat(mut out)
+        14001 => tide(mut out)
+        14010 => keep(mut out)
+        14020 => bunker(mut out)
+        14030 => sanctuary(mut out)
+        14011 | 14021 | 14031 => strongbox(mut out,(id-14001)/10)
+        14012 | 14022 | 14032 => landmark(mut out,(id-14002)/10)
+        14013 | 14023 | 14033 => field_pack(mut out,(id-14003)/10)
+        14014 | 14024 | 14034 => grade(mut out,(id-14004)/10)
+        14015 | 14025 | 14035 => field_wall(mut out,(id-14005)/10)
+        14016 | 14026 | 14036 => field_sentry(mut out,(id-14006)/10)
+        14017 | 14027 | 14037 => quay(mut out,(id-14007)/10)
+        14018 | 14028 | 14038 => mechanism(mut out,(id-14008)/10)
+        14019 | 14029 | 14039 => shore(mut out,(id-14009)/10)
+        _ => lighting(mut out, id)
+    }
+}

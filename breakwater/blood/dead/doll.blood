@@ -1,0 +1,597 @@
+/// Bodies nothing holds up: thrown, cut, burst, and settling where they fall.
+namespace breakwater
+
+priv const LINKS: u32 = 35
+priv fn kin_link(i: u32) -> (u32, u32, f32) {
+    match i {
+        0 => (0,1,1.0)
+        1 => (2,3,1.0)
+        2 => (2,4,1.0)
+        3 => (3,4,1.0)
+        4 => (0,14,1.0)
+        5 => (1,14,1.0)
+        6 => (14,2,1.0)
+        7 => (14,3,1.0)
+        8 => (14,4,1.0)
+        9 => (0,2,0.12)
+        10 => (1,3,0.12)
+        11 => (0,3,0.12)
+        12 => (1,2,0.12)
+        13 => (0,4,0.08)
+        14 => (1,4,0.08)
+        15 => (15,5,1.0)
+        16 => (16,6,1.0)
+        17 => (6,7,1.0)
+        18 => (17,8,1.0)
+        19 => (8,9,1.0)
+        20 => (18,10,1.0)
+        21 => (10,11,1.0)
+        22 => (19,12,1.0)
+        23 => (12,13,1.0)
+        24 => (5,2,0.05)
+        25 => (5,3,0.05)
+        26 => (16,7,0.006)
+        27 => (17,9,0.006)
+        28 => (18,11,0.010)
+        29 => (19,13,0.010)
+        30 => (15,4,1.0)
+        31 => (16,2,1.0)
+        32 => (17,3,1.0)
+        33 => (18,0,1.0)
+        _ => (19,1,1.0)
+    }
+}
+/// Pairs that may move apart but never closer: no joint folds flat and no knee
+/// ends up inside the chest.
+priv const GAPS: u32 = 14
+priv fn kin_gap(i: u32) -> (u32, u32, f32) {
+    match i {
+        0 => (18,11,0.42)
+        1 => (19,13,0.42)
+        2 => (16,7,0.26)
+        3 => (17,9,0.26)
+        4 => (4,10,0.44)
+        5 => (4,12,0.44)
+        6 => (5,14,0.52)
+        7 => (10,12,0.17)
+        8 => (11,13,0.15)
+        9 => (7,14,0.20)
+        10 => (9,14,0.20)
+        11 => (5,0,0.62)
+        12 => (4,0,0.47)
+        _ => (4,1,0.47)
+    }
+}
+/// How much flesh there is between a knot and the floor.
+@inline priv fn kin_flesh(i: u32, build: f32) -> f32 {
+    let g = if build > 3.5 && build < 5.5 { 1.22f32 } else if build > 5.5 { 0.92 } else { 1.0 }
+    g*(match i {
+        0 | 1 => 0.120f32
+        2 | 3 | 4 => 0.138
+        5 => 0.115
+        14 => 0.150
+        15 => 0.105
+        10 | 12 => 0.062
+        11 | 13 => 0.060
+        16 | 17 | 18 | 19 => 0.0
+        _ => 0.048
+    })
+}
+/// The knots that carry each bone of a body.
+priv fn kin_ends(bone: u32) -> (u32, u32, u32) {
+    match bone {
+        0 => (0,1,14)
+        1 => (2,3,4)
+        2 => (15,5,5)
+        3 => (16,6,6)
+        4 => (6,7,7)
+        5 => (17,8,8)
+        6 => (8,9,9)
+        7 => (18,10,10)
+        8 => (10,11,11)
+        9 => (19,12,12)
+        _ => (12,13,13)
+    }
+}
+/// Middle and radius of each bone, to tell which side of a cut it lies on.
+priv fn kin_bulk(bone: u32, big: bool) -> (V3, f32) {
+    let g = if big { 1.35f32 } else { 1.0 }
+    match bone {
+        0 => (v3(0.0,-0.04,0.0),0.26*g)
+        1 => (v3(0.0,0.24,0.0),0.42*g)
+        2 => (v3(0.0,0.20,0.0),0.42)
+        3 | 5 => (v3(0.0,-0.14,0.0),0.22*g)
+        4 | 6 => (v3(0.0,-0.13,0.0),0.20*g)
+        7 | 9 => (v3(0.0,-0.20,0.0),0.28)
+        8 | 10 => (v3(0.0,-0.20,0.0),0.26)
+        12 | 13 => (v3(0.0,-0.06,0.07),0.17)
+        14 | 15 => (v3(0.0,-0.12,0.05),0.18)
+        16 | 19 => (v3(0.0,-0.03,0.10),0.20)
+        _ => (v3(0.0,-0.22,0.0),0.30*g)
+    }
+}
+
+priv fn kin_slot(m: Morgue) -> u32 {
+    let best = 0u32
+    let old = -1.0f32
+    for i in 0..DOLLS {
+        if m.doll[i].build < 0.0 { return i }
+        if m.doll[i].age > old { old = m.doll[i].age; best = i }
+    }
+    best
+}
+
+@inline priv fn kin_hip(i: u32) -> bool { i < 2 || i == 14 || i >= 18 }
+
+/// Lose support under the hips first. Let the chest carry on over the knees,
+/// especially after a leg hit, while keeping the limb's own downward motion.
+@inline priv fn kin_buckle(v0: V3, i: u32, front: V3, beast: bool, leg: bool) -> V3 {
+    let v = v0
+    let hip = kin_hip(i)
+    let knee = i == 10 || i == 12
+    let drop = if hip { 2.15f32 } else if knee { 1.3 } else { 0.85 }
+    v.y = std.f32.min(v.y,-drop)
+    if !beast && knee { v = v.add(front.mul(if leg { 0.9 } else { 2.0 })) }
+    if !beast && hip && !leg { v = v.sub(front.mul(0.65)) }
+    v
+}
+
+/// A death: hand the body to the ragdolls, keeping the speed it had. A cut
+/// makes two, each holding one side of the plane.
+priv fn kin_fell(mut m: Morgue, k: KinFoe, l: KinLife, drift: V3, bones: [KinFrame; 22]) {
+    let at = v3(k.x,k.y,k.z)
+    let beast = k.build > 5.5
+    let cut = k.fate > 1.5 && k.fate < 2.5
+    let burst = k.fate > 2.5 && k.fate < 3.5
+    let headless = k.fate > 3.5 && k.fate < 4.5
+    let n = v3(k.nx,k.ny,k.nz)
+    let through = n.dot(v3(k.x,k.nh,k.z))
+    let blow = v3(k.jx,k.jy,k.jz)
+    let luck = kin_dice(k.seed+l.clock,8.0)
+    let leg = k.high > 0.0 && k.high < 0.40
+    let struck = if k.high > 0.0 { k.high } else { 0.66 }
+    let side = v3(std.f32.cos(l.face),0.0,-std.f32.sin(l.face))
+    // At a sill some joints are still outside the map. Use the floor on
+    // the landing side, not the height of the body suspended over it.
+    let floor = ground_under(m.p,k.x,k.z,k.y)
+    if floor > 800.0 || floor < -40.0 {
+        floor = ground_under(m.p,k.x+1.5*std.f32.sin(l.face),k.z+1.5*std.f32.cos(l.face),k.y)
+        if floor > 800.0 || floor < -40.0 { floor = k.y }
+    }
+    // A body already down, falling or launched clear keeps its own motion.
+    let fold = !burst && !cut && k.fate < 4.5 && k.y <= floor+0.15 && std.f32.abs(drift.y) < 1.5 && l.knot[14].y > 0.3
+    let front = v3(-side.z,0.0,side.x)
+    for half in 0..(if cut { 2u32 } else { 1u32 }) {
+        let way = if half == 0 { 1.0f32 } else { -1.0f32 }
+        let slot = kin_slot(m)
+        let d = m.doll[slot]
+        let stump = cut && n.y*way < -0.4
+        d.age = 0.0
+        d.build = k.build
+        d.scale = k.scale
+        d.fate = k.fate
+        d.heat = k.heat
+        d.kind = k.kind
+        d.lost = k.lost
+        d.wet = 0.0
+        d.sea = if k.fate > 4.5 { 1.0 } else { 0.0 }
+        d.glow = 0.0
+        d.still = 0.0
+        d.bare = k.bare
+        d.seed = luck
+        d.spare = k.seed
+        d.flip = if bones[11].z.y < 0.0 { -1.0 } else { 1.0 }
+        // Release both ankles on the killing frame, even halfway through
+        // a stride. The contact solver catches whichever foot meets stone.
+        for i in 0..KNOTS {
+            let p = l.knot[i].mul(k.scale).add(at)
+            d.knot[i] = p
+            d.ground[i] = floor
+            // Limit a whipping limb separately from the forward momentum.
+            let own = l.knot[i].sub(l.was[i]).mul(k.scale/std.f32.max(l.period,0.004))
+            let fast = own.length()
+            if fast > 6.0 { own = own.mul(6.0/fast) }
+            own = own.add(drift)
+            // Transfer more of the impulse to joints near the wound. An
+            // off-centre hit spins a shoulder. A low one sweeps the legs
+            // while the upper body carries on over them.
+            let high = clamp01(l.knot[i].y/1.35)
+            let across = std.f32.clamp(l.knot[i].dot(side)*4.0,-1.0,1.0)
+            let local = clamp01(1.0-std.f32.abs(l.knot[i].y/1.62-struck)*2.2)
+            let impulse = 0.28+local*(0.87+0.50*across*k.off)
+            let v = own.add(blow.mul(impulse))
+            if leg { v = v.add(drift.mul(0.17*high-0.55*(1.0-high))); v.y -= high*1.9 }
+            let keep = 1.0f32
+            if cut {
+                let side = (n.dot(p)-through)*way
+                if side < 0.0 { keep = 0.0 }
+                // The top slides off the bottom, and the bottom stands a moment.
+                v = if stump { own.mul(0.3).add(blow.mul(0.12*high)) } else { v.add(n.mul(way*1.0)) }
+            }
+            if burst {
+                let s = m.sequence.to_u64()
+                let part = if i == 5 || i == 15 { 1u64 } else if i == 16 || i == 6 || i == 7 { 2 } else if i == 17 || i == 8 || i == 9 { 3 } else if i == 18 || i == 10 || i == 11 { 4 } else if i == 19 || i == 12 || i == 13 { 5 } else { 6 }
+                let spray = v3(spark_rand01(s,part*3)-0.5,0.30+0.45*spark_rand01(s,part*3+1),spark_rand01(s,part*3+2)-0.5)
+                v = v.add(spray.mul(if part == 6 { 2.0 } else { 7.0 })).add(l.knot[i].sub(v3(0.0,1.0,0.0)).mul(2.4))
+            }
+            if headless {
+                if i == 5 || i == 15 { v = v.add(v3(blow.x*0.5,4.4,blow.z*0.5)).add(if i == 5 { v3(blow.z*0.5,0.0,2.4-blow.x*0.5) } else { v3(0.0,0.0,0.0) }) }
+                else { v = own.add(blow.mul(0.28*high)) }
+            }
+            if fold && !(headless && (i == 5 || i == 15)) {
+                v = kin_buckle(v,i,front,beast,leg)
+            }
+            d.vel[i] = v
+            d.solid[i] = keep
+        }
+        for i in 0..BONES {
+            let f = bones[i]
+            let o = f.o.mul(k.scale).add(at)
+            let plane = [0.0f32,0.0,0.0,1.0]
+            if cut {                let (mid,rad) = kin_bulk(i,k.build > 3.5 && !beast)
+                let s = (n.dot(o.add(kin_way(f,mid).mul(k.scale)))-through)*way
+                if s < -rad*k.scale { plane[3] = -1.0 }
+                else if s < rad*k.scale {
+                    let u = kin_unway(f,n).mul(k.scale*way)
+                    plane = [u.x,u.y,u.z,(n.dot(o)-through)*way]
+                }
+            }
+            for j in 0..4u32 { d.plane[i*4+j] = plane[j] }
+        }
+        // A sliver whose joints all went with the other half still has to land.
+        if cut {
+            for i in 0..11u32 {
+                if d.plane[i*4+3] == -1.0 && d.plane[i*4] == 0.0 && d.plane[i*4+1] == 0.0 && d.plane[i*4+2] == 0.0 { continue }
+                let (a,b,c) = kin_ends(i)
+                if d.solid[a] < 0.5 && d.solid[b] < 0.5 && d.solid[c] < 0.5 { d.solid[a] = 1.0; d.solid[b] = 1.0; d.solid[c] = 1.0 }
+                // The hidden end of a bone cut through still may not go under.
+                if d.solid[a] < 0.5 { d.solid[a] = 0.25 }
+                if d.solid[b] < 0.5 { d.solid[b] = 0.25 }
+                if d.solid[c] < 0.5 { d.solid[c] = 0.25 }
+            }
+        }
+        for i in 0..LINKS {
+            let (a,b,_) = kin_link(i)
+            d.rest[i] = d.knot[a].distance(d.knot[b])
+            if i >= 30 {
+                let undone = burst || (headless && i == 30)
+                // A limb whose root went with the other half is on its own.
+                let far = if i == 30 { 5u32 } else if i == 31 { 6 } else if i == 32 { 8 } else if i == 33 { 10 } else { 12 }
+                if undone || (d.solid[b] < 0.5 && d.solid[far] > 0.5) { d.rest[i] = -1.0 }
+            }
+            if d.solid[a] < 0.1 || d.solid[b] < 0.1 { d.rest[i] = -1.0 }
+        }
+        kin_bind(mut d,l.knot[14],bones)
+        hurt_strip(mut d,k)
+        kin_tumble(mut d,m.dt,m.p)
+        m.doll[slot] = d
+        m.sequence = (m.sequence+1)%1000000000
+    }
+}
+
+/// The floor under a point for something at height y: a block's top if it is over
+/// one, WALL if it is inside something solid, and -50 where there is no floor.
+priv const WALL: f32 = 900.0
+pub fn ground_under(p: DeadPack, x: f32, z: f32, y: f32) -> f32 {
+    ground_face(p,x,z,y).y
+}
+/// Along with the floor height, keep its X and Z gradients. Two contacts
+/// can then seat a boot across a ramp without a third scene query.
+priv fn ground_face(p: DeadPack, x: f32, z: f32, y: f32) -> V3 {
+    let g = v3(0.0,-50.0,0.0)
+    for i in 0..p.floors_n {
+        let f = p.floors[i]
+        if f.reach > 0.0 || x < f.x0 || x > f.x1 || z < f.z0 || z > f.z1 { continue }
+        g.y = f.h0
+        if f.axis != 0 {
+            let width = if f.axis == 1 { f.x1-f.x0 } else { f.z1-f.z0 }
+            let along = if f.axis == 1 { x-f.x0 } else { z-f.z0 }
+            if width > 0.0 {
+                g.y += (f.h1-f.h0)*clamp01(along/width)
+                if f.axis == 1 { g.x = (f.h1-f.h0)/width } else { g.z = (f.h1-f.h0)/width }
+            }
+        }
+        break
+    }
+    if g.y < -40.0 { return g }
+    for i in 0..p.blocks_n {
+        let b = p.blocks[i]
+        if x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1 { continue }
+        if b.round > 0 && hyp2(x-0.5*(b.x0+b.x1),z-0.5*(b.z0+b.z1)) > 0.5*(b.x1-b.x0) { continue }
+        if y > b.top-0.35 {
+            if b.top >= g.y { g = v3(0.0,b.top,0.0) }
+        } else if y > b.base { return v3(0.0,WALL,0.0) }
+    }
+    g
+}
+/// What a joint meets on its way: walls turn it back, water bears it up.
+priv fn doll_ground(mut d: KinDoll, i: u32, was: V3, h: f32, p: DeadPack) {
+    let at = d.knot[i]
+    let g = ground_under(p,at.x,at.z,at.y)
+    let old = d.ground[i]
+    // A joint can land on a ledge only from above. The step tolerance used
+    // by walking feet would lift a hip out through the top of a wall in a
+    // single solver step, turning a sideways collision into a launch.
+    let radius = if d.solid[i] < 0.5 { 0.0 } else { kin_flesh(i,d.build)*d.scale }
+    if (g < -40.0 && d.sea < 0.5) || (g > old+0.04 && was.y < g+radius-0.02) {
+        // Nothing beyond here: the room ends in a wall.
+        d.knot[i].x = was.x
+        d.knot[i].z = was.z
+        d.vel[i].x *= -0.25
+        d.vel[i].z *= -0.25
+        g = old
+    }
+    if g < -40.0 { g = std.f32.min(old,p.water-2.5) }
+    d.ground[i] = g
+    let deep = p.water-at.y
+    if deep > 0.0 && p.water > g+0.10 {
+        let core = i < 5 || i == 14 || i > 15
+        d.vel[i] = d.vel[i].mul(std.f32.exp(-3.4*h))
+        d.vel[i].y += h*(if core { 8.0f32 } else { 4.0 })*std.f32.min(1.0,deep*5.0)
+        d.wet = 1.0
+    }
+}
+
+priv fn kin_tumble(mut d: KinDoll, dt: f32, p: DeadPack) {
+    if dt <= 0.0 { return }
+    // Normally 120 Hz. On a missed render frame cover the whole interval
+    // without allowing more than eight constraint solves per body.
+    let steps = std.num.min<u32>(8,std.num.max<u32>(1,std.f32.ceil(dt*120.0-0.01).to_u32()))
+    let h = dt/steps.to_f32()
+    let (a,b,decay) = particle_motion(h.to_f64(),0.35)
+    let loose = d.fate > 2.5 && d.fate < 3.5
+    let headless = d.fate > 3.5 && d.fate < 4.5
+    let g = v3(0.0,if loose { -19.0 } else { -17.0 },0.0)
+    // Stone and dead weight: whatever is still moving gives it up in the end.
+    // Not while the chest is still up, though: nobody dies sitting.
+    let sits = d.solid[2] > 0.5 && d.solid[3] > 0.5 && d.solid[14] > 0.5 && d.age < 6.0
+    let tall = if sits { clamp01((0.5*(d.knot[2].y+d.knot[3].y)-std.f32.max(d.ground[2],d.ground[14])-0.30*d.scale)*5.0/d.scale) } else { 0.0 }
+    let tire = std.f32.exp(-h*7.0*clamp01((d.age-0.45)/0.65)*(1.0-0.9*tall))
+    let grip = std.f32.exp(-20.9*h)
+    let fast = 0.0f32
+    // Inverse masses. The trunk outweighs a limb. Hidden ends yield first.
+    let mass = [1.0f32; 20]
+    for i in 0..KNOTS {
+        mass[i] = if d.solid[i] < 0.1 { 0.0 } else if d.solid[i] < 0.5 { 7.0 } else if i < 5 || i == 14 { 0.55 } else { 1.0 }
+    }
+    for _ in 0..steps {
+        for i in 0..KNOTS {
+            if mass[i] == 0.0 { continue }
+            let old = d.knot[i]
+            d.knot[i] = old.add(d.vel[i].mul(a)).add(g.mul(b))
+            d.vel[i] = d.vel[i].mul(decay).add(g.mul(a))
+            doll_ground(mut d,i,old,h,p)
+        }
+        // First integrate with Bloodshot's drag and gravity. Constraints
+        // contribute only the correction to this prediction, preserving
+        // the final velocity and forces applied after the position update.
+        let free = d.knot
+        // A knee left pointing at the sky topples outward sooner or later.
+        if d.solid[0] > 0.5 && d.solid[1] > 0.5 {
+            let out = d.knot[0].sub(d.knot[1])
+            out.y = 0.0
+            out = out.unit().mul(6.0*h*clamp01((d.age-0.14)*3.0))
+            if d.knot[10].y > d.ground[10]+0.13*d.scale { d.vel[10] = d.vel[10].add(out) }
+            if d.knot[12].y > d.ground[12]+0.13*d.scale { d.vel[12] = d.vel[12].sub(out) }
+        }
+        // The trunk goes over the way it already leans, its arms no prop to it.
+        if tall > 0.0 && d.age > 0.03 && !loose && d.knot[14].y < d.ground[14]+1.05*d.scale {
+            let way = d.knot[2].add(d.knot[3]).sub(d.knot[0]).sub(d.knot[1]).mul(0.5)
+            way.y = 0.0
+            // With its legs out in front it cannot fold over them: it goes back or aside.
+            let legs = d.knot[10].add(d.knot[12]).sub(d.knot[0]).sub(d.knot[1]).mul(0.5)
+            legs.y = 0.0
+            let out = legs.length()
+            if out > 0.16*d.scale {
+                let l = legs.mul(1.0/out)
+                let side = v3(l.z,0.0,-l.x).mul(if way.x*l.z-way.z*l.x+0.1*(d.seed-0.5) > 0.0 { 1.0 } else { -1.0 })
+                way = l.mul(-0.7-0.5*d.seed).add(side.mul(1.2-d.seed)).mul(0.3*d.scale)
+            }
+            if way.length() < 0.10*d.scale { way = way.add(v3(std.f32.sin(d.seed*40.0),0.0,std.f32.cos(d.seed*40.0)).mul(0.12*d.scale)) }
+            let go = way.unit().mul(17.0*h*tall)
+            for i in [2u32,3,15,5] { d.vel[i] = d.vel[i].add(go) }
+            for i in [6u32,7,8,9] { d.vel[i] = d.vel[i].add(go.mul(0.9)) }
+            d.vel[14] = d.vel[14].add(go.mul(0.35))
+            for i in [0u32,1] { d.vel[i] = d.vel[i].sub(go.mul(0.30)) }
+        }
+        // Nor does a skull balance on its neck.
+        if d.solid[5] > 0.5 && d.solid[15] > 0.1 && d.knot[5].y > d.knot[15].y+0.10*d.scale {
+            let out = d.knot[5].sub(d.knot[15])
+            out.y = 0.0
+            if out.length() < 0.01 { out = v3(1.0,0.0,0.0) }
+            d.vel[5] = d.vel[5].add(out.unit().mul(5.0*h*clamp01(d.age-0.3)))
+        }
+        for turn_ in 0..6u32 {
+            for i in 0..LINKS {
+                let rest = d.rest[i]
+                if rest < 0.0 { continue }
+                let (p,q,firm) = kin_link(i)
+                let way = d.knot[q].sub(d.knot[p])
+                let far = std.f32.max(way.length(),0.0001)
+                let sum = mass[p]+mass[q]
+                if sum <= 0.0 { continue }
+                let pull = way.mul(firm*(far-rest)/(far*sum))
+                d.knot[p] = d.knot[p].add(pull.mul(mass[p]))
+                d.knot[q] = d.knot[q].sub(pull.mul(mass[q]))
+            }
+            if !loose && turn_%2 == 0 {
+                for i in 0..GAPS {
+                    let (p,q,least) = kin_gap(i)
+                    if d.solid[p] < 0.5 || d.solid[q] < 0.5 || (headless && (p == 5 || q == 5)) { continue }
+                    let way = d.knot[q].sub(d.knot[p])
+                    let far = std.f32.max(way.length(),0.0001)
+                    let want = least*d.scale
+                    if far >= want { continue }
+                    let sum = mass[p]+mass[q]
+                    if sum <= 0.0 { continue }
+                    let pull = way.mul(0.35*(far-want)/(far*sum))
+                    d.knot[p] = d.knot[p].add(pull.mul(mass[p]))
+                    d.knot[q] = d.knot[q].sub(pull.mul(mass[q]))
+                }
+                // Knees bend one way only.
+                if d.solid[0] > 0.5 && d.solid[1] > 0.5 {
+                    let front = kin_torso(d.knot[0].sub(d.knot[1]),d.knot[14].sub(d.knot[0].add(d.knot[1]).mul(0.5))).z
+                    for j in 0..2u32 {
+                        let hip = 18+j
+                        let knee = 10+2*j
+                        if d.solid[knee] < 0.1 || d.solid[knee+1] < 0.1 || d.solid[hip] < 0.1 { continue }
+                        let s = d.knot[knee].sub(d.knot[hip].add(d.knot[knee+1]).mul(0.5)).dot(front)
+                        if s < 0.0 {
+                            d.knot[knee] = d.knot[knee].sub(front.mul(0.30*s))
+                            if mass[knee+1] > 0.0 { d.knot[knee+1] = d.knot[knee+1].add(front.mul(0.15*s)) }
+                            d.knot[hip] = d.knot[hip].add(front.mul(0.15*s))
+                        }
+                    }
+                }
+            }
+            for i in 0..KNOTS {
+                if d.solid[i] < 0.1 { continue }
+                let r = d.ground[i]+(if d.solid[i] < 0.5 { 0.0 } else { kin_flesh(i,d.build)*d.scale })
+                if d.knot[i].y < r { d.knot[i].y = r }
+            }
+        }
+        fast = 0.0
+        for i in 0..KNOTS {
+            if d.solid[i] < 0.1 { continue }
+            let v = d.vel[i].add(d.knot[i].sub(free[i]).mul(1.0/h))
+            let r = d.ground[i]+(if d.solid[i] < 0.5 { 0.0 } else { kin_flesh(i,d.build)*d.scale })
+            if d.knot[i].y <= r+0.004 {
+                let hit = spark_resolve_contact(d.knot[i],d.vel[i],v3(0.0,1.0,0.0),-0.0001,0.20,0.0)
+                // Separation from the ground corrects position only. Rebound
+                // comes from incoming momentum, never penetration depth / h.
+                v = v3(v.x*grip,hit.1.y*0.5,v.z*grip)
+            }
+            // A normal shot may rock the trunk, but only a blast or a free
+            // fragment can carry the upward speed of a whipping limb.
+            if !loose && d.solid[14] > 0.5 && !(headless && (i == 5 || i == 15)) {
+                v.y = std.f32.min(v.y,if kin_hip(i) { 0.85f32 } else { 2.6 })
+            }
+            // Only near the floor: a limb still in the air has to fall like one.
+            v = v.mul(std.f32.lerp(1.0,tire,clamp01((0.9*d.scale-d.knot[i].y+d.ground[i])/(0.5*d.scale))))
+            let s = v.length()
+            if s > 16.0 { v = v.mul(16.0/s) }
+            if d.solid[i] > 0.5 { fast = std.f32.max(fast,s) }
+            d.vel[i] = v
+        }
+    }
+    if fast < 0.30 && tall < 0.2 { d.still += dt } else { d.still = 0.0 }
+}
+
+/// Turn a frame until its +Y climbs by y and no more.
+priv fn kin_dip(f: KinFrame, y: f32) -> KinFrame {
+    let flat = v3(f.y.x,0.0,f.y.z)
+    if flat.length() < 0.001 { flat = v3(f.z.x,0.0,f.z.z) }
+    let way = flat.unit().mul(std.f32.sqrt(std.f32.max(0.0,1.0-y*y)))
+    let axis = v3(way.x,y,way.z)
+    let x = f.x.sub(axis.mul(f.x.dot(axis))).unit()
+    KinFrame { x, y: axis, z: x.cross(axis), o: f.o }
+}
+/// The same for a foot or a jaw, which run along +Z.
+priv fn kin_level(f: KinFrame, long: f32, r: f32, floor: f32) -> KinFrame {
+    let g = kin_clear(KinFrame { x: f.x, y: f.z.mul(-1.0), z: f.y, o: f.o },0.0,long,r,floor)
+    KinFrame { x: g.x, y: g.z, z: g.y.mul(-1.0), o: f.o }
+}
+/// The shoulder sockets advance with a reach. The crown is forward of
+/// the neck and cannot convey a turn of the face on its own. Remember
+/// the two local frames so neither straightens as the body starts to fall.
+priv fn kin_bind(mut d: KinDoll, waist: V3, bones: [KinFrame; 22]) {
+    let k = d.knot
+    let chest = kin_torso(k[2].sub(k[3]),k[2].add(k[3]).mul(0.5).sub(k[14]))
+    let head = kin_bone(k[5],k[15],chest.z)
+    d.ribs_y = kin_unway(chest,bones[1].y)
+    d.ribs_z = kin_unway(chest,bones[1].z)
+    d.waist = kin_unway(chest,bones[1].o.sub(waist))
+    d.skull_y = kin_unway(head,bones[2].y)
+    d.skull_z = kin_unway(head,bones[2].z)
+    for i in 0..8u32 { d.hint[i] = kin_unway(bones[1],bones[3+i].z) }
+    for i in 11..BONES {
+        let p = bones[kin_tied(i,d.build > 5.5,d.kind)]
+        let c = bones[i]
+        d.tie[i-11] = KinFrame { x: kin_unway(p,c.x), y: kin_unway(p,c.y), z: kin_unway(p,c.z), o: kin_unway(p,c.o.sub(p.o)) }
+    }
+}
+priv fn kin_release(f: KinFrame, up: V3, front: V3, t: f32) -> KinFrame {
+    let axis = f.y.lerp(kin_way(f,up),t).unit()
+    kin_stand(f.o,axis,f.z.lerp(kin_way(f,front),t))
+}
+/// Bones over a doll. Its own ground is taken as level under the whole of it.
+priv fn kin_lay(d: KinDoll, falling: bool) -> [KinFrame; 22] {
+    let k = d.knot
+    let s = d.scale
+    let beast = d.build > 5.5
+    let ground = if d.age < 0.0 { 0.0 } else { d.ground[14] }
+    let mid = k[0].add(k[1]).mul(0.5)
+    let top = k[2].add(k[3]).mul(0.5)
+    let spine = kin_torso(k[0].sub(k[1]),k[14].sub(mid))
+    let chest = kin_torso(k[2].sub(k[3]),top.sub(k[14]))
+    spine.o = k[14].sub(spine.y.mul(0.09*s))
+    chest.o = top.sub(chest.y.mul(0.395*s)).sub(chest.z.mul(0.045*s))
+    let head = kin_bone(k[5],k[15],chest.z)
+    if falling && d.age < 0.22 {
+        let hold = 1.0-kin_soft(d.age,0.0,0.22)
+        chest.o = chest.o.lerp(k[14].add(kin_way(chest,d.waist).mul(s)),hold)
+        chest = kin_release(chest,d.ribs_y,d.ribs_z,hold)
+        head = kin_release(head,d.skull_y,d.skull_z,hold)
+    }
+    if beast {
+        // Its long skull lolls over rather than pointing at the sky.
+        let g = kin_dip(KinFrame { x: head.x, y: head.z, z: head.y.mul(-1.0), o: head.o },std.f32.lerp(head.z.y,std.f32.clamp(head.z.y,-0.30,0.25),kin_soft(d.age,0.05,0.80)))
+        head = KinFrame { x: g.x, y: g.z.mul(-1.0), z: g.y, o: head.o }
+    }
+    head.o = k[15]
+    let h = d.hint
+    let out = [spine; 22]
+    out[1] = chest
+    out[2] = head
+    out[3] = kin_bone(k[16],k[6],kin_way(chest,h[0]))
+    out[4] = kin_bone(k[6],k[7],kin_way(chest,h[1]))
+    out[5] = kin_bone(k[17],k[8],kin_way(chest,h[2]))
+    out[6] = kin_bone(k[8],k[9],kin_way(chest,h[3]))
+    out[7] = kin_bone(k[18],k[10],kin_way(chest,h[4]))
+    out[8] = kin_bone(k[10],k[11],kin_way(chest,h[5]))
+    out[9] = kin_bone(k[19],k[12],kin_way(chest,h[6]))
+    out[10] = kin_bone(k[12],k[13],kin_way(chest,h[7]))
+    let order = [14u32,15,12,13,16,19,11,17,18,20,21]
+    let limp = kin_soft(d.age,0.05,0.80)
+    for i in 0..11u32 {
+        let b = order[i]
+        let p = out[kin_tied(b,beast,d.kind)]
+        let t = d.tie[b-11]
+        let f = KinFrame { x: kin_way(p,t.x), y: kin_way(p,t.y), z: kin_way(p,t.z), o: p.o.add(kin_way(p,t.o).mul(s)) }
+        if b == 14 || b == 15 { f = kin_clear(f,0.0,0.19*s,0.030*s,ground) }
+        else if b == 12 || b == 13 { f = if beast { kin_clear(f,0.0,0.20*s,0.02*s,ground) } else { kin_level(f,0.19*s,0.035*s,ground) } }
+        else if b == 16 || (beast && b == 19) {
+            if beast {
+                // The jaw flops open to whichever side is down.
+                let g = kin_dip(KinFrame { x: f.x, y: f.z.mul(-1.0), z: f.y, o: f.o },std.f32.lerp(-f.z.y,std.f32.max(-f.z.y,-0.20),limp))
+                f = KinFrame { x: g.x, y: g.z, z: g.y.mul(-1.0), o: f.o }
+            }
+            f = kin_level(f,(if beast { 0.34 } else { 0.11 })*s,0.03*s,ground) }
+        else if beast {
+            // The tail goes slack a joint at a time.
+            f = kin_dip(f,std.f32.lerp(f.y.y,std.f32.max(f.y.y,0.35),limp))
+            let radius = if b == 18 { 0.18f32 } else if b == 17 { 0.11 } else { 0.07 }
+            f = kin_clear(f,0.0,(if b == 18 { 0.50 } else { 0.31 })*s,radius*s,ground)
+        } else {
+            let long = (match b { 18 => 0.42f32, 17 => 0.34, 11 => 0.24, 20 => 0.22, _ => 0.26 })*s
+            // Cloth hangs until there is floor to lie on.
+            let y = f.y.lerp(v3(0.0,1.0,0.0),0.55*limp).unit()
+            f = kin_clear(kin_stand(f.o,y,f.z),0.0,long,0.03*s,ground)
+        }
+        out[b] = f
+    }
+    out
+}
+priv fn kin_torso(across: V3, up: V3) -> KinFrame {
+    let y = up.unit()
+    let x = across.sub(y.mul(across.dot(y))).unit()
+    KinFrame { x, y, z: x.cross(y), o: v3(0.0,0.0,0.0) }
+}
+
+priv fn kin_bone_out(mut m: Morgue, k: u32, f: KinFrame, o: V3, s: f32) {
+    let x = f.x.mul(s)
+    let y = f.y.mul(s)
+    let z = f.z.mul(s)
+    let all = [x.x,y.x,z.x,o.x,x.y,y.y,z.y,o.y,x.z,y.z,z.z,o.z]
+    for i in 0..12u32 { m.out[k+i] = all[i] }
+}

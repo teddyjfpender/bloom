@@ -1,0 +1,796 @@
+/// One living body through one frame: feet that hold the ground, springs, then bones.
+namespace breakwater
+
+/// A floor sample in the same local units as a foot. A wall beside the
+/// runner, or air beyond a ledge, is not a step onto the next deck.
+priv fn kin_tread(pack: DeadPack, k: KinFoe, x: f32, z: f32) -> f32 {
+    std.f32.clamp(kin_floor(pack,k,x,z).y,-0.34,0.40)
+}
+priv fn kin_floor(pack: DeadPack, k: KinFoe, x: f32, z: f32) -> V3 {
+    let g = ground_face(pack,x*k.scale,z*k.scale,k.y+0.5)
+    if g.y > 800.0 || g.y < -40.0 { return v3(0.0,0.0,0.0) }
+    g.y = (g.y-k.y)/k.scale
+    g
+}
+
+/// A Slip's heel may still be on the incline after the nails reach the
+/// deck. At a trough, support the palm on the line between both treads.
+/// At a crest keep the higher tangent, which clears the middle too.
+priv fn kin_pad(pack: DeadPack, k: KinFoe, point: V3, forward: V3, mut pad: V3) -> f32 {
+    let toe = kin_floor(pack,k,point.x,point.z)
+    // Retain the reach limit at walls and abrupt drops.
+    if toe.x == 0.0 && toe.z == 0.0 && std.f32.abs(toe.y) > 0.65 {
+        return std.f32.clamp(toe.y,-0.34,0.40)
+    }
+    let rear = kin_floor(pack,k,point.x-0.22*forward.x,point.z-0.22*forward.z)
+    let pitch = (toe.y-rear.y)/0.22
+    if std.f32.abs(pitch) < 0.68 {
+        let change = std.f32.min(0.0,pitch-toe.dot(forward))
+        toe.x += forward.x*change
+        toe.z += forward.z*change
+    }
+    pad = toe
+    toe.y
+}
+
+/// Swipes, lunges, hammer fists, charges and grabs have moving feet.
+@inline priv fn kin_melee(k: KinFoe) -> bool {
+    k.build < 5.5 && (k.act == 1.0 || k.act == 2.0 || k.act == 3.0 || k.act == 4.0 || k.act == 11.0)
+}
+
+/// A low prop can be climbed from any side. Use Watch's 1.32 m
+/// mantle limit and find a candidate once for the whole stride.
+priv fn kin_ledge(pack: DeadPack, k: KinFoe, pace: f32) -> u32 {
+    for i in 0..pack.blocks_n {
+        let b = pack.blocks[i]
+        if b.top-b.base > 1.32 || b.round != 0 { continue }
+        if k.x < b.x0-1.1 || k.x > b.x1+1.1 || k.z < b.z0-1.1 || k.z > b.z1+1.1 { continue }
+        if k.y <= b.base+0.01 && pace < 0.08 { continue }
+        return i
+    }
+    pack.blocks_n
+}
+
+/// Lift the approaching foot before it touches the vertical face. While
+/// the body climbs, each ankle can only reach part way to the top.
+priv fn kin_riser(b: Block, k: KinFoe, at: V3, ceiling: f32, pace: f32) -> (bool, f32) {
+    let x = at.x*k.scale
+    let z = at.z*k.scale
+    let along = std.f32.min(x-b.x0,b.x1-x)
+    let across = std.f32.min(z-b.z0,b.z1-z)
+    let edge = std.f32.min(along,across)
+    let up = kin_soft(k.y-b.base,0.01,0.28)
+    let start = -0.28*up-0.14*kin_soft(k.y-b.top,-0.4,-0.1)
+    if edge < start && k.y <= b.base+0.01 { return (false,0.0f32) }
+    let lower = (b.base-k.y)/k.scale
+    let moving = kin_soft(pace,0.08,1.2)
+    let climb = std.f32.max(moving,kin_soft(k.y-b.base,0.01,0.16))
+    let upper = std.f32.min(ceiling*climb,(b.top-k.y)/k.scale)
+    (true,std.f32.lerp(std.f32.max(-0.34,lower),upper,kin_soft(edge,start,0.06-0.075*up)))
+}
+
+/// Hold the support foot through a stride and step in place when stopped.
+priv fn kin_plant(mut l: KinLife, k: KinFoe, mut p: KinPose, free: f32, slip: V3, dt: f32, pack: DeadPack) -> f32 {
+    let root = KinFrame { x: v3(std.f32.cos(l.face),0.0,-std.f32.sin(l.face)), y: v3(0.0,1.0,0.0), z: v3(std.f32.sin(l.face),0.0,std.f32.cos(l.face)), o: v3(k.x/k.scale,0.0,k.z/k.scale) }
+    let beast = k.build > 5.5
+    let many = if beast { 4u32 } else { 2 }
+    let want = [p.fa,p.fb,p.ga,p.gb]
+    let rush = hyp2(slip.x,slip.z)
+    let time = (match k.build.to_u32() { 1 => 0.17f32, 4 => 0.30, 5 => 0.42, 6 => 0.17, _ => 0.24 })/(1.0+0.45*rush+1.2*clamp01(k.u*2.0)*(if k.act > 0.5 { 1.0 } else { 0.0 }))
+    let slack = if beast { 0.13f32 } else { 0.12 }
+    let boots = !beast && k.build != 1.0 && (k.act == 0.0 || kin_melee(k)) && !hurt_crawls(k) && k.down == 0.0
+    let claws = beast && k.act == 0.0 && k.wade < 0.34
+    let walking = (boots || (beast && k.act == 0.0)) && p.air < 0.25
+    let moving = walking && free > 0.01
+    let sole_y = if beast { 0.009f32 } else { 0.080 }
+    let pace = hyp2(k.fwd,k.side)
+    // Keep a Slip's hind feet braced through takeoff as well.
+    let climb = (boots && k.kind == 0.0 && k.act == 0.0) || claws || (beast && k.act == 2.0 && k.wade < 0.34)
+    let block = if climb { kin_ledge(pack,k,pace) } else { pack.blocks_n }
+    let along = if pace > 0.1 { kin_way(root,v3(k.side/pace,0.0,k.fwd/pace)) } else { root.z }
+    // A lifted foot points into the next stride before landing. Keep
+    // that heading on the ground, then unwind through the flight arc.
+    let steer = if boots && pace > 0.1 {
+        std.f32.clamp(0.67*k.side/pace+0.028*l.spin,-0.55,0.55)*free
+    } else { 0.0 }
+    let turn = if boots { 1.0-std.f32.exp(-23.0*dt) } else { 1.0 }
+    let thump = 0.0f32
+    let drag = v3(0.0,0.0,0.0)
+    for i in 0..many {
+        let goal = kin_put(root,want[i])
+        let flat = v3(goal.x,0.0,goal.z)
+        let f = l.foot[i]
+        let show = goal
+        let air = std.f32.max(free,if i > 1 { free } else { p.air })
+        // Keep the support foot on the ground until toe-off, even under
+        // acceleration. Hand the same footprint to the in-place step at rest.
+        if moving {
+            let yaw = signed_angle(l.face-f.yaw)
+            let support = goal.y <= sole_y
+            let held = f.t < 0.0 || free < 0.08
+            if support && held && k.fresh < 0.5 && f.at.distance(flat) < 0.36 && std.f32.abs(yaw) < 0.85 {
+                show = v3(f.at.x,goal.y,f.at.z)
+                f.t = -1.0
+            } else {
+                // During a speed change the duration of stance itself
+                // changes. Do not allow a foot to cover the difference
+                // instantaneously or scrape along the deck to catch up.
+                let delta = goal.sub(f.point)
+                let far = delta.length()
+                let limit = (2.5+1.85*pace)*dt
+                if k.fresh < 0.5 && far < 1.8 && dt > 0.0005 {
+                    let back = std.f32.max(0.0,-2.0*dt-delta.dot(along))
+                    delta = delta.add(along.mul(back))
+                    let length = delta.length()
+                    if length > limit || back > 0.0 {
+                        let gap = std.f32.max(back,length-limit)
+                        let clear = sole_y+std.f32.min(0.085,0.48*gap)
+                        show = f.point.add(delta.mul(limit/std.f32.max(limit,length)))
+                        show.y = std.f32.max(show.y,std.f32.min(f.point.y+1.4*dt,clear))
+                    }
+                }
+                // A cut too sharp for this stance forces early toe-off.
+                // Keep the sole up long enough to clear the old mark,
+                // then let it catch the body even on a braking lunge.
+                let release = boots && support && (f.t < 0.0 || (f.t > 1.5 && f.t < 2.045)) && k.fresh < 0.5
+                if release { show.y = std.f32.max(show.y,std.f32.min(0.136,f.point.y+2.1*dt)) }
+                f.at = v3(show.x,0.0,show.z)
+                f.t = if release { std.f32.max(2.0,f.t)+dt } else if support && show.y <= sole_y { -1.0 } else { 1.0 }
+                if boots && k.fresh < 0.5 {
+                    f.yaw += std.f32.clamp((yaw+steer)*turn,-11.0*dt,11.0*dt)
+                } else { f.yaw = l.face }
+            }
+        }
+        else if air > 0.96 || k.fresh > 0.5 {
+            // On a moving lunge the leaving foot may be the rear one.
+            // Carry its actual footprint through liftoff instead of
+            // teleporting straight to the lead-knee pose on release.
+            if k.act == 2.0 && !beast && k.fresh < 0.5 && dt > 0.0005 {
+                let span = hyp2(goal.x-f.point.x,goal.z-f.point.z)
+                let limit = 11.4*dt
+                if span > limit && span < 1.8 {
+                    show = f.point.lerp(goal,limit/span)
+                    show.y = goal.y
+                    flat = v3(show.x,0.0,show.z)
+                }
+            }
+            f = KinFoot { at: flat, from: flat, point: show, t: 1.0, yaw: l.face, bank: 0.0 }
+        }
+        else {
+            if f.t < 0.0 { f.t = 1.0 }
+            let mate = l.foot[if i%2 == 0 { i+1 } else { i-1 }]
+            let cross = l.foot[(i+2)%4]
+            if f.t >= 1.0 {
+                let far = hyp2(f.at.x-flat.x,f.at.z-flat.z)
+                let twist = std.f32.abs(signed_angle(l.face-f.yaw))
+                // One at a time, unless it is about to fall over.
+                let clear = mate.t >= 1.0 && (!beast || cross.t >= 1.0 || rush > 0.5)
+                if ((far > slack || twist > 0.42) && clear) || far > 0.46 { f.from = f.at; f.t = 0.0 }
+            }
+            let here = f.at
+            if f.t < 1.0 {
+                f.t += dt/time
+                let t = smoother(f.t)
+                // Aim past the mark when the body is still going.
+                let ahead = flat.add(slip.mul(0.13*(1.0-clamp01(f.t))))
+                here = f.from.lerp(ahead,t)
+                let long = hyp2(f.from.x-ahead.x,f.from.z-ahead.z)
+                here.y = std.f32.sin(std.f32.PI*clamp01(f.t))*std.f32.min(0.20,0.035+0.22*long)
+                // Settle on contact. A target can reverse while the
+                // other leg swings, especially during a Diver slam.
+                if f.t > 0.90 && here.y < 0.0025 {
+                    f.t = 1.0
+                    f.at = v3(here.x,0.0,here.z)
+                    f.yaw = l.face
+                    thump += 0.35+std.f32.min(0.8,long)
+                    here = f.at
+                }
+                else { f.yaw += signed_angle(l.face-f.yaw)*(1.0-std.f32.exp(-12.0*dt)) }
+            }
+            here.y += want[i].y
+            show = here.lerp(goal,smoother(air))
+        }
+        f.point = show
+        // The ankle moves as a boot rolls from the heel onto the ball.
+        // A loaded sole spans the same surfaces at every camera distance.
+        // Follow a continuous incline and brace on the higher side of a lip.
+        let (mounting,riser) = if block < pack.blocks_n {
+            let reach = if !beast { 0.36f32 } else if i < 2 { 0.24 } else { 0.27 }
+            kin_riser(pack.blocks[block],k,show,reach,pace)
+        } else { (false,0.0f32) }
+        let step = 0.0f32
+        let minimum = if beast { 0.0f32 } else { 0.045 }
+        let clearance = if k.kind == 7.0 { 0.30f32 } else { 0.22 }
+        // Probe through the swing too. A raised boot can catch a slope
+        // between updates even if the heel was clear of the last tread.
+        if boots {
+            let yaw = f.yaw+(if i == 0 { 0.14f32 } else { -0.14 })
+            let sn = std.f32.sin(yaw)
+            let cs = std.f32.cos(yaw)
+            // The Diver's rigid lead sole projects much further past
+            // the ankle on both sides. Roll about its actual edges.
+            let heel_at = if k.kind == 7.0 { 0.101f32 } else { 0.05 }
+            let ball_at = if k.kind == 7.0 { 0.220f32 } else { 0.14 }
+            let span = heel_at+ball_at
+            let weight = 1.0-kin_soft(show.y,0.076,clearance)
+            let roll = if i == 0 { p.toe.x } else { p.toe.y }
+            let pivot = if roll > 0.0 { ball_at } else { -heel_at }
+            // Probe the actual footprint. A lifted toe comes back toward
+            // the ankle and might still be above the previous stair.
+            let s = std.f32.sin(roll)
+            let c = std.f32.cos(roll)
+            let offset = weight*(0.075*s+pivot*(1.0-c))-0.075*s
+            let back = offset-heel_at*c
+            let tip = offset+ball_at*c
+            let rear = if mounting { v3(0.0,riser,0.0) } else { kin_floor(pack,k,show.x+back*sn,show.z+back*cs) }
+            let front = if mounting { rear } else { kin_floor(pack,k,show.x+tip*sn,show.z+tip*cs) }
+            // The wreck ramp rises 0.65 metres per metre of travel.
+            // Compare gradients so the longer boot fits the same ramps.
+            // Retain the reach limit at ledges and steps.
+            let ramp = rear.x != 0.0 || rear.z != 0.0 || front.x != 0.0 || front.z != 0.0
+            let slope = ramp && c > 0.10 && std.f32.abs(front.y-rear.y) <= 0.68*span*c && std.f32.abs(rear.y) < 0.55
+            let heel = if slope { rear.y } else { std.f32.clamp(rear.y,-0.34,0.40) }
+            let ball = if slope { front.y } else { std.f32.clamp(front.y,-0.34,0.40) }
+            let rise = ball-heel
+            let grade = if slope { -std.f32.atan2(rise,span*c) } else { 0.0 }
+            let gradient = if slope { rise/(span*c) } else { 0.0 }
+            l.grade[i] = if k.fresh > 0.5 { grade } else { glide_to(l.grade[i],grade,30.0,dt) }
+            let pitch = roll+l.grade[i]*weight
+            if pitch != roll {
+                if i == 0 { p.toe.x = pitch } else { p.toe.y = pitch }
+                s = std.f32.sin(pitch)
+                c = std.f32.cos(pitch)
+            }
+            // Keep the pivot loaded through toe-off. On a ramp, pitching
+            // the boot shortens the distance between its projected ends.
+            let shift = weight*(0.075*s+pivot*(1.0-c))
+            step = heel+rise*(heel_at/span)-gradient*offset
+            let edge = 0.0f32
+            if slope {
+                let sole_at = shift-0.075*s
+                let rear_grade = rear.x*sn+rear.z*cs
+                let front_grade = front.x*sn+front.z*cs
+                heel += rear_grade*(sole_at-heel_at*c-back)
+                ball += front_grade*(sole_at+ball_at*c-tip)
+                // A long boot can bridge two decks at a crest. The
+                // intersection of their planes supports the middle too.
+                if rear_grade > front_grade+0.001 && c > 0.10 {
+                    let at = (ball-heel-front_grade*span*c)/(rear_grade-front_grade)
+                    if at > 0.0 && at < span*c {
+                        heel += at*std.f32.max(0.0,rear_grade+s/c)
+                    }
+                }
+                // The outer edge tilts with the deck up to the ankle's
+                // limit. Leave the ankle level at a stair or low wall.
+                let rear_bank = rear.x*cs-rear.z*sn
+                let front_bank = front.x*cs-front.z*sn
+                let across = 0.5*(rear_bank+front_bank)
+                let up = c-gradient*s
+                f.bank = std.f32.clamp(std.f32.atan2(across,std.f32.max(0.50,up)),-0.33,0.33)*weight
+                let a = std.f32.sin(f.bank)
+                let b = std.f32.cos(f.bank)
+                let width = if k.kind == 7.0 || k.kind == 3.0 || k.kind == 4.0 { 0.077f32 } else { 0.055 }
+                let side = std.f32.abs(up*a-across*b)+0.5*std.f32.abs(rear_bank-front_bank)
+                edge = 0.075*(up*(b-1.0)+across*a)+width*side
+            } else { f.bank = 0.0 }
+            // At steep toe-off the bevel carries the load. It can reach
+            // the landing while the heel remains on the last incline.
+            if !mounting && k.kind != 7.0 && (ramp || std.f32.abs(step) > 0.001 || std.f32.abs(l.grade[i]) > 0.001) {
+                if s > 0.35 {
+                    let toe = shift-0.049*s+0.166*c
+                    let tread = kin_tread(pack,k,show.x+toe*sn,show.z+toe*cs)
+                    ball = std.f32.max(ball,tread+0.026*(s-c))
+                } else if slope { ball += 0.026*std.f32.max(0.0,s-c+(front.x*sn+front.z*cs)*(c+s)) }
+            }
+            let sole = std.f32.max(heel-heel_at*s,ball+ball_at*s)+0.075*c+edge
+            minimum = sole-step
+            show.x += sn*shift
+            show.z += cs*shift
+            show.y += weight*(sole-step-0.075)
+        } else {
+            f.bank = 0.0
+            if beast { l.pad[i] = v3(0.0,0.0,0.0) }
+            if claws || mounting {
+                step = if mounting { riser } else { kin_pad(pack,k,show,root.z,mut l.pad[i]) }
+                minimum = 0.005
+            } else if k.act != 12.0 && k.act != 14.0 { step = kin_tread(pack,k,show.x,show.z) }
+            if i < 2 { l.grade[i] = 0.0 }
+        }
+        if mounting {
+            // Avoid a jump when a forward probe first clears the rim.
+            // Release the rate limit before the sole takes weight on top.
+            if k.fresh < 0.5 {
+                let close = kin_soft(k.y-pack.blocks[block].top,-0.23,-0.04)
+                let limit = std.f32.min(step,l.ground[i]+6.5*dt)
+                step = std.f32.lerp(limit,step,close)
+            }
+            if beast { l.pad[i].y = step }
+            // The lift is part of the swing. Adding both in full can
+            // drive the ankle through its hip and reverse the knee.
+            show.y -= std.f32.min(std.f32.max(0.0,show.y-sole_y),std.f32.max(0.0,step-0.08))
+        }
+        // A planted foot stays put as the root climbs above it. Filtering
+        // small changes in root-relative height would lift it off a ramp.
+        let support = (boots || claws) && std.f32.abs(step-l.ground[i]) < 0.075
+        l.ground[i] = if k.fresh > 0.5 || support { step } else { glide_to(l.ground[i],step,22.0,dt) }
+        // Ease off a ledge, but never ease up through a stair tread.
+        show.y = std.f32.max(show.y+l.ground[i],step+minimum)
+        l.foot[i] = f
+        let local = kin_unway(root,show.sub(root.o))
+        drag = drag.add(local.sub(want[i]))
+        want[i] = local
+    }
+    p.fa = want[0]
+    p.fb = want[1]
+    p.ga = want[2]
+    p.gb = want[3]
+    // The hips hang back with the feet.
+    let share = 0.42/many.to_f32()
+    p.hip.x += std.f32.clamp(drag.x*share,-0.13,0.13)
+    p.hip.z += std.f32.clamp(drag.z*share,-0.15,0.15)
+    thump
+}
+/// What a footfall does to the hips above it, in metres a second.
+@inline priv fn kin_weight(build: f32) -> f32 {
+    match build.to_u32() { 0 => 0.26f32, 1 => 0.0, 3 => 0.16, 4 => 0.80, 5 => 0.55, _ => 0.22 }
+}
+priv fn kin_less(a: KinPose, b: KinPose) -> KinPose {
+    KinPose { hip: a.hip.sub(b.hip), hipr: a.hipr.sub(b.hipr), spine: a.spine.sub(b.spine), neck: a.neck.sub(b.neck), ha: a.ha.sub(b.ha), hb: a.hb.sub(b.hb), ga: a.ga.sub(b.ga), gb: a.gb.sub(b.gb)
+        fa: a.fa.sub(b.fa), fb: a.fb.sub(b.fb), prop: a.prop.sub(b.prop), wa: a.wa.sub(b.wa), wb: a.wb.sub(b.wb), toe: a.toe.sub(b.toe), claw: a.claw.sub(b.claw), two: a.two-b.two, four: a.four-b.four, air: a.air-b.air, jaw: a.jaw-b.jaw }
+}
+priv fn kin_more(a: KinPose, b: KinPose, t: f32) -> KinPose {
+    KinPose { hip: a.hip.add(b.hip.mul(t)), hipr: a.hipr.add(b.hipr.mul(t)), spine: a.spine.add(b.spine.mul(t)), neck: a.neck.add(b.neck.mul(t)), ha: a.ha.add(b.ha.mul(t)), hb: a.hb.add(b.hb.mul(t)), ga: a.ga.add(b.ga.mul(t)), gb: a.gb.add(b.gb.mul(t))
+        fa: a.fa.add(b.fa.mul(t)), fb: a.fb.add(b.fb.mul(t)), prop: a.prop.add(b.prop.mul(t)), wa: a.wa.add(b.wa.mul(t)), wb: a.wb.add(b.wb.mul(t)), toe: a.toe.add(b.toe.mul(t)), claw: a.claw.add(b.claw.mul(t)), two: a.two+b.two*t, four: a.four+b.four*t, air: a.air+b.air*t, jaw: a.jaw+b.jaw*t }
+}
+/// Springs toward a target, exactly, so a long frame cannot throw it.
+priv fn kin_chase(x: f32, v: f32, rate: f32, dt: f32) -> (f32, f32) {
+    let t = (v+rate*x)*dt
+    let e = std.f32.exp(-rate*dt)
+    ((x+t)*e,(v-rate*t)*e)
+}
+
+/// Bring the middle of the skull to where the rules aim at it. Sway, footfalls
+/// and springs may carry it a hand's breadth off; past that the hips give.
+priv const SWAY: f32 = 0.045
+priv fn skull_delta(root: KinFrame, p: KinPose, want: V3) -> V3 {
+    let hips = kin_child(root,p.hip,p.hipr)
+    let chest = kin_child(hips,v3(0.0,0.09,0.0),p.spine)
+    let head = kin_child(chest,v3(0.0,0.455,0.075),p.neck)
+    kin_unway(root,want.sub(kin_put(head,v3(0.0,0.135,0.055))))
+}
+priv fn live_aim(k: KinFoe, mut l: KinLife, mut p: KinPose, aim: V3, f: Foe) {
+    let root = KinFrame { x: v3(std.f32.cos(l.face),0.0,-std.f32.sin(l.face)), y: v3(0.0,1.0,0.0), z: v3(std.f32.sin(l.face),0.0,std.f32.cos(l.face)), o: v3(0.0,0.0,0.0) }
+    let want = aim.sub(v3(k.x,k.y,k.z)).mul(1.0/k.scale)
+    let off = skull_delta(root,p,want)
+    let far = off.length()
+    // The lumbar spine balances over the weight-bearing hip. Translating
+    // the pelvis for every reach would pull it away from the planted leg,
+    // especially on a hunched or twisted runner.
+    if f.state == 1 && k.act == 0.0 && k.build != 1.0 && k.build < 5.5 && !hurt_crawls(k) && std.f32.abs(off.x) > 0.01 {
+        let roll = std.f32.clamp(1.65*off.x,-0.16,0.16)*l.stride
+        p.spine.z -= roll
+        p.neck.z += 0.68*roll
+        off = skull_delta(root,p,want)
+        far = off.length()
+    }
+    // A second hit can fold an already staggering runner almost double.
+    // Absorb the excess in the torso before asking the legs to compensate.
+    // Keep the shoulders reacting, the hands free and the feet planted.
+    if far > 0.28 && f.state != 0 && f.state != 7 && f.state != 8 {
+        let post = frame_stand(f)
+        let yaw = signed_angle(k.yaw-l.face)
+        let u = 1.0-0.28/far
+        p.hip = p.hip.lerp(v3(std.f32.sin(yaw)*post.z,post.y,std.f32.cos(yaw)*post.z),u)
+        p.hipr = p.hipr.lerp(v3(post.a,p.hipr.y+signed_angle(yaw-p.hipr.y),0.0),u)
+        p.spine = p.spine.lerp(v3(post.b,0.0,post.r),u)
+        p.neck = p.neck.lerp(v3(std.f32.clamp(post.n-0.95*(post.a+post.b),-1.55,0.95),0.0,0.0),u)
+        off = skull_delta(root,p,want)
+        far = off.length()
+    }
+    l.miss = far*k.scale
+    if far <= SWAY || k.down > 0.0 { return }
+    let by = std.f32.min(0.42,far-SWAY)
+    l.miss = (far-by)*k.scale
+    p.hip = p.hip.add(off.mul(by/far))
+}
+
+/// Carry a travelling bend from the Slip's haunches to the fin. The
+/// tangents set pitch and heading in the root frame. Later links
+/// respond more slowly to lift, yaw and footfalls. Swimming drives
+/// a wider stroke.
+priv fn kin_stream(mut l: KinLife, k: KinFoe, p: KinPose, surge: V3, dt: f32, pack: DeadPack) {
+    let swim = kin_soft(k.wade,0.12,0.34)
+    let run = kin_soft(hyp2(k.fwd,k.side),0.25,4.8)
+    let cycle = l.phase*std.f32.TAU
+    let rise = std.f32.clamp(0.04*surge.z-2.5*l.sink,-0.20,0.20)
+    let turn_ = std.f32.clamp(-0.055*l.spin-0.045*surge.x,-0.46,0.46)
+    let base = 1.07+0.28*run+0.42*(p.hipr.x-1.20)+0.24*(p.prop.x+0.55)+rise
+    let pitch = std.f32.lerp(base,1.48,swim)
+    let yaw = 0.52*p.hipr.y+turn_
+    let sn = std.f32.sin(l.face)
+    let cs = std.f32.cos(l.face)
+    let root = KinFrame { x: v3(cs,0.0,-sn), y: v3(0.0,1.0,0.0), z: v3(sn,0.0,cs), o: v3(k.x/k.scale,0.0,k.z/k.scale) }
+    let tip = kin_put(kin_child(root,p.hip,p.hipr),v3(0.0,-0.13,-0.03))
+    let slope = false
+    for i in 0..3u32 {
+        let lag = i.to_f32()
+        let idle = std.f32.sin(l.clock*2.55+k.seed-0.78*lag)
+        let wave = std.f32.lerp(idle,std.f32.sin(cycle-0.82*lag-0.54),run)
+        wave = std.f32.lerp(wave,1.35*std.f32.sin(l.clock*7.5+k.seed-1.8-0.95*lag),swim)
+        if i > 0 {
+            pitch = 1.57+0.63*(l.tail[i-1].x-1.57)+0.035+0.13*run*std.f32.sin(cycle-0.93*lag)
+            yaw = 0.88*l.tail[i-1].y+0.22*turn_
+        }
+        yaw += (0.22+0.052*lag)*wave
+        let rate = 31.0-6.0*lag
+        if k.fresh > 0.5 { l.tail[i] = v3(pitch,yaw,0.0) }
+        let a = kin_chase(l.tail[i].x-pitch,l.flow[i].x,rate,dt)
+        let b = kin_chase(l.tail[i].y-yaw,l.flow[i].y,rate,dt)
+        l.tail[i] = v3(a.0+pitch,b.0+yaw,0.0)
+        l.flow[i] = v3(a.1,b.1,0.0)
+        // Follow the actual bend from the hips to the fork. A long
+        // tail trailing up a slope can rise far more than one step.
+        let tilt = l.tail[i].x
+        let az = l.face+l.tail[i].y
+        let along = v3(std.f32.sin(az),0.0,std.f32.cos(az))
+        let span = if i == 2 { 0.45f32 } else { 0.31 }
+        let edge = tip.sub(along.mul(span*std.f32.sin(tilt)))
+        let deck = kin_floor(pack,k,edge.x,edge.z)
+        if deck.x != 0.0 || deck.z != 0.0 { slope = true }
+        else if i == 0 && deck.y > 0.36 {
+            // The body may have passed the crest with the whole tail
+            // still over the landing. Keep the step limit at a wall.
+            let now = kin_floor(pack,k,root.o.x,root.o.z)
+            slope = now.x != 0.0 || now.z != 0.0
+        }
+        let tread = std.f32.clamp(deck.y,-0.34,if slope { 1.1 } else { 0.4 })
+        if i == 2 && slope && tread > 0.0 {
+            // The fork reaches 45 cm and needs more clearance on a
+            // slope. Convert its limiting pitch to the 50 cm envelope
+            // used by kin_clear, tapering with the rise over this link.
+            let rise = std.f32.clamp((tread-l.bed[1])/span,0.0,0.68)
+            let limit = (tip.y-tread-0.19-0.10*rise*rise)/span
+            tread = tip.y-0.18-0.50*limit
+        }
+        l.bed[i] = tread
+        if i < 2 {
+            // Start the next probe at the joint after kin_clear tilts it.
+            let radius = if i == 0 { 0.11f32 } else { 0.17 }
+            let y = std.f32.min(std.f32.cos(tilt),std.f32.max(-1.0,(tip.y-tread-radius)/span))
+            tip = tip.sub(along.mul(0.30*std.f32.sqrt(1.0-y*y)))
+            tip.y -= 0.30*y
+        }
+    }
+}
+
+/// One living body through one frame.
+priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3, f: Foe, pack: DeadPack) -> ([KinFrame; 22], V3) {
+    let k = k0
+    let fresh = k.fresh > 0.5
+    let beast = k.build > 5.5
+    let big = kin_big(k.build)
+    let zero = v3(0.0,0.0,0.0)
+    let here = v3(k.x,0.0,k.z)
+    if fresh {
+        l.phase = kin_dice(k.seed,5.0)
+        l.clock = k.seed*3.0
+        l.face = k.yaw
+        l.spin = 0.0
+        l.balance = 0.0
+        l.carry = 0.0
+        l.brace = 0.0
+        l.grade = [0.0; 2]
+        l.pad = [zero; 4]
+        l.lean = zero
+        l.push = zero
+        l.slip = zero
+        l.last = here
+        l.velocity = zero
+        l.height = k.y
+        l.sink = 0.0
+        l.drop = 0.0
+        l.crawl = 0.0
+        l.gone = 0.0
+        l.robe = [0.0; 4]
+        l.flow = [zero; 3]
+    }
+    l.clock += dt
+    // The head turns first, the shoulders after it and the hips last of all.
+    let sprint = if k.build < 0.5 { kin_soft(k.fwd,3.0,6.0) } else { 0.0 }
+    let quick = (match k.build.to_u32() { 0 => 9.0+7.0*sprint, 1 => 13.0, 2 => 7.5, 3 => 7.0, 4 => 5.5, 5 => 4.0, _ => 10.0 })*(if k.act > 0.5 && k.u > 0.02 { 2.2 } else { 1.0 })
+    let round = -signed_angle(k.yaw-l.face)
+    // The further it has to come round the harder it turns, but it never snaps.
+    let (off,spin) = kin_chase(round,l.spin,quick*(1.0+0.5*clamp01(std.f32.abs(round)-0.6)),dt)
+    l.face = signed_angle(k.yaw+off)
+    l.spin = std.f32.clamp(spin,-9.0,9.0)
+    let lead = signed_angle(k.yaw-l.face)
+    let eager = std.f32.clamp(lead,-1.15,1.15)
+    let sn = std.f32.sin(l.face)
+    let cs = std.f32.cos(l.face)
+    let own = v3((k.side*std.f32.cos(lead)+k.fwd*std.f32.sin(lead))/k.scale,0.0,(k.fwd*std.f32.cos(lead)-k.side*std.f32.sin(lead))/k.scale)
+    // What moved it that was not its own legs.
+    if !fresh && dt > 0.0005 {
+        let w = here.sub(l.last).mul(1.0/(dt*k.scale))
+        let measured = v3(w.x*cs-w.z*sn,0.0,w.x*sn+w.z*cs)
+        // Pulling over a barrier moves the root even though the feet
+        // are airborne. That scripted movement is not a recoil impulse.
+        let slip = if k.act == 12.0 { zero } else { measured.sub(own) }
+        // The displayed gait lags actual ground velocity as the muscles
+        // build force. Only the residual beyond both estimates is a shove.
+        if f.state == 1 || f.state == 2 || f.state == 3 || f.state == 5 {
+            let ground = measured.sub(v3(f.vx*cs-f.vz*sn,0.0,f.vx*sn+f.vz*cs).mul(1.0/k.scale))
+            if ground.length() < slip.length() { slip = ground }
+        }
+        let far = slip.length()
+        if far > 24.0 {
+            slip = zero
+            let shift = here.sub(l.last).mul(1.0/k.scale)
+            for i in 0..4u32 {
+                l.foot[i].t = 1.0
+                l.foot[i].at = l.foot[i].at.add(shift)
+                l.foot[i].point = l.foot[i].point.add(shift)
+            }
+        }
+        else if far > 9.0 { slip = slip.mul(9.0/far) }
+        l.slip = l.slip.lerp(slip,1.0-std.f32.exp(-15.0*dt))
+    }
+    let travel = here.distance(l.last)/k.scale
+    if dt > 0.0005 && !fresh {
+        let motion = v3(k.x-l.last.x,k.y-l.height,k.z-l.last.z).mul(1.0/dt)
+        if motion.length() < 18.0 { l.velocity = l.velocity.lerp(motion,1.0-std.f32.exp(-38.0*dt)) }
+        else { l.velocity = zero }
+    }
+    l.height = k.y
+    l.period = dt
+    l.last = here
+    if fresh { l.vel = own; l.pace = own }
+    l.pace = l.pace.lerp(own,1.0-std.f32.exp(-(13.0+14.0*sprint)*dt))
+    l.vel = l.vel.lerp(own,1.0-std.f32.exp(-(if big > 0.5 { 3.6 } else { 5.0 })*dt))
+    let surge = own.sub(l.vel)
+    k.fwd = l.pace.z
+    k.side = l.pace.x
+    let v = hyp2(k.fwd,k.side)
+    let (stride,_,_,_) = kin_gait(k.build,v)
+    let before = l.phase
+    // Ease into the first stride. Switching directly from the standing
+    // footprint to a random point on the cycle teleported the free foot.
+    let reach = clamp01(2.0*v)
+    if fresh { l.stride = reach }
+    else { l.stride += std.f32.clamp(reach-l.stride,-6.0*dt,7.5*dt) }
+    // Use the ground actually covered, except for a collision or teleport.
+    let distance = if !fresh && (k.act == 0.0 || kin_melee(k)) && travel > 0.0001 && travel < 10.0*dt && l.slip.length() < 0.6 { travel } else { v*dt }
+    l.phase += distance/stride
+    let thump = 0.0f32
+    let beats = if beast { 4u32 } else { 2 }
+    for i in 0..beats {
+        let c = if beast { kin_pair(l,i) } else { 0.5*i.to_f32() }
+        if std.f32.floor(l.phase+c) > std.f32.floor(before+c) { thump += clamp01(v*1.4)*(0.6+0.25*v)*(if beast { 0.6 } else { 1.0 }) }
+    }
+    l.phase -= std.f32.floor(l.phase)
+    let roam = kin_roam(k,l)
+    let work = kin_act(k,l,roam)
+    let bite = frame_bite(f)
+    if f.state == 5 {
+        let phase = f.u-0.8*std.f32.floor(f.u/0.8)
+        let grasp = 0.10*frame_soft(f.u/0.24)
+        work.ha.x += grasp
+        work.hb.x -= grasp
+        work.jaw = std.f32.lerp(work.jaw,1.0,frame_soft((phase-0.42)/0.21))
+    }
+    if bite > 0.0 {
+        work.jaw = std.f32.lerp(work.jaw,0.035,kin_soft(bite,0.55,0.98))
+    }
+    if kin_melee(k) {
+        // Keep stepping under a moving shoulder. Give the legs back to
+        // the attack pose when planted or airborne.
+        // Let the lead knee lift into a lunge throughout takeoff. The
+        // flight curve changes too fast here to use as the crossfade.
+        let leap = if k.act == 2.0 {
+            frame_soft((k.u-0.71)/0.28)*(1.0-frame_soft((k.u-1.04)/0.29))
+        } else { kin_soft(work.air,0.02,0.40) }
+        let steps = kin_soft(v,0.08,if k.act == 3.0 { 0.55 } else { 0.70 })*(1.0-leap)
+        work.fa = work.fa.lerp(roam.fa,steps)
+        work.fb = work.fb.lerp(roam.fb,steps)
+        work.toe = work.toe.lerp(roam.toe,steps)
+    }
+    let want = hurt_gait(k,l,work)
+    // Coming from another act, start where the body is and let the gap close.
+    let key = k.act
+    if fresh { l.gone = 0.0; l.hair = [0.0; 12]; l.ground = [0.0; 4] }
+    else if key != l.key || k.u < l.u-0.02 || k.u > l.u+0.30 {
+        let from = l.pose
+        if !beast {
+            from.prop.y = want.prop.y+signed_angle(from.prop.y-want.prop.y)
+        }
+        l.off = kin_less(from,want)
+        l.gone = 0.0001
+    }
+    else if l.gone > 0.0 { l.gone = if l.gone > 0.7 { 0.0 } else { l.gone+dt } }
+    // It eases out of the old pose as well as into the new one.
+    let part = l.gone*(if k.act == 6.0 { 21.0 } else { 14.0 })
+    l.key = key
+    l.u = k.u
+    let bent = if l.gone > 0.0 { kin_more(want,l.off,(1.0+part)*std.f32.exp(-part)) } else { want }
+    if !fresh && !beast && bent.four < 0.1 && !hurt_crawls(k) {
+        // The shoulder leads the hand. A loaded arm takes longer to
+        // reverse than an empty one. Let wrists trail the reach in turn.
+        let rate = if k.act == 0.0 { 32.0f32 } else { 44.0 }
+        let right = 1.0-std.f32.exp(-rate*dt*(if k.kind == 4.0 { 0.68 } else { 1.0 }))
+        let left = 1.0-std.f32.exp(-rate*dt*(if k.kind == 3.0 { 0.65 } else { 1.0 }))
+        let wrist = 1.0-std.f32.exp(-26.0*dt)
+        bent.ha = l.pose.ha.lerp(bent.ha,right)
+        bent.hb = l.pose.hb.lerp(bent.hb,left)
+        bent.wa = l.pose.wa.lerp(bent.wa,wrist)
+        bent.wb = l.pose.wb.lerp(bent.wb,wrist)
+    }
+    l.pose = bent
+    // Weight thrown forward to start, back to stop.
+    l.brace = glide_to(l.brace,clamp01((-surge.z-0.7)/1.5),18.0,dt)
+    let brake = l.brace*(1.0-clamp01(bent.air))
+    let tip = std.f32.clamp(0.075*surge.z,-0.34,0.26)
+    bent.hipr.x += tip*(if beast { 0.35 } else { 0.55 })
+    bent.spine.x += tip*0.55-0.10*brake
+    bent.hipr.z -= std.f32.clamp(0.06*surge.x+0.020*l.spin*std.f32.min(v,3.0),-0.28,0.28)
+    if brake > 0.0 {
+        // Sit back over the support foot. The next foot catches the
+        // weight a little further forward, without dragging both soles.
+        bent.hip.y -= 0.065*brake
+        bent.hip.z -= 0.065*brake
+        if beast {
+            bent.ga.z += 0.08*brake*kin_soft(bent.ga.y,0.006,0.10)
+            bent.gb.z += 0.08*brake*kin_soft(bent.gb.y,0.006,0.10)
+        } else {
+            bent.fa.z += 0.13*brake*kin_soft(bent.fa.y,0.076,0.18)
+            bent.fb.z += 0.13*brake*kin_soft(bent.fb.y,0.076,0.18)
+            bent.hb = bent.hb.add(v3(-0.06,0.07,0.13).mul(brake))
+        }
+    }
+    // Knocked about: arms go the other way and the feet have to catch up.
+    let shoved = clamp01((l.slip.length()-0.35)/2.2)
+    if shoved > 0.0 {
+        let loose = if k.build > 1.5 { 0.35f32 } else { 1.0 }
+        let fling = v3(-0.050*l.slip.x,0.20*shoved,std.f32.clamp(-0.060*l.slip.z,-0.30,0.34))
+        bent.ha = bent.ha.add(fling.add(v3(0.08*shoved,0.0,0.0)).mul(loose))
+        bent.hb = bent.hb.add(fling.add(v3(-0.08*shoved,0.0,0.0)))
+        bent.spine.x += std.f32.clamp(0.09*l.slip.z,-0.34,0.34)
+        bent.spine.z -= std.f32.clamp(0.09*l.slip.x,-0.30,0.30)
+        bent.hip.y -= 0.075*shoved
+        bent.jaw = std.f32.max(bent.jaw,0.7*shoved)
+    }
+    // A change of course loads the outside leg first. Turn the rib cage
+    // into the bend, then let the arms swing out, slower under a load.
+    let running = if !beast && k.build != 1.0 && k.act == 0.0 && k.down == 0.0 && !hurt_crawls(k) {
+        (1.0-shoved)*(1.0-bent.four)*(1.0-bent.two)*kin_soft(v,0.55,2.8)
+    } else { 0.0 }
+    let force = std.f32.clamp(0.055*l.spin*std.f32.min(v,5.5)+0.14*surge.x,-1.0,1.0)
+    l.balance = glide_to(l.balance,force*running,18.0,dt)
+    l.carry = glide_to(l.carry,l.balance,if big > 0.5 { 7.0 } else { 11.0 },dt)
+    if running > 0.0 {
+        let lean = l.balance*running
+        let swing = l.carry*running
+        let wide = std.f32.abs(swing)
+        // The head tracks the target. Set the shoulders, hips and next
+        // touchdown progressively farther out from that line, keeping the
+        // loaded sole pinned until the push off. Project onto travel so
+        // the outside foot can lead while the hips are still turning.
+        let cut = lean*sprint
+        bent.spine.y += 0.08*lean+0.06*cut
+        bent.spine.z += 0.06*lean-0.17*cut
+        bent.hip.x -= 0.106*cut
+        bent.hip.z += 0.068*eager*cut
+        bent.hip.y -= 0.025*std.f32.abs(lean)+0.028*std.f32.abs(cut)
+        let wide_ = v3(-0.172*cut,0.0,0.134*eager*cut)
+        bent.fa = bent.fa.add(wide_)
+        bent.fb = bent.fb.add(wide_)
+        let right = if k.kind == 4.0 { 0.35f32 } else { 1.0+0.37*sprint }
+        let left = if k.kind == 3.0 { 0.35f32 } else { 1.0+0.37*sprint }
+        bent.ha = bent.ha.add(v3(0.09*wide-0.075*swing,0.09*std.f32.max(0.0,-swing),0.09*swing).mul(right))
+        bent.hb = bent.hb.add(v3(-0.09*wide-0.075*swing,0.09*std.f32.max(0.0,swing),-0.09*swing).mul(left))
+        bent.wa.z -= 0.25*swing*right
+        bent.wb.z -= 0.25*swing*left
+    }
+    // A blow bends the body away from it and the body springs back.
+    let give = if big > 0.5 { if k.build > 4.5 { 0.30f32 } else { 0.50 } } else { 1.0 }
+    // One that landed somewhere in particular is worked out in hurt.blood.
+    if k.high > 0.0 && k.fate < 0.5 { hurt_take(k,l.face,true,mut hurt) }
+    else if k.fate < 0.5 { l.push = l.push.add(v3(k.jx*sn+k.jz*cs,0.0,k.jx*cs-k.jz*sn).mul(1.25*give)) }
+    let h = dt*0.25
+    for _ in 0..4u32 {
+        l.push = l.push.add(l.lean.mul(-150.0*h)).mul(std.f32.exp(-12.0*h))
+        l.lean = l.lean.add(l.push.mul(h))
+        l.drop = l.drop-(260.0*l.sink+(if big > 0.5 { 17.0 } else { 21.0 })*l.drop)*h
+        l.sink = l.sink+l.drop*h
+    }
+    let fx = std.f32.clamp(l.lean.x,-0.8,0.8)
+    let fz = std.f32.clamp(l.lean.z,-0.8,0.8)
+    // Pull the face back onto the player whatever the spine is doing.
+    let turn_x = bent.hipr.x+bent.spine.x
+    let turn_y = bent.hipr.y+bent.spine.y
+    let turn_z = bent.hipr.z+bent.spine.z
+    bent.neck = v3(std.f32.clamp(bent.neck.x-0.95*turn_x,-1.55,0.95),std.f32.clamp(bent.neck.y-0.90*turn_y+0.62*eager,-1.15,1.15),std.f32.clamp(bent.neck.z-0.65*turn_z,-0.7,0.7))
+    bent.spine.y += 0.30*eager
+    bent.spine = bent.spine.add(v3(fx-1.5*l.sink,-0.8*fz,-0.7*fz))
+    bent.hipr = bent.hipr.add(v3(0.35*fx,0.0,-0.3*fz))
+    bent.neck = bent.neck.add(v3(-0.55*fx-2.0*l.sink,0.0,0.6*fz))
+    bent.hip.y += std.f32.clamp(l.sink,-0.09,0.04)-0.12*std.f32.min(0.6,std.f32.abs(fx)+std.f32.abs(fz))
+    hurt_settle(k,mut hurt,dt)
+    bent = hurt_bend(k,l.face,hurt,bent)
+    let free = l.stride*(1.0-shoved)*(1.0-smoother(hurt.trip))
+    if hurt_crawls(k) || k.act == 12.0 || k.act == 14.0 { free = 1.0 }
+    thump += kin_plant(mut l,k,mut bent,free,l.slip,dt,pack)
+    if !beast && k.build != 1.0 && !hurt_crawls(k) && (k.look > 0.0 || bite > 0.0) && f.state != 0 && f.state != 7 && f.state != 8 {
+        // Settle back from the lunge without shortening the arm swing.
+        let t = clamp01(k.look)
+        let angle = std.f32.max(0.0,bent.hipr.x+bent.spine.x-0.09)*t
+        bent.hipr.x -= angle*0.30
+        bent.spine.x -= angle*0.70
+        bent.neck.x += angle*0.9
+        bent.hip.z = std.f32.lerp(bent.hip.z,std.f32.min(-0.065,bent.hip.z),t)
+        if bite > 0.0 {
+            let jaw = frame_bent(f,bite)
+            bent.hip = bent.hip.lerp(v3(0.0,jaw.y,jaw.z),bite)
+            bent.hipr.x = std.f32.lerp(bent.hipr.x,jaw.a,bite)
+            bent.spine.x = std.f32.lerp(bent.spine.x,jaw.b,bite)
+            bent.neck.x = std.f32.lerp(bent.neck.x,jaw.n-0.95*(jaw.a+jaw.b),bite)
+            if f.state == 5 {
+                // Counter the pitch of the chest in its own frame. The
+                // palms stay on the keeper while the elbows pull down.
+                let arc = bite*(1.0-bite)
+                let pull = v3(0.035*bite,0.47*bite+0.28*arc,0.54*arc-0.26*bite)
+                bent.ha = bent.ha.add(pull)
+                bent.hb = bent.hb.add(v3(-pull.x,pull.y,pull.z))
+            }
+        }
+    }
+    // Foot drag shifts the pelvis too. Align the head after both impulses.
+    live_aim(k,mut l,mut bent,aim,f)
+    l.drop -= kin_weight(k.build)*std.f32.min(thump,1.8)
+    if beast { kin_stream(mut l,k,bent,surge,dt,pack) }
+    l.was = l.knot
+    let bones = kin_solve(k,bent,l,if k.act == 12.0 || k.act == 14.0 { -9.0 } else { std.f32.min(l.ground[0],l.ground[1]) },mut l.knot)
+    if fresh { l.was = l.knot }
+    if !beast {
+        // The robe hangs true, but a thigh can push it and speed can lift it.
+        let up = kin_unway(bones[0],v3(0.0,1.0,0.0))
+        let true_ = std.f32.atan2(up.z,up.y)
+        let ka = kin_unway(bones[0],bones[7].y)
+        let kb = kin_unway(bones[0],bones[9].y)
+        let pa = std.f32.atan2(-ka.z,ka.y)
+        let pb = std.f32.atan2(-kb.z,kb.y)
+        let flap = 0.10*std.f32.sin(l.clock*9.0+k.seed)*clamp01(v*0.4)
+        let front = std.f32.min(true_+0.10*v*0.5,-std.f32.max(pa,pb)-0.02)
+        let back = std.f32.max(true_+0.13*std.f32.min(v,4.0)+flap,-std.f32.min(pa,pb)+0.04)
+        if fresh { l.robe = [front,0.0,back,0.0] }
+        // Hair and rope trail what they hang from: back with speed, on with a stop.
+        let pull = [0.10*k.fwd-0.05*l.slip.z+0.03*std.f32.sin(l.clock*5.0+k.seed),0.05*k.side+0.10*l.spin*0.4]
+        for i in 0..3u32 {
+            let stiff = [90.0f32,60.0,110.0][i]
+            let loose = [1.0f32,0.8,0.6][i]
+            for a in 0..2u32 {
+                let c = i*4+a*2
+                let to = std.f32.clamp(pull[a]*loose+(if a == 0 { -3.0*l.sink } else { 0.0 }),-0.9,0.9)
+                for _ in 0..4u32 {
+                    l.hair[c+1] = (l.hair[c+1]+(to-l.hair[c])*stiff*h)*std.f32.exp(-(5.0+1.5*i.to_f32())*h)
+                    l.hair[c] = std.f32.clamp(l.hair[c]+l.hair[c+1]*h,-1.3,1.3)
+                }
+            }
+        }
+        for _ in 0..4u32 {
+            l.robe[1] = (l.robe[1]+(front-l.robe[0])*140.0*h)*std.f32.exp(-13.0*h)
+            l.robe[0] = std.f32.clamp(l.robe[0]+l.robe[1]*h,-1.7,0.5)
+            l.robe[3] = (l.robe[3]+(back-l.robe[2])*70.0*h)*std.f32.exp(-8.0*h)
+            l.robe[2] = std.f32.clamp(l.robe[2]+l.robe[3]*h,-0.6,1.7)
+        }
+        if k.kind == 4.0 && k.act == 0.0 {
+            // The Netter drags the weighted hem. Swing it about the
+            // grip as the fist falls rather than burying it in the deck.
+            let net = bones[11]
+            let height = net.o.y-l.ground[0]
+            let rise = std.f32.clamp((height-0.21)/0.585,0.1,0.92)
+            if net.y.y > rise { bones[11] = kin_dip(net,rise) }
+        }
+        if k.act != 12.0 && k.act != 14.0 { bones[18] = kin_clear(bones[18],0.0,0.42,0.03,l.ground[0]); bones[17] = kin_clear(bones[17],0.0,0.33,0.03,l.ground[0]) }
+    }
+    let go = own.add(l.slip).mul(k.scale)
+    (bones,v3(go.x*cs+go.z*sn,0.0,go.z*cs-go.x*sn))
+}

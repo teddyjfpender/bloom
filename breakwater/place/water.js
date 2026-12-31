@@ -1,0 +1,116 @@
+// The sea. Near the station its height, foam and blood come from blood/sea; past
+// that the same table of waves runs on to the horizon in the vertex shader. A
+// poke (a splash, a body, blood) goes in sea.pack.pokes; see blood/sea/sea.blood.
+// A great wave over the mole is a ridge that runs through both.
+import * as T from 'three'
+import { sizeOf } from '../abi.js'
+import { patches } from './patches.js'
+import { floorAt, heightAt } from '../data/map.js'
+import { reach } from './glow.js'
+import { outcrop, rise } from './land.js'
+import { fast, grain } from './surface.js'
+const waves = [[.196, .092, .210, 1.46], [.300, -.120, .120, 1.78], [.410, .330, .085, 2.27], [.735, .080, .050, 2.69], [.620, -.690, .040, 3.02], [1.310, .520, .022, 3.72], [1.050, -1.600, .016, 4.33], [2.350, .900, .010, 4.97]], cols = 144, rows = 116, RINGS = 12
+const f = n => n.toFixed(4)
+export function createWater({ scene, sea }) {
+  const { pack, run } = sea, bed = pack.ground
+  // Blood writes the texture immediately after SeaPack. Keep this view
+  // for WebGL uploads. The bed in the alpha channel stays fixed.
+  const offset = pack.base + sizeOf('SeaPack')
+  const sheet = pack.f.subarray(offset, offset + cols * rows * 4)
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const x = i * .5 - 35.75, z = j * .5 - 23.75, k = j * cols + i
+    sheet[4 * k + 3] = bed[k] = floorAt(x, z) < 0 ? Math.max(rise(x, z), outcrop(x, z)) : heightAt(x, z)
+  }
+  const map = new T.DataTexture(sheet, cols, rows, T.RGBAFormat, T.FloatType); map.magFilter = map.minFilter = T.LinearFilter; map.needsUpdate = true
+  // One sheet of points, half a metre apart near by and wider and wider to the horizon.
+  const line = (lo, hi) => { const l = []; for (let v = lo; v <= hi + .001; v += .5) l.push(v); for (let v = hi, s = .5; v < 420;) { s *= 1.2; l.push(v += s) } for (let v = lo, s = .5; v > -420;) { s *= 1.2; l.unshift(v -= s) } return l }, xs = line(-35.75, 35.75), zs = line(-23.75, 33.75), pos = [], idx = []
+  for (const z of zs) for (const x of xs) pos.push(x, 0, z); for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) { const a = j * xs.length + i; idx.push(a, a + xs.length, a + 1, a + 1, a + xs.length, a + xs.length + 1) }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(pos.map((_, i) => +(i % 3 === 1)), 3)); g.setIndex(idx)
+  const own = { launch: { value:new T.Vector4() }, wash: { value:0 }, sheet: { value: map }, wakes: { value: Array.from({ length: RINGS }, () => new T.Vector4(0, 0, 9, 0)) }, surge: { value: new T.Vector4(0, 0, 0, 0) }, clockAt: { value: 0 } }, m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .1, metalness: 0 })
+  const shared = `uniform sampler2D sheet; uniform vec4 surge; uniform float clockAt;
+    // surge: how high the great wave stands, where its crest is in z, which way it runs, how far along x it reaches in.
+    float ridge(vec2 p){ if(surge.x<.01) return 0.; float d=(p.y-surge.y-1.1*sin(p.x*.23+surge.y*.2)-.5*sin(p.x*.61))*surge.z; return surge.x*(d<0.?exp(-d*d*.055):exp(-d*d*.85))*(.86+.14*sin(p.x*.9+surge.y)); }
+    vec4 sheetAt(vec2 p){ return texture2D(sheet,(p-vec2(-36.,-24.))/vec2(72.,58.)); }
+    float inside(vec2 p){ vec2 e=vec2(36.,29.)-abs(p-vec2(0.,5.)); return smoothstep(0.,3.,min(e.x,e.y)); }
+    float swellAt(vec2 p){ float h=0.,s; ${waves.map(([x, z, a, w]) => `s=sin(p.x*${f(x)}+p.y*(${f(z)})-clockAt*${f(w)}); h+=${f(a)}*(s+.28*(s*s-.5));`).join(' ')} return h; }`
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, own, grain)
+    s.vertexShader = 'varying vec3 seaAt; uniform float tideNow,rough_; ' + shared + '\n' + s.vertexShader.replace('#include <begin_vertex>', `vec3 transformed=position; { float k=inside(position.xz); vec4 near=sheetAt(position.xz); float h=mix(swellAt(position.xz)*rough_,near.x,k); transformed.y=tideNow+h+ridge(position.xz); seaAt=transformed; }`)
+    s.uniforms.tideNow = tideNow; s.uniforms.rough_ = rough
+    s.fragmentShader = `varying vec3 seaAt; uniform vec4 wakes[${RINGS}]; uniform float rough_; uniform vec4 launch; uniform float wash; float wetness; ` + shared + reach + fast + s.fragmentShader
+      .replace('#include <color_fragment>', `
+        vec3 seaN; float seaRough;
+        { vec2 q=seaAt.xz; float k=inside(q),far=length(cameraPosition.xz-q),e=.25+far*.02; vec4 s0=sheetAt(q); s0.yz*=k; vec2 slope;
+          // The long waves' slope is worked out here for each point, not left to the points of the sheet.
+          float a=swellAt(q+vec2(e,0.))-swellAt(q-vec2(e,0.)),b=swellAt(q+vec2(0.,e))-swellAt(q-vec2(0.,e)); float bedAt=mix(-7.,s0.w,k),depth=max(seaAt.y-bedAt,0.),calm_=k>0.?mix(1.,clamp(depth*.34,0.,1.),k):1.; slope=vec2(a,b)/(2.*e)*rough_*(.12+.88*calm_);
+          float r1=ridge(q+vec2(e,0.))-ridge(q-vec2(e,0.)),r2=ridge(q+vec2(0.,e))-ridge(q-vec2(0.,e)); slope+=vec2(r1,r2)/(2.*e);
+          // Wind ripples: three sheets of noise sliding across each other.
+          float dull=exp(-far*.018); vec3 p1=vec3(q*1.1+vec2(now*.55,now*.2),now*.25),p2=vec3(q*2.9-vec2(now*.5,-now*.7),now*.4),p3=vec3(q*7.3+vec2(now*1.1,now*.5),now*.6); float d=.05;
+          float n0=n31(p1)*.42+n31(p2)*.17+n31(p3)*.055*dull,nx=n31(p1+vec3(d*1.1,0.,0.))*.42+n31(p2+vec3(d*2.9,0.,0.))*.17+n31(p3+vec3(d*7.3,0.,0.))*.055*dull,nz=n31(p1+vec3(0.,d*1.1,0.))*.42+n31(p2+vec3(0.,d*2.9,0.))*.17+n31(p3+vec3(0.,d*7.3,0.))*.055*dull;
+          vec2 fine=(vec2(nx,nz)-n0)/d*(.20+.42*storm)*(.35+.65*calm_); slope+=fine*(.4+.6*dull);
+          for(int i=0;i<${RINGS};i++){ vec4 g=wakes[i]; if(g.z>2.5) continue; vec2 o=q-g.xy; float r=length(o),w=r-g.z*1.9; slope+=o/max(r,.05)*sin(w*9.)*exp(-w*w*5.)*g.w*.5*(1.-g.z/2.5); }
+          vec4 lid=roofAt(q); float open_=seaAt.y>lid.x-.1?1.:0.; if(open_>.5&&far<16.) slope+=rings(q,.35+.5*storm)*.35*smoothstep(16.,5.,far);
+          seaN=normalize(vec3(-slope.x,1.,-slope.y));
+          // Foam: old lace that tears as it thins.
+          float lace=fbm(vec3(q*1.7+fine*.4,now*.10)),cells=abs(n31(vec3(q*3.1,now*.16))-.5)*2.,foam=s0.y+smoothstep(.35,1.1,ridge(q))*.95+(1.-k)*smoothstep(.45,.75,swellAt(q)*rough_+.25*(lace-.5))*.55*storm;
+          // Split the bow wave at the stem. Bubble tracks open aft,
+          // thinning into the other whitecaps on this same surface.
+          if (wash>0.001) {
+            vec2 v=q-launch.xy;
+            float behind=max(0.,4.65-dot(v,launch.zw)), side=abs(dot(v,vec2(-launch.w,launch.z)));
+            float trail=1.-smoothstep(.08,1.0+behind*.033,abs(side-behind*.31+fine.x*.2));
+            float churn=(1.-smoothstep(.65,2.2,side))*smoothstep(7.2,9.4,behind);
+            foam+=max(trail,churn)*wash*smoothstep(0.,1.,behind)*(1.-smoothstep(11.,23.,behind));
+          }
+          float white=smoothstep(1.-foam*.95,1.12-foam*.60,lace*.75+(1.-cells)*.42)*step(.02,foam);
+          float shore=smoothstep(.22,.02,depth)*k; white=max(white,shore*smoothstep(.42,.62,lace+.2*sin(now*1.3+q.x))*.75);
+          vec3 deepC=vec3(.0045,.0120,.0135),green=vec3(.012,.046,.044),bedC=vec3(.070,.066,.052); float thin_=exp(-depth*2.6);
+          vec3 col=mix(deepC,green,clamp(.35+.9*(seaAt.y-tideAt)+.9*ridge(q),0.,1.)); col=mix(col,bedC,thin_*.7); float gore=s0.z*(.75+.5*lace); col=mix(col,vec3(.085,.0035,.003),clamp(gore*1.3,0.,.94));
+          col=mix(col,mix(vec3(.50,.54,.52),vec3(.42,.12,.10),clamp(gore*1.2,0.,.85)),white*.86); diffuseColor.rgb=col; seaRough=mix(mix(.07,.24,min(1.,far/90.)),.75,white); wetness=1.-white*.9; }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=seaRough;').replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(seaN,0.)).xyz);')
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a=1.-wetness*.9;')
+  }
+  const tideNow = { value: -1.6 }, rough = { value: .5 }; m.customProgramCacheKey = () => 'breakwater-sea'
+  const mesh = patches(g, m, 8, 4.5); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'sea'; scene.add(mesh)
+  let beat = 0, ring = 0, wash = null
+  function poke(x, z, hard = .5, blood = 0) {
+    if (pack.pokes_n >= 64) return
+    const i = pack.pokes_n++ * 4, p = pack.pokes
+    p[i] = x; p[i + 1] = z; p[i + 2] = hard; p[i + 3] = blood
+    if (!blood) own.wakes.value[ring = (ring + 1) % RINGS].set(x, z, 0, hard)
+  }
+
+  const wades = new Map()
+  function wade(id, body, tide, moving) {
+    if (tide - body.y < .05) { wades.delete(id); return }
+    const { x, z } = body, last = wades.get(id)
+    if (!last) { wades.set(id, { x, z }); return }
+    const travel = (x - last.x) ** 2 + (z - last.z) ** 2
+    if (moving && travel <= .55 ** 2) return
+    last.x = x; last.z = z
+    // A paused view or a jump to another part of the map only sets the anchor.
+    if (moving && travel < 4) poke(x, z, .22)
+  }
+  return {
+    poke, material: m, mesh,
+    step({ dt, clock, state, me, foes, events }) {
+      const l = pack.launch
+      own.wash.value = l[6]
+      if (l[6]>0) own.launch.value.set(l[0],l[1],Math.cos(l[3]),-Math.sin(l[3]))
+      const w = state.world, tide = w.water; tideNow.value = tide; own.clockAt.value = clock; rough.value = .395 + .85 * w.storm; for (const r of own.wakes.value) r.z += dt
+      for (const e of events) if (e.tag === 62) wash = { t: 0, way: e.kind ? -1 : 1 }
+      if (wash) { wash.t += dt; const k = wash.t / 2.6, z = wash.way > 0 ? 46 - 26 * k : 14 + 26 * k; own.surge.value.set(2.9 * Math.sin(Math.PI * Math.min(1, k * 1.05)) ** .6 || 0, z, -wash.way, 0); if (k >= 1) { wash = null; own.surge.value.x = 0 } }
+      // Positions are getters on the ABI rows. Read them directly so the
+      // keeper makes the same rings as anyone else wading through the flood.
+      wade('me', me, tide, dt > 0)
+      for (const b of foes) wade(b.at ?? b.id, b, tide, dt > 0)
+
+      if (beat++ % 2 && beat > 3) return
+      // Reopening a menu can redraw a held frame many times. A change of
+      // tide, storm or clock, or an incoming splash, still reaches Blood.
+      if (!dt && beat > 1 && !pack.pokes_n && pack.clock === Math.fround(clock) && pack.water === tide && pack.storm === w.storm) return
+      pack.dt = dt * 2; pack.clock = clock; pack.water = tide; pack.storm = w.storm; pack.wind[0] = w.wind_x; pack.wind[1] = w.wind_z; run()
+      map.needsUpdate = true
+    }
+  }
+}

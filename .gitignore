@@ -2,3 +2,5 @@
 .blood/
 dist/
 *.wad
+
+node_modules/

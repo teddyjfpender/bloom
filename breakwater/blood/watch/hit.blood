@@ -1,0 +1,280 @@
+/// The shape of the place: floors, walls and blocks, what stands on them and
+/// what a line meets on its way through.
+namespace breakwater
+
+/// what: 0 nothing, 1 a wall, 2 a block, 3 a floor, 4 a shut door, 5 a roof. id is its number.
+@repr(C)
+@derive(Copy)
+pub struct Hit { t: f32, what: u32, id: u32, nx: f32, ny: f32, nz: f32 }
+
+/// Is door n (1 to 9) shut? 0 is no door at all.
+@inline pub fn door_shut(w: Watch, n: u32) -> bool {
+    if n == 0 { return false }
+    let bit = 1<<(n-1)
+    w.s.world.open&bit == 0 || w.s.world.shut&bit != 0
+}
+pub fn floor_of(w: Watch, x: f32, z: f32) -> u32 {
+    for i in 0..w.deck.floors_n {
+        let f = w.deck.floors[i]
+        if f.reach > 0.0 { continue }
+        if x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 { return i }
+    }
+    NONE
+}
+@inline pub fn floor_height(f: Floor, x: f32, z: f32) -> f32 {
+    if f.axis == 0 { return f.h0 }
+    let t = if f.axis == 1 { (x-f.x0)/(f.x1-f.x0) } else { (z-f.z0)/(f.z1-f.z0) }
+    f.h0+(f.h1-f.h0)*clamp01(t)
+}
+/// The floor under a point, or far below where there is none.
+pub fn floor_at(w: Watch, x: f32, z: f32) -> f32 {
+    let i = floor_of(w,x,z)
+    if i == NONE { return -50.0 }
+    floor_height(w.deck.floors[i],x,z)
+}
+/// Is there floor here that no shut door keeps from us?
+pub fn open_at(w: Watch, x: f32, z: f32) -> bool {
+    let i = floor_of(w,x,z)
+    if i == NONE { return false }
+    !door_shut(w,w.deck.floors[i].door)
+}
+/// How far a point is outside a block, less than nothing inside, and which way is out.
+pub fn block_gap(b: Block, x: f32, z: f32) -> (f32,f32,f32) {
+    if b.round > 0 {
+        let dx = x-0.5*(b.x0+b.x1)
+        let dz = z-0.5*(b.z0+b.z1)
+        let d = std.f32.max(0.001,hyp2(dx,dz))
+        return (d-0.5*(b.x1-b.x0),dx/d,dz/d)
+    }
+    let cx = std.f32.clamp(x,b.x0,b.x1)
+    let cz = std.f32.clamp(z,b.z0,b.z1)
+    let dx = x-cx
+    let dz = z-cz
+    let d = hyp2(dx,dz)
+    if d > 0.0001 { return (d,dx/d,dz/d) }
+    let l = x-b.x0
+    let r = b.x1-x
+    let u = z-b.z0
+    let o = b.z1-z
+    let m = std.f32.min(std.f32.min(l,r),std.f32.min(u,o))
+    if m == l { return (-m,-1.0,0.0) }
+    if m == r { return (-m,1.0,0.0) }
+    if m == u { return (-m,0.0,-1.0) }
+    (-m,0.0,1.0)
+}
+/// What a pair of boots at height y would stand on here: the floor, or the top
+/// of a block they are already level with.
+pub fn ground_at(w: Watch, x: f32, z: f32, y: f32) -> f32 {
+    let h = floor_at(w,x,z)
+    for i in 0..w.deck.blocks_n {
+        let b = w.deck.blocks[i]
+        if b.top > y+STEP_UP || b.top < h { continue }
+        let (gap,_,_) = block_gap(b,x,z)
+        if gap < 0.06 { h = b.top }
+    }
+    h
+}
+/// The lowest block within reach of climbing that a point is over, or nothing.
+pub fn low_block(w: Watch, x: f32, z: f32) -> f32 {
+    for i in 0..w.deck.blocks_n {
+        let b = w.deck.blocks[i]
+        if b.top-b.base > MANTLE { continue }
+        let (gap,_,_) = block_gap(b,x,z)
+        if gap < 0.02 { return b.top }
+    }
+    -50.0
+}
+/// Move a body of girth r clear of walls, shut doors and any block higher than
+/// it can step. Walls are taken last, twice, so that nothing ends up in one.
+pub fn place_push(w: Watch, x0: f32, z0: f32, y: f32, r: f32, climb: f32) -> (f32,f32) {
+    let x = x0
+    let z = z0
+    let reach = r*1.5
+    for pass in 0..3u32 {
+        let moved = false
+        for i in 0..w.deck.blocks_n {
+            let b = w.deck.blocks[i]
+            if b.top <= y+climb || b.base > y+1.6 { continue }
+            let (gap,nx,nz) = block_gap(b,x,z)
+            if gap >= r { continue }
+            x += nx*(r-gap)
+            z += nz*(r-gap)
+            moved = true
+        }
+        for i in 0..w.deck.walls_n {
+            let a = w.deck.walls[i]
+            // Either axis alone can exceed the contact distance below.
+            // Only nearby segments need a door check and closest point.
+            if x-a.x1 > reach || a.x0-x > reach || z-a.z1 > reach || a.z0-z > reach { continue }
+            if a.door > 0 && !door_shut(w,a.door) { continue }
+            let cx = std.f32.clamp(x,a.x0,a.x1)
+            let cz = std.f32.clamp(z,a.z0,a.z1)
+            let dx = x-cx
+            let dz = z-cz
+            let side = dx*a.nx+dz*a.nz
+            // A wall only holds back whoever is on its own floor, or has just crossed it.
+            // A shut door is two walls back to back, and each only answers for its own side:
+            // or else, at the jamb, the far one would pull a body through.
+            if side < -0.5 || (a.door > 0 && side < 0.0) || std.f32.abs(dx)+std.f32.abs(dz) > reach { continue }
+            let along = std.f32.abs(dx*a.nz)+std.f32.abs(dz*a.nx)
+            if along < 0.0001 {
+                if side >= r { continue }
+                x += a.nx*(r-side)
+                z += a.nz*(r-side)
+                moved = true
+            } else {
+                let d = hyp2(dx,dz)
+                if d >= r || d < 0.0001 || side < 0.0 { continue }
+                x += dx/d*(r-d)
+                z += dz/d*(r-d)
+                moved = true
+            }
+        }
+        if !moved { break }
+    }
+    (x,z)
+}
+/// Is a ball at p with radius r in anything solid?
+pub fn solid(w: Watch, p: V3, r: f32) -> bool {
+    let i = floor_of(w,p.x,p.z)
+    if i == NONE { return true }
+    let f = w.deck.floors[i]
+    if p.y-r < floor_height(f,p.x,p.z) || (f.roof > 0.0 && p.y+r > floor_height(f,p.x,p.z)+f.roof) { return true }
+    for k in 0..w.deck.blocks_n {
+        let b = w.deck.blocks[k]
+        if p.y-r > b.top || p.y+r < b.base { continue }
+        let (gap,_,_) = block_gap(b,p.x,p.z)
+        if gap < r { return true }
+    }
+    for k in 0..w.deck.walls_n {
+        let a = w.deck.walls[k]
+        if (a.door > 0 && !door_shut(w,a.door)) || p.y-r > a.top || p.y+r < a.base-0.5 { continue }
+        if hyp2(p.x-std.f32.clamp(p.x,a.x0,a.x1),p.z-std.f32.clamp(p.z,a.z0,a.z1)) < r { return true }
+    }
+    false
+}
+
+/// The first thing of the place a line meets. dir must have length 1.
+pub fn ray_place(w: Watch, from: V3, dir: V3, far: f32) -> Hit {
+    let h = Hit { t: far, what: 0, id: 0, nx: 0.0, ny: 1.0, nz: 0.0 }
+    for i in 0..w.deck.walls_n {
+        let a = w.deck.walls[i]
+        let up = a.nx*dir.x+a.nz*dir.z
+        // Seen from behind, the neighbour's own wall answers.
+        if up > -0.00001 || (a.door > 0 && !door_shut(w,a.door)) { continue }
+        let t = ((a.x0-from.x)*a.nx+(a.z0-from.z)*a.nz)/up
+        if t < 0.0 || t >= h.t { continue }
+        let x = from.x+dir.x*t
+        let y = from.y+dir.y*t
+        let z = from.z+dir.z*t
+        if y > a.top || y < a.base-0.6 { continue }
+        if a.nx != 0.0 { if z < a.z0 || z > a.z1 { continue } } else { if x < a.x0 || x > a.x1 { continue } }
+        h = Hit { t, what: if a.door > 0 { 4 } else { 1 }, id: if a.door > 0 { a.door } else { i }, nx: a.nx, ny: 0.0, nz: a.nz }
+    }
+    for i in 0..w.deck.floors_n {
+        let f = w.deck.floors[i]
+        if f.reach > 0.0 { continue }
+        // The floor, level or sloping.
+        let sx = if f.axis == 1 { (f.h1-f.h0)/(f.x1-f.x0) } else { 0.0f32 }
+        let sz = if f.axis == 2 { (f.h1-f.h0)/(f.z1-f.z0) } else { 0.0f32 }
+        let fall = dir.y-sx*dir.x-sz*dir.z
+        if fall < -0.00001 {
+            let gap = from.y-(f.h0+sx*(from.x-f.x0)+sz*(from.z-f.z0))
+            let t = gap/-fall
+            if t >= 0.0 && t < h.t {
+                let x = from.x+dir.x*t
+                let z = from.z+dir.z*t
+                if x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 {
+                    let l = std.f32.sqrt(1.0+sx*sx+sz*sz)
+                    h = Hit { t, what: 3, id: i, nx: -sx/l, ny: 1.0/l, nz: -sz/l }
+                }
+            }
+        }
+        if f.roof > 0.0 && fall > 0.00001 {
+            let gap = f.h0+f.roof+sx*(from.x-f.x0)+sz*(from.z-f.z0)-from.y
+            let t = gap/fall
+            if t >= 0.0 && t < h.t {
+                let x = from.x+dir.x*t
+                let z = from.z+dir.z*t
+                if x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 { h = Hit { t, what: 5, id: i, nx: 0.0, ny: -1.0, nz: 0.0 } }
+            }
+        }
+    }
+    for i in 0..w.deck.blocks_n {
+        let b = w.deck.blocks[i]
+        let e = ray_block(b,from,dir,h.t)
+        if e.what > 0 {
+            h = e
+            h.id = i
+        }
+    }
+    h
+}
+priv fn ray_block(b: Block, from: V3, dir: V3, far: f32) -> Hit {
+    let no = Hit { t: far, what: 0, id: 0, nx: 0.0, ny: 0.0, nz: 0.0 }
+    let lo = 0.0f32
+    let hi = far
+    let nx = 0.0f32
+    let ny = 0.0f32
+    let nz = 0.0f32
+    // Up and down.
+    if std.f32.abs(dir.y) < 0.00001 { if from.y < b.base || from.y > b.top { return no } } else {
+        let p = (b.base-from.y)/dir.y
+        let q = (b.top-from.y)/dir.y
+        if std.f32.min(p,q) > lo { lo = std.f32.min(p,q)
+            ny = if dir.y < 0.0 { 1.0 } else { -1.0 } }
+        hi = std.f32.min(hi,std.f32.max(p,q))
+    }
+    if b.round > 0 {
+        let cx = 0.5*(b.x0+b.x1)
+        let cz = 0.5*(b.z0+b.z1)
+        let r = 0.5*(b.x1-b.x0)
+        let ox = from.x-cx
+        let oz = from.z-cz
+        let a = dir.x*dir.x+dir.z*dir.z
+        let c = ox*ox+oz*oz-r*r
+        if a < 0.0000001 { if c > 0.0 { return no } } else {
+            let k = ox*dir.x+oz*dir.z
+            let d = k*k-a*c
+            if d <= 0.0 { return no }
+            let s = std.f32.sqrt(d)
+            let t = (-k-s)/a
+            if t > lo {
+                lo = t
+                nx = (ox+dir.x*t)/r
+                nz = (oz+dir.z*t)/r
+                ny = 0.0
+            }
+            hi = std.f32.min(hi,(-k+s)/a)
+        }
+    } else {
+        if std.f32.abs(dir.x) < 0.00001 { if from.x < b.x0 || from.x > b.x1 { return no } } else {
+            let p = (b.x0-from.x)/dir.x
+            let q = (b.x1-from.x)/dir.x
+            if std.f32.min(p,q) > lo { lo = std.f32.min(p,q)
+                nx = if dir.x < 0.0 { 1.0 } else { -1.0 }
+                ny = 0.0
+                nz = 0.0 }
+            hi = std.f32.min(hi,std.f32.max(p,q))
+        }
+        if std.f32.abs(dir.z) < 0.00001 { if from.z < b.z0 || from.z > b.z1 { return no } } else {
+            let p = (b.z0-from.z)/dir.z
+            let q = (b.z1-from.z)/dir.z
+            if std.f32.min(p,q) > lo { lo = std.f32.min(p,q)
+                nz = if dir.z < 0.0 { 1.0 } else { -1.0 }
+                ny = 0.0
+                nx = 0.0 }
+            hi = std.f32.min(hi,std.f32.max(p,q))
+        }
+    }
+    if lo >= hi || lo <= 0.0 { return no }
+    Hit { t: lo, what: 2, id: 0, nx, ny, nz }
+}
+/// Nothing of the place between two points?
+pub fn clear_line(w: Watch, a: V3, b: V3) -> bool {
+    let d = v3(b.x-a.x,b.y-a.y,b.z-a.z)
+    let l = std.f32.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+    if l < 0.01 { return true }
+    let h = ray_place(w,a,v3(d.x/l,d.y/l,d.z/l),l)
+    h.what == 0
+}

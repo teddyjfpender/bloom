@@ -48,7 +48,18 @@ i{display:none;position:fixed;left:12px;bottom:max(12px,env(safe-area-inset-bott
 const OUT=3403864,AUD=3659864,WAD=3669944,SIZE=12058552
 const get=async f=>{const r=await fetch(f);if(!r.ok)throw Error(f+' '+r.status);return r.arrayBuffer()}
 const hint=document.querySelector('p')
-const [code,wad]=await Promise.all([get('doom.wasm'),get('doom1.wad')]).catch(e=>{hint.textContent='Could not load '+e.message;throw e})
+const [code,wad]=await Promise.all([get('doom.wasm'),get('doom1.wad')]).catch(e=>{
+  hint.textContent='Could not load '+e.message
+  if(location.pathname==='/classic'){
+    const link=document.createElement('a')
+    link.href='/'
+    link.textContent='Play Afterglow'
+    link.style.cssText='color:white;pointer-events:auto'
+    if(e.message.startsWith('doom1.wad'))hint.textContent='Classic Bloom needs the shareware doom1.wad beside index.html.'
+    hint.append(' ',link)
+  }
+  throw e
+})
 const {memory,tick}=(await WebAssembly.instantiate(code)).instance.exports
 const G=memory.grow(Math.ceil(SIZE/65536))*65536
 new Uint8Array(memory.buffer,G+WAD).set(new Uint8Array(wad))

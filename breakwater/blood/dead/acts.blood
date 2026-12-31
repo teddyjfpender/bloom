@@ -1,0 +1,622 @@
+/// What each act looks like, from the wind-up to the recovery.
+namespace breakwater
+
+/// Lay a drawn back pose and a struck one over the roaming body.
+priv fn kin_swing(r: KinPose, a: KinPose, b: KinPose, u: f32, heavy: f32) -> KinPose {
+    let h = frame_beat(u,0.055,heavy)
+    let t = frame_beat(u,0.030,heavy)
+    let m = frame_beat(u,0.0,heavy)
+    let e = frame_beat(u,-0.035,heavy)
+    // The last of the wind-up stretches a little further than it needs to.
+    let more = 0.06*kin_soft(u,0.44,0.68)
+    let p = kin_mix(r,a,h.0*(1.0+more),t.0*(1.0+more),m.0*(1.0+more),e.0)
+    // The arms run past the mark and come back to it.
+    let past = 1.0+0.10*std.f32.sin(std.f32.PI*clamp01((u-1.0)/0.26))
+    kin_mix(p,b,h.1,t.1*past,m.1*past,e.1)
+}
+
+priv fn kin_savage(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
+    let act = k.act.to_u32()
+    let u = k.u
+    let tight = std.f32.sin(l.clock*44.0+k.seed)*0.012*kin_soft(u,0.3,0.8)*(1.0-kin_soft(u,0.86,0.95))
+    let s = hurt_hand(k)
+    let a = roam
+    let b = roam
+    if act == 6 || act == 9 {
+        // Down on one shoulder, or held up by the scruff and kicking.
+        let held = act == 9
+        let sway = std.f32.sin(l.clock*(if held { 23.0 } else { 2.9 })+k.seed)
+        let kick = std.f32.sin(l.clock*17.0+k.seed*2.0)
+        a.hip = if held { v3(0.03*sway,0.52,-0.18) } else { v3(0.05*sway,0.44,-0.22) }
+        a.hipr = v3(if held { 0.45 } else { 1.22 },0.18*sway,0.20*sway)
+        a.spine = v3(if held { -0.35 } else { 0.42 },0.2*sway,0.14*s+0.12*sway)
+        a.neck = v3(if held { -0.55 } else { 0.50 },0.40*sway,0.35*s+0.35*sway)
+        a.ga = if held { v3(0.34,0.72+0.16*kick,0.42) } else { v3(0.30,0.005,0.30) }
+        a.gb = if held { v3(-0.32,0.66-0.16*kick,0.40) } else { v3(-0.34,0.005,0.20) }
+        a.jaw = if held { 0.8+0.2*sway } else { 0.55+0.2*sway }
+        a.prop = v3(-0.30+0.2*sway,0.4*sway,0.0)
+        return a
+    }
+    if act == 8 {
+        // Forelegs braced wide, head thrown up, every petal open.
+        let shout = std.f32.sin(l.clock*52.0)*0.014
+        a.hip = v3(0.0,0.50,-0.30)
+        a.hipr = v3(0.92+shout,0.0,0.0)
+        a.spine = v3(-0.18,0.0,0.10*std.f32.sin(l.clock*9.0))
+        a.neck = v3(-0.42+shout,0.16*std.f32.sin(l.clock*4.0),0.0)
+        a.ga = v3(0.30,0.005,0.34)
+        a.gb = v3(-0.30,0.005,0.34)
+        a.jaw = 1.0+4.0*shout
+        a.prop = v3(-1.05,0.0,0.0)
+        return kin_blend(roam,a,kin_soft(u,0.0,0.40)*(1.0-kin_soft(u,1.35,1.95)))
+    }
+    if act == 2 {
+        // Gather flat to the ground, open out along the leap, fold on landing.
+        let flight = clamp01((u-0.72)/0.60)
+        let air = 4.0*flight*(1.0-flight)
+        let fall = frame_soft((u-0.98)/0.34)
+        a.hip = v3(0.0,0.40+tight,-0.36)
+        a.hipr = v3(1.36,0.0,0.0)
+        a.spine = v3(0.16,0.0,0.10*std.f32.sin(l.clock*13.0))
+        a.neck = v3(0.0,0.0,0.0)
+        a.prop = v3(-1.25,0.0,0.0)
+        a.ga = v3(0.22,0.005,0.24)
+        a.gb = v3(-0.22,0.005,0.20)
+        a.fa.z = -0.18
+        a.fb.z = -0.24
+        a.jaw = 0.25
+        // The forepaws reach forward, never through the shoulders. The
+        // haunches follow, then fold under the body for the landing.
+        b.hip = v3(0.0,0.66+0.07*air,0.06)
+        b.hipr = v3(1.19+0.28*fall,0.0,0.0)
+        b.spine = v3(-0.10+0.05*fall,0.0,0.0)
+        b.neck = v3(0.10,0.0,0.0)
+        b.ga = v3(0.22-0.06*fall,0.31*air+0.005,0.94-0.24*fall)
+        b.gb = v3(-0.22+0.06*fall,0.27*air+0.005,0.88-0.23*fall)
+        b.fa = v3(0.14,0.18*air+0.005,-0.38*air-0.24+0.18*fall)
+        b.fb = v3(-0.14,0.16*air+0.005,-0.42*air-0.28+0.18*fall)
+        b.toe = v3(1.1*air,1.2*air,0.0)
+        b.prop = v3(-0.08-0.44*fall,0.0,0.0)
+        // The release is a launch. A longer leap may not meet the
+        // keeper for another half second. Let the closing distance
+        // drive the bite, with a final snap on landing after a miss.
+        let bite = frame_soft((u-0.94)/0.06)*frame_soft(k.look/0.67)
+        b.jaw = 1.0-0.85*bite
+        b.air = 1.0
+        let c = roam
+        c.hip = v3(0.0,0.37,-0.16)
+        c.hipr = v3(1.50,0.0,0.0)
+        c.spine = v3(-0.05,0.0,0.06*s)
+        c.neck = v3(0.05,0.0,0.15*s)
+        c.ga = v3(0.26,0.005,0.44)
+        c.gb = v3(-0.26,0.005,0.38)
+        c.fa.z = -0.02
+        c.fb.z = -0.10
+        c.jaw = 0.94-0.77*std.f32.max(bite,frame_soft((u-1.44)/0.11))
+        c.prop = v3(-1.0,0.0,0.0)
+        let fly = frame_beat(u,0.04,0.0).1
+        let down = frame_soft((u-1.25)/0.27)
+        let p = kin_blend(kin_blend(roam,a,kin_soft(u,0.0,0.66)),b,fly)
+        return kin_blend(kin_blend(p,c,down),roam,kin_soft(u,1.46,1.96))
+    }
+    if act == 4 {
+        // Head down, belly low: it means to go through.
+        a.hip = v3(0.0,0.47+tight,-0.30)
+        a.hipr = v3(1.42,0.0,0.0)
+        a.spine = v3(0.05,0.0,0.0)
+        a.neck = v3(0.12,0.0,0.0)
+        a.ga.z += 0.08
+        a.gb.z += 0.02
+        a.jaw = 0.4
+        a.prop = v3(-1.15,0.0,0.0)
+        b.neck = v3(0.12,0.0,0.0)
+        b.hip.y -= 0.05
+        b.jaw = 0.9
+        return kin_swing(roam,a,b,u,0.0)
+    }
+    // Rear up on the hind legs and hook down with one foreleg, jaws after it.
+    a.hip = v3(0.0,0.60+tight,-0.28)
+    a.hipr = v3(0.60,0.28*s,0.0)
+    a.spine = v3(-0.05,0.34*s,-0.10*s)
+    a.neck = v3(0.06,0.0,-0.18*s)
+    let high = v3(0.40*s,1.20,0.46)
+    let off = v3(-0.25*s,0.50,0.62)
+    if s > 0.0 { a.gb = off } else { a.ga = off }
+    a.prop = v3(-1.35,0.0,0.0)
+    a.jaw = 0.95
+    a.fa.z = -0.10
+    a.fb.z = -0.24
+    b.hip = v3(0.0,0.50,-0.06)
+    b.hipr = v3(1.22,-0.26*s,0.0)
+    b.spine = v3(0.30,-0.34*s,0.12*s)
+    b.neck = v3(0.12,0.0,0.24*s)
+    let rake = v3(-0.14*s,0.05,0.80)
+    let plant = v3(-0.26*s,0.005,0.34)
+    if s > 0.0 { b.gb = plant } else { b.ga = plant }
+    b.jaw = 0.12
+    b.prop = v3(-0.30,0.0,0.0)
+    let p = kin_swing(roam,a,b,u,0.0)
+    // Clear the socket on the way up, then hook over the snout. A
+    // straight line to the deck folds the claw through its own elbow.
+    let load = frame_soft(u/0.66)*(1.0-frame_soft((u-1.26)/0.66))
+    let cut = frame_soft((u-0.65)/0.35)
+    let arc = 4.0*cut*(1.0-cut)
+    let paw = high.lerp(rake,cut).add(v3(0.27*s*arc,0.0,0.22*arc+0.70*load*(1.0-load)))
+    if s > 0.0 { p.ga = roam.ga.lerp(paw,load) } else { p.gb = roam.gb.lerp(paw,load) }
+    p
+}
+
+/// A pose on one of the two trunks frame.blood gives an act.
+priv fn act_on(roam: KinPose, p: Post) -> KinPose {
+    let q = roam
+    q.hip = v3(0.0,p.y,p.z)
+    q.hipr = v3(p.a,0.0,0.4*p.r)
+    q.spine = v3(p.b,0.0,0.6*p.r)
+    q.neck = v3(p.n,0.0,0.0)
+    q
+}
+/// What a body does, laid over how it travels.
+priv fn kin_act(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
+    let act = k.act.to_u32()
+    if act == 0 { return roam }
+    // A flooded sluice has no ledge to grab. Keep the Slip's swimming
+    // gait and the Buoy's floating pose as they break the surface.
+    if act == 12 && k.way == 5.0 { return roam }
+    if act == 12 { return act_climb(k,l,roam) }
+    if act == 13 { return act_batter(k,l,roam) }
+    if act == 14 { return act_drop(k,l,roam) }
+    if k.build > 5.5 { return kin_savage(k,l,roam) }
+    let u = k.u
+    let big = kin_big(k.build)
+    let diver = k.build > 4.5
+    let heavy = if diver { 1.0f32 } else { 0.45*big }
+    let tight = std.f32.sin(l.clock*41.0+k.seed)*(0.010+0.006*heavy)*kin_soft(u,0.35,0.8)*(1.0-kin_soft(u,0.84,0.93))
+    let s = hurt_hand(k)
+    let sp = if s > 0.0 { 1.0f32 } else { -1.0 }
+    let v = hyp2(k.fwd,k.side)
+    let still = 1.0-clamp01((v-0.8)*1.4)
+    let post = frame_post(k.build,k.kind.to_u32(),k.seed,v)
+    let (pa,pb) = frame_blow(act,k.build,post)
+    let a = act_on(roam,pa)
+    let b = act_on(roam,pb)
+    // No arms left: it comes teeth first.
+    let armless = hurt_has(k.lost,1) && hurt_has(k.lost,2)
+    match act {
+        1 => {
+            // Wind the hand up beside its head, then rake it down across.
+            let style = kin_dice(k.seed+l.key,6.0)
+            let both_up = style > 0.62 && k.lost < 0.5
+            let cross_ = style < 0.30
+            a.hipr.y = 0.26*sp
+            a.spine.y = (if both_up { 0.10 } else { 0.55 })*sp
+            a.spine.z = -0.14*sp
+            a.neck.z = 0.12*sp
+            // Overhand mostly; some drag it in from the side.
+            let high = if cross_ { v3(0.62*sp,0.13+tight,0.04) } else { v3(0.47*sp,(if both_up { 0.50 } else { 0.58 })+tight,0.13) }
+            let off = if both_up { v3(-0.46*sp,0.47-tight,0.10) } else { v3(-0.22*sp,0.24,0.42) }
+            if s > 0.0 { a.ha = high; a.hb = off } else { a.hb = high; a.ha = off }
+            let bend = v3(1.15,0.0,0.0)
+            let rest = if both_up { bend } else { v3(0.4,0.0,0.0) }
+            if s > 0.0 { a.wa = bend; a.wb = rest } else { a.wb = bend; a.wa = rest }
+            a.jaw = 0.9
+            b.hipr.y = -0.25*sp
+            b.spine.y = (if both_up { -0.15 } else { -0.40 })*sp
+            b.spine.z = 0.16*sp
+            b.neck.z = -0.14*sp
+            // Meet the keeper on the impact beat. A hand already on the
+            // opposite side of a turned torso has missed by a forearm.
+            // Rotate across the body only on the follow-through.
+            let follow = frame_soft((u-0.98)/0.25)
+            let catch = v3(0.22*sp,if cross_ { 0.21 } else { 0.27 },0.66)
+            let rake = catch.lerp(v3(-0.09*sp,0.04,0.48),follow)
+            b.hipr.y *= 0.35+0.65*follow
+            b.spine.y *= 0.35+0.65*follow
+            let tail = if both_up { v3(-0.02*sp,-0.06,0.50) } else { v3(-0.44*sp,0.06,-0.20) }
+            let curl = v3(0.12+0.73*follow,0.0,0.0)
+            if s > 0.0 { b.ha = rake; b.hb = tail; b.wa = curl; b.wb = v3(-0.3,0.0,0.0) } else { b.hb = rake; b.ha = tail; b.wb = curl; b.wa = v3(-0.3,0.0,0.0) }
+            // The leg on that side goes with it, unless it is running.
+            let near = if s > 0.0 { a.fa } else { a.fb }
+            near.z = std.f32.lerp(near.z,-0.24,still)
+            let step = near
+            step.z = std.f32.lerp(if s > 0.0 { roam.fa.z } else { roam.fb.z },0.36,still)
+            let push = if s > 0.0 { b.fb } else { b.fa }
+            push.z = std.f32.lerp(push.z,-0.26,still)
+            if s > 0.0 { a.fa = near; b.fa = step; b.fb = push } else { a.fb = near; b.fb = step; b.fa = push }
+            b.jaw = 0.2
+            if armless { b.jaw = 0.0; b.neck.x = 0.35; a.neck.x = -0.45; b.spine.y = 0.0; a.spine.y = 0.0 }
+        }
+        2 => {
+            // Off its feet and on to you: arms wide going up, closing as it lands.
+            let air = std.f32.sin(std.f32.PI*clamp01((u-0.80)/0.42))
+            let follow = kin_soft(u,1.0,1.32)
+            a.ha = v3(0.39,0.04+0.055*sp,-0.25)
+            a.hb = v3(-0.39,0.04-0.055*sp,-0.25)
+            a.spine.y += 0.13*sp
+            a.wa.x = -0.6
+            a.wb.x = -0.6
+            a.fa = v3(0.17,0.075,0.14)
+            a.fb = v3(-0.17,0.075,-0.26)
+            b.hip.y += 0.10*air
+            // The leading claw reaches higher. Both close around the
+            // keeper only after the hit, then fall back toward the ribs.
+            let high = 0.12*sp*(1.0-0.5*follow)
+            let close = frame_soft((k.look-0.30)/0.70)
+            let reach = 0.37+0.18*air-0.15*follow-0.13*close
+            let wide = 0.23-0.02*follow+0.046*close
+            b.ha = v3(wide,reach+high,0.49)
+            b.hb = v3(-wide,reach-high,0.49)
+            b.spine.y -= 0.16*sp*follow
+            b.wa.x = -0.3+0.9*kin_soft(u,0.96,1.10)
+            b.wb.x = b.wa.x
+            b.fa = v3(0.14,0.075+0.24*air,0.34)
+            b.fb = v3(-0.14,0.075+0.30*air,-0.46)
+            b.toe = v3(-0.2*air,1.0*air,0.0)
+            b.air = air
+            a.jaw = 0.6
+            b.jaw = 1.0
+        }
+        3 => {
+            // Both fists up over the head, held, and brought down together.
+            a.wa = v3(0.6,0.0,0.0)
+            a.wb = a.wa
+            a.fa = v3(0.24,0.075,-0.22)
+            a.fb = v3(-0.22,0.075,0.18)
+            b.wa = v3(0.2,0.0,0.0)
+            b.wb = b.wa
+            b.fa = v3(0.26,0.075,0.36)
+            b.fb = v3(-0.24,0.075,-0.30)
+            a.jaw = 0.4
+            b.jaw = 0.8
+            // Lift and drop the gauntlets on an arc about each shoulder.
+            // Linear wrist targets would drive each fist through its own
+            // elbow halfway up. The upper body tips ahead of the fists.
+            let p = kin_swing(roam,a,b,u,heavy)
+            let raised = frame_soft(u/0.63)
+            let strike = frame_beat(u,0.0,heavy).1
+            let lower = frame_soft((u-1.43)/0.49)
+            // Keep the elbows loaded while the chest pitches. The fists
+            // should pass belt height on the blow and land low afterwards.
+            let drop = frame_soft((u-0.77)/0.25)
+            let sink = frame_soft((u-1.03)/0.25)
+            let angle = 0.15+2.61*raised-1.33*drop-0.42*sink-0.80*lower
+            let radius = 0.49+0.023*strike
+            // Sweep outside the face, then close as the elbows extend.
+            let width = 0.285-0.076*strike+0.14*frame_soft((u-0.58)/0.24)*(1.0-frame_soft((u-0.86)/0.17))
+            let hand = v3(width,0.41-radius*std.f32.cos(angle),0.07+radius*std.f32.sin(angle))
+            let load = (1.0-lower)*raised
+            // Lead with one knuckle as the other elbow folds over it.
+            let lead = tight+0.18*sp*frame_soft((u-0.86)/0.14)*(1.0-sink)
+            p.ha = roam.ha.lerp(hand.add(v3(0.0,lead,0.0)),load)
+            p.hb = roam.hb.lerp(v3(-hand.x,hand.y-lead,hand.z),load)
+            return p
+        }
+        4 => {
+            // Scrape one foot, head down, then run with everything behind it.
+            let paw = std.f32.sin(u*19.0)*(1.0-kin_soft(u,0.72,0.84))
+            a.hipr.y = 0.10
+            a.spine.y = 0.30
+            a.fa = v3(0.22,0.075+0.09*std.f32.max(0.0,paw),0.02-0.22*paw)
+            a.fb = v3(-0.24,0.075,-0.24)
+            a.toe.x = 0.4*std.f32.max(0.0,paw)
+            a.ha = v3(0.30,-0.02,0.30)
+            a.hb = v3(-0.46,0.02,-0.06)
+            b.hipr.y = roam.hipr.y
+            b.spine.y = 0.50+roam.spine.y
+            b.spine.z += roam.spine.z
+            b.hip.y += roam.hip.y-post.y
+            // Carry the iron ahead of the ribs through the whole rush.
+            // Support its rim with the other hand. The elbows give when
+            // the keeper is too close to keep both arms extended.
+            let fold = kin_soft(k.look,0.34,0.92)
+            b.ha = v3(0.16,0.45-0.32*fold*fold,0.54-0.10*fold*fold)
+            b.hb = v3(-0.32,0.53-0.11*k.look-0.25*fold,0.36+0.24*k.look-0.13*fold)
+            b.wa.x = 0.9
+            b.jaw = 0.8
+        }
+        5 => {
+            // Twice round overhead, and let go.
+            let turn_ = std.f32.TAU*2.0*frame_soft((u-0.13)/0.76)
+            a.ha = v3(0.30+0.21*std.f32.sin(turn_),0.77,0.09+0.22*std.f32.cos(turn_))
+            a.wa = v3(-0.6,0.0,0.5*std.f32.sin(turn_))
+            a.hb = v3(-0.46,0.16,0.22)
+            a.spine.y = 0.25*std.f32.sin(turn_)
+            a.hip.x = 0.05*std.f32.cos(turn_)
+            a.fa = v3(0.24,0.075,-0.14)
+            a.fb = v3(-0.24,0.075,0.12)
+            b.ha = v3(0.10,0.30,0.54)
+            b.wa.x = -0.5
+            b.hb = v3(-0.44,0.0,-0.10)
+            b.spine.y = -0.55
+            b.fa = v3(0.24,0.075,0.32)
+            b.fb = v3(-0.24,0.075,-0.24)
+            b.jaw = 0.7
+            let p = kin_swing(roam,a,b,u,heavy)
+            // The arm is up and turning long before the throw.
+            let lift = frame_soft(u/0.36)
+            let swing = 4.0*lift*(1.0-lift)
+            let held = roam.ha.lerp(a.ha,lift).add(v3(0.12,0.0,0.38).mul(swing))
+            p.ha = held.lerp(b.ha,frame_soft((u-0.78)/0.23)).lerp(roam.ha,kin_soft(u,1.4,1.9))
+            return p
+        }
+        6 => {
+            // Out on its feet: hands low, head hanging, only just up.
+            let sway = std.f32.sin(l.clock*2.6+k.seed)
+            let slow = std.f32.sin(l.clock*1.7+k.seed*2.0)
+            let r = roam
+            r.jaw = 0.75
+            r.hip = v3(0.05*sway,post.y-0.10-0.10*big+0.02*slow,-0.03)
+            r.hipr = v3(0.16,0.12*sway,0.09*sway)
+            r.spine = v3(post.b+0.05+0.06*slow,0.20*sway,0.14*sway)
+            r.neck = v3(0.42,0.18*sway,0.28*slow)
+            r.ha = v3(0.27+0.13*big+0.04*sway,-0.15,0.17)
+            r.hb = v3(-0.27-0.13*big+0.04*sway,-0.15,0.13)
+            r.wa.x = 0.3
+            r.wb.x = 0.3
+            r.fa = v3(0.20,0.075,0.17)
+            r.fb = v3(-0.19,0.075,-0.17)
+            return r
+        }
+        7 => {
+            // Round from behind her at the height of a shin: the whole trunk goes with it.
+            a.hipr.y = 0.42
+            a.spine.y = 0.86
+            a.ha = v3(0.62,-0.26+tight,-0.20)
+            a.hb = v3(-0.20,0.10,0.40)
+            a.fa = v3(0.24,0.075,-0.26)
+            a.fb = v3(-0.22,0.075,0.20)
+            b.hipr.y = -0.48
+            b.spine.y = -0.78
+            b.ha = v3(0.04,-0.34,0.56)
+            b.hb = v3(-0.50,0.10,-0.16)
+            b.fa = v3(0.24,0.075,0.38)
+            b.fb = v3(-0.26,0.075,-0.24)
+            b.jaw = 0.9
+        }
+        8 => {
+            // The breath goes in and in, the ribs open, and then the call.
+            let shout = std.f32.sin(l.clock*36.0)*0.016*kin_soft(u,0.90,1.0)*(1.0-kin_soft(u,1.5,1.8))
+            let r = act_on(roam,post_mix(post,post_of(post.y+0.03,-0.05,-0.12,-0.30,0.0,-0.55),1.0))
+            r.spine.x += shout
+            r.neck.x += shout
+            r.neck.z = 0.10*std.f32.sin(l.clock*5.0)*kin_soft(u,0.9,1.0)
+            r.ha = v3(0.52,0.16+0.05*kin_soft(u,0.0,0.9),-0.10)
+            r.hb = v3(-0.52,0.16+0.05*kin_soft(u,0.0,0.9),-0.10)
+            r.wa.x = -0.4
+            r.wb.x = -0.4
+            r.fa = v3(0.17,0.075,0.10)
+            r.fb = v3(-0.17,0.075,-0.12)
+            r.jaw = kin_soft(u,0.75,0.95)
+            let w = kin_soft(u,0.0,0.62)*(1.0-kin_soft(u,1.5,1.95))
+            return kin_mix(roam,r,w,w,w,w)
+        }
+        9 => {
+            // Down on one knee with the hose cut, dragging at the collar for air.
+            let gasp = std.f32.sin(l.clock*5.2)
+            let r = act_on(roam,post_of(0.50,-0.06,0.34,0.48,0.0,0.42))
+            r.spine.x += 0.08*gasp
+            r.hip.y += 0.012*gasp
+            r.neck.x -= 0.10*gasp
+            r.ha = v3(0.12+0.02*gasp,0.30,0.24)
+            r.hb = v3(-0.42,-0.36,0.34)
+            r.wa.x = 0.9
+            r.wb.x = -0.9
+            r.fa = v3(0.24,0.075,0.32)
+            r.fb = v3(-0.20,0.115,-0.38)
+            r.toe = v3(0.0,1.15,0.0)
+            r.jaw = 0.8
+            let w = kin_soft(u,0.0,0.33)*(1.0-kin_soft(u,1.6,2.0))
+            return kin_mix(roam,r,w,w,w,w)
+        }
+        10 => {
+            // A knee up to the belt, held, and the boot put through the floor.
+            a.fa = v3(0.22,0.46+tight,0.16)
+            a.toe.x = 0.25
+            a.fb = v3(-0.14,0.075,-0.04)
+            a.hip.x = -0.10
+            a.ha = v3(0.56,0.10,-0.06)
+            a.hb = v3(-0.56,0.16,0.06)
+            b.fa = v3(0.24,0.075,0.34)
+            b.fb = v3(-0.22,0.075,-0.24)
+            b.ha = v3(0.52,-0.14,0.20)
+            b.hb = v3(-0.52,-0.10,0.18)
+            b.toe = v3(0.0,0.3,0.0)
+        }
+        11 => {
+            // Both hands out for you; if they close it holds on and bites.
+            let gnaw = std.f32.sin(l.clock*13.0+k.seed)*kin_soft(u,1.0,1.1)
+            let wide = 0.36-0.10*kin_soft(u,0.6,1.0)
+            a.ha = v3(wide,0.24+tight,0.40)
+            a.hb = v3(-wide,0.20-tight,0.40)
+            a.wa.x = -0.7
+            a.wb.x = -0.7
+            a.jaw = 0.7
+            b.ha = v3(0.15,0.16,0.50)
+            b.hb = v3(-0.15,0.12,0.50)
+            b.wa = v3(0.9,0.0,-0.3)
+            b.wb = v3(0.9,0.0,0.3)
+            b.neck.x += 0.12*gnaw
+            b.neck.z = 0.12*gnaw
+            b.spine.y = 0.10*gnaw
+            b.jaw = 0.55+0.45*gnaw
+        }
+        15 => {
+            // It swells until it creaks.
+            let r = roam
+            let w = kin_soft(u,0.0,1.0)
+            let shake = std.f32.sin(l.clock*52.0)*0.05*w
+            r.ha = v3(0.62,0.30*w+shake,0.0)
+            r.hb = v3(-0.62,0.30*w-shake,0.0)
+            r.spine = r.spine.add(v3(-0.10*w,shake,0.0))
+            r.neck.x -= 0.5*w
+            r.jaw = w
+            return r
+        }
+        16 => {
+            // Standing in the dark, holding up a light that is not a lamp.
+            let r = roam
+            r.ha = v3(0.16,0.10+0.02*std.f32.sin(l.clock*1.3),0.36)
+            r.wa.x = 0.5
+            r.jaw = 0.0
+            return r
+        }
+        17 => {
+            // Both hands under it, up beside the ear, and away.
+            a.hipr.y = -0.30
+            a.spine.y = -0.60
+            a.ha = v3(0.30,0.56+tight,-0.10)
+            a.hb = v3(-0.12,0.52,0.02)
+            a.fb = v3(-0.18,0.075,-0.26)
+            a.fa = v3(0.20,0.075,0.18)
+            b.hipr.y = 0.26
+            b.spine.y = 0.50
+            b.ha = v3(0.04,0.24,0.56)
+            b.hb = v3(-0.20,0.10,0.46)
+            b.fb = v3(-0.18,0.075,0.34)
+            b.fa = v3(0.20,0.075,-0.22)
+            b.jaw = 0.9
+        }
+        _ => {}
+    }
+    let p = kin_swing(roam,a,b,u,heavy)
+    if act == 1 {
+        // Lead with the elbow before the ribs turn. Sweep the wrist over
+        // the shoulder, carry it past centre and let the hand trail back.
+        let strike = frame_soft((u-0.64)/0.33)
+        let active = frame_soft(u/0.61)*(1.0-frame_soft((u-1.30)/0.66))
+        let arc = 0.76*strike*(1.0-strike)*active
+        p.ha = roam.ha.lerp(a.ha.lerp(b.ha,strike),active)
+        p.hb = roam.hb.lerp(a.hb.lerp(b.hb,strike),active)
+        if s > 0.0 { p.ha.z += arc } else { p.hb.z += arc }
+    } else if act == 2 {
+        // Throw the hands forward below the sockets, then up. Holding
+        // them at the rear until the chest has gone past would force an
+        // abrupt reversal of the elbow as the wrist crosses the ribs.
+        let strike = frame_soft((u-0.66)/0.34)
+        let active = frame_soft(u/0.66)*(1.0-frame_soft((u-1.32)/0.66))
+        let arc = 4.0*strike*(1.0-strike)
+        p.ha = roam.ha.lerp(a.ha.lerp(b.ha,strike).add(v3(0.10*arc,-0.10*arc,0.10*arc)),active)
+        p.hb = roam.hb.lerp(a.hb.lerp(b.hb,strike).add(v3(-0.10*arc,-0.10*arc,0.10*arc)),active)
+    } else if act == 4 {
+        // The charge can travel well into the recovery beat. Keep
+        // the guard ahead until Watch actually releases the rush.
+        let guard = frame_soft((u-1.32)/0.25)*(1.0-frame_soft((u-1.79)/0.21))
+        p.ha = p.ha.lerp(b.ha,guard)
+        p.hb = p.hb.lerp(b.hb,guard)
+    }
+    p
+}
+
+/// Over an edge. k.edge is how far above its feet the lip is: while that is
+/// high it hangs and hauls, hand over hand; then a knee goes over, and it drops.
+priv fn act_climb(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
+    let p = roam
+    let u = k.u
+    let beast = k.build > 5.5
+    let vault = !beast && (k.build != 1.0 || k.way == 3.0)
+    let on = if vault { 1.0f32 } else { 1.0-kin_soft(u,0.80,0.98) }
+    if on <= 0.0 { return roam }
+    let post = frame_post(k.build,k.kind.to_u32(),k.seed,0.0)
+    if vault { p = act_on(roam,frame_vault(post,u,k.way == 3.0)) }
+    // Hands on the lip as long as they can reach it; one lets go and slaps
+    // down again further in while the other bears the weight.
+    let pull = std.f32.sin(u*17.0+k.seed)
+    let lip = std.f32.clamp(k.edge,0.10,if beast { 1.2 } else { 1.72 })
+    let reach = 0.30+0.16*kin_soft(u,0.40,0.62)
+    let slap = 0.16*std.f32.max(0.0,pull)*(1.0-kin_soft(u,0.50,0.60))
+    let slip = 0.16*std.f32.max(0.0,-pull)*(1.0-kin_soft(u,0.50,0.60))
+    p.four = 1.0
+    p.ga = v3(0.26,lip+0.05+slap,reach)
+    p.gb = v3(-0.26,lip+0.05+slip,reach-0.04)
+    p.wa = v3(-0.9,0.0,0.0)
+    p.wb = p.wa
+    p.spine.y += 0.20*pull*(1.0-kin_soft(u,0.45,0.6))
+    p.hipr.z += 0.12*pull*(1.0-kin_soft(u,0.45,0.6))
+    p.neck.x -= 0.25
+    // The feet scrabble at the wall, then one knee comes up over the edge.
+    let scrab = std.f32.sin(u*31.0+k.seed)
+    let over = kin_soft(u,0.42,0.60)
+    p.fa = v3(0.16,0.20+0.10*scrab,0.05).lerp(v3(0.24,std.f32.min(0.62,lip+0.10),0.26),over*(1.0-kin_soft(u,0.66,0.86)))
+    p.fb = v3(-0.14,0.12-0.10*scrab,-0.02).lerp(v3(-0.16,0.20,-0.36),over*(1.0-kin_soft(u,0.72,0.92)))
+    p.toe = v3(0.9,1.0,0.0).mul(1.0-kin_soft(u,0.66,0.86))
+    p.air = 1.0
+    p.jaw = 0.6
+    if vault {
+        // Peel off the lip before falling away from it. One arm leads
+        // the reaching foot, the other catches the rotation on landing.
+        let let_go = kin_soft(u,0.47,0.685)
+        let spread = kin_soft(u,0.56,0.78)
+        let land = kin_soft(u,0.82,0.935)
+        p.four = 1.0-let_go
+        p.neck.x += 0.25*let_go
+        p.wa.x = -0.36+0.52*let_go
+        p.wb.x = -0.46+0.88*let_go
+        p.ha = v3(0.39+0.20*spread,0.05+0.22*spread,0.04).lerp(v3(0.44,-0.04,-0.16),land)
+        p.hb = v3(-0.31-0.16*spread,0.20+0.21*spread,0.25).lerp(v3(-0.31,0.25,0.47),land)
+        p.spine.y += 0.18*spread-0.31*land
+        p.hipr.y -= 0.14*spread
+        p.fa = p.fa.lerp(v3(0.13,0.075,0.19),kin_soft(u,0.68,0.88))
+        p.fb = p.fb.lerp(v3(-0.16,0.075,-0.15),kin_soft(u,0.73,0.91))
+        p.jaw += 0.21*spread-0.50*land
+        return p
+    }
+    kin_blend(roam,p,on)
+}
+/// At a shut window: fists on the boards, one after the other, then both hands
+/// in the gap and its whole weight thrown back to tear one off.
+priv fn act_batter(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
+    let post = frame_post(k.build,k.kind.to_u32(),k.seed,0.0)
+    let p = act_on(roam,frame_shutter(post,k.edge*k.scale))
+    let u = k.u-std.f32.floor(k.u)
+    // Three blows, then the wrench as the board goes.
+    let beat = u*4.4
+    let n = std.f32.floor(beat)
+    let t = beat-n
+    let odd = n-2.0*std.f32.floor(0.5*n) > 0.5
+    let up = kin_soft(t,0.0,0.62)*(1.0-kin_soft(t,0.70,0.86))
+    let hit = kin_soft(t,0.72,0.88)
+    let wrench = kin_soft(u,0.72,0.82)*(1.0-kin_soft(u,0.93,1.0))
+    let raised = v3(0.26,0.52,0.10)
+    let struck = v3(0.12,0.24,0.46)
+    let lean_ = v3(0.24,0.18,0.40)
+    let a = lean_.lerp(raised,up).lerp(struck,hit*(1.0-up))
+    let b = v3(-lean_.x,lean_.y+0.06,lean_.z)
+    if odd { p.hb = v3(-a.x,a.y,a.z); p.ha = v3(-b.x,b.y,b.z) } else { p.ha = a; p.hb = b }
+    p.spine.y = (if odd { -0.30 } else { 0.30 })*(up-0.8*hit)*(1.0-wrench)
+    p.spine.x -= 0.16*up-0.10*hit
+    p.ha = p.ha.lerp(v3(0.14,0.10,0.34-0.10*wrench),wrench)
+    p.hb = p.hb.lerp(v3(-0.12,0.06,0.36-0.10*wrench),wrench)
+    p.hip.z -= 0.10*wrench
+    p.spine.x -= 0.20*wrench
+    p.neck.z = 0.25*std.f32.sin(l.clock*3.0+k.seed)
+    p.neck.x += 0.14*hit
+    p.fa = v3(0.17,0.075,0.10)
+    p.fb = v3(-0.17,0.075,-0.24-0.05*wrench)
+    p.jaw = 0.5+0.4*wrench
+    p
+}
+/// Out of a roof or a chute: loose in the air, then down on all it has.
+priv fn act_drop(k: KinFoe, l: KinLife, roam: KinPose) -> KinPose {
+    let fall = 1.0-kin_soft(k.u,0.55,0.62)
+    let land = kin_soft(k.u,0.55,0.62)*(1.0-kin_soft(k.u,0.72,1.0))
+    if k.build > 5.5 { return roam }
+    let kick = std.f32.sin(l.clock*15.0+k.seed)
+    let a = roam
+    a.ha = v3(0.46,0.42+0.06*kick,0.06)
+    a.hb = v3(-0.48,0.36-0.06*kick,0.10)
+    a.fa = v3(0.16,0.24+0.08*kick,0.16)
+    a.fb = v3(-0.14,0.14-0.08*kick,-0.20)
+    a.toe = v3(0.7,0.8,0.0)
+    a.air = 1.0
+    a.jaw = 0.9
+    let b = roam
+    b.hip = v3(0.0,roam.hip.y-0.30,-0.02)
+    b.hipr.x += 0.30
+    b.spine.x += 0.34
+    b.ga = v3(0.30,0.10,0.42)
+    b.gb = v3(-0.32,0.24,0.30)
+    b.four = 0.8
+    b.wa.x = -1.0
+    b.fa = v3(0.20,0.075,0.16)
+    b.fb = v3(-0.20,0.075,-0.20)
+    kin_blend(kin_blend(roam,a,fall),b,land)
+}

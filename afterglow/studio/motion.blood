@@ -1,0 +1,490 @@
+/// Procedural movement on the presentation clock. The simulation owns
+/// positions, contacts, attacks and hit timing. One packet survives per
+/// rig, with no new allocations while evaluating a pose or a hinge.
+namespace bloodshot
+
+@repr(C)
+@derive(Copy)
+pub struct MotionInput {
+    dt: f32, x: f32, z: f32, yaw: f32
+    forward: f32, strafe: f32, sprint: f32, aim: f32
+    slide: f32, crouch: f32, air: f32, vy: f32
+    side: f32, reload: f32, weapon: f32, recoil: f32
+    hit: f32, melee: f32, dash: f32, mantle: f32
+    brace: f32, kick: f32, dive: f32, slam: f32
+    wall_x: f32, wall_z: f32, landed: f32, stagger: f32
+    attack: f32, death: f32, ranged: f32, seed: f32
+    clearance: f32, cover: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct MotionPose {
+    time: f32, stride: f32, swing: f32, bob: f32
+    sway: f32, breath: f32, turn_lag: f32, bank: f32
+    coast: f32, shoulder: f32, slide: f32, run: f32
+    fall: f32, land: f32, dx: f32, dz: f32
+    acceleration: f32, turn: f32, load: f32, grab: f32
+    wind: f32, cut: f32, recover: f32, plant: f32
+    rush: f32, push: f32, latch: f32, transfer: f32
+    across: f32, draw: f32, weapon: f32, recoil: f32
+    brace: f32, kick: f32, dive: f32, slam: f32
+    wall_x: f32, wall_z: f32, handoff: f32, seat: f32
+    slash: f32, bite: f32, lash: f32, buckle: f32
+    collapse: f32, stagger: f32, toss: f32, flinch: f32
+    strike: f32, port: f32
+}
+
+@repr(C)
+pub struct MotionBoot {
+    x: f32, y: f32, z: f32, roll: f32, yaw: f32, support: f32
+}
+
+@repr(C)
+pub struct MotionHinge {
+    distance: f32, upper: f32, lower: f32, softness: f32
+    along: f32, height: f32, extent: f32, valid: f32
+}
+
+@repr(C)
+pub struct ClothPoint { x: f32, y: f32, z: f32 }
+
+@repr(C)
+pub struct MotionPlant { x: f32, z: f32, yaw: f32, held: f32 }
+
+@repr(C)
+pub struct MotionDrive {
+    initialized: f32, last_x: f32, last_z: f32, last_yaw: f32
+    phase: f32, speed: f32, air: f32, landing_age: f32
+    weight: f32, held_id: f32, drawn_id: f32, draw_age: f32
+    recoil: f32, shot_age: f32, impact: f32, flinch_age: f32
+    anchors: [MotionPlant; 2]
+    previous: [ClothPoint; 14]
+    arm_start: f32, arm_target: f32, arm_time: f32
+}
+
+@repr(C)
+pub struct MotionPacket {
+    input: MotionInput
+    pose: MotionPose
+    boots: [MotionBoot; 2]
+    hinge: MotionHinge
+    cloth: [ClothPoint; 14]
+    drive: MotionDrive
+}
+
+@inline
+priv fn glide_to(from: f32, target: f32, rate: f32, dt: f32) -> f32 {
+    target + (from-target)*std.f32.exp(-rate*dt)
+}
+@inline
+priv fn motion_limit(x: f32) -> f32 { std.f32.clamp(x,-1.0,1.0) }
+@inline
+priv fn motion_beat(x: f32, lo: f32, hi: f32) -> f32 {
+    smoother((x-lo)/(hi-lo))
+}
+@inline
+priv fn motion_accent(x: f32, lo: f32, peak: f32, hi: f32) -> f32 {
+    if x <= peak { ease_at(.CubicOut,(x-lo)/(peak-lo)) }
+    else { 1.0 - ease_at(.QuadInOut,(x-peak)/(hi-peak)) }
+}
+@inline
+priv fn signed_angle(x: f32) -> f32 { std.f32.atan2(std.f32.sin(x),std.f32.cos(x)) }
+
+/// Bloodshot's analytic IK works in a plane. Use the shoulder-to-target
+/// ray as +X and the projected pole as +Y. The result lifts directly back
+/// into 3D with no Euler angles or per-joint frame conversions at the ABI.
+priv fn solve_hinge(mut h: MotionHinge) {
+    let target = RigPoint { x: h.distance.to_f64() }
+    let options = TwoBoneOptions { bend: .Negative, softness: h.softness.to_f64() }
+    let chain = ik_two_bone(RigPoint {},target,h.upper.to_f64(),h.lower.to_f64(),options) catch {
+        RigError { .. } => { h.valid = 0.0; return }
+    }
+    h.along = chain.0.tip.x.to_f32()
+    h.height = chain.0.tip.y.to_f32()
+    h.extent = chain.1.tip.x.to_f32()
+    h.valid = 1.0
+}
+
+@inline
+priv fn stride_length(kind: u32, speed: f32) -> f32 {
+    if kind == 0 { 1.24+std.f32.min(2.46,0.254*speed) }
+    else if kind == 2 { 2.01 } else if kind == 3 { 1.47 } else { 1.31 }
+}
+@inline
+priv fn stride_scale(kind: u32) -> f32 {
+    if kind == 2 { 0.81 } else if kind == 3 { 1.42 } else { 1.0 }
+}
+@inline
+priv fn stance_width(kind: u32, p: MotionPose, crouch: f32) -> f32 {
+    if kind == 0 { (0.278+0.026*p.run-0.061*crouch)*(1.0-0.32*p.dx.abs()) }
+    else if kind == 2 { 0.29 } else if kind == 3 { 0.266 } else { 0.251 }
+}
+
+/// Travel is measured along the root path. The stance interval is a linear
+/// counter-translation. A minimum-jerk return cancels exactly one stride in
+/// swing, so position and velocity agree at heel strike and toe-off. Keep
+/// ankle anchors in world space to stop sliding under turns and braking.
+priv fn support_step(
+    mut foot: MotionBoot, mut anchor: MotionPlant, k: MotionInput, p: MotionPose,
+    kind: u32, s: f32, scale: f32, phase: f32, cycle: f32, turning: f32, cut: bool,
+) {
+    let hero = kind == 0
+    let quick = kind == 2
+    let heavy = kind == 3
+    let cs = std.f32.cos(k.yaw)
+    let sn = std.f32.sin(k.yaw)
+    let stride = p.stride
+    let u = phase + (if s < 0.0 { 0.5 } else { 0.0 })
+    if u >= 1.0 { u -= 1.0 }
+    let width = if hero { 0.179 + k.crouch*0.041 } else if heavy { 0.243 } else { 0.159 }
+    let sweep = stance_width(kind,p,k.crouch)
+    let stance = std.f32.min(0.56,2.0*sweep/cycle)
+    let swing = clamp01((u-stance)/(1.0-stance))
+    let along = (0.5*stance-u+smoother(swing))*cycle
+    // On a sprint the heel trails past the end of its support interval.
+    // Limit overreach as the knee folds and lifts through the early swing.
+    let reach = std.f32.min(sweep,0.5*stance*cycle)
+    let extra = std.f32.max(0.0,along.abs()-reach)
+    let cushion = (0.245+0.072*p.run)*(1.0-0.42*p.dx.abs())
+    along *= (reach+extra/(1.0+extra/cushion))/(reach+extra)*stride*(1.0-turning)
+    let carry = std.f32.sin(std.f32.PI*swing)*stride*(1.0+0.29*std.f32.cos(std.f32.PI*swing))
+    let sole = if hero { 0.119 } else { 0.108 }
+    let side_step = p.dx.abs()*stride
+    let rest = if hero { 0.129*p.shoulder } else { 0.111*k.side }
+    let spread = width + 0.024*side_step + 0.035*carry
+    let x = s*spread + p.dx*along
+    let z = p.dz*along + s*(rest*(1.0-stride)-0.103*p.dx*stride)
+    let yaw = -0.185*s - 0.48*p.dx*stride + 0.16*p.turn_lag
+    let heel = (0.13*motion_accent(swing,0.64,0.85,1.0)-(0.91+0.23*p.run)*motion_accent(swing,0.0,0.29,0.77))*stride
+    let lift = if hero { 0.171+0.125*p.run-0.038*k.crouch }
+        else if quick { 0.211 } else if heavy { 0.142 } else if s == k.side { 0.13 } else { 0.074 }
+    // Roll the foot around the low edge of the sole. A long toe needs more
+    // clearance than the heel when the ankle pitches into push-off.
+    let rim = if heel < 0.0 { 0.229 } else { 0.119 }
+    let y = sole*std.f32.cos(heel) + rim*std.f32.sin(heel.abs()) + lift*carry*(1.0-0.62*turning)
+    let can_plant = !cut && stride > 0.26 && k.air == 0.0 && k.mantle == 0.0 &&
+        p.slide < 0.1 && p.rush < 0.1 && k.death == 0.0 && k.stagger == 0.0
+    if !can_plant || swing > 0.2 {
+        anchor.held = 0.0
+    } else if anchor.held == 0.0 && swing == 0.0 {
+        anchor.x = k.x + scale*(x*cs+z*sn)
+        anchor.z = k.z + scale*(z*cs-x*sn)
+        anchor.yaw = k.yaw+yaw
+        anchor.held = 1.0
+    }
+    if anchor.held > 0.0 {
+        let ax = (anchor.x-k.x)/scale
+        let az = (anchor.z-k.z)/scale
+        let ex = ax*cs-az*sn-x
+        let ez = az*cs+ax*sn-z
+        let distance = ex*ex+ez*ez
+        // Free a support if the player reverses or the rig gets teleported.
+        if distance > 0.1024 { anchor.held = 0.0 }
+        let hold = anchor.held*(1.0-motion_beat(distance,0.016,0.1024))*
+            (1.0-motion_beat(swing,0.0,0.2))*motion_beat(stride,0.26,0.79)
+        x += ex*hold
+        z += ez*hold
+        yaw += std.f32.clamp(signed_angle(anchor.yaw-k.yaw-yaw),-0.53,0.53)*hold
+    }
+    foot.x = x
+    foot.y = y
+    foot.z = z
+    foot.roll = heel
+    foot.yaw = yaw
+    foot.support = if swing == 0.0 { anchor.held } else { 0.0 }
+}
+
+priv fn controller(mut d: MotionDrive, mut p: MotionPose, k: MotionInput, kind: u32) -> bool {
+    let dt = k.dt
+    let hero = kind == 0
+    let first = d.initialized == 0.0
+    let yaw = signed_angle(k.yaw-d.last_yaw)
+    let vx = k.x-d.last_x
+    let vz = k.z-d.last_z
+    let cut = first || yaw.abs() > 0.78 || vx*vx+vz*vz > 6.25
+    let travel = std.f32.sqrt(vx*vx+vz*vz)
+    let speed = std.f32.sqrt(k.forward*k.forward+k.strafe*k.strafe)
+    if first {
+        d.initialized = 1.0
+        d.phase = k.seed
+        d.held_id = k.weapon
+        d.drawn_id = k.weapon
+        d.draw_age = 1.0
+        d.landing_age = 1.0
+        d.shot_age = 1.0
+        d.flinch_age = 1.0
+        p.time = k.seed
+        p.shoulder = k.side
+        d.arm_start = k.side
+        d.arm_target = k.side
+        p.dz = -1.0
+    }
+    p.time += dt
+    let safe_dt = std.f32.max(0.001,dt)
+    let rate = if cut || dt == 0.0 { 0.0 } else { yaw/safe_dt }
+    p.turn_lag = glide_to(p.turn_lag,motion_limit(rate*0.17),9.0,dt)
+    p.bank = glide_to(p.bank,motion_limit(k.strafe*0.197),8.0,dt)
+    p.coast = glide_to(p.coast,motion_limit(k.forward*0.14),8.0,dt)
+    // Share the camera's Bloodshot acceleration profile. A reversal
+    // starts from the actual grip position on this frame.
+    if hero {
+        if d.arm_target != k.side {
+            d.arm_start = p.shoulder
+            d.arm_target = k.side
+            d.arm_time = 0.0
+        }
+        d.arm_time += dt
+        p.shoulder = d.arm_start+(k.side-d.arm_start)*crane_travel(d.arm_time,0.0,0.225,0.082)
+    }
+    p.slide = glide_to(p.slide,k.slide,27.0,dt)
+    p.run = glide_to(p.run,k.sprint*(1.0-k.aim),18.0,dt)
+    if d.air > 0.0 && k.air == 0.0 {
+        d.landing_age = 0.0
+        d.weight = 0.38+0.62*clamp01(k.landed/8.0)
+    }
+    d.landing_age += dt
+    d.air = k.air
+    p.land = d.weight*motion_accent(d.landing_age,0.0,0.075,0.265)
+    if k.hit > d.impact+0.09 { d.flinch_age = 0.0 }
+    d.impact = k.hit
+    d.flinch_age += dt
+    p.flinch = motion_accent(d.flinch_age,0.0,0.047,0.216)
+    let acc = if cut || k.dash > 0.0 || k.slide > 0.0 { 0.0 }
+        else { motion_limit((speed-d.speed)/(safe_dt*36.0)) }
+    p.acceleration = glide_to(p.acceleration,acc,14.0,dt)
+    d.speed = speed
+    let pivot = clamp01((rate.abs()-0.63)*0.38)*(1.0-clamp01(speed))
+    let target = std.f32.max(clamp01(speed/1.89),pivot)*(1.0-p.slide)*(1.0-k.air)
+    p.stride = glide_to(p.stride,target,18.0,dt)
+    p.fall = glide_to(p.fall,k.air,18.0,dt)
+    if speed > 0.01 {
+        p.dx = glide_to(p.dx,k.strafe/speed,17.0,dt)
+        p.dz = glide_to(p.dz,-k.forward/speed,17.0,dt)
+    }
+    let cycle = stride_length(kind,speed)
+    let scale = stride_scale(kind)
+    let steps = if cut || travel < 0.00001 { speed*dt } else { travel }
+    let distance = std.f32.min(steps/scale+rate.abs()*pivot*0.46*dt,cycle*dt*3.35)
+    d.phase += distance/cycle*(1.0-k.air*0.82)*(1.0-p.slide)
+    d.phase -= std.f32.floor(d.phase)
+    let a = d.phase*std.f32.TAU
+    let gait = if kind == 1 { a + 0.17*k.side*std.f32.sin(a) } else { a }
+    p.swing = std.f32.sin(gait)*p.stride
+    // The pelvis passes its lowest point above the load-bearing foot.
+    let mid = std.f32.TAU*stance_width(kind,p,k.crouch)/cycle
+    p.bob = std.f32.cos(2.0*(gait-mid))*p.stride
+    p.sway = if hero { std.f32.sin(p.time*1.47+0.6) } else { std.f32.cos(gait)*p.stride }
+    p.breath = std.f32.sin(p.time*2.59)
+    d.last_x = k.x
+    d.last_z = k.z
+    d.last_yaw = k.yaw
+    cut
+}
+
+/// Switching is a down/up motion, exchanging the weapon at the low point.
+priv fn ranger_motion(mut d: MotionDrive, mut p: MotionPose, k: MotionInput) {
+    if d.drawn_id != k.weapon {
+        d.drawn_id = k.weapon
+        d.draw_age = 0.0
+    }
+    d.draw_age += k.dt
+    let firing = k.recoil > d.recoil+0.08
+    if firing {
+        d.shot_age = 0.0
+        d.draw_age = 1.0
+    }
+    d.recoil = k.recoil
+    if d.draw_age >= 0.041 { d.held_id = k.weapon }
+    p.weapon = d.held_id
+    p.draw = if d.draw_age < 0.041 { ease_at(.CubicInOut,d.draw_age/0.041) }
+        else { 1.0-ease_at(.BackOut,(d.draw_age-0.041)/0.082) }
+    let factor = if k.weapon == 1.0 { 1.68f32 } else if k.weapon == 2.0 { 1.37f32 } else { 0.94f32 }
+    let age = d.shot_age/(factor*0.12)
+    p.recoil = factor*(1.0-ease_at(.BackOut,age))*(1.0-0.36*k.aim)
+    d.shot_age += k.dt
+    let reload = if k.melee > 0.0 { 0.0 } else { k.reload }
+    p.load = ease_at(.CubicOut,reload/0.29)*(1.0-ease_at(.CubicInOut,(reload-0.67)/0.33))
+    p.grab = motion_beat(reload,0.03,0.29)*(1.0-motion_beat(reload,0.36,0.62))
+    p.handoff = motion_beat(reload,0.21,0.33)*(1.0-motion_beat(reload,0.61,0.69))
+    p.seat = motion_accent(reload,0.57,0.66,0.80)
+    // Cross the centre on tick 8 of 24 and recover over the opposite shoulder.
+    p.wind = motion_beat(k.melee,0.0,0.16)
+    p.cut = ease_at(.QuadInOut,(k.melee-0.156)/0.355)
+    p.recover = 1.0-ease_at(.QuadInOut,(k.melee-0.552)/0.448)
+    p.turn = (2.0*p.cut-p.wind)*p.recover*k.side
+    p.plant = p.wind*p.recover
+    p.rush = std.f32.sin(std.f32.PI*k.dash)
+    p.push = std.f32.sin(std.f32.PI*std.f32.min(1.0,1.85*k.dash))
+    p.latch = motion_beat(k.mantle,0.0,0.225)*(1.0-motion_beat(k.mantle,0.615,0.94))
+    p.transfer = motion_beat(k.mantle,0.34,0.62)*(1.0-motion_beat(k.mantle,0.68,0.97))
+    p.across = motion_beat(k.mantle,0.55,0.86)
+    p.wall_x = k.wall_x*std.f32.cos(k.yaw)-k.wall_z*std.f32.sin(k.yaw)
+    p.wall_z = k.wall_z*std.f32.cos(k.yaw)+k.wall_x*std.f32.sin(k.yaw)
+    p.brace = ease_at(.QuadOut,k.brace)
+    p.kick = ease_at(.QuadInOut,k.kick)
+    p.dive = motion_beat(k.dive,0.0,0.56)
+    p.slam = ease_at(.QuadInOut,k.slam)
+    // Lead the axe down to the floor, even when the fall lasts much
+    // longer than the initial hang. The sim releases fire on frame 8.
+    let impact = k.clearance/std.f32.max(9.0,-k.vy)
+    p.strike = if k.dive > 0.0 && k.vy < 0.0 { 1.0-motion_beat(impact,0.0,0.105) }
+        else { motion_beat(k.slam,0.13,0.59) }
+    if k.slam > 0.0 && k.slam <= 0.5 && k.recoil == 0.0 {
+        p.draw = motion_beat(k.slam,0.0,0.5)
+    }
+    // Ease the rifle into high port before a near physical obstruction.
+    // Use the sim's already-swept sight distance, never a second ray test.
+    let port = (1.0-motion_beat(k.cover,0.47,1.39))*(1.0-p.load)
+    p.port = glide_to(p.port,port,if port > p.port { 39.0 } else { 21.0 },k.dt)
+}
+
+/// Match the three attack lengths in sim.blood. Ranged attacks open the
+/// throat and draw the striking arm overhead before release.
+priv fn infected_motion(mut p: MotionPose, k: MotionInput, kind: u32) {
+    let strike = if kind == 1 { 36.0f32/52.0 } else if kind == 2 { 26.0f32/38.0 } else { 46.0f32/66.0 }
+    let a = k.attack
+    p.wind = motion_beat(a,0.0,0.36)*(1.0-ease_at(.CubicInOut,(a-0.40)/(strike-0.40)))
+    p.slash = ease_at(.QuadInOut,(a-strike+0.23)/0.23)*(1.0-ease_at(.QuadInOut,(a-strike)/(1.0-strike)))
+    p.bite = motion_beat(a,0.24,0.56)*(1.0-motion_beat(a,0.73,0.98))
+    p.lash = motion_beat(a,strike-0.16,strike)*(1.0-motion_beat(a,strike+0.04,0.99))
+    p.toss = k.ranged*ease_at(.CubicOut,a/0.37)*(1.0-motion_beat(a,0.79,1.0))
+    p.buckle = motion_beat(k.death,0.0,0.44)
+    p.collapse = motion_beat(k.death,0.17,1.0)
+    p.stagger = ease_at(.QuadOut,k.stagger)
+}
+
+/// Six constrained links on each fork of the scarf. Integrate a damped
+/// wave in neck space and project each link back to its rest length.
+/// A large frame is subdivided to keep the cloth stable during a hitch.
+priv fn animate_tail(mut cloth: [ClothPoint], mut prev: [ClothPoint], p: MotionPose, dt: f32, cut: bool) {
+    let steps = std.f32.max(1.0,std.f32.ceil(dt*90.0)).to_u32()
+    let h = dt/steps.to_f32()
+    let decay = std.f32.exp(-24.0*h)
+    let draft = clamp01(0.76*p.stride+0.57*p.fall+0.5*p.slide+p.rush+p.dive)
+    let yaw = 0.34*p.bank+0.46*p.turn_lag+0.29*p.turn
+    for r in 0..2 {
+        let base = r*7
+        let side = if r == 0 { -1.0f32 } else { 1.0f32 }
+        let rest = (if r == 0 { 0.68f32 } else { 0.458f32 })/6.0
+        let frequency = if r == 0 { 6.21f32 } else { 5.67f32 }
+        let phase = p.time*frequency+1.4*side+0.24*p.swing
+        let root = v3(-0.153,0.037,0.154)
+        cloth[base] = ClothPoint { x: root.x, y: root.y, z: root.z }
+        for step in 0..steps {
+            let parent = root
+            for i in 1..7 {
+                let t = i.to_f32()/6.0
+                let j = base+i
+                let a = phase-5.7*t-(steps-step-1).to_f32()*frequency*h
+                let lateral = -0.81+0.046*side-yaw+0.14*std.f32.cos(a)
+                let lift = (-0.12-side*0.151)+(-0.82+0.88*draft)*t+
+                    (0.19+0.14*draft)*std.f32.sin(a)+0.15*p.land-0.24*p.dive
+                let dir = v3(lateral,lift,0.53+0.15*side+0.28*draft-0.074*std.f32.sin(a)).unit()
+                let target = parent.add(dir.mul(rest))
+                let old = v3(cloth[j].x,cloth[j].y,cloth[j].z)
+                let velocity = v3(prev[j].x,prev[j].y,prev[j].z)
+                let vel = velocity.mul(decay).add(target.sub(old).mul((920.0-260.0*t)*h))
+                let offset = old.add(vel.mul(h)).sub(parent)
+                let next = if cut || offset.length() < 0.0001 { target }
+                    else { parent.add(offset.unit().mul(rest)) }
+                if cut || h > 0.0 {
+                    let v = if cut { v3(0.0,0.0,0.0) } else { next.sub(old).mul(1.0/h) }
+                    prev[j] = ClothPoint { x: v.x, y: v.y, z: v.z }
+                    cloth[j] = ClothPoint { x: next.x, y: next.y, z: next.z }
+                }
+                parent = next
+            }
+        }
+    }
+}
+
+@export("motion")
+pub fn motion(mut m: MotionPacket, kind: u32) {
+    if kind == 4 { solve_hinge(mut m.hinge); return }
+    let k = m.input
+    let cut = controller(mut m.drive,mut m.pose,k,kind)
+    if kind == 0 {
+        ranger_motion(mut m.drive,mut m.pose,k)
+        animate_tail(mut m.cloth,mut m.drive.previous,m.pose,k.dt,cut)
+    } else { infected_motion(mut m.pose,k,kind) }
+    let scale = stride_scale(kind)
+    let cycle = stride_length(kind,m.drive.speed)
+    let pivot = clamp01(m.pose.turn_lag.abs()*2.4)*(1.0-clamp01(m.drive.speed))
+    for i in 0..2 {
+        let s = if i == 0 { -1.0f32 } else { 1.0f32 }
+        support_step(mut m.boots[i],mut m.drive.anchors[i],k,m.pose,kind,s,scale,m.drive.phase,cycle,pivot,cut)
+    }
+}
+
+/// Build once, in bind space. Each shell or inset panel belongs to one
+/// rigid part. Ambient darkening is local to that part, so turning the
+/// head never leaves the silhouette of a shoulder baked onto its visor.
+@repr(C)
+pub struct SuitPacket {
+    points: [f32; 49152]
+    normals: [f32; 49152]
+    shade: [f32; 16384]
+    indices: [u32; 98304]
+    parts: [u32; 2048]
+}
+
+@derive(Copy)
+priv struct CavityShape {
+    start: u64, end: u64, joint: u32
+    center: V3, inverse: V3
+}
+
+@export("suit")
+pub fn suit(mut p: SuitPacket, vertices: u32, indices: u32, count: u32) {
+    if vertices > 16384 || indices > 98304 || count > 1024 { return }
+    let mesh = Mesh3D {}
+    mesh.positions = Vec.with_capacity(vertices.to_u64())
+    mesh.indices = Vec.with_capacity(indices.to_u64())
+    for i in 0..vertices.to_u64() {
+        mesh.positions.push(v3(p.points[3*i],p.points[3*i+1],p.points[3*i+2]))
+    }
+    for i in 0..indices.to_u64() { mesh.indices.push(p.indices[i]) }
+    mesh_recompute_normals(mut mesh)
+    let shapes: Vec<CavityShape> = Vec.with_capacity(count.to_u64())
+    for i in 0..count.to_u64() {
+        let start = p.parts[2*i].to_u64()
+        let end = if i+1 == count.to_u64() { vertices.to_u64() } else { p.parts[2*i+2].to_u64() }
+        if end > vertices.to_u64() || start >= end { return }
+        let lo = mesh.positions[start]
+        let hi = lo
+        for j in start..end {
+            lo = lo.min(mesh.positions[j])
+            hi = hi.max(mesh.positions[j])
+        }
+        let r = hi.sub(lo).mul(0.5).add(v3(0.003,0.003,0.003))
+        let inv = v3(1.0/(r.x*r.x),1.0/(r.y*r.y),1.0/(r.z*r.z))
+        shapes.push(CavityShape { start, end, joint: p.parts[2*i+1], center: lo.add(hi).mul(0.5), inverse: inv })
+    }
+    // A projected ellipsoid per shell estimates crevice occlusion without
+    // sampling an entire actor BVH. Restrict each query to its bone run.
+    let first = 0u64
+    while first < shapes.len() {
+        let stop = first+1
+        while stop < shapes.len() && shapes[stop].joint == shapes[first].joint { stop += 1 }
+        for i in first..stop {
+            for j in shapes[i].start..shapes[i].end {
+                let n = mesh.normals[j]
+                let obscured = 0.0f32
+                for k in first..stop {
+                    if k == i { continue }
+                    let d = shapes[k].center.sub(mesh.positions[j])
+                    let radial = v3(d.x*d.x,d.y*d.y,d.z*d.z).dot(shapes[k].inverse)
+                    if radial >= 4.0 { continue }
+                    let facing = n.dot(d)/std.f32.max(0.001,d.length())
+                    obscured += clamp01(facing+0.33)*clamp01((4.0-radial)/3.0)
+                }
+                p.shade[j] = 1.0-0.51*obscured/(0.62+obscured)
+                p.normals[3*j] = n.x
+                p.normals[3*j+1] = n.y
+                p.normals[3*j+2] = n.z
+            }
+        }
+        first = stop
+    }
+}

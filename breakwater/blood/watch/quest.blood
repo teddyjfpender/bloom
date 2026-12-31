@@ -1,0 +1,507 @@
+/// The Long Call: seven steps, from waking the generator hall to lighting the
+/// lamp, and the two ways it ends. No step is a matter of luck or of timing
+/// that can only be heard. World.quest is how many are done, in order.
+///
+/// quest_bits: 0 to 5 pages 1 to 6 found, 6 the tower key, 7 the slate, 8 to 10
+/// the wreck's shackles, 11 the bell is up, 12 to 14 prisms in the lamp, 15 the
+/// hut is open, 16 Tam has signed off, 17 the lamp is lit, 18 the crane is over the wreck.
+///
+/// What can be done, as Me.use_id when use_kind is 50: 1 the crane's lever,
+/// 2 a shackle, 3 take a prism, 4 put it in the lamp, 5 the hut's door, 6 the
+/// key, 7 light the lamp, 8 ring the bell, 9 the flare, 10 the boat, 11 a page,
+/// 12 the tower key, 13 a core part, 14 fuel, 15 dressings.
+namespace breakwater
+@repr(C)
+@derive(Copy)
+pub struct QuestMind {
+    built: u32, spin: f32, winch: f32, pressed: f32
+    near: u32, armed: u32, edda: u32, waited: f32
+    beam_x: f32, beam_z: f32, beat: f32, taps_n: u32
+}
+@inline priv fn has(w: Watch, bit: u32) -> bool { w.s.world.quest_bits&(1<<bit) != 0 }
+priv fn mark(mut w: Watch, bit: u32) { w.s.world.quest_bits = w.s.world.quest_bits|(1<<bit) }
+pub fn quest_bell(w: Watch) -> bool { has(w,11) }
+/// The sea stays out while the bell is on the hook.
+pub fn quest_holds_tide(w: Watch) -> bool { w.s.world.spare[COUNTS] == 2 }
+
+/// Is this place in the list still holding what was laid there? 13 a find, 14 a prism.
+@inline priv fn lies(w: Watch, k: u32, kind: u32) -> bool { w.s.things[k].on > 0 && w.s.things[k].kind == kind }
+/// Of two places for a thing, the night picks one.
+priv fn either(mut w: Watch, ax: f32, az: f32, bx: f32, bz: f32) -> (f32,f32) { if roll(mut w) < 0.5 { (ax,az) } else { (bx,bz) } }
+pub fn quest_boot(mut w: Watch) {
+    if w.s.mission.mode == 0 {
+        let (ax,az) = either(mut w,-26.8,-16.4,-15.2,-15.0)
+        lay(mut w,80,13,21,ax,az,99999.0)
+        let (bx,bz) = either(mut w,28.6,20.0,15.0,20.4)
+        lay(mut w,81,13,22,bx,bz,99999.0)
+        // On the sea bed, behind the wreck: only at ebb, or wading at half tide.
+        let (cx,cz) = either(mut w,-28.8,21.8,-20.0,21.8)
+        lay(mut w,82,13,23,cx,cz,99999.0)
+        let (dx,dz) = either(mut w,-28.6,4.6,-15.0,11.4)
+        lay(mut w,83,13,24,dx,dz,99999.0)
+        // The three prisms, where they were hidden from the order to break them.
+        lay(mut w,84,14,1,16.2,15.2,99999.0)
+        lay(mut w,85,14,2,33.8,-1.4,99999.0)
+        lay(mut w,86,14,3,-28.8,10.6,99999.0)
+    }
+    if w.s.mission.mode == DEAD_LETTERS { return }
+    // Core parts, never in the room where they are wanted.
+    parts_lay(mut w,5,7.6,1.2,-6.6,-12.0)
+    parts_lay(mut w,6,6.9,-15.0,-15.0,-17.2)
+    parts_lay(mut w,7,33.6,3.4,20.0,14.2)
+    parts_lay(mut w,8,-29.0,5.8,25.4,-10.2)
+    parts_lay(mut w,9,-28.8,-9.2,27.0,-14.6)
+    parts_lay(mut w,10,-20.0,-8.8,16.0,-3.4)
+}
+priv fn parts_lay(mut w: Watch, id: u32, ax: f32, az: f32, bx: f32, bz: f32) {
+    let (x,z) = either(mut w,ax,az,bx,bz)
+    // Kept in the same places every time, whichever machines are in the game.
+    if made(w,id) { lay(mut w,65+id,13,10+id,x,z,99999.0) }
+}
+
+/// The turbines: both thrown over, then held while they come up to speed.
+pub fn quest_turbines(mut w: Watch) {
+    w.s.world.spare[COUNTS] = 1
+    w.quest.spin = 0.0
+    w.s.world.quest_t = 0.0
+    emit(mut w,said(94,NOBODY,1,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
+    // The noise is heard. More come, and they are paid for like the rest.
+    let more = std.num.min<u32>(6,2+w.s.world.round/2)
+    if w.s.world.phase == 1 || w.s.world.phase == 2 { w.s.world.left += more } else {
+        for _ in 0..more { let spot = round_spot(mut w)
+            if spot != NONE && w.s.world.round > 0 { let _ = dead_enter(mut w,0,spot) } }
+    }
+}
+priv fn turbines_step(mut w: Watch) {
+    if w.s.world.spare[COUNTS] != 1 { return }
+    // In the hall, or in either doorway of it.
+    let near = std.f32.abs(w.s.me.x) < 9.5 && w.s.me.z < -5.5 && w.s.me.z > -21.5
+    w.quest.spin = std.f32.clamp(w.quest.spin+(if near { DT/12.0 } else { -DT/6.0 }),0.0,1.0)
+    w.s.world.quest_t = w.quest.spin
+    if w.quest.spin >= 1.0 {
+        w.s.world.spare[COUNTS] = 0
+        w.s.world.power = 1
+        w.s.world.tank = std.f32.max(w.s.world.tank,1.0)
+        emit(mut w,said(66,NOBODY,1,0.0,0.0,1.0,-20.0))
+    }
+    if !near && w.quest.spin <= 0.0 { w.s.world.spare[COUNTS] = 0 }
+}
+
+/// What her fall leaves.
+pub fn quest_diver(mut w: Watch, x: f32, z: f32) {
+    if has(w,6) { return }
+    // Where a person can get to it, whatever she fell across.
+    let px = x
+    let pz = z
+    let c = nav_shore(w,x,z)
+    if !open_at(w,x,z) && c != NONE {
+        px = cell_x(c)
+        pz = cell_z(c)
+    }
+    lay(mut w,87,13,30,px,pz,99999.0)
+    emit(mut w,said(94,NOBODY,3,0.0,px,0.0,pz))
+}
+
+@inline priv fn shackle_x(k: u32) -> f32 { if k == 0 { -28.0 } else { if k == 1 { -24.0 } else { -20.0 } } }
+@inline priv fn shackle_z(k: u32) -> f32 { if k == 1 { 19.2 } else { 20.4 } }
+priv fn from_me(w: Watch, x: f32, z: f32) -> f32 {
+    let me = w.s.me
+    let dx = x-me.x
+    let dz = z-me.z
+    let d = hyp2(dx,dz)
+    if std.f32.abs(floor_at(w,x,z)-me.y) > 1.2 { return 99.0 }
+    if d > 0.75 && (-dx*std.f32.sin(me.yaw)-dz*std.f32.cos(me.yaw)) < 0.25*d { return 99.0 }
+    d
+}
+/// The nearest step that can be taken from here: which, why not, how far.
+pub fn quest_says(w: Watch) -> (u32,u32,f32) {
+    let what = 0u32
+    let why = 0u32
+    let best = 1.75f32
+    let slack = w.s.world.phase == 0
+    for k in 0..4u32 {
+        let t = w.s.things[80+k]
+        if !lies(w,80+k,13) { continue }
+        let d = from_me(w,t.x,t.z)
+        if d < best { best = d
+            what = 11 }
+    }
+    if lies(w,87,13) {
+        let d = from_me(w,w.s.things[87].x,w.s.things[87].z)
+        if d < best { best = d
+            what = 12 }
+    }
+    for id in 5..11u32 {
+        if !lies(w,65+id,13) { continue }
+        let d = from_me(w,w.s.things[65+id].x,w.s.things[65+id].z)
+        if d < best { best = d
+            what = 13 }
+    }
+    if w.s.mission.mode != 0 {
+        let goal = w.s.mission.post
+        if w.s.mission.mode == LAST_BOAT && (goal == 1 || goal == 2) {
+            let p = w.deck.posts[goal]
+            let d = from_me(w,p.x,p.z)
+            let eye = v3(w.s.me.x,w.s.me.y+w.s.me.eye,w.s.me.z)
+            if d < best && clear_line(w,eye,v3(p.x,floor_at(w,p.x,p.z)+0.45,p.z)) {
+                return (13+goal,0,d)
+            }
+        }
+        return (what,why,best)
+    }
+    if w.s.me.carry == 0 {
+        for k in 0..3u32 {
+            if !lies(w,84+k,14) { continue }
+            let d = from_me(w,w.s.things[84+k].x,w.s.things[84+k].z)
+            if d < best { best = d
+                what = 3 }
+        }
+    } else {
+        let d = from_me(w,22.0,0.5)
+        if d < best+0.4 { best = d
+            what = 4 }
+    }
+    // The crane's lever, on the west side of its foot.
+    if has(w,7) && !has(w,11) && !has(w,18) {
+        let d = from_me(w,-3.7,30.0)
+        if d < best { best = d
+            what = 1
+            why = if w.s.world.tide != 0 { 8 } else { if !powered(w) { 2 } else { 0 } } }
+    }
+    if has(w,18) && !has(w,11) && w.s.world.spare[COUNTS] != 2 {
+        for k in 0..3u32 {
+            if has(w,8+k) { continue }
+            let d = from_me(w,shackle_x(k),shackle_z(k))
+            if d < best { best = d
+                what = 2
+                why = 0 }
+        }
+    }
+    if !has(w,16) {
+        let d = from_me(w,20.75,-13.0)
+        if d < best { best = d
+            what = if has(w,15) { 6 } else { 5 }
+            why = if !has(w,6) { 9 } else { if !slack { 7 } else { 0 } } }
+    }
+    if has(w,12) && has(w,13) && has(w,14) && !has(w,17) && w.s.world.phase != 3 {
+        let d = from_me(w,22.0,0.5)
+        if d < best { best = d
+            what = 7
+            why = if !has(w,11) { 10 } else { if !has(w,16) { 11 } else { if w.s.world.round < 12 { 12 } else { if !slack { 7 } else { 0 } } } } }
+    }
+    if w.s.world.phase == 3 && w.quest.edda == 1 {
+        let d = from_me(w,30.5,8.3)
+        if d < 2.2 { best = 0.1
+            what = 8
+            why = if bell_reach(w) { 0 } else { 13 } }
+    }
+    (what,why,best)
+}
+/// She has come up to the glass: near enough to the tower to hear the bell.
+priv fn bell_reach(w: Watch) -> bool {
+    let b = w.s.world.boss
+    b > 0 && w.s.foes[b-1].state != 0 && hyp2(w.s.foes[b-1].x-27.0,w.s.foes[b-1].z-3.0) < 9.0
+}
+pub fn quest_need(what: u32) -> f32 {
+    if what == 1 { return 1.0 }
+    if what == 2 { return 1.4 }
+    if what == 5 { return 1.0 }
+    if what == 6 { return 99.0 }
+    if what == 7 { return 1.2 }
+    if what == 9 { return 0.8 }
+    if what == 10 { return 0.8 }
+    if what == 14 || what == 15 { return 0.45 }
+    0.25
+}
+priv fn done(mut w: Watch, step: u32) {
+    let b = w.s.world.quest_bits
+    let n = 0u32
+    if w.s.world.power > 0 {
+        n = 1
+        if b&7 == 7 {
+            n = 2
+            if b&64 != 0 {
+                n = 3
+                if has(w,11) {
+                    n = 4
+                    if (b>>12)&7 == 7 {
+                        n = 5
+                        if has(w,16) {
+                            n = 6
+                            if has(w,17) { n = 7 }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let was = w.s.world.quest
+    w.s.world.quest = std.num.max<u32>(was,n)
+    let _ = step
+    if w.s.world.quest > was { emit(mut w,said(94,NOBODY,10+w.s.world.quest,0.0,w.s.me.x,w.s.me.y,w.s.me.z)) }
+}
+pub fn quest_do(mut w: Watch, what: u32) {
+    if what == 14 || what == 15 {
+        mission_take(mut w,what-13)
+        return
+    }
+    let at = v3(w.s.me.x,w.s.me.y,w.s.me.z)
+    if what == 1 {
+        mark(mut w,18)
+        w.s.world.crane_to = 1.0
+        emit(mut w,said(94,NOBODY,20,0.0,-1.5,4.0,30.0))
+    }
+    if what == 2 {
+        let near = 0u32
+        for k in 1..3u32 { if hyp2(shackle_x(k)-at.x,shackle_z(k)-at.z) < hyp2(shackle_x(near)-at.x,shackle_z(near)-at.z) { near = k } }
+        mark(mut w,8+near)
+        emit(mut w,said(94,NOBODY,21,((w.s.world.quest_bits>>8)&7).to_f32(),shackle_x(near),-1.4,shackle_z(near)))
+        if (w.s.world.quest_bits>>8)&7 == 7 {
+            // Everything on the harbour floor hears the chain go tight.
+            w.s.world.spare[COUNTS] = 2
+            w.quest.winch = 0.0
+            if w.s.world.phase == 0 { w.s.world.phase_t = std.f32.min(w.s.world.phase_t,2.0) } else { w.s.world.left += 8 }
+            emit(mut w,said(94,NOBODY,22,60.0,-24.0,-1.0,20.4))
+        }
+    }
+    if what == 3 {
+        let near = 84u32
+        for k in 85..87u32 {
+            let a = w.s.things[k]
+            let b = w.s.things[near]
+            if lies(w,k,14) && (!lies(w,near,14) || hyp2(a.x-at.x,a.z-at.z) < hyp2(b.x-at.x,b.z-at.z)) { near = k }
+        }
+        w.s.me.carry = w.s.things[near].state
+        w.s.things[near].on = 0
+        emit(mut w,said(94,NOBODY,23,w.s.me.carry.to_f32(),at.x,at.y,at.z))
+    }
+    if what == 4 && w.s.me.carry > 0 {
+        mark(mut w,11+w.s.me.carry)
+        w.s.me.carry = 0
+        emit(mut w,said(94,NOBODY,24,0.0,22.0,1.2,0.5))
+        done(mut w,5)
+    }
+    if what == 5 {
+        mark(mut w,15)
+        emit(mut w,said(94,NOBODY,25,0.0,20.75,3.2,-13.0))
+    }
+    if what == 7 { long_begin(mut w) }
+    if what == 8 { long_end(mut w) }
+    if what == 9 { boat_call(mut w) }
+    if what == 10 {
+        emit(mut w,said(96,NOBODY,4,0.0,at.x,at.y,at.z))
+        deed(mut w,23)
+        over(mut w,2)
+    }
+    if what == 11 {
+        let near = 80u32
+        for k in 81..84u32 { if lies(w,k,13) && (!lies(w,near,13) || hyp2(w.s.things[k].x-at.x,w.s.things[k].z-at.z) < hyp2(w.s.things[near].x-at.x,w.s.things[near].z-at.z)) { near = k } }
+        w.s.things[near].on = 0
+        page_found(mut w,near-79)
+    }
+    if what == 12 {
+        w.s.things[87].on = 0
+        mark(mut w,6)
+        mark(mut w,7)
+        page_found(mut w,5)
+        done(mut w,3)
+    }
+    if what == 13 {
+        let near = 70u32
+        for k in 71..76u32 { if lies(w,k,13) && (!lies(w,near,13) || hyp2(w.s.things[k].x-at.x,w.s.things[k].z-at.z) < hyp2(w.s.things[near].x-at.x,w.s.things[near].z-at.z)) { near = k } }
+        w.s.things[near].on = 0
+        let id = near-65
+        w.s.me.parts = w.s.me.parts|(1<<(id-5))
+        emit(mut w,said(86,NOBODY,61,id.to_f32(),at.x,at.y,at.z))
+    }
+}
+priv fn page_found(mut w: Watch, n: u32) {
+    mark(mut w,n-1)
+    emit(mut w,said(93,NOBODY,n,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
+    done(mut w,2)
+}
+
+/// Tam's call sign on the key: long; short long; long long. A press under a
+/// quarter of a second is a short one. Pauses do not matter, and a wrong one
+/// only starts it over.
+priv fn key_step(mut w: Watch) {
+    if w.s.me.use_kind != 50 || w.s.me.use_id != 6 || w.s.me.use_why > 0 {
+        w.quest.pressed = 0.0
+        w.quest.armed = 0
+        return
+    }
+    // The press that opened the door is not the first on the key.
+    if w.quest.armed == 0 {
+        if !on(w,USE) { w.quest.armed = 1 }
+        return
+    }
+    if on(w,USE) {
+        w.quest.pressed += DT
+        w.s.me.use_k = clamp01(w.quest.pressed/0.25)
+        if w.quest.pressed < 1.5 { return }
+    }
+    if w.quest.pressed <= 0.0 { return }
+    let long = w.quest.pressed >= 0.25
+    w.quest.pressed = 0.0
+    w.quest.armed = 0
+    // - .- -- , read from the first tap, a one for each long.
+    let sign = [1u32,0,1,1,1]
+    let n = w.quest.taps_n
+    if (if long { 1u32 } else { 0 }) != sign[n] {
+        w.quest.taps_n = if long { 1 } else { 0 }
+        w.s.world.spare[TAPS] = w.quest.taps_n
+        emit(mut w,said(94,NOBODY,27,0.0,20.75,4.6,-13.0))
+        return
+    }
+    w.quest.taps_n = n+1
+    w.s.world.spare[TAPS] = n+1
+    emit(mut w,said(94,NOBODY,26,if long { 1.0 } else { 0.0 },20.75,4.6,-13.0))
+    if n+1 < 5 { return }
+    mark(mut w,16)
+    page_found(mut w,6)
+    done(mut w,6)
+}
+
+/// The bell on the hook: a minute's winding, that counts only while the reef is held.
+priv fn winch_step(mut w: Watch) {
+    w.s.world.crane = toward(w.s.world.crane,w.s.world.crane_to,DT*0.25)
+    if w.s.world.spare[COUNTS] != 2 { return }
+    let near = w.s.me.x > -33.0 && w.s.me.x < -9.0 && w.s.me.z > 17.0 && w.s.me.z < 28.0
+    if near { w.quest.winch += DT/60.0 }
+    w.s.world.quest_t = clamp01(w.quest.winch)
+    // Two thirds of the way up, the sea starts to come back, and can be seen to.
+    if w.quest.winch > 0.66 && w.s.world.tide == 0 { tide_turn(mut w,1) }
+    if w.quest.winch < 1.0 { return }
+    w.s.world.spare[COUNTS] = 0
+    w.s.world.crane_to = 0.0
+    mark(mut w,11)
+    emit(mut w,said(94,NOBODY,28,0.0,-24.0,2.0,20.4))
+    done(mut w,4)
+}
+
+/// The Long Tide: three pulses of a minute with a breath before each. The beam
+/// goes where the player looks. Edda comes with the last.
+priv fn long_begin(mut w: Watch) {
+    w.s.world.phase = 3
+    w.s.world.phase_t = 0.0
+    w.s.world.special = 0
+    w.s.world.spare[COUNTS] = 3
+    w.s.world.quest_t = 0.0
+    w.quest.edda = 0
+    w.round.gap = 4.0
+    w.quest.beam_x = w.s.me.x
+    w.quest.beam_z = w.s.me.z
+    emit(mut w,said(94,NOBODY,30,0.0,27.0,19.0,3.0))
+}
+/// How many may be up at once now, or 0 for a breath.
+pub fn quest_long(w: Watch) -> u32 {
+    if w.s.world.phase != 3 || has(w,17) { return 0 }
+    let t = w.s.world.quest_t
+    let pulse = std.num.min<u32>(2,(t/60.0).to_u32())
+    if t-pulse.to_f32()*60.0 < 5.0 && w.quest.edda == 0 { return 0 }
+    14+pulse*4
+}
+priv fn long_step(mut w: Watch) {
+    if w.s.world.phase != 3 || has(w,17) { return }
+    let far = hyp2(w.s.me.x-27.0,w.s.me.z-3.0)
+    let was = (w.s.world.quest_t/60.0).to_u32()
+    // Leave the court and the lamp gutters.
+    if far < 17.0 && w.s.me.down <= 0.0 { w.s.world.quest_t = std.f32.min(180.0,w.s.world.quest_t+DT) } else { w.s.world.quest_t = std.f32.max(0.0,w.s.world.quest_t-DT*1.5) }
+    let now = (w.s.world.quest_t/60.0).to_u32()
+    if now > was && now < 3 { emit(mut w,said(94,NOBODY,30+now,0.0,27.0,19.0,3.0)) }
+    // The third pulse brings her, and nothing puts her down.
+    if w.s.world.quest_t > 128.0 && w.quest.edda == 0 { if boss_enter(mut w) {
+        w.quest.edda = 1
+        emit(mut w,said(94,NOBODY,33,0.0,27.0,19.0,3.0))
+    } }
+    let b = w.s.world.boss
+    if w.quest.edda == 1 && b > 0 {
+        let i = b-1
+        w.s.foes[i].hp = std.f32.max(w.s.foes[i].hp,w.s.foes[i].hp_max*0.12)
+        if w.quest.near == 0 && bell_reach(w) {
+            w.quest.near = 1
+            emit(mut w,said(94,NOBODY,34,0.0,30.5,2.4,8.3))
+        }
+    }
+    if w.quest.edda == 1 && b == 0 { w.quest.edda = 0 }
+    // Where the light falls: it follows the eye, but it is four tonnes of glass.
+    let (from,dir) = arms_look(w)
+    let h = ray_place(w,from,dir,34.0)
+    let gx = from.x+dir.x*std.f32.min(h.t,34.0)
+    let gz = from.z+dir.z*std.f32.min(h.t,34.0)
+    let dx = gx-w.quest.beam_x
+    let dz = gz-w.quest.beam_z
+    let d = std.f32.max(0.01,hyp2(dx,dz))
+    let k = std.f32.min(d,(5.0+d*1.6)*DT)
+    w.quest.beam_x += dx/d*k
+    w.quest.beam_z += dz/d*k
+    lay(mut w,79,13,50,w.quest.beam_x,w.quest.beam_z,1.0)
+    w.quest.beat -= DT
+    if w.quest.beat > 0.0 { return }
+    w.quest.beat = 0.25
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) || f.state == 0 || hyp2(f.x-w.quest.beam_x,f.z-w.quest.beam_z) > 2.6 { continue }
+        w.s.foes[i].shock = 0.4
+        w.s.foes[i].burn = 0.5
+        let _ = dead_hurt(mut w,i,Blow { how: 3, part: 0, damage: if f.kind == 7 { 40.0 } else { f.hp_max*0.16 }, at: v3(f.x,f.y+1.5,f.z), dir: v3(0.0,-0.6,0.0), push: 0.0, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+    }
+}
+/// The bell. She stops, and so do they all.
+priv fn long_end(mut w: Watch) {
+    mark(mut w,17)
+    w.s.world.spare[COUNTS] = 0
+    w.s.things[79].on = 0
+    w.quest.edda = 2
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !living(f) { continue }
+        w.s.foes[i].state = 8
+        w.s.foes[i].fate = 1
+        w.s.foes[i].hp = 0.0
+        w.s.foes[i].u = 0.0
+        w.dead.soul[i].gone = 0.35
+    }
+    w.s.world.boss = 0
+    w.s.world.boss_phase = 0
+    w.quest.waited = 5.0
+    emit(mut w,said(94,NOBODY,35,0.0,30.5,2.4,8.3))
+    done(mut w,7)
+}
+/// 0 bring them home, 1 keep the watch.
+pub fn quest_choose(mut w: Watch, n: u32) {
+    if n == 0 {
+        over(mut w,3)
+        return
+    }
+    // The lamp goes out again, and the rounds go on.
+    w.s.world.night = 1
+    w.s.world.phase = 0
+    w.s.world.phase_t = 24.0
+    emit(mut w,said(94,NOBODY,36,0.0,27.0,19.0,3.0))
+}
+
+pub fn quest_step(mut w: Watch) {
+    turbines_step(mut w)
+    if w.s.mission.mode > 0 { return }
+    winch_step(mut w)
+    key_step(mut w)
+    long_step(mut w)
+    if w.s.world.power > 0 && w.s.world.quest == 0 { done(mut w,1) }
+    if w.quest.waited > 0.0 {
+        w.quest.waited -= DT
+        if w.quest.waited <= 0.0 { w.s.world.spare[CHOICE] = 2 }
+    }
+    // With a prism under one arm there is no running, and a hard blow makes you drop it.
+    if w.s.me.carry > 0 {
+        w.legs.tired = 1
+        w.s.me.sprint = std.f32.min(w.s.me.sprint,0.3)
+        let hit = false
+        for k in 0..w.s.event_count { if w.s.events[k].tag == 50 { hit = true } }
+        if hit || w.s.me.down > 0.0 {
+            lay(mut w,83+w.s.me.carry,14,w.s.me.carry,w.s.me.x,w.s.me.z,99999.0)
+            emit(mut w,said(94,NOBODY,29,w.s.me.carry.to_f32(),w.s.me.x,w.s.me.y,w.s.me.z))
+            w.s.me.carry = 0
+        }
+    }
+}

@@ -1,0 +1,713 @@
+/// The seven who are not ordinary: when each is sent, and what each does that a
+/// Hand does not. dead_kind is asked first, every tick; if it answers false the
+/// body behaves as any other would.
+namespace breakwater
+
+/// Blows between the wind-up and the recovery, by who and what: seconds.
+pub fn dead_times(w: Watch, f: Foe) -> (f32,f32) {
+    let b = w.deck.kin[f.kind]
+    match f.act {
+        3 => (0.65,0.80)
+        4 => (0.70,0.95)
+        5 => (1.20,0.90)
+        6 => (0.90,1.50)
+        7 => (1.00,1.00)
+        8 => (0.80,0.60)
+        10 => (0.90,1.00)
+        11 => (1.10,1.10)
+        12 => (1.00,1.20)
+        13 => (1.05,0.90)
+        _ => (b.windup,b.recover)
+    }
+}
+/// Which seat a kind starts with: health, plate, height.
+pub fn kind_begin(w: Watch, mut f: Foe, mut s: Soul) {
+    let body = w.deck.kin[f.kind]
+    f.hp_max = f.hp_max*body.hp
+    s.pace = body.walk
+    // A Slip retreats only after it has pounced. On first landing,
+    // especially in a corner of the inlet, it should face the keeper.
+    s.cool = if f.kind == 1 { 0.0 } else if f.kind == 3 || f.kind == 4 { 1.1 } else { 3.0 }
+    if f.kind == 3 { f.plate = 1.0 }
+    if f.kind == 5 { f.look = 1.6 }
+    f.hp = f.hp_max
+}
+
+@inline priv fn may_start(w: Watch, s: Soul) -> bool {
+    let seats = if w.dead.snare > 0.0 { 1u32 } else { w.deck.tally[round_row(w.s.world.round)].turns }
+    s.rest <= 0.0 && w.dead.lull <= 0.0 && w.s.me.down <= 0.0 && w.dead.striking < seats
+}
+pub fn dead_begin(mut w: Watch, i: u32, mut f: Foe, act: u32) {
+    f.state = 2
+    f.act = act
+    f.u = 0.0
+    w.dead.striking += 1
+    w.dead.lull = 0.32
+    let (a,_) = dead_times(w,f)
+    emit(mut w,said(33,i,act,a,f.x,f.y+1.3,f.z))
+}
+/// Put one on its back: knocked along dx, dz with v metres a second.
+pub fn dead_floor(mut w: Watch, i: u32, dx: f32, dz: f32, v: f32) {
+    let f = w.s.foes[i]
+    if !living(f) || f.state == 0 || f.state == 6 || f.state == 7 || f.kind == 1 || f.kind == 3 || f.kind == 5 || f.kind == 7 { return }
+    let_go(mut w,i)
+    f.state = 7
+    f.act = 0
+    f.u = 0.0
+    f.nx = dx
+    f.ny = 0.0
+    f.nz = dz
+    f.vx = dx*v
+    f.vz = dz*v
+    w.s.foes[i] = f
+}
+/// Is there a straight, level, unbroken way of this length ahead?
+priv fn clear_way(w: Watch, f: Foe, yaw: f32, far: f32) -> bool {
+    let sx = std.f32.sin(yaw)
+    let sz = std.f32.cos(yaw)
+    let x = f.x+sx*far
+    let z = f.z+sz*far
+    if nav_line(w,f.x,f.z,x,z) { return true }
+    // At a wall the centre can sit just inside a blocked grid cell.
+    // Try either shoulder, but keep the real line of sight to the body.
+    if w.nav.free[cell_of(x,z)] >= 0.30 { return false }
+    let side = girth_of(w,f)*0.66
+    nav_line(w,f.x,f.z,x+sz*side,z-sx*side) || nav_line(w,f.x,f.z,x-sz*side,z+sx*side)
+}
+
+/// Rally nearby Hands and call one replacement if somebody fell here.
+priv fn crier_call(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    let run = w.deck.kin[0].run
+    for k in 0..FOES {
+        let o = w.s.foes[k]
+        if k == i || !living(o) || hyp2(o.x-f.x,o.z-f.z) > 18.0 { continue }
+        if o.kind == 0 && o.lost&12 == 0 { w.dead.soul[k].pace = std.f32.max(w.dead.soul[k].pace,run*0.95) }
+    }
+    emit(mut w,said(34,i,0,18.0,f.x,f.y+1.8,f.z))
+    let best = NONE
+    let near = 18.0f32
+    for k in 0..12u32 {
+        let c = w.dead.fell[k]
+        if c.t <= 0.0 || w.s.world.clock-c.t > 17.0 || w.s.world.clock-c.t < 2.0 { continue }
+        let d = hyp2(c.x-f.x,c.z-f.z)
+        if d < near && hyp2(c.x-w.s.me.x,c.z-w.s.me.z) > 3.5 && water_at(w,c.x,c.z) < 0.3 {
+            near = d
+            best = k
+        }
+    }
+    if best != NONE { dead_rise(mut w,best) }
+}
+/// The Crier can call back a weakened Hand, but it has to climb in
+/// like any other reinforcement. A corpse may already have slid or
+/// disappeared, so never place a new actor at its old simulation point.
+priv fn dead_rise(mut w: Watch, k: u32) {
+    if w.s.mission.mode == DEAD_LETTERS && dead_alive(w)+w.round.owed >= w.deck.tally[w.s.mission.stage-1].alive { return }
+    let spot = round_spot_for(mut w,0)
+    if spot == NONE { return }
+    let i = dead_enter(mut w,0,spot)
+    if i == NONE { return }
+    w.dead.fell[k].t = 0.0
+    w.s.foes[i].hp *= 0.6
+    w.dead.soul[i].pace = w.deck.kin[0].run*0.9
+}
+/// A Buoy goes up: brine for the player, far worse for the dead.
+pub fn buoy_burst(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    let y = f.y+f.look+1.0
+    emit(mut w,said(38,i,0,3.2,f.x,y,f.z))
+    let d = std.f32.sqrt((f.x-w.s.me.x)*(f.x-w.s.me.x)+(f.z-w.s.me.z)*(f.z-w.s.me.z)+0.25*(y-w.s.me.y-1.0)*(y-w.s.me.y-1.0))
+    if d < 3.2 && clear_line(w,v3(f.x,y,f.z),v3(w.s.me.x,w.s.me.y+1.2,w.s.me.z)) { hurt_me(mut w,40.0*clamp01(1.5-d/3.2),v3(f.x,y,f.z),1,i) }
+    for k in 0..FOES {
+        let o = w.s.foes[k]
+        if k == i || !living(o) { continue }
+        let dx = o.x-f.x
+        let dz = o.z-f.z
+        let m = std.f32.max(0.1,hyp2(dx,dz))
+        if m > 3.2 || !clear_line(w,v3(f.x,y,f.z),v3(o.x,o.y+1.1,o.z)) { continue }
+        let _ = dead_hurt(mut w,k,Blow { how: 6, part: 0, damage: 300.0*(1.0-0.5*m/3.2), at: v3(o.x,o.y+1.1,o.z), dir: v3(dx/m,0.25,dz/m), push: 3.0, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 })
+    }
+}
+
+/// What this kind does that others do not. True if it has had its turn.
+pub fn dead_kind(mut w: Watch, i: u32) -> bool {
+    let f = w.s.foes[i]
+    if f.kind == 0 { return false }
+    if f.kind == 7 { return diver_think(mut w,i) }
+    let s = w.dead.soul[i]
+    let me = w.s.me
+    let dx = me.x-f.x
+    let dz = me.z-f.z
+    let d = std.f32.max(0.01,hyp2(dx,dz))
+    let face = std.f32.atan2(dx,dz)
+    let off = wrap(face-f.yaw)
+    let level = std.f32.abs(me.y-f.y) < 1.5
+    let body = w.deck.kin[f.kind]
+    let (up,down) = dead_times(w,f)
+    s.cool = std.f32.max(0.0,s.cool-DT)
+    let depth = std.f32.max(0.0,w.s.world.water-f.y)
+    let walks = f.state == 1
+    match f.kind {
+        1 => {
+            // Fast and unseen in water, a crawl out of it.
+            s.pace = if depth > 0.2 { 7.5 } else { 3.1 }
+            if walks {
+                if s.cool > 1.4 && d < 9.0 {
+                    // It has had its bite and wants the wet again.
+                    let (nx,nz,k) = dead_way(w,i,-dx/d,-dz/d,3.6)
+                    dead_drive(mut f,mut s,body.mass,nx*4.2*k,nz*4.2*k,std.f32.atan2(nx,nz),body.turn,14.0)
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    return true
+                }
+                if d < 5.2 && d > 1.3 && level && s.cool <= 1.0 && std.f32.abs(off) < 0.6 && may_start(w,s) && nav_line(w,f.x,f.z,me.x,me.z) {
+                    dead_begin(mut w,i,mut f,4)
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    return true
+                }
+                w.dead.soul[i] = s
+                return false
+            }
+            if f.act != 4 { w.dead.soul[i] = s
+                return false }
+            if f.state == 2 {
+                f.u += DT/up
+                // Read the keeper's line while coiled. Take the turn out
+                // before leaving the ground. No new aim on the launch tick.
+                let lead = std.f32.min(0.26,d*0.06)
+                let target = std.f32.atan2(dx+me.vx*lead,dz+me.vz*lead)
+                let turn = body.turn*strike_turn(f.u,0.75)
+                let sx = std.f32.sin(f.yaw)
+                let sz = std.f32.cos(f.yaw)
+                let reach = std.f32.clamp((dx*sx+dz*sz)/0.40,5.0,10.0)
+                let push = frame_soft((f.u-0.77)/0.15)
+                let v = reach*push
+                dead_drive(mut f,mut s,body.mass,sx*v,sz*v,target,turn,14.0+68.0*push)
+                if f.u >= 1.0 {
+                    f.state = 3
+                    s.force_x = 0.0
+                    s.force_z = 0.0
+                    s.landed = 1000
+                    emit(mut w,said(35,i,0,hyp2(f.vx,f.vz),f.x,f.y+0.6,f.z))
+                }
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                return true
+            }
+            if f.state == 3 {
+                f.u += DT/down
+                if s.landed == 1000 && f.u < 1.5 && level && me.stance != 2
+                    && strike_reaches(dx,dz,f.yaw,1.05,0.24) && clear_line(w,v3(f.x,f.y+0.65,f.z),v3(me.x,me.y+0.80,me.z)) {
+                    s.landed = 0
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    hurt_me(mut w,oath_harm(w,body.harm),v3(f.x,f.y+1.0,f.z),0,i)
+                }
+                if f.u > 1.45 { dead_drive(mut f,mut s,body.mass,0.0,0.0,f.yaw,0.0,20.0) }
+                if f.u >= 2.0 {
+                    f.state = 1
+                    f.act = 0
+                    f.u = 0.0
+                    s.landed = 0
+                    s.cool = 3.6
+                }
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                return true
+            }
+        }
+        2 => {
+            if f.state == 2 && f.act == 5 {
+                f.u += DT/up
+                dead_drive(mut f,mut s,body.mass,0.0,0.0,face,body.turn,14.0)
+                if f.u >= 1.0 {
+                    f.state = 3
+                    s.cool = 15.0
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    crier_call(mut w,i)
+                    return true
+                }
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                return true
+            }
+            if walks {
+                let seen = d < 24.0 && clear_line(w,v3(f.x,f.y+1.7,f.z),v3(me.x,me.y+1.4,me.z))
+                if s.cool <= 0.0 && seen && d > 5.0 && w.s.world.alive > 2 && w.dead.calling <= 0.0 && may_start(w,s) {
+                    dead_begin(mut w,i,mut f,5)
+                    w.dead.calling = 6.0
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    return true
+                }
+                // Hangs back where it can see, and backs off if you come for it,
+                // unless it is all that is left.
+                if w.round.dull <= 0.0 && w.s.world.left+w.s.world.alive > 3 && seen && d < 17.0 && d > 2.2 {
+                    let v = if d < 12.0 { 2.6f32 } else { 0.0 }
+                    let (nx,nz,k) = dead_way(w,i,-dx/d,-dz/d,2.6)
+                    if !nav_walk(w,cell_of(f.x+nx*0.8,f.z+nz*0.8)) { v = 0.0 }
+                    dead_drive(mut f,mut s,body.mass,nx*v*k,nz*v*k,face,body.turn,9.0)
+                    s.stuck = 0.0
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    return true
+                }
+            }
+        }
+        3 => {
+            if f.act == 6 && f.state == 2 {
+                f.u += DT/up
+                dead_drive(mut f,mut s,body.mass,0.0,0.0,if f.u < 0.72 { face } else { f.yaw },body.turn,14.0)
+                if f.u >= 1.0 {
+                    f.state = 3
+                    s.turn = f.yaw
+                    s.landed = 1000
+                }
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                return true
+            }
+            if f.act == 6 && f.state == 3 {
+                f.u += DT/down
+                let sx = std.f32.sin(s.turn)
+                let sz = std.f32.cos(s.turn)
+                let v = hyp2(f.vx,f.vz)
+                // A little steering at first, so a step aside must be a real one.
+                if f.u < 1.35 { s.turn = wrap(s.turn+std.f32.clamp(wrap(face-s.turn),-0.7*DT,0.7*DT)) }
+                if f.u > 1.16 && v < 2.6 && s.landed == 1000 {
+                    // Into something that does not give.
+                    f.state = 4
+                    f.act = 0
+                    f.reel = 2.3
+                    f.u = 0.0
+                    s.cool = 8.0
+                    s.landed = 0
+                    f.plate = std.f32.max(0.0,f.plate-0.34)
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    emit(mut w,said(36,i,0,6.5,f.x+sx*0.6,f.y+1.0,f.z+sz*0.6))
+                    if f.plate <= 0.0 { plate_off(mut w,i) }
+                    return true
+                }
+                dead_drive(mut f,mut s,body.mass,sx*body.run,sz*body.run,s.turn,3.0,22.0)
+                for k in 0..FOES {
+                    let o = w.s.foes[k]
+                    if k == i || !living(o) || o.state == 7 { continue }
+                    let ox = o.x-f.x
+                    let oz = o.z-f.z
+                    let m = std.f32.max(0.05,hyp2(ox,oz))
+                    if m < 1.05 && ox*sx+oz*sz > 0.0 && std.f32.abs(o.y-f.y) < 1.5 && clear_line(w,v3(f.x,f.y+1.1,f.z),v3(o.x,o.y+0.9,o.z)) {
+                        let side = if ox*sz-oz*sx > 0.0 { 1.0f32 } else { -1.0 }
+                        dead_floor(mut w,k,0.6*sx+0.8*side*sz,0.6*sz-0.8*side*sx,4.6)
+                    }
+                }
+                if s.landed == 1000 && level && strike_reaches(dx,dz,s.turn,1.15,0.46)
+                    && clear_line(w,v3(f.x,f.y+1.20,f.z),v3(me.x,me.y+1.0,me.z)) {
+                    s.landed = 0
+                    f.u = std.f32.max(f.u,1.62)
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    w.legs.push_x += sx*5.0
+                    w.legs.push_z += sz*5.0
+                    hurt_me(mut w,oath_harm(w,body.harm),v3(f.x,f.y+1.2,f.z),0,i)
+                    return true
+                }
+                if f.u >= 2.0 || (s.landed == 0 && f.u > 1.8) {
+                    f.state = 1
+                    f.act = 0
+                    f.u = 0.0
+                    s.cool = 6.0+3.0*roll(mut w)
+                    s.rest = 0.5
+                    s.landed = 0
+                }
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                return true
+            }
+            // The suit reaches shoulder contact before its centre
+            // reaches the keeper. Against a wall the last cell may be
+            // too tight for a body even though the approach is clear.
+            if walks && s.cool <= 0.0 && d > 4.0 && d < 13.0 && level && std.f32.abs(off) < 0.5 && may_start(w,s)
+                && clear_way(w,f,face,std.f32.min(d-girth_of(w,f)-ME_R,7.0))
+                && clear_line(w,v3(f.x,f.y+1.2,f.z),v3(me.x,me.y+1.0,me.z)) {
+                dead_begin(mut w,i,mut f,6)
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                return true
+            }
+        }
+        4 => {
+            if f.act == 7 && f.state == 2 {
+                f.u += DT/up
+                let line = throw_aim(w,f,mut s,13.5,0.88)
+                dead_drive(mut f,mut s,body.mass,0.0,0.0,line,body.turn*strike_turn(f.u,0.80),14.0)
+                if f.u >= 1.0 {
+                    f.state = 3
+                    s.cool = 8.5
+                    missile(mut w,8,i,v3(f.x+std.f32.sin(f.yaw)*0.5,f.y+1.9,f.z+std.f32.cos(f.yaw)*0.5),13.5)
+                }
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                return true
+            }
+            // What it has caught it hauls in, and towards the water if there is any.
+            if w.dead.snare > 0.0 && w.dead.snared_by == i {
+                let ax = -dx/d
+                let az = -dz/d
+                if d > 1.6 {
+                    w.legs.push_x += ax*7.0*DT
+                    w.legs.push_z += az*7.0*DT
+                }
+                if walks { dead_drive(mut f,mut s,body.mass,-dx/d*0.7,-dz/d*0.7,face,body.turn,8.0)
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    return true }
+            }
+            if walks && s.cool <= 0.0 && d > 3.6 && d < 12.0 && std.f32.abs(off) < 0.5 && may_start(w,s) && clear_line(w,v3(f.x,f.y+1.9,f.z),v3(me.x,me.y+1.2,me.z)) {
+                dead_begin(mut w,i,mut f,7)
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                return true
+            }
+        }
+        5 => {
+            if f.state == 2 && f.act == 8 {
+                f.u += DT/up
+                f.look = toward(f.look,0.5,1.5*DT)
+                dead_drive(mut f,mut s,body.mass,dx/d*0.8,dz/d*0.8,face,body.turn,4.0)
+                if f.u >= 1.0 {
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    let _ = dead_hurt(mut w,i,Blow { how: 6, part: 0, damage: 99999.0, at: v3(f.x,f.y+f.look+1.0,f.z), dir: v3(0.0,1.0,0.0), push: 0.0, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 })
+                    return true
+                }
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                return true
+            }
+            // Over their heads while far off, down to yours when near.
+            if f.state != 0 { f.look = toward(f.look,(if d > 6.0 { 1.9f32 } else { 0.55 })+0.22*std.f32.sin(w.s.world.clock*1.4+i.to_f32()),0.8*DT) }
+            s.pace = 1.9
+            if walks && d < 2.5 && level && may_start(w,s)
+                && clear_line(w,v3(f.x,f.y+f.look+1.0,f.z),v3(me.x,me.y+1.2,me.z)) {
+                dead_begin(mut w,i,mut f,8)
+                w.s.foes[i] = f
+                w.dead.soul[i] = s
+                return true
+            }
+            w.s.foes[i].look = f.look
+        }
+        _ => {
+            // Stands with its light out, as a friend would, until you are near.
+            if f.act == 9 && walks {
+                if d < 6.5 || f.hp < f.hp_max {
+                    f.act = 0
+                    s.pace = body.run
+                    s.rest = 0.0
+                    emit(mut w,said(39,i,0,d,f.x,f.y+1.6,f.z))
+                    for k in 0..FOES { if living(w.s.foes[k]) && hyp2(w.s.foes[k].x-f.x,w.s.foes[k].z-f.z) < 12.0 && w.s.foes[k].kind == 0 { w.dead.soul[k].pace = std.f32.max(w.dead.soul[k].pace,w.deck.kin[0].run*0.95) } }
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    return false
+                }
+                let far = nav_far(w,1,cell_of(f.x,f.z))
+                // Lure for up to three seconds, then walk in under the
+                // light. A keeper circling beyond the reveal radius could
+                // otherwise strand this enemy for an entire round.
+                if far < 16.0 && far > 7.0 && s.cool > 0.0 {
+                    dead_drive(mut f,mut s,body.mass,0.0,0.0,face,1.2,6.0)
+                    s.stuck = 0.0
+                    w.s.foes[i] = f
+                    w.dead.soul[i] = s
+                    return true
+                }
+            }
+        }
+    }
+    w.dead.soul[i] = s
+    false
+}
+/// The last of its iron goes.
+pub fn plate_off(mut w: Watch, i: u32) {
+    let f = w.s.foes[i]
+    if f.lost&32 != 0 { return }
+    f.lost = f.lost|32
+    f.plate = 0.0
+    w.s.foes[i] = f
+    emit(mut w,said(32,i,0,32.0,f.x,f.y+1.3,f.z))
+}
+
+/// Sight along the projected path, then release along the line the
+/// shoulders committed to. Continuing straight is risky. Changing
+/// direction in the last fifth of the wind-up can beat the throw.
+pub fn throw_aim(w: Watch, f: Foe, mut s: Soul, speed: f32, lead: f32) -> f32 {
+    if f.u >= 0.80 { return f.yaw }
+    let me = w.s.me
+    let t = (hyp2(me.x-f.x,me.z-f.z)/speed+0.20)*lead
+    let x = me.x+me.vx*t-f.x
+    let z = me.z+me.vz*t-f.z
+    let d = std.f32.max(0.5,hyp2(x,z))
+    let yaw = std.f32.atan2(x,z)
+    // A fast pass cannot wrench the throwing arm around behind the back.
+    let line = f.yaw+std.f32.clamp(wrap(yaw-f.yaw),-0.20,0.20)
+    s.aim_x = f.x+std.f32.sin(line)*d
+    s.aim_z = f.z+std.f32.cos(line)*d
+    yaw
+}
+/// The net (8) and mooring block (12) share the same ballistic flight.
+pub fn missile(mut w: Watch, kind: u32, from: u32, at: V3, v: f32) {
+    let k = NONE
+    for i in 88..96u32 { if w.s.things[i].on == 0 { k = i
+        break } }
+    if k == NONE { return }
+    let me = w.s.me
+    let tx = w.dead.soul[from].aim_x
+    let tz = w.dead.soul[from].aim_z
+    let e = std.f32.max(0.2,hyp2(tx-at.x,tz-at.z))
+    let t = std.f32.max(0.12,e/v)
+    let o = w.s.things[k]
+    o.on = 1
+    o.kind = kind
+    o.state = 0
+    o.owner = from
+    o.ttl = 3.0
+    o.x = at.x
+    o.y = at.y
+    o.z = at.z
+    o.vx = (tx-at.x)/e*v
+    o.vz = (tz-at.z)/e*v
+    o.vy = (me.y+1.0-at.y)/t+4.9*t
+    o.a = 0.0
+    // A dead thrower can yield its slot before a flying net arrives.
+    o.b = (w.s.foes[from].seed+1).to_f32()
+    o.c = 0.0
+    o.d = 0.0
+    o.link = NONE
+    w.s.things[k] = o
+}
+pub fn missile_step(mut w: Watch) {
+    for k in 88..96u32 {
+        let o = w.s.things[k]
+        // These slots also hold rewards, scrap and the winch's catch.
+        // Only a net or a mooring block is a projectile. things_step
+        // already advances the lifetime of every active thing.
+        if o.on == 0 || (o.kind != 8 && o.kind != 12) { continue }
+        o.a += DT
+        if o.state > 0 {
+            // A net on the player goes where he goes; on the floor it lies.
+            if o.state == 2 {
+                o.x = w.s.me.x
+                o.y = w.s.me.y+0.9
+                o.z = w.s.me.z
+                if w.dead.snare <= 0.0 || w.dead.snared_by != o.owner {
+                    // Let the slack net crumple at the keeper's feet.
+                    o.y = floor_at(w,o.x,o.z)
+                    o.state = 1
+                    o.ttl = 0.45
+                    if o.y < -40.0 { o.on = 0 }
+                }
+            }
+            w.s.things[k] = o
+            continue
+        }
+        o.vy -= 9.8*DT
+        let nx = o.x+o.vx*DT
+        let ny = o.y+o.vy*DT
+        let nz = o.z+o.vz*DT
+        let hits_wall = !clear_line(w,v3(o.x,o.y,o.z),v3(nx,ny,nz))
+        o.x = nx
+        o.y = ny
+        o.z = nz
+        let wide = if o.kind == 8 { 0.95f32 } else { 0.70 }
+        let me = w.s.me
+        let landed = false
+        let d = hyp2(me.x-nx,me.z-nz)
+        // Low in a slide it goes over.
+        let low = me.stance == 2 && o.kind == 8
+        if d < wide && ny > me.y-0.1 && ny < me.y+2.0 && !low && !hits_wall && clear_line(w,v3(nx,ny,nz),v3(me.x,me.y+1.0,me.z)) {
+            if o.kind == 8 {
+                let live = false
+                if o.owner < FOES {
+                    let owner = w.s.foes[o.owner]
+                    live = o.b == 0.0 || (living(owner) && owner.kind == 4 && owner.state != 4 && owner.state != 7 && owner.seed+1 == o.b.to_u32())
+                }
+                if live && can_grip(w) && !inked(w,2) {
+                    w.dead.snare = 1.6
+                    w.dead.snared_by = o.owner
+                    w.s.me.held_by = o.owner+1
+                    o.state = 2
+                    o.ttl = 1.7
+                    emit(mut w,said(37,o.owner,1,1.6,me.x,me.y+1.0,me.z))
+                } else { landed = true }
+            } else {
+                hurt_me(mut w,45.0,v3(nx-o.vx,ny,nz-o.vz),0,HURT_BLOCK)
+                landed = true
+            }
+        }
+        if !landed && !hits_wall && o.state == 0 { for j in 0..FOES {
+            let f = w.s.foes[j]
+            if j == o.owner || !living(f) || f.state == 0 || o.a < 0.10 { continue }
+            if hyp2(f.x-nx,f.z-nz) > wide*0.7 || ny < f.y || ny > f.y+2.0 { continue }
+            if !clear_line(w,v3(nx,ny,nz),v3(f.x,f.y+0.9,f.z)) { continue }
+            let v = std.f32.max(0.1,hyp2(o.vx,o.vz))
+            dead_floor(mut w,j,o.vx/v,o.vz/v,3.0)
+            if o.kind != 8 { let _ = dead_hurt(mut w,j,Blow { how: 6, part: 0, damage: 400.0, at: v3(nx,ny,nz), dir: v3(o.vx/v,0.0,o.vz/v), push: 4.0, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 }) }
+            else { landed = true
+                emit(mut w,said(37,j,2,1.6,nx,ny,nz)) }
+            break
+        } }
+        let g = floor_at(w,nx,nz)
+        if o.state == 0 && (landed || hits_wall || ny < g+0.12 || g < -40.0 && ny < w.s.world.water) {
+            o.state = 1
+            o.y = std.f32.max(g,ny)
+            o.ttl = 1.2
+            emit(mut w,said(if o.kind == 8 { 37 } else { 36 },o.owner,if o.kind == 8 { 0 } else { 1 },0.0,nx,o.y,nz))
+        }
+        w.s.things[k] = o
+    }
+}
+
+/// Give each guard its original route back. Repeated laps must not turn
+/// an entire pursuing crowd into cutters for the rest of the round.
+pub fn leave_crossing(mut w: Watch) {
+    for i in 0..FOES {
+        if w.s.foes[i].role == 2 { w.s.foes[i].role = (w.dead.cutters>>i)&1 }
+    }
+    w.dead.cutters = 0
+}
+
+/// Do not stitch together laps across a kill, a break or a change of course.
+/// Resetting the cursor is enough: only written samples can be matched.
+priv fn forget_laps(mut w: Watch) {
+    w.dead.special_r = w.s.world.round
+    w.dead.trail_kills = w.s.me.kills
+    w.dead.trail_n = 0
+    w.dead.trail_gap = 0
+    w.dead.trail_t = 0.0
+    w.dead.lap_at = 0
+    w.dead.lap_len = 0
+    if w.dead.learned > 0 { leave_crossing(mut w) }
+    w.dead.learned = 0
+}
+
+/// Choose a crossing up ahead on the lap he actually ran. Favour a
+/// door where the crowd can hold the line and he can still turn away.
+priv fn crossing(w: Watch, n: u32, lap: u32) -> u32 {
+    let middle = lap*3/5
+    let wait = n-middle
+    let score = -100.0f32
+    for back in lap*4/10..(lap*7/10+1) {
+        let k = (n-back)%128
+        let x = w.dead.trail_x[k]
+        let z = w.dead.trail_z[k]
+        let room = floor_of(w,x,z)
+        if room == NONE || !nav_walk(w,cell_of(x,z)) || hyp2(x-w.s.me.x,z-w.s.me.z) < 7.0 { continue }
+        let door = w.deck.floors[room].door
+        if door_shut(w,door) { continue }
+        let merit = (if door > 0 { 5.0f32 } else { 0.0 })-std.f32.abs(back.to_f32()-middle.to_f32())*0.2
+        if merit > score {
+            score = merit
+            wait = n-back
+        }
+    }
+    wait
+}
+
+/// Match position and heading every four tenths of a second. After one
+/// circuit, follow only that route, allowing a little variation in pace.
+pub fn learn_step(mut w: Watch) {
+    if (w.s.world.phase != 1 && w.s.world.phase != 2) || w.s.world.round < 4 {
+        if w.dead.trail_n > 0 { forget_laps(mut w) }
+        return
+    }
+    if w.s.world.round != w.dead.special_r || w.s.me.kills != w.dead.trail_kills { forget_laps(mut w) }
+    w.dead.trail_t -= DT
+    if w.dead.trail_t > 0.0 { return }
+    w.dead.trail_t = 0.4
+    let n = w.dead.trail_n
+    let x = w.s.me.x
+    let z = w.s.me.z
+    w.dead.trail_x[n%128] = x
+    w.dead.trail_z[n%128] = z
+    w.dead.trail_n = n+1
+    if n < 15 { return }
+    let px = x-w.dead.trail_x[(n-2)%128]
+    let pz = z-w.dead.trail_z[(n-2)%128]
+    let v = hyp2(px,pz)
+    let first = w.dead.lap_len == 0
+    let best = 0u32
+    let nearest = if first { 1.85f32 } else { 3.1 }
+    if v >= 1.2 {
+        let len = w.dead.lap_len
+        let start = if len > 15 { len-2 } else { 13u32 }
+        for back in start..100u32 {
+            if back+2 > n || (!first && back > len+2) { break }
+            let k = (n-back)%128
+            let d = hyp2(w.dead.trail_x[k]-x,w.dead.trail_z[k]-z)
+            if d >= nearest { continue }
+            let j = (n-back-2)%128
+            let qx = w.dead.trail_x[k]-w.dead.trail_x[j]
+            let qz = w.dead.trail_z[k]-w.dead.trail_z[j]
+            let q = hyp2(qx,qz)
+            if q < 1.2 || px*qx+pz*qz < 0.6*v*q { continue }
+            if first {
+                // The two quarter-points need lateral separation across
+                // the diameter. A shuttle on a straight lane has none.
+                let m = (n-back/2)%128
+                let dx = x-w.dead.trail_x[m]
+                let dz = z-w.dead.trail_z[m]
+                let span = hyp2(dx,dz)
+                if span < 5.0 { continue }
+                let a = (n-back/4)%128
+                let b = (n-back*3/4)%128
+                let cross = dx*(w.dead.trail_z[a]-w.dead.trail_z[b])-dz*(w.dead.trail_x[a]-w.dead.trail_x[b])
+                if std.f32.abs(cross) < span*2.4 { continue }
+            }
+            nearest = d
+            best = back
+        }
+    }
+    if best == 0 {
+        if !first {
+            w.dead.trail_gap += 1
+            if w.dead.trail_gap >= 2 { forget_laps(mut w) }
+        }
+        return
+    }
+    w.dead.trail_gap = 0
+    w.dead.lap_len = best
+    if first {
+        w.dead.lap_at = n
+        return
+    }
+    let elapsed = n-w.dead.lap_at
+    if w.dead.learned > 0 {
+        // Hold one fixed point until the keeper passes, then look
+        // ahead again. Avoid chasing a marker moving at sprint speed.
+        if elapsed >= best {
+            w.dead.lap_at = crossing(w,n,best)
+            leave_crossing(mut w)
+        }
+        return
+    }
+    // One more full lap to the original crossing before the warning.
+    if elapsed+1 < best { return }
+    if elapsed > best+3 {
+        forget_laps(mut w)
+        return
+    }
+    let anchor = w.dead.lap_at%128
+    if hyp2(x-w.dead.trail_x[anchor],z-w.dead.trail_z[anchor]) > 2.75 { return }
+    w.dead.learned = 1
+    w.dead.lap_at = crossing(w,n,best)
+    let m = w.dead.lap_at%128
+    emit(mut w,said(45,NOBODY,0,best.to_f32()*0.4,w.dead.trail_x[m],0.0,w.dead.trail_z[m]))
+}
+/// The crossing where they are waiting, as long as he keeps running the loop.
+pub fn learned_place(w: Watch) -> (bool,f32,f32) {
+    if w.dead.learned == 0 || w.dead.special_r != w.s.world.round || w.dead.trail_kills != w.s.me.kills { return (false,0.0,0.0) }
+    let k = w.dead.lap_at%128
+    (true,w.dead.trail_x[k],w.dead.trail_z[k])
+}

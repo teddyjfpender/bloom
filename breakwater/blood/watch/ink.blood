@@ -1,0 +1,101 @@
+/// Tattoos: four places on the skin, a fifth once the bell is up. What they do
+/// to the legs and to health is done here, after everyone else has had their
+/// turn; what they do to guns, the hook and machines is in arms.blood and
+/// things.blood, and to a trap's price in shop.blood.
+/// 1 pig, 2 holdfast, 3 swallow, 4 shark, 5 anchor, 6 star, 7 rope.
+namespace breakwater
+@repr(C)
+@derive(Copy)
+pub struct InkMind { needle: f32, spare: [u32; 3] }
+
+pub fn inked(w: Watch, id: u32) -> bool {
+    for k in 0..5u32 { if w.s.me.ink[k] == id { return true } }
+    false
+}
+pub fn ink_places(w: Watch) -> u32 { if quest_bell(w) { 5 } else { 4 } }
+pub fn ink_room(w: Watch) -> bool {
+    let n = 0u32
+    for k in 0..5u32 { if w.s.me.ink[k] > 0 { n += 1 } }
+    n < ink_places(w)
+}
+pub fn ink_take(mut w: Watch, id: u32) {
+    for k in 0..5u32 {
+        if w.s.me.ink[k] > 0 { continue }
+        w.s.me.ink[k] = id
+        break
+    }
+    if id == 1 {
+        w.s.me.lifelines += 1
+        w.shop.lines += 1
+    }
+    if id == 5 {
+        w.s.me.hp_max = 160.0
+        w.s.me.hp = 160.0
+    }
+    // The needle takes 2.4 s, and a blow does not stop it.
+    if w.s.me.act != 2 { w.s.me.act = 7
+        w.s.me.act_t = 0.0
+        w.s.me.act_len = 2.4 }
+    w.ink.needle = 2.4
+    emit(mut w,said(89,NOBODY,id,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
+    let n = 0u32
+    for k in 0..5u32 { if w.s.me.ink[k] > 0 { n += 1 } }
+    if n == ink_places(w) { deed(mut w,13) }
+}
+/// Gone, and the ones after it move up, so the last in the list is the newest.
+pub fn ink_drop(mut w: Watch, id: u32) {
+    let n = 0u32
+    let gone = false
+    for k in 0..5u32 {
+        let v = w.s.me.ink[k]
+        if v == id && !gone {
+            gone = true
+            continue
+        }
+        w.s.me.ink[n] = v
+        n += 1
+    }
+    if !gone { return }
+    w.s.me.ink[4] = 0
+    if id == 5 {
+        w.s.me.hp_max = 100.0
+        w.s.me.hp = std.f32.min(w.s.me.hp,100.0)
+    }
+}
+pub fn ink_step(mut w: Watch) {
+    // The needle: over when it is over, whatever the hands' own file makes of it.
+    if w.ink.needle > 0.0 {
+        w.ink.needle -= DT
+        if w.s.me.act == 7 && (w.ink.needle <= 0.0 || w.s.me.act_t >= w.s.me.act_len) { w.s.me.act = 0 }
+    }
+    let me = w.s.me
+    if inked(w,2) {
+        if me.held_by > 0 { w.s.me.held_by = 0
+            if me.act == 9 { w.s.me.act = 0 } }
+    }
+    if inked(w,3) {
+        w.s.me.sprint = 1.0
+        w.legs.tired = 0
+        if me.stance == 2 && me.slide > 0.02 { w.s.me.slide = me.slide+DT*0.25 }
+        // The running vault bonus is applied with the movement in body_move.
+    }
+    let rock = inked(w,5)
+    let bottle = w.s.world.spare[LEFT]&255 == 2
+    // Only what has happened so far this tick: what is done here adds more to the list.
+    let n = w.s.event_count
+    for k in 0..n {
+        let e = w.s.events[k]
+        if (e.tag == 50 || e.tag == 62) && rock {
+            w.legs.push_x = 0.0
+            w.legs.push_z = 0.0
+        }
+        if e.tag != 30 || e.who >= FOES { continue }
+        let f = w.s.foes[e.who]
+        let how = e.a.to_u32()
+        let along = v3(e.nx,e.ny,e.nz)
+        // The black bottle: whatever touches them is enough.
+        if bottle && f.kind != 7 && living(f) {
+            let _ = dead_hurt(mut w,e.who,Blow { how, part: e.kind, damage: 99999.0, at: v3(e.x,e.y,e.z), dir: along, push: 3.0, plane: v3(0.2,0.96,0.1), height: std.f32.max(0.4,e.y-f.y), cut: if how == 2 { 1 } else { 0 } })
+        }
+    }
+}

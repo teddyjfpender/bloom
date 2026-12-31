@@ -1,0 +1,869 @@
+/// How the horde finds its way. Each frame this keeps a floor map of the hall
+/// up to date (where stone is, what the player threatens, what is on fire),
+/// grows distance fields toward the player a few hundred cells at a time, and
+/// steers every body: along a field or its own path, round its neighbours by
+/// optimal reciprocal collision avoidance, and within what its legs can do.
+/// Who should go where is decided in design/squad.js; nothing here decides that.
+namespace bloodshot
+
+priv const HUNT: u32 = 24
+priv const FLOOR: u32 = 8192
+priv const POOL: u32 = 16384
+priv const NONE: u32 = 4000000000
+priv const HUNT_RAYS: u32 = 128
+/// Tombs are solid to about here, and hide a body a little less than that.
+priv const TOMB: f32 = 1.1
+priv const HIDE: f32 = 0.95
+/// What a step through stone costs. Dear enough never to be worth it, finite so
+/// that a body knocked into a corner can still find its way out.
+priv const WALLED: f32 = 12.0
+
+/// mode: 0 its own path to the goal, 1 straight at the player, 2 by the
+/// player's left, 3 by the right, 4 round the back, or ahead of one who runs. look: 0 where it is going,
+/// 1 at the player. rest, spin, sight, left and the way point are kept here.
+@repr(C)
+@derive(Copy)
+pub struct HuntFoe {
+    on: f32, busy: f32, x: f32, z: f32
+    vx: f32, vz: f32, yaw: f32, room: f32
+    girth: f32, mass: f32, gx: f32, gz: f32
+    speed: f32, mode: f32, look: f32, nerve: f32
+    acc: f32, brake: f32, turn: f32, fast: f32
+    side: f32, back: f32, carve: f32, limber: f32
+    sight: f32, left: f32, spin: f32, rest: f32
+    danger: f32, tx: f32, tz: f32, direct: f32
+}
+@repr(C)
+@derive(Copy)
+priv struct HuntWay { many: u32, age: f32, gx: f32, gz: f32, at: [f32; 32] }
+@repr(C)
+@derive(Copy)
+priv struct HuntLine { px: f32, pz: f32, dx: f32, dz: f32 }
+@repr(C)
+pub struct HuntFloor {
+    count: u32, cols: u32, rows: u32, stones: u32
+    walls: u32, zones: u32, frame: u32, budget: u32
+    ox: f32, oz: f32, cell: f32, half: f32
+    near: f32, far: f32, dt: f32, turns: u32
+    // The player: place, speed, aim, girth, how far a cut threatens, gun 0 to 1.
+    px: f32, pz: f32, pvx: f32, pvz: f32
+    dx: f32, dz: f32, room: f32, reach: f32
+    gun: f32
+    // Where the player will be soon if it keeps running, and whether it is.
+    cx: f32, cz: f32, flight: f32
+    // The search in hand: 0 none, 1 to 4 a shared field, 5 on a foe's own path.
+    job: u32, cursor: u32, queued: u32, free: u32
+    used: u32, next: u32, stop: u32, walker: u32
+    stone: [f32; 64]
+    // Boxes: x, z, half width, half depth, yaw. Zones: x, z, radius, how lit.
+    wall: [f32; 80]
+    zone: [f32; 192]
+    foe: [HuntFoe; 24]
+    polar: [f32; 128]
+    clear: [f32; 8192]
+    heat: [f32; 8192]
+    dread: [f32; 8192]
+    field: [f32; 32768]
+    way: [HuntWay; 24]
+    toll: [f32; 8192]
+    work: [f32; 8192]
+    bucket: [u32; 128]
+    link: [u32; 16384]
+    item: [u32; 16384]
+    line: [HuntLine; 96]
+    proj: [HuntLine; 96]
+}
+
+@inline priv fn hunt_col(h: HuntFloor, x: f32) -> u32 { std.f32.clamp((x-h.ox)/h.cell,0.0,h.cols.to_f32()-1.0).to_u32() }
+@inline priv fn hunt_row(h: HuntFloor, z: f32) -> u32 { std.f32.clamp((z-h.oz)/h.cell,0.0,h.rows.to_f32()-1.0).to_u32() }
+@inline priv fn hunt_cell(h: HuntFloor, x: f32, z: f32) -> u32 { hunt_row(h,z)*h.cols+hunt_col(h,x) }
+@inline priv fn hunt_x(h: HuntFloor, c: u32) -> f32 { h.ox+((c%h.cols).to_f32()+0.5)*h.cell }
+@inline priv fn hunt_z(h: HuntFloor, c: u32) -> f32 { h.oz+((c/h.cols).to_f32()+0.5)*h.cell }
+@inline priv fn hunt_wrap(a: f32) -> f32 { a-std.f32.TAU*std.f32.floor(a/std.f32.TAU+0.5) }
+
+/// Distance from a point to a box, and the nearest point on it.
+priv fn hunt_box(h: HuntFloor, i: u32, x: f32, z: f32) -> (f32,f32,f32) {
+    let k = i*5
+    let cs = std.f32.cos(h.wall[k+4])
+    let sn = std.f32.sin(h.wall[k+4])
+    let dx = x-h.wall[k]
+    let dz = z-h.wall[k+1]
+    let u = cs*dx-sn*dz
+    let v = sn*dx+cs*dz
+    let a = std.f32.clamp(u,-h.wall[k+2],h.wall[k+2])
+    let b = std.f32.clamp(v,-h.wall[k+3],h.wall[k+3])
+    let d = hyp2(u-a,v-b)
+    if d < 0.001 { d = -std.f32.min(h.wall[k+2]-std.f32.abs(u),h.wall[k+3]-std.f32.abs(v)) }
+    (d,h.wall[k]+cs*a+sn*b,h.wall[k+1]-sn*a+cs*b)
+}
+/// Does the straight way between two points keep clear of a box grown by room?
+priv fn hunt_past(h: HuntFloor, i: u32, ax: f32, az: f32, bx: f32, bz: f32, room: f32) -> bool {
+    let k = i*5
+    let cs = std.f32.cos(h.wall[k+4])
+    let sn = std.f32.sin(h.wall[k+4])
+    let u = cs*(ax-h.wall[k])-sn*(az-h.wall[k+1])
+    let v = sn*(ax-h.wall[k])+cs*(az-h.wall[k+1])
+    let du = cs*(bx-ax)-sn*(bz-az)
+    let dv = sn*(bx-ax)+cs*(bz-az)
+    let w = h.wall[k+2]+room
+    let d = h.wall[k+3]+room
+    // Already against it: only a way that leads further in is shut.
+    if std.f32.abs(u) < w && std.f32.abs(v) < d { return u*du+v*dv > 0.0 }
+    let lo = 0.0f32
+    let hi = 1.0f32
+    if std.f32.abs(du) < 0.0001 { if std.f32.abs(u) >= w { return true } } else {
+        let p = (-w-u)/du
+        let q = (w-u)/du
+        lo = std.f32.max(lo,std.f32.min(p,q))
+        hi = std.f32.min(hi,std.f32.max(p,q))
+    }
+    if std.f32.abs(dv) < 0.0001 { if std.f32.abs(v) >= d { return true } } else {
+        let p = (-d-v)/dv
+        let q = (d-v)/dv
+        lo = std.f32.max(lo,std.f32.min(p,q))
+        hi = std.f32.min(hi,std.f32.max(p,q))
+    }
+    lo >= hi
+}
+/// Is the straight way open to a body that keeps tomb metres from each tomb's
+/// middle and room from each wall?
+priv fn hunt_open(h: HuntFloor, ax: f32, az: f32, bx: f32, bz: f32, tomb: f32, room: f32) -> bool {
+    let dx = bx-ax
+    let dz = bz-az
+    let l = std.f32.max(0.0001,dx*dx+dz*dz)
+    for i in 0..h.stones {
+        let sx = h.stone[i*2]-ax
+        let sz = h.stone[i*2+1]-az
+        let k = clamp01((sx*dx+sz*dz)/l)
+        let ex = dx*k-sx
+        let ez = dz*k-sz
+        let least = std.f32.min(tomb*tomb,(sx*sx+sz*sz)*0.98)
+        if ex*ex+ez*ez < least { return false }
+    }
+    for i in 0..h.walls { if !hunt_past(h,i,ax,az,bx,bz,room) { return false } }
+    true
+}
+/// Nor may the way cross fire, unless it starts in it.
+priv fn hunt_cool(h: HuntFloor, ax: f32, az: f32, bx: f32, bz: f32) -> bool {
+    if h.zones == 0 { return true }
+    if h.heat[hunt_cell(h,ax,az)] > 0.3 { return true }
+    let far = hyp2(bx-ax,bz-az)
+    let n = std.f32.min(24.0,std.f32.ceil(far/h.cell)).to_u32()
+    for i in 1..(n+1) {
+        let k = i.to_f32()/std.f32.max(1.0,n.to_f32())
+        if h.heat[hunt_cell(h,ax+(bx-ax)*k,az+(bz-az)*k)] > 0.3 { return false }
+    }
+    true
+}
+
+/// Lay out the floor: how far the middle of each cell is from stone. A wall that
+/// falls in mid-fight leaves the fields standing until fresh ones replace them.
+priv fn hunt_lay(mut h: HuntFloor, fresh: bool) {
+    let total = h.cols*h.rows
+    for c in 0..total {
+        let x = hunt_x(h,c)
+        let z = hunt_z(h,c)
+        let d = 9.0f32
+        for i in 0..h.stones {
+            let sx = h.stone[i*2]
+            let sz = h.stone[i*2+1]
+            d = std.f32.min(d,hyp2(x-sx,z-sz)-TOMB)
+            // The solver lets nobody squeeze between a tomb and the wall it stands by.
+            let gap = h.half-std.f32.abs(sx)-TOMB-0.4
+            if gap < 0.8 && x*sx > 0.0 && std.f32.abs(x) > std.f32.abs(sx) && std.f32.abs(z-sz) < 1.3 { d = std.f32.min(d,0.0) }
+        }
+        for i in 0..h.walls {
+            let (w,_,_) = hunt_box(h,i,x,z)
+            d = std.f32.min(d,w)
+        }
+        h.clear[c] = d
+        h.heat[c] = 0.0
+        h.dread[c] = 0.0
+        if fresh { for k in 0..4u32 { h.field[k*FLOOR+c] = 1.0e6 } }
+    }
+    h.job = 0
+    for i in 0..HUNT {
+        let w = h.way[i]
+        w.many = 0
+        w.age = 9.0
+        h.way[i] = w
+        if !fresh { continue }
+        let f = h.foe[i]
+        f.on = 0.0
+        f.spin = 0.0
+        f.rest = 0.0
+        h.foe[i] = f
+    }
+    if fresh {
+        h.next = 0
+        h.turns = 0
+    }
+}
+
+/// How far the player can see each way round.
+priv fn hunt_look(mut h: HuntFloor) {
+    for i in 0..HUNT_RAYS {
+        let a = i.to_f32()/HUNT_RAYS.to_f32()*std.f32.TAU
+        let ux = std.f32.sin(a)
+        let uz = std.f32.cos(a)
+        let d = 60.0f32
+        if std.f32.abs(ux) > 0.001 { d = std.f32.min(d,((if ux > 0.0 { h.half } else { -h.half })-h.px)/ux) }
+        if std.f32.abs(uz) > 0.001 { d = std.f32.min(d,((if uz > 0.0 { h.far } else { h.near })-h.pz)/uz) }
+        for j in 0..h.stones {
+            let sx = h.stone[j*2]-h.px
+            let sz = h.stone[j*2+1]-h.pz
+            let k = sx*ux+sz*uz
+            if k <= 0.0 { continue }
+            let off = sx*sx+sz*sz-k*k
+            if off < HIDE*HIDE { d = std.f32.min(d,k-std.f32.sqrt(HIDE*HIDE-off)) }
+        }
+        for j in 0..h.walls {
+            if hunt_past(h,j,h.px,h.pz,h.px+ux*d,h.pz+uz*d,0.0) { continue }
+            // Halve the way until it ends at the wall.
+            let lo = 0.0f32
+            let hi = d
+            for _ in 0..8u32 {
+                let mid = 0.5*(lo+hi)
+                if hunt_past(h,j,h.px,h.pz,h.px+ux*mid,h.pz+uz*mid,0.0) { lo = mid } else { hi = mid }
+            }
+            d = lo
+        }
+        h.polar[i] = std.f32.max(0.0,d)
+    }
+}
+
+/// Spread a disc of danger over the floor, full inside r and gone at r+soft.
+priv fn hunt_splat(mut h: HuntFloor, x: f32, z: f32, r: f32, soft: f32, k: f32, fire: bool) {
+    let c0 = hunt_col(h,x-r-soft)
+    let c1 = hunt_col(h,x+r+soft)
+    let r0 = hunt_row(h,z-r-soft)
+    let r1 = hunt_row(h,z+r+soft)
+    for j in r0..(r1+1) {
+        for i in c0..(c1+1) {
+            let c = j*h.cols+i
+            let v = k*clamp01((r+soft-hyp2(hunt_x(h,c)-x,hunt_z(h,c)-z))/soft)
+            if fire { h.heat[c] = std.f32.max(h.heat[c],v) } else { h.dread[c] = std.f32.max(h.dread[c],v) }
+        }
+    }
+}
+/// What is worth keeping away from: ground that burns or is about to be struck
+/// (heat), and the player's blade and gun line (dread).
+priv fn hunt_fear(mut h: HuntFloor) {
+    let total = h.cols*h.rows
+    for c in 0..total {
+        h.heat[c] = 0.0
+        h.dread[c] = 0.0
+    }
+    for i in 0..std.num.min<u32>(h.zones,48) { hunt_splat(mut h,h.zone[i*4],h.zone[i*4+1],h.zone[i*4+2],0.8,clamp01(h.zone[i*4+3]),true) }
+    hunt_splat(mut h,h.px+h.dx*0.6,h.pz+h.dz*0.6,h.reach*0.5,h.reach*0.6,0.7,false)
+    if h.gun > 0.02 {
+        let a = std.f32.atan2(h.dx,h.dz)
+        let ray = (hunt_wrap(a)/std.f32.TAU*HUNT_RAYS.to_f32()+HUNT_RAYS.to_f32()+0.5).to_u32()%HUNT_RAYS
+        let far = std.f32.min(22.0,h.polar[ray])
+        let t = 1.0f32
+        while t < far {
+            hunt_splat(mut h,h.px+h.dx*t,h.pz+h.dz*t,0.45,0.75,h.gun,false)
+            t += 0.7
+        }
+    }
+}
+
+// ---- Searching the floor. Dial's algorithm: a ring of buckets a twelfth of a
+// cell deep stands in for a heap, so taking the nearest cell costs next to nothing.
+priv fn hunt_push(mut h: HuntFloor, cell: u32, d: f32) {
+    let slot = h.free
+    if slot != NONE { h.free = h.link[slot] } else {
+        if h.used >= POOL { return }
+        slot = h.used
+        h.used += 1
+    }
+    let b = (d*6.0/h.cell).to_u32()&127
+    h.item[slot] = cell
+    h.link[slot] = h.bucket[b]
+    h.bucket[b] = slot
+    h.queued += 1
+}
+/// Start a search outward from a goal. kind 1 to 4 prices the floor by where the
+/// player is looking; 5 is one body's own path, which fears heat and dread.
+priv fn hunt_begin(mut h: HuntFloor, kind: u32, x: f32, z: f32, room: f32, nerve: f32) {
+    let total = h.cols*h.rows
+    let mine = std.f32.max(0.42,room+0.02)
+    for c in 0..total {
+        h.work[c] = 1.0e6
+        let d = h.clear[c]
+        let t = WALLED
+        if d >= mine {
+            t = 1.0+0.9*clamp01((mine+0.5-d)*2.0)+5.0*h.heat[c]+nerve*h.dread[c]
+            if kind > 1 && kind < 5 {
+                let dx = hunt_x(h,c)-h.px
+                let dz = hunt_z(h,c)-h.pz
+                let r = std.f32.max(0.3,hyp2(dx,dz))
+                let w = std.f32.max(0.15,1.0-r/13.0)
+                let ahead = (dx*h.dx+dz*h.dz)/r
+                let right = (dz*h.dx-dx*h.dz)/r
+                // Head off a runner by any way but the one it is on.
+                if kind == 4 && h.flight > 0.5 { t += 7.0*std.f32.max(0.0,1.0-r/4.5) } else { t += w*7.0*std.f32.max(0.0,ahead+0.15) }
+                if kind == 2 { t += w*5.0*std.f32.max(0.0,right) }
+                if kind == 3 { t += w*5.0*std.f32.max(0.0,-right) }
+            }
+            t = std.f32.min(t,WALLED-1.0)
+        }
+        h.toll[c] = t
+    }
+    // Bodies standing in the way make the other side of a tomb worth taking.
+    for i in 0..std.num.min<u32>(h.count,HUNT) {
+        let f = h.foe[i]
+        if f.on < 0.5 || (kind == 5 && i == h.walker) { continue }
+        let c = hunt_cell(h,f.x,f.z)
+        h.toll[c] = std.f32.min(WALLED,h.toll[c]+1.6)
+    }
+    for i in 0..128u32 { h.bucket[i] = NONE }
+    h.free = NONE
+    h.used = 0
+    h.queued = 0
+    h.cursor = 0
+    h.job = kind
+    let c = hunt_cell(h,x,z)
+    h.work[c] = 0.0
+    hunt_push(mut h,c,0.0)
+}
+/// Carry the search on by at most n cells. True once it is finished.
+priv fn hunt_grow(mut h: HuntFloor, n: u32) -> bool {
+    let done = 0u32
+    let cols = h.cols
+    while h.queued > 0 {
+        if done >= n { return false }
+        while h.bucket[h.cursor&127] == NONE { h.cursor += 1 }
+        let b = h.cursor&127
+        let slot = h.bucket[b]
+        h.bucket[b] = h.link[slot]
+        h.link[slot] = h.free
+        h.free = slot
+        h.queued -= 1
+        let c = h.item[slot]
+        let d = h.work[c]
+        // A nearer way in was found since this was queued, and has been taken.
+        if d < 0.0 || (d*6.0/h.cell).to_u32() != h.cursor { continue }
+        done += 1
+        let col = c%cols
+        let row = c/cols
+        let here = h.toll[c]
+        let l = col > 0
+        let r = col+1 < cols
+        let u = row > 0
+        let o = row+1 < h.rows
+        let step = h.cell*0.5
+        if l { hunt_relax(mut h,c-1,d+step*(here+h.toll[c-1])) }
+        if r { hunt_relax(mut h,c+1,d+step*(here+h.toll[c+1])) }
+        if u { hunt_relax(mut h,c-cols,d+step*(here+h.toll[c-cols])) }
+        if o { hunt_relax(mut h,c+cols,d+step*(here+h.toll[c+cols])) }
+        // No cutting corners.
+        let slant = step*1.41421
+        if u && l && h.toll[c-1] < WALLED && h.toll[c-cols] < WALLED { hunt_relax(mut h,c-cols-1,d+slant*(here+h.toll[c-cols-1])) }
+        if u && r && h.toll[c+1] < WALLED && h.toll[c-cols] < WALLED { hunt_relax(mut h,c-cols+1,d+slant*(here+h.toll[c-cols+1])) }
+        if o && l && h.toll[c-1] < WALLED && h.toll[c+cols] < WALLED { hunt_relax(mut h,c+cols-1,d+slant*(here+h.toll[c+cols-1])) }
+        if o && r && h.toll[c+1] < WALLED && h.toll[c+cols] < WALLED { hunt_relax(mut h,c+cols+1,d+slant*(here+h.toll[c+cols+1])) }
+        if c == h.stop && h.job == 5 { return true }
+    }
+    true
+}
+@inline priv fn hunt_relax(mut h: HuntFloor, c: u32, d: f32) {
+    if d < h.work[c]-0.001 {
+        h.work[c] = d
+        hunt_push(mut h,c,d)
+    }
+}
+/// The neighbour a body at c should step to next, by the search or by a field.
+priv fn hunt_down(h: HuntFloor, kind: u32, c: u32) -> u32 {
+    let col = c%h.cols
+    let row = c/h.cols
+    let best = c
+    let low = if kind == 5 { h.work[c] } else { h.field[(kind-1)*FLOOR+c] }
+    for j in 0..3u32 {
+        if (row == 0 && j == 0) || row+j > h.rows { continue }
+        for i in 0..3u32 {
+            if (col == 0 && i == 0) || col+i > h.cols || (i == 1 && j == 1) { continue }
+            let at = (row+j-1)*h.cols+col+i-1
+            if i != 1 && j != 1 && (h.clear[row*h.cols+col+i-1] < 0.42 || h.clear[(row+j-1)*h.cols+col] < 0.42) { continue }
+            let d = if kind == 5 { h.work[at] } else { h.field[(kind-1)*FLOOR+at] }
+            // Slanting steps are longer, so weigh the drop by the length.
+            let own = if kind == 5 { h.work[c] } else { h.field[(kind-1)*FLOOR+c] }
+            let fair = if i != 1 && j != 1 { own+(d-own)*0.7071 } else { d }
+            if fair < low {
+                low = fair
+                best = at
+            }
+        }
+    }
+    best
+}
+/// Turn a finished search into way points, each in plain view of the last.
+priv fn hunt_trace(mut h: HuntFloor, who: u32) {
+    let f = h.foe[who]
+    let w = h.way[who]
+    w.many = 0
+    w.age = 0.0
+    let c = hunt_cell(h,f.x,f.z)
+    let ax = f.x
+    let az = f.z
+    let lx = f.x
+    let lz = f.z
+    for _ in 0..200u32 {
+        let n = hunt_down(h,5,c)
+        if n == c || w.many >= 15 { break }
+        let x = hunt_x(h,n)
+        let z = hunt_z(h,n)
+        if !hunt_open(h,ax,az,x,z,f.girth+0.05,f.room+0.05) || !hunt_cool(h,ax,az,x,z) {
+            if lx != ax || lz != az {
+                w.at[w.many*2] = lx
+                w.at[w.many*2+1] = lz
+                w.many += 1
+            }
+            ax = lx
+            az = lz
+        }
+        lx = x
+        lz = z
+        c = n
+    }
+    w.at[w.many*2] = lx
+    w.at[w.many*2+1] = lz
+    w.many += 1
+    h.way[who] = w
+}
+/// Hand out searching time. Straight at the player comes round most often, and
+/// a body whose own way is blocked goes ahead of the shared fields.
+priv fn hunt_search(mut h: HuntFloor) {
+    let left = h.budget
+    for _ in 0..3u32 {
+        if left < 60 { return }
+        if h.job == 0 {
+            let worst = 0.30f32
+            let who = NONE
+            // Every other search at most, so the shared fields never starve.
+            if h.turns%2 == 0 {
+                for i in 0..std.num.min<u32>(h.count,HUNT) {
+                    let f = h.foe[i]
+                    if f.on < 0.5 || f.busy > 0.5 || f.mode > 0.5 || f.direct > 0.5 { continue }
+                    let w = h.way[i]
+                    let due = w.age+0.5*hyp2(w.gx-f.gx,w.gz-f.gz)
+                    if due > worst {
+                        worst = due
+                        who = i
+                    }
+                }
+            }
+            h.turns += 1
+            if who != NONE {
+                let f = h.foe[who]
+                let w = h.way[who]
+                w.gx = f.gx
+                w.gz = f.gz
+                h.way[who] = w
+                h.walker = who
+                h.stop = hunt_cell(h,f.x,f.z)
+                hunt_begin(mut h,5,f.gx,f.gz,f.room,f.nerve)
+            } else {
+                let order = h.next%6
+                h.next += 1
+                let kind = if order%2 == 0 { 1u32 } else { order/2+2 }
+                let x = h.px+0.4*h.pvx
+                let z = h.pz+0.4*h.pvz
+                if h.clear[hunt_cell(h,x,z)] < 0.5 {
+                    x = h.px
+                    z = h.pz
+                }
+                if kind == 4 && h.flight > 0.5 {
+                    x = h.cx
+                    z = h.cz
+                }
+                hunt_begin(mut h,kind,x,z,0.4,if kind == 1 { 0.6f32 } else { 1.4 })
+            }
+            // Pricing the whole floor is work as well.
+            left -= std.num.min<u32>(left,60)
+        }
+        if !hunt_grow(mut h,left) { return }
+        if h.job == 5 { hunt_trace(mut h,h.walker) } else {
+            let base = (h.job-1)*FLOOR
+            for c in 0..(h.cols*h.rows) { h.field[base+c] = h.work[c] }
+        }
+        h.job = 0
+        left = left/2
+    }
+}
+
+// ---- Getting out of each other's way (van den Berg's reciprocal half planes).
+@inline priv fn hunt_det(ax: f32, az: f32, bx: f32, bz: f32) -> f32 { ax*bz-az*bx }
+/// The half plane of velocities that keep a body clear of a disc for tau seconds.
+priv fn hunt_plane(f: HuntFoe, rx: f32, rz: f32, ox: f32, oz: f32, comb: f32, tau: f32, share: f32) -> HuntLine {
+    let vx = f.vx-ox
+    let vz = f.vz-oz
+    let far = rx*rx+rz*rz
+    let dx = 0.0f32
+    let dz = 1.0f32
+    let ux = 0.0f32
+    let uz = 0.0f32
+    let it = if far > comb*comb { 1.0/tau } else { 5.0 }
+    let wx = vx-it*rx
+    let wz = vz-it*rz
+    let dot = wx*rx+wz*rz
+    let len = std.f32.max(0.0001,hyp2(wx,wz))
+    if far <= comb*comb || (dot < 0.0 && dot*dot > comb*comb*len*len) {
+        dx = wz/len
+        dz = -wx/len
+        ux = (comb*it-len)*wx/len
+        uz = (comb*it-len)*wz/len
+    } else {
+        let leg = std.f32.sqrt(far-comb*comb)
+        if hunt_det(rx,rz,wx,wz) > 0.0 {
+            dx = (rx*leg-rz*comb)/far
+            dz = (rx*comb+rz*leg)/far
+        } else {
+            dx = -(rx*leg+rz*comb)/far
+            dz = -(-rx*comb+rz*leg)/far
+        }
+        let k = vx*dx+vz*dz
+        ux = k*dx-vx
+        uz = k*dz-vz
+    }
+    HuntLine { px: f.vx+share*ux, pz: f.vz+share*uz, dx, dz }
+}
+@inline priv fn hunt_line(h: HuntFloor, own: bool, i: u32) -> HuntLine { if own { h.proj[i] } else { h.line[i] } }
+/// The best velocity on one line that every earlier line allows.
+priv fn hunt_lp1(h: HuntFloor, own: bool, no: u32, top: f32, wx: f32, wz: f32, along: bool) -> (bool,f32,f32) {
+    let a = hunt_line(h,own,no)
+    let dot = a.px*a.dx+a.pz*a.dz
+    let disc = dot*dot+top*top-a.px*a.px-a.pz*a.pz
+    if disc < 0.0 { return (false,0.0,0.0) }
+    let s = std.f32.sqrt(disc)
+    let lo = -dot-s
+    let hi = -dot+s
+    for i in 0..no {
+        let b = hunt_line(h,own,i)
+        let den = hunt_det(a.dx,a.dz,b.dx,b.dz)
+        let num = hunt_det(b.dx,b.dz,a.px-b.px,a.pz-b.pz)
+        if std.f32.abs(den) <= 0.00001 {
+            if num < 0.0 { return (false,0.0,0.0) }
+            continue
+        }
+        let t = num/den
+        if den >= 0.0 { hi = std.f32.min(hi,t) } else { lo = std.f32.max(lo,t) }
+        if lo > hi { return (false,0.0,0.0) }
+    }
+    let t = if along { if wx*a.dx+wz*a.dz > 0.0 { hi } else { lo } } else { std.f32.clamp(a.dx*(wx-a.px)+a.dz*(wz-a.pz),lo,hi) }
+    (true,a.px+t*a.dx,a.pz+t*a.dz)
+}
+/// The velocity nearest the wish that every line allows, and the first that failed.
+priv fn hunt_lp2(h: HuntFloor, own: bool, n: u32, top: f32, wx: f32, wz: f32, along: bool) -> (u32,f32,f32) {
+    let x = wx
+    let z = wz
+    let l = hyp2(wx,wz)
+    if along {
+        x = wx*top
+        z = wz*top
+    } else if l > top {
+        x = wx/l*top
+        z = wz/l*top
+    }
+    for i in 0..n {
+        let a = hunt_line(h,own,i)
+        if hunt_det(a.dx,a.dz,a.px-x,a.pz-z) > 0.0 {
+            let (ok,nx,nz) = hunt_lp1(h,own,i,top,wx,wz,along)
+            if !ok { return (i,x,z) }
+            x = nx
+            z = nz
+        }
+    }
+    (n,x,z)
+}
+/// Hemmed in: give way where it hurts least, but never into stone.
+priv fn hunt_lp3(mut h: HuntFloor, fixed: u32, from: u32, n: u32, top: f32, sx: f32, sz: f32) -> (f32,f32) {
+    let x = sx
+    let z = sz
+    let worst = 0.0f32
+    for i in from..n {
+        let a = h.line[i]
+        if hunt_det(a.dx,a.dz,a.px-x,a.pz-z) <= worst { continue }
+        let m = std.num.min<u32>(fixed,i)
+        for j in 0..m { h.proj[j] = h.line[j] }
+        for j in m..i {
+            let b = h.line[j]
+            let den = hunt_det(a.dx,a.dz,b.dx,b.dz)
+            let q = HuntLine { px: 0.5*(a.px+b.px), pz: 0.5*(a.pz+b.pz), dx: b.dx-a.dx, dz: b.dz-a.dz }
+            if std.f32.abs(den) <= 0.00001 {
+                if a.dx*b.dx+a.dz*b.dz > 0.0 { continue }
+            } else {
+                let t = hunt_det(b.dx,b.dz,a.px-b.px,a.pz-b.pz)/den
+                q.px = a.px+t*a.dx
+                q.pz = a.pz+t*a.dz
+            }
+            let l = std.f32.max(0.0001,hyp2(q.dx,q.dz))
+            q.dx = q.dx/l
+            q.dz = q.dz/l
+            h.proj[m] = q
+            m += 1
+        }
+        let (done,nx,nz) = hunt_lp2(h,true,m,top,-a.dz,a.dx,true)
+        if done >= m {
+            x = nx
+            z = nz
+        }
+        worst = hunt_det(a.dx,a.dz,a.px-x,a.pz-z)
+    }
+    (x,z)
+}
+
+/// Where to head this moment: the goal if the way is open, else a point round
+/// the corner. Looked up afresh a few times a second, bodies taking turns.
+priv fn hunt_aim(mut h: HuntFloor, i: u32, mut f: HuntFoe) {
+    let shut = f.girth+0.02
+    f.direct = if hunt_open(h,f.x,f.z,f.gx,f.gz,shut,f.room) && hunt_cool(h,f.x,f.z,f.gx,f.gz) { 1.0 } else { 0.0 }
+    let kind = f.mode.to_u32()
+    // A flanker keeps to the flank until it is nearly there, open way or not.
+    if kind > 1 && hyp2(f.gx-f.x,f.gz-f.z) > 2.6 { f.direct = 0.0 }
+    if f.direct > 0.5 {
+        f.tx = f.gx
+        f.tz = f.gz
+        return
+    }
+    if (h.frame+i)%4 != 0 && hyp2(f.tx-f.x,f.tz-f.z) > 0.5 { return }
+    if kind == 0 {
+        let w = h.way[i]
+        if w.many == 0 {
+            // Nothing found yet: the shared field at least leads out into the open.
+            kind = 1
+        } else {
+            let j = w.many
+            while j > 0 {
+                j -= 1
+                f.tx = w.at[j*2]
+                f.tz = w.at[j*2+1]
+                if hunt_open(h,f.x,f.z,f.tx,f.tz,shut,f.room) { return }
+            }
+            return
+        }
+    }
+    let c = hunt_cell(h,f.x,f.z)
+    f.tx = f.x
+    f.tz = f.z
+    for j in 0..12u32 {
+        let n = hunt_down(h,kind,c)
+        if n == c { break }
+        c = n
+        let x = hunt_x(h,c)
+        let z = hunt_z(h,c)
+        if j > 1 && !hunt_open(h,f.x,f.z,x,z,shut,f.room) { break }
+        f.tx = x
+        f.tz = z
+    }
+}
+
+/// One body for one frame.
+priv fn hunt_steer(mut h: HuntFloor, i: u32) {
+    let f = h.foe[i]
+    let dt = h.dt
+    f.sight = if hunt_open(h,f.x,f.z,h.px,h.pz,HIDE,0.0) { 1.0 } else { 0.0 }
+    let here = hunt_cell(h,f.x,f.z)
+    f.danger = h.heat[here]
+    if f.busy > 0.5 {
+        f.spin = 0.0
+        f.rest = 0.0
+        h.foe[i] = f
+        return
+    }
+    let w = h.way[i]
+    w.age += dt
+    h.way[i] = w
+    hunt_aim(mut h,i,mut f)
+    f.left = hyp2(f.gx-f.x,f.gz-f.z)
+    // Arrive and stay: one threshold to stop, a wider one to set off again.
+    if f.left < 0.16 { f.rest = 1.0 } else if f.left > 0.55 { f.rest = 0.0 }
+    let dx = f.tx-f.x
+    let dz = f.tz-f.z
+    // Straight through the player is no way at all: go round, by the shorter side.
+    let qx = h.px-f.x
+    let qz = h.pz-f.z
+    let l = std.f32.max(0.0001,dx*dx+dz*dz)
+    let k = (qx*dx+qz*dz)/l
+    let wide = h.room+f.room+0.25
+    let off = (qx*dz-qz*dx)/std.f32.sqrt(l)
+    if k > 0.0 && k < 1.0 && std.f32.abs(off) < wide {
+        let way = if off < 0.0 { -wide } else { wide }
+        let e = std.f32.sqrt(std.f32.max(0.01,qx*qx+qz*qz))
+        dx = qx-qz/e*way
+        dz = qz+qx/e*way
+    }
+    let d = std.f32.max(0.001,hyp2(dx,dz))
+    let pace = f.speed
+    if f.direct > 0.5 { pace = std.f32.min(pace,std.f32.sqrt(1.3*f.brake*std.f32.max(0.0,f.left-0.05))) }
+    if f.rest > 0.5 { pace = 0.0 }
+    let wx = dx/d*pace
+    let wz = dz/d*pace
+    // Fire and falling blows: get out, and do not walk in.
+    let hot = f.danger
+    if h.zones > 0 {
+        let l = h.cell
+        let ex = h.heat[hunt_cell(h,f.x+l,f.z)]-h.heat[hunt_cell(h,f.x-l,f.z)]
+        let ez = h.heat[hunt_cell(h,f.x,f.z+l)]-h.heat[hunt_cell(h,f.x,f.z-l)]
+        let e = hyp2(ex,ez)
+        if e > 0.02 {
+            ex = ex/e
+            ez = ez/e
+            let into = wx*ex+wz*ez
+            if into > 0.0 {
+                wx -= ex*into
+                wz -= ez*into
+            }
+            let flee = std.f32.max(f.speed,2.4)*clamp01(hot*2.5)
+            wx -= ex*flee
+            wz -= ez*flee
+        }
+    }
+    let top = std.f32.max(f.speed,0.6)
+    if hot > 0.1 { top = std.f32.max(top,2.8) }
+    // Solid things first, so that hemmed-in bodies give way to those last.
+    let n = 0u32
+    let rim = 0.45f32
+    h.line[0] = HuntLine { px: (h.half-f.x)/rim, pz: 0.0, dx: 0.0, dz: 1.0 }
+    h.line[1] = HuntLine { px: -(h.half+f.x)/rim, pz: 0.0, dx: 0.0, dz: -1.0 }
+    h.line[2] = HuntLine { px: 0.0, pz: (h.far-f.z)/rim, dx: -1.0, dz: 0.0 }
+    h.line[3] = HuntLine { px: 0.0, pz: -(f.z-h.near)/rim, dx: 1.0, dz: 0.0 }
+    n = 4
+    for j in 0..h.stones {
+        let rx = h.stone[j*2]-f.x
+        let rz = h.stone[j*2+1]-f.z
+        if rx*rx+rz*rz > 20.0 { continue }
+        h.line[n] = hunt_plane(f,rx,rz,0.0,0.0,f.girth+0.03,0.5,1.0)
+        n += 1
+    }
+    for j in 0..h.walls {
+        let (gap,nx,nz) = hunt_box(h,j,f.x,f.z)
+        if gap > 3.0 || gap < 0.01 { continue }
+        h.line[n] = hunt_plane(f,nx-f.x,nz-f.z,0.0,0.0,f.room+0.03,0.5,1.0)
+        n += 1
+    }
+    let fixed = n
+    h.line[n] = hunt_plane(f,h.px-f.x,h.pz-f.z,0.0,0.0,h.room+f.room+0.06,0.35,1.0)
+    n += 1
+    for j in 0..h.count {
+        if j == i { continue }
+        let o = h.foe[j]
+        if o.on < 0.5 { continue }
+        let rx = o.x-f.x
+        let rz = o.z-f.z
+        if rx*rx+rz*rz > 25.0 || n > 90 { continue }
+        // The small make room for the big, and everyone for a blow in hand.
+        let share = if o.busy > 0.5 { 1.0 } else { std.f32.clamp(o.mass/(o.mass+f.mass),0.12,1.0) }
+        let wide = if o.mass > 5.0 && f.mass < 5.0 { 0.30f32 } else { 0.10 }
+        h.line[n] = hunt_plane(f,rx,rz,o.vx,o.vz,f.room+o.room+wide,0.9,share)
+        n += 1
+    }
+    let (at,vx,vz) = hunt_lp2(h,false,n,top,wx,wz,false)
+    if at < n {
+        let (ax,az) = hunt_lp3(mut h,fixed,at,n,top,vx,vz)
+        vx = ax
+        vz = az
+    }
+    // Shuffling a finger's width at a time looks worse than standing.
+    let v = hyp2(vx,vz)
+    if v < 0.22 && pace < 0.3 {
+        vx = 0.0
+        vz = 0.0
+        v = 0.0
+    }
+    hunt_walk(h,mut f,vx,vz,v,dt)
+    h.foe[i] = f
+}
+
+/// What the legs can do about it: a body turns only so fast, gathers and sheds
+/// speed only so fast, and most cannot run sideways or backwards. A body with
+/// carve keeps its speed through a turn, so its path bends instead of stopping.
+priv fn hunt_walk(h: HuntFloor, mut f: HuntFoe, vx: f32, vz: f32, v: f32, dt: f32) {
+    let sn = std.f32.sin(f.yaw)
+    let cs = std.f32.cos(f.yaw)
+    let fwd = f.vx*sn+f.vz*cs
+    let side = f.vx*cs-f.vz*sn
+    let goal = std.f32.atan2(h.px-f.x,h.pz-f.z)
+    if f.look < 0.5 && v > 0.35 { goal = std.f32.atan2(vx,vz) }
+    let err = hunt_wrap(goal-f.yaw)
+    // Carried speed makes a wide turner of everyone.
+    let pace = clamp01(std.f32.abs(fwd)/6.0)
+    let most = std.f32.lerp(f.turn,f.fast,pace)
+    let want = std.f32.min(most,std.f32.sqrt(1.5*f.limber*std.f32.abs(err)))
+    if err < 0.0 { want = -want }
+    if std.f32.abs(err) < 0.03 { want = err*8.0 }
+    f.spin += std.f32.clamp(want-f.spin,-f.limber*dt,f.limber*dt)
+    f.yaw = hunt_wrap(f.yaw+f.spin*dt)
+    sn = std.f32.sin(f.yaw)
+    cs = std.f32.cos(f.yaw)
+    let a = vx*sn+vz*cs
+    let b = vx*cs-vz*sn
+    // Mid-turn a runner leans on and curves round; a walker waits for its feet.
+    if f.carve > 0.0 && v > 1.0 { a = std.f32.max(a,f.carve*std.f32.min(v,std.f32.max(fwd,1.2))) }
+    a = std.f32.clamp(a,-f.back,30.0)
+    let across = f.side*(1.0-0.75*clamp01(std.f32.abs(a)/5.0))
+    b = std.f32.clamp(b,-across,across)
+    let da = if std.f32.abs(a) < std.f32.abs(fwd) || a*fwd < 0.0 { f.brake } else { f.acc }
+    let db = if std.f32.abs(b) < std.f32.abs(side) || b*side < 0.0 { f.brake } else { f.acc }
+    fwd += std.f32.clamp(a-fwd,-da*dt,da*dt)
+    side += std.f32.clamp(b-side,-db*dt,db*dt)
+    let nx = fwd*sn+side*cs
+    let nz = fwd*cs-side*sn
+    // Never lean on what will not move: that is walking on the spot.
+    for j in 0..h.stones {
+        let rx = f.x-h.stone[j*2]
+        let rz = f.z-h.stone[j*2+1]
+        let r = std.f32.max(0.01,hyp2(rx,rz))
+        let into = -(nx*rx+nz*rz)/r
+        let spare = std.f32.max(0.0,r-f.girth)/std.f32.max(dt,0.004)
+        if into > spare {
+            nx += rx/r*(into-spare)
+            nz += rz/r*(into-spare)
+        }
+    }
+    for j in 0..h.walls {
+        let (gap,qx,qz) = hunt_box(h,j,f.x,f.z)
+        if gap < 0.01 || gap > 1.5 { continue }
+        let rx = (f.x-qx)/gap
+        let rz = (f.z-qz)/gap
+        let into = -(nx*rx+nz*rz)
+        let spare = std.f32.max(0.0,gap-f.room)/std.f32.max(dt,0.004)
+        if into > spare {
+            nx += rx*(into-spare)
+            nz += rz*(into-spare)
+        }
+    }
+    let rx = f.x-h.px
+    let rz = f.z-h.pz
+    let r = std.f32.max(0.01,hyp2(rx,rz))
+    let into = -(nx*rx+nz*rz)/r
+    let spare = std.f32.max(0.0,r-h.room-f.room)*4.0
+    if into > spare {
+        nx += rx/r*(into-spare)
+        nz += rz/r*(into-spare)
+    }
+    if (f.x >= h.half && nx > 0.0) || (f.x <= -h.half && nx < 0.0) { nx = 0.0 }
+    if (f.z >= h.far && nz > 0.0) || (f.z <= h.near && nz < 0.0) { nz = 0.0 }
+    f.vx = nx
+    f.vz = nz
+}
+
+/// task 0 lays out a new floor, 2 the same one after its walls change. 1 is a frame.
+@export("hunt")
+pub fn hunt(mut h: HuntFloor, task: u32) {
+    h.stones = std.num.min<u32>(h.stones,32)
+    h.walls = std.num.min<u32>(h.walls,16)
+    h.zones = std.num.min<u32>(h.zones,48)
+    h.count = std.num.min<u32>(h.count,HUNT)
+    if task != 1 {
+        hunt_lay(mut h,task == 0)
+        return
+    }
+    h.dt = std.f32.clamp(h.dt,0.0,0.1)
+    if h.frame%2 == 0 { hunt_look(mut h) } else { hunt_fear(mut h) }
+    hunt_search(mut h)
+    for i in 0..h.count {
+        if h.foe[i].on > 0.5 { hunt_steer(mut h,i) }
+    }
+    h.frame = (h.frame+1)%1000000
+}

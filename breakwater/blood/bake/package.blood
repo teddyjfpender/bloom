@@ -1,0 +1,4 @@
+Package {
+    name: "bloodshot"
+    ffi: .Some { value: Ffi { symbols: ["bake", "relief"] } }
+}

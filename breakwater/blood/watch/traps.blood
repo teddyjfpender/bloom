@@ -1,0 +1,182 @@
+/// The six traps. Whoever sells one only sets World.trap[i] to 1; the rest is
+/// here: how long it runs, what it does to anything in reach (the player too),
+/// and how long it rests. 0 the burning glass, 1 the stator, 2 the cradle, 3 the
+/// deep freeze, 4 the hook, 5 the sea valve.
+namespace breakwater
+@repr(C)
+@derive(Copy)
+pub struct TrapsMind { was: [u32; 6], beat: [f32; 6], x: f32, z: f32, struck: [u32; 4] }
+const TRAP_RUN: f32 = 30.0
+const TRAP_REST: f32 = 45.0
+
+priv fn trap_blow(damage: f32, f: Foe, dx: f32, dz: f32, push: f32) -> Blow {
+    Blow { how: 5, part: 0, damage, at: v3(f.x,f.y+1.1,f.z), dir: v3(dx,0.15,dz), push, plane: v3(0.0,1.0,0.0), height: 1.1, cut: 0 }
+}
+priv fn trap_foe(f: Foe) -> bool { living(f) && f.state != 0 }
+
+/// The harbour lamp, drawn to a point, walks after the nearest of them.
+priv fn glass(mut w: Watch, fresh: bool) {
+    if fresh {
+        w.traps.x = 17.0*std.f32.sin(w.s.world.sweep)
+        w.traps.z = 8.5+17.0*std.f32.cos(w.s.world.sweep)
+        w.traps.x = std.f32.clamp(w.traps.x,-9.0,9.0)
+        w.traps.z = std.f32.clamp(w.traps.z,1.0,16.0)
+    }
+    let best = 99.0f32
+    let tx = w.traps.x
+    let tz = w.traps.z
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !trap_foe(f) || f.x < -10.0 || f.x > 10.0 || f.z < 0.0 || f.z > 17.0 { continue }
+        let d = hyp2(f.x-w.traps.x,f.z-w.traps.z)
+        if d < best {
+            best = d
+            tx = f.x
+            tz = f.z
+        }
+    }
+    let far = std.f32.max(0.01,hyp2(tx-w.traps.x,tz-w.traps.z))
+    let step = std.f32.min(far,3.4*DT)
+    w.traps.x += (tx-w.traps.x)/far*step
+    w.traps.z += (tz-w.traps.z)/far*step
+    // The page draws it from these two: centimetres, 20000 added.
+    w.s.world.spare[7] = (w.traps.x*100.0+20000.0).to_u32()
+    w.s.world.spare[8] = (w.traps.z*100.0+20000.0).to_u32()
+    w.s.world.sweep = std.f32.atan2(w.traps.x,w.traps.z-8.5)
+    w.traps.beat[0] = w.traps.beat[0]-DT
+    if w.traps.beat[0] > 0.0 { return }
+    w.traps.beat[0] = 0.2
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !trap_foe(f) || f.y > 1.5 || hyp2(f.x-w.traps.x,f.z-w.traps.z) > 1.5 { continue }
+        let _ = dead_hurt(mut w,i,trap_blow(95.0+0.10*f.hp_max,f,0.0,0.0,0.2))
+    }
+    if w.s.me.y < 1.2 && hyp2(w.s.me.x-w.traps.x,w.s.me.z-w.traps.z) < 1.3 { hurt_me(mut w,9.0,v3(w.traps.x,1.0,w.traps.z),2,HURT_GLASS) }
+}
+/// Arcs across the aisle between the two engines, three a second.
+priv fn stator(mut w: Watch) {
+    w.traps.beat[1] = w.traps.beat[1]-DT
+    if w.traps.beat[1] > 0.0 { return }
+    w.traps.beat[1] = 0.34
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !trap_foe(f) || std.f32.abs(f.x) > 2.1 || f.z < -17.6 || f.z > -10.4 { continue }
+        let _ = dead_hurt(mut w,i,trap_blow(130.0+0.16*f.hp_max,f,if f.x > 0.0 { -1.0 } else { 1.0 },0.0,0.6))
+    }
+    if std.f32.abs(w.s.me.x) < 2.1 && w.s.me.z > -17.6 && w.s.me.z < -10.4 { hurt_me(mut w,16.0,v3(0.0,1.0,w.s.me.z),2,HURT_STATOR) }
+}
+/// Where the lifeboat is on its run, in z. Three runs of ten seconds: down in
+/// 2.4, held, and hauled back. place/world.js uses the same sum.
+pub fn boat_run(t: f32) -> f32 {
+    let u = t-10.0*std.f32.floor(t/10.0)
+    if u < 2.4 { let k = u/2.4
+        return 13.5*k*k }
+    if u < 4.0 { return 13.5 }
+    13.5*(1.0-clamp01((u-4.0)/5.0))
+}
+priv fn cradle(mut w: Watch) {
+    let t = TRAP_RUN-w.s.world.trap_t[2]
+    let u = t-10.0*std.f32.floor(t/10.0)
+    if u < 0.02 { for k in 0..4u32 { w.traps.struck[k] = 0 } }
+    if u > 2.5 { return }
+    let z = 8.0+boat_run(t)
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !trap_foe(f) || std.f32.abs(f.x+22.0) > 1.75 || std.f32.abs(f.z-z) > 3.4 || w.traps.struck[0]&(1u32<<i) != 0 { continue }
+        w.traps.struck[0] = w.traps.struck[0]|(1u32<<i)
+        let _ = dead_hurt(mut w,i,trap_blow(500.0+0.8*f.hp_max,f,if f.x > -22.0 { 0.4 } else { -0.4 },0.9,9.0))
+    }
+    if w.traps.struck[1] == 0 && std.f32.abs(w.s.me.x+22.0) < 1.7 && std.f32.abs(w.s.me.z-z) < 3.3 && u > 0.3 {
+        w.traps.struck[1] = 1
+        hurt_me(mut w,45.0,v3(-22.0,0.0,z-2.0),2,HURT_CRADLE)
+        w.legs.push_x += if w.s.me.x > -22.0 { 7.0 } else { -7.0 }
+    }
+}
+/// Everything in the cellar slows, and what has slowed far enough breaks.
+priv fn freeze(mut w: Watch) {
+    w.traps.beat[3] = w.traps.beat[3]-DT
+    let bite = w.traps.beat[3] <= 0.0
+    if bite { w.traps.beat[3] = 0.5 }
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !trap_foe(f) || f.x < 14.0 || f.x > 30.0 || f.z < 13.5 || f.z > 22.5 { continue }
+        w.s.foes[i].slow = 1.0
+        w.s.foes[i].vx = f.vx*0.90
+        w.s.foes[i].vz = f.vz*0.90
+        if !bite { continue }
+        let brittle = f.hp < 0.45*f.hp_max
+        let _ = dead_hurt(mut w,i,trap_blow(if brittle { f.hp+1.0 } else { 0.07*f.hp_max+14.0 },f,0.0,0.0,0.0))
+    }
+    let me = w.s.me
+    if bite && me.x > 14.0 && me.x < 30.0 && me.z > 13.5 && me.z < 22.5 { hurt_me(mut w,3.0,v3(me.x+1.0,me.y,me.z),2,HURT_FREEZE) }
+}
+/// Four tonnes on a wire. How far out it hangs, for a time still to run.
+pub fn hook_out(t: f32) -> f32 { 5.9+2.7*std.f32.sin(t*1.05) }
+priv fn hook(mut w: Watch) {
+    let t = w.s.world.trap_t[4]
+    let spin = 1.7*clamp01((TRAP_RUN-t)*0.5)*clamp01(t*0.6)
+    w.s.world.crane = wrap(w.s.world.crane+spin*DT)
+    let a = w.s.world.crane
+    let x = -1.5+hook_out(t)*std.f32.sin(a)
+    let z = 30.0+hook_out(t)*std.f32.cos(a)
+    let dx = std.f32.cos(a)
+    let dz = -std.f32.sin(a)
+    w.traps.beat[4] = w.traps.beat[4]-DT
+    if spin < 0.5 { return }
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if !trap_foe(f) || f.z < 26.0 || hyp2(f.x-x,f.z-z) > 1.35 { continue }
+        let _ = dead_hurt(mut w,i,trap_blow(600.0+0.7*f.hp_max,f,dx,dz,10.0))
+    }
+    if w.traps.beat[4] <= 0.0 && w.s.me.z > 26.0 && w.s.me.stance != 2 && hyp2(w.s.me.x-x,w.s.me.z-z) < 1.1 {
+        w.traps.beat[4] = 1.0
+        hurt_me(mut w,48.0,v3(x,1.0,z),2,HURT_HOOK)
+        w.legs.push_x += dx*8.0
+        w.legs.push_z += dz*8.0
+    }
+}
+
+pub fn traps_step(mut w: Watch) {
+    for i in 0..6u32 {
+        let now = w.s.world.trap[i]
+        let fresh = now == 1 && w.traps.was[i] != 1
+        if fresh {
+            // A paid valve waits behind the current wave. Leave it fresh and
+            // keep its full run time until we can issue its own warning.
+            if i == 5 && !wave_ready(w) { continue }
+            // Whoever started it may already have said how long.
+            if w.s.world.trap_t[i] <= 0.0 { w.s.world.trap_t[i] = if i == 5 { 4.0 } else { TRAP_RUN } }
+            w.traps.beat[i] = 0.0
+            emit(mut w,said(64,NOBODY,i,w.s.world.trap_t[i],0.0,0.0,0.0))
+            if i == 5 { wave_call(mut w,0,1.4) }
+        }
+        w.traps.was[i] = now
+        if now == 0 { continue }
+        if now == 1 && w.s.world.over == 0 {
+            match i {
+                0 => glass(mut w,fresh)
+                1 => stator(mut w)
+                2 => cradle(mut w)
+                3 => freeze(mut w)
+                4 => hook(mut w)
+                _ => {}
+            }
+        }
+        w.s.world.trap_t[i] = w.s.world.trap_t[i]-DT
+        if w.s.world.trap_t[i] > 0.0 { continue }
+        if now == 1 {
+            w.s.world.trap[i] = 2
+            w.s.world.trap_t[i] = TRAP_REST
+            emit(mut w,said(65,NOBODY,i,TRAP_REST,0.0,0.0,0.0))
+        } else {
+            w.s.world.trap[i] = 0
+            w.s.world.trap_t[i] = 0.0
+        }
+        w.traps.was[i] = w.s.world.trap[i]
+    }
+    // The jib goes where it is asked when nobody is swinging it.
+    if w.s.world.trap[4] != 1 {
+        let off = wrap(w.s.world.crane_to-w.s.world.crane)
+        w.s.world.crane = wrap(w.s.world.crane+std.f32.clamp(off,-0.35*DT,0.35*DT))
+    }
+}

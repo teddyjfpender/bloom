@@ -2,13 +2,15 @@
 # Put the game on https://bloom.vogel.dev. Run ./build.sh first.
 set -e
 cd "$(dirname "$0")"
+[ -f doom1.wad ] || { echo "Deploying both games requires doom1.wad" >&2; exit 1; }
+[ -f node_modules/three/build/three.module.js ] || npm ci
 rm -rf dist && mkdir -p dist/site
-cp index.html doom.wasm doom1.wad card.png bloom.png dist/site
+node site.js
 cp Caddyfile dist
-for f in index.html doom.wasm doom1.wad; do
-  brotli -q 11 -w 24 -k dist/site/$f
-  gzip -9nk dist/site/$f
-done
+(cd dist/site && for f in index.html doom.wasm doom1.wad afterglow/*.js afterglow/*.css afterglow/*.html afterglow/*/*.js afterglow/*/*.wasm design/*.js design/*.css design/*.html design/*.json design/*/*.wasm three/*.js three/*/*.js; do
+  brotli -q 11 -w 24 -k "$f"
+  gzip -9nk "$f"
+done)
 cat > dist/Dockerfile <<'E'
 FROM caddy:2-alpine
 COPY Caddyfile /etc/caddy/Caddyfile

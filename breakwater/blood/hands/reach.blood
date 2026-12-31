@@ -1,0 +1,98 @@
+/// Free reaches live in the receiver's frame. A grasp is always given its
+/// exact end transform. No smoothing is allowed between a hand and its load.
+namespace breakwater
+
+@inline priv fn phase(t: f32, a: f32, b: f32) -> f32 { clamp01((t-a)/(b-a)) }
+
+/// Rotate along the short arc at the requested speed. Interpolating the
+/// individual axes can make a palm turn almost 180 degrees in one frame.
+priv fn wrist_turn(a: M, b: M, t: f32) -> M {
+    if t <= 0.0 { return a }
+    if t >= 1.0 { return b }
+    let r = mul(inv(a),b)
+    let axis = v3(r.c.y-r.b.z,r.a.z-r.c.x,r.b.x-r.a.y)
+    let span = std.f32.sqrt(dot(axis,axis))
+    let c = r.a.x+r.b.y+r.c.z-1.0
+    if span < 0.0001 && c < 0.0 {
+        // At half a turn the longest column of I + R lies on the axis.
+        axis = if r.a.x >= r.b.y && r.a.x >= r.c.z { v3(r.a.x+1.0,r.b.x,r.c.x) }
+        else { if r.b.y >= r.c.z { v3(r.a.y,r.b.y+1.0,r.c.y) } else { v3(r.a.z,r.b.z,r.c.z+1.0) } }
+    }
+    let m = mul(a,about(v3(0.0,0.0,0.0),axis,t*std.f32.atan2(span,c)))
+    m.t = mix3(a.t,b.t,t)
+    m
+}
+
+/// The palm clears the fore-end first, then crosses the well. On approach the
+/// heel seats first and the fingers wind back onto the object, one at a time.
+priv fn transfer(w: M, a: M, ga: Grip, b: M, gb: Grip, t: f32, leave: V3, enter: V3) -> (M,Grip) {
+    if t <= 0.0 { return (a,ga) }
+    if t >= 1.0 { return (b,gb) }
+    let k = over(t,0.055,0.945)
+    let m = wrist_turn(a,b,over(t,0.12,0.91))
+    let arc = mix3(leave,enter,over(t,0.18,0.83))
+    let clear = hold(t,0.0,0.44,0.56,1.0)
+    m.t = add(mix3(a.t,b.t,k),turnv(w,arc),clear)
+    let g = ga
+    for i in 0..20u32 {
+        let digit = i/4
+        let curl = i%4
+        let delay = 0.012*digit.to_f32()+0.013*curl.to_f32()
+        let open = hold(t,delay,0.28+delay,0.61+delay,0.91+delay)
+        let loose = if digit == 4 { if curl == 0 { 0.19f32 } else { 0.018 } }
+            else { if curl == 0 { 0.025*(digit.to_f32()-1.6) } else { 0.12+digit.to_f32()*0.059 } }
+        g.bend[i] = mix(mix(ga.bend[i],gb.bend[i],k),loose,open)
+    }
+    (m,g)
+}
+
+/// A side control can be worked between the thumb and the curled index.
+/// Reflect the left-hand pinch in the gun's vertical plane for the right hand.
+priv fn catch_grip(left: bool) -> Grip {
+    let h = contact(9)
+    if !left {
+        h.at.x *= -1.0
+        h.at.ry *= -1.0
+        h.at.rz *= -1.0
+    }
+    h
+}
+
+/// Keep a unit direction outside a half space without scaling the arm.
+priv fn deflect(line: V3, normal: V3, minimum: f32) -> V3 {
+    let d = dot(line,normal)
+    if d >= minimum { return line }
+    let t = std.f32.min(0.96,minimum)
+    let tangent = unit(add(line,normal,-d))
+    add(add(v3(0.0,0.0,0.0),normal,t),tangent,std.f32.sqrt(1.0-t*t))
+}
+
+/// The thumb hooks over a rifle comb. Extend the basal joint before
+/// bringing it back to the trigger side of the stock.
+priv fn clear_comb(g: Grip, t: f32) -> Grip {
+    let out = g
+    let lift = hold(t,0.0,0.135,0.34,0.57)
+    out.bend[17] = mix(out.bend[17],-0.792,lift)
+    out.bend[18] = mix(out.bend[18],-0.115,lift)
+    out.bend[19] = mix(out.bend[19],0.20,lift)
+    out
+}
+
+/// The wrist follows the object exactly. The elbow follows the wrist,
+/// carrying some speed past the turn, and the clavicle responds last.
+/// Filter the free targets only, then reimpose the two anatomical lengths.
+priv fn lag_point(mut p: HandsPack, slot: u32, target: V3, rate: f32, start: bool) -> V3 {
+    if start {
+        p.parts[slot] = target.x
+        p.parts[slot+2] = target.y
+        p.parts[slot+4] = target.z
+        p.parts[slot+1] = 0.0
+        p.parts[slot+3] = 0.0
+        p.parts[slot+5] = 0.0
+    }
+    let dt = std.f32.clamp(p.dt,0.0,0.1)
+    let x = follow(mut p,slot,target.x,rate,dt)
+    let y = follow(mut p,slot+2,target.y,rate,dt)
+    let z = follow(mut p,slot+4,target.z,rate,dt)
+    v3(x,y,z)
+}

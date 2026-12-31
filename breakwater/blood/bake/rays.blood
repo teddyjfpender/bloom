@@ -1,0 +1,187 @@
+/// Where the light of the station goes. Adapted from design/bake/rays.blood. For every point of a grid this follows
+/// paths through the real castings, using Bloodshot's skip-link ray tree, and
+/// writes what each source sends there by way of stone, on its own, so the
+/// game can burn any mixture of them. Run ahead of time by tools/light.mjs.
+namespace bloodshot
+
+priv const FACES: u64 = 300000
+priv const CELLS: u64 = 40000
+priv const MOST: u64 = 48
+/// Source 0 is the open sky, 1 the last of the sun, 2 the moon; then the lamps;
+/// then eight wedges of the harbour lamp, an eighth of a turn each.
+priv const SKY: u64 = 0
+priv const SUN: u64 = 1
+priv const MOON: u64 = 2
+priv const WEDGES: u64 = 8
+
+@repr(C)
+pub struct Bake {
+    faces_n: u32
+    sources_n: u32
+    first: u32
+    last: u32
+    rays: u32
+    pad0: u32
+    pad1: u32
+    pad2: u32
+    sun: [f32; 4]
+    moon: [f32; 4]
+    /// Where the harbour lamp hangs, and how far out its pool lies.
+    mast: [f32; 4]
+    /// Position and reach.
+    sources: [f32; 192]
+    points: [f32; 120000]
+    faces: [f32; 3000000]
+    /// Per point and source: mean rgb, slope xyz, how much of it is in sight, and whether the point is buried.
+    light: [f32; 15360000]
+}
+
+@derive(Copy)
+priv struct Dice { s: u32 }
+priv fn roll(mut d: Dice) -> f32 {
+    d.s = d.s.wrapping_mul(747796405).wrapping_add(2891336453)
+    let m = ((d.s >> ((d.s >> 28) + 4)) ^ d.s).wrapping_mul(277803737)
+    (((m >> 22) ^ m) >> 8).to_f32()*(1.0/16777216.0)
+}
+priv fn safe(d: V3) -> V3 { v3(if std.f32.abs(d.x) < 0.00001 { 0.00001 } else { d.x },if std.f32.abs(d.y) < 0.00001 { 0.00001 } else { d.y },if std.f32.abs(d.z) < 0.00001 { 0.00001 } else { d.z }) }
+priv fn ball(mut d: Dice) -> V3 {
+    let h = 2.0*roll(mut d)-1.0
+    let a = roll(mut d)*std.f32.TAU
+    let r = std.f32.sqrt(std.f32.max(0.0,1.0-h*h))
+    v3(r*std.f32.cos(a),h,r*std.f32.sin(a))
+}
+@derive(Copy)
+priv struct Met { at: V3, n: V3, tint: V3, far: f32, hit: bool, back: bool }
+priv fn meet(tree: ContactBvh, faces: [Surface], p: V3, d: V3, limit: f32) -> Met {
+    let got = cast(tree,faces,p,beam(d),limit,false)
+    if got.1 < faces.len() {
+        let f = faces[got.1]
+        let facing = f.n.dot(d) < 0.0
+        let n = if facing { f.n } else { f.n.mul(-1.0) }
+        return Met { at: p.add(d.mul(got.0)).add(n.mul(0.02)), n, tint: f.albedo, far: got.0, hit: true, back: !facing }
+    }
+    Met { at: p.add(d.mul(limit)), n: d, tint: v3(0.0,0.0,0.0), far: limit, hit: false, back: false }
+}
+priv fn clear(tree: ContactBvh, faces: [Surface], p: V3, d: V3, far: f32) -> bool {
+    cast(tree,faces,p,beam(d),far,true).1 == faces.len()
+}
+priv fn gleam(p: V3, at: V3, r: f32) -> f32 {
+    let d = at.sub(p).length()
+    let k = std.f32.clamp(1.0-std.f32.pow(d/r,4.0),0.0,1.0)
+    k*k/std.f32.max(std.f32.pow(d,1.7),0.06)
+}
+priv fn put(mut out: Bake, cell: u64, source: u64, light: V3, dir: V3, share: f32) {
+    let k = (cell*MOST+source)*8
+    out.light[k] += light.x*share
+    out.light[k+1] += light.y*share
+    out.light[k+2] += light.z*share
+    let g = (0.3*light.x+0.6*light.y+0.1*light.z)*share
+    out.light[k+3] += g*dir.x
+    out.light[k+4] += g*dir.y
+    out.light[k+5] += g*dir.z
+}
+
+@export("bake")
+pub fn bake(mut out: Bake) {
+    let n = out.faces_n.to_u64()
+    let faces: Vec<Surface> = Vec.with_capacity(n)
+    let boxes: Vec<ContactAabb> = Vec.with_capacity(n)
+    for i in 0..n {
+        let j = i*10
+        let a = v3(out.faces[j],out.faces[j+1],out.faces[j+2])
+        let b = v3(out.faces[j+3],out.faces[j+4],out.faces[j+5])
+        let c = v3(out.faces[j+6],out.faces[j+7],out.faces[j+8])
+        let u = b.sub(a)
+        let v = c.sub(a)
+        let w = u.cross(v)
+        if w.dot(w) < 0.0000000001 { continue }
+        let t = out.faces[j+9].to_u32()
+        faces.push(Surface { a, u, v, n: w.unit(), albedo: v3((t&255).to_f32(),((t>>8)&255).to_f32(),(t>>16).to_f32()).mul(1.0/255.0) })
+        boxes.push(ContactAabb { lo: a.min(b).min(c), hi: a.max(b).max(c) })
+    }
+    let tree = bvh_build_boxes(boxes)
+    let sun = v3(out.sun[0],out.sun[1],out.sun[2]).unit()
+    let moon = v3(out.moon[0],out.moon[1],out.moon[2]).unit()
+    let mast = v3(out.mast[0],out.mast[1],out.mast[2])
+    let rays = out.rays
+    let share = std.f32.PI/rays.to_f32()
+    let many = out.sources_n.to_u64()
+    for cell in out.first.to_u64()..out.last.to_u64() {
+        for k in 0..MOST*8 { out.light[cell*MOST*8+k] = 0.0 }
+        let p = v3(out.points[cell*3],out.points[cell*3+1],out.points[cell*3+2])
+        let dice = Dice { s: cell.to_u32().wrapping_mul(2654435761).wrapping_add(77) }
+        // What is in plain sight, softened by the size of the flame.
+        for s in 3..many-WEDGES {
+            let at = v3(out.sources[s*4],out.sources[s*4+1],out.sources[s*4+2])
+            let seen = 0.0f32
+            if at.sub(p).length() < out.sources[s*4+3]+2.0 { for _ in 0..24 {
+                let to = at.add(ball(mut dice).mul(0.34)).sub(p)
+                let d = to.length()
+                if clear(tree,faces,p,safe(to.mul(1.0/d)),d-0.05) { seen += 1.0/24.0 }
+            } }
+            out.light[(cell*MOST+s)*8+6] = seen
+        }
+        out.light[(cell*MOST+SUN)*8+6] = if clear(tree,faces,p,sun,60.0) { 1.0 } else { 0.0 }
+        out.light[(cell*MOST+MOON)*8+6] = if clear(tree,faces,p,moon,60.0) { 1.0 } else { 0.0 }
+        let buried = 0.0f32
+        let open = 0.0f32
+        let turn = roll(mut dice)*std.f32.TAU
+        for i in 0..rays {
+            let h = 1.0-2.0*(i.to_f32()+0.5)/rays.to_f32()
+            let r = std.f32.sqrt(std.f32.max(0.0,1.0-h*h))
+            let a = i.to_f32()*2.39996323+turn
+            let first = safe(v3(r*std.f32.cos(a),h,r*std.f32.sin(a)))
+            let d = first
+            let at = p
+            let left = v3(1.0,1.0,1.0)
+            for depth in 0..4u32 {
+                let m = meet(tree,faces,at,d,70.0)
+                if !m.hit {
+                    if d.y > 0.0 {
+                        put(mut out,cell,SKY,left,first,share)
+                        if depth == 0 { open += 1.0 }
+                    }
+                    break
+                }
+                if depth == 0 && m.back { buried += 1.0 }
+                left = v3(left.x*m.tint.x,left.y*m.tint.y,left.z*m.tint.z)
+                let facing = m.n.dot(sun)
+                if facing > 0.0 && clear(tree,faces,m.at,sun,60.0) { put(mut out,cell,SUN,left.mul(facing/std.f32.PI),first,share) }
+                let mooned = m.n.dot(moon)
+                if mooned > 0.0 && clear(tree,faces,m.at,moon,60.0) { put(mut out,cell,MOON,left.mul(mooned/std.f32.PI),first,share) }
+                // The harbour lamp: brightest where its pool lies, shared between the two wedges it is between.
+                let hang = mast.sub(m.at)
+                let off = hang.length()
+                let lit = m.n.dot(hang)/off
+                if lit > 0.0 && off < 60.0 {
+                    let flat = std.f32.sqrt(hang.x*hang.x+hang.z*hang.z)
+                    let dip = std.f32.atan2(hang.y,flat)-std.f32.atan2(mast.y,out.mast[3])
+                    let cone = std.f32.clamp(1.0-(dip*dip)/(0.27*0.27),0.0,1.0)
+                    if cone > 0.0 && clear(tree,faces,m.at,safe(hang.mul(1.0/off)),off-0.7) {
+                        // Zero looks along +z and grows towards +x, as World.sweep does.
+                        let a = std.f32.atan2(-hang.x,-hang.z)/std.f32.TAU*8.0
+                        let turn = a-8.0*std.f32.floor(a/8.0)
+                        let i = std.f32.floor(turn)
+                        let k = turn-i
+                        let e = left.mul(lit*cone*7.0/(off+2.0)/std.f32.PI)
+                        put(mut out,cell,many-WEDGES+i.to_u64()%WEDGES,e.mul(1.0-k),first,share)
+                        put(mut out,cell,many-WEDGES+(i.to_u64()+1)%WEDGES,e.mul(k),first,share)
+                    }
+                }
+                for s in 3..many-WEDGES {
+                    let q = v3(out.sources[s*4],out.sources[s*4+1],out.sources[s*4+2])
+                    let to = q.sub(m.at)
+                    let far = to.length()
+                    if far > out.sources[s*4+3] { continue }
+                    let cos = m.n.dot(to)/far
+                    if cos <= 0.0 { continue }
+                    if clear(tree,faces,m.at,safe(to.mul(1.0/far)),far-0.25) { put(mut out,cell,s,left.mul(cos*std.f32.min(gleam(m.at,q,out.sources[s*4+3]),4.0)/std.f32.PI),first,share) }
+                }
+                at = m.at
+                d = safe(m.n.add(ball(mut dice).mul(0.999)).unit())
+            }
+        }
+        out.light[(cell*MOST+SKY)*8+6] = 2.0*open/rays.to_f32()
+        out.light[cell*MOST*8+7] = buried/rays.to_f32()
+    }
+}

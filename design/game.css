@@ -1,0 +1,39 @@
+/* The Vigil's game page sits on the main game's menu styles. */
+:root{--acid:#ff9a52;--ink:#170f12}
+/* Stands in for the world while it is made. The view keeps its height on every
+   screen, so the picture does too. */
+#poster{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;transition:opacity .45s}#poster[hidden]{display:none}@media(orientation:portrait){#poster{display:none}}
+/* Cut stone and candlelight: serif names, upright letters, dark slabs with an
+   ember along the edge. The panel keeps to the left, so the armour is seen. */
+body{--serif:Georgia,'Times New Roman',serif;--bone:#f0e6d8;--ember:#e8873d;color:var(--bone)}
+main{background:linear-gradient(90deg,#0d080af2 0,#0d080ad0 24%,#0d080a70 38%,#0d080a00 54%),linear-gradient(0deg,#0d080aa8,#0000 18%,#0000 84%,#0d080a90)!important}
+section{width:min(36vw,560px);min-width:min(88vw,320px);margin:0}
+button{border-radius:2px;border:1px solid #ffffff1f;background:linear-gradient(#2a2023,#191214);box-shadow:inset 0 1px #ffffff12,0 1px 3px #0009;text-transform:none;letter-spacing:.01em;font-weight:600;color:var(--bone)}
+button:hover:enabled,button:focus-visible{background:linear-gradient(#4a2f22,#2a1a15);color:#fff3e2;border-color:var(--ember)}
+:focus-visible,.padFocus{outline:2px solid #ffd9a8;outline-offset:2px}
+header,footer{text-transform:none;letter-spacing:.02em;font-weight:600;color:#d9ccbd}
+#logo{width:min(100%,300px)}#title{margin-bottom:6px}.subtitle{transform:none;justify-content:flex-start;margin-top:14px;font:400 clamp(34px,min(4vw,7vh),64px)/1 var(--serif);letter-spacing:-.01em;text-transform:none;color:#ffd9a8;text-shadow:0 2px 12px #000}.subtitle i{display:none}
+#description{margin:clamp(8px,1.8vh,18px) 0 clamp(12px,2.2vh,22px);min-height:2.84em;font:400 clamp(15px,min(1.25vw,2.3vh),20px)/1.45 var(--serif)}
+#classes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:clamp(10px,1.8vh,18px)}
+#classes button{min-width:0;min-height:50px;padding:0 4px;text-transform:capitalize;font:400 clamp(16px,1.35vw,21px)/1 var(--serif)}
+#classes [aria-pressed=true],#vows [aria-pressed=true]{color:#ffd9a8;border-color:var(--ember);background:linear-gradient(#4a2c1d,#241512);box-shadow:inset 0 -3px var(--ember)}
+#classes[hidden],#goals[hidden],#vows[hidden],#vows [hidden]{display:none}
+#themes{gap:4px;margin:0 0 clamp(10px,1.8vh,18px);opacity:.86}#themes button{height:44px;flex-direction:row;letter-spacing:0;font-size:12px;gap:6px}#themes button svg{width:16px}#themes [aria-pressed=true]{color:#ffd9a8;border:1px solid var(--ember);background:#2a1a15;box-shadow:none}
+#goals{display:flex;flex-wrap:wrap;gap:3px 16px;align-items:center;margin-bottom:12px;font-size:14px;line-height:1.5}#goals b{flex-basis:100%;font:400 17px/1.4 var(--serif);color:#ffd9a8}
+#goals button{min-height:30px;padding:0 10px;font-size:14px;border-left:5px solid var(--trim)}#goals button:before{content:'✓ '}#goals [aria-pressed=true]{border-color:var(--trim);box-shadow:inset 0 -2px var(--trim)}
+#vows{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}#vows button{min-height:36px;padding:0 12px;font-size:14px}
+@media(min-width:1100px){#vows{position:fixed;right:max(24px,3vw);bottom:max(20px,3vh);width:min(430px,30vw);justify-content:flex-end;margin:0}}
+.actions{transform:none;padding:0}#start{flex:0 1 auto;min-width:min(100%,280px);height:clamp(48px,7.4vh,66px);padding:0 26px;font:400 clamp(20px,min(1.7vw,3.4vh),28px)/1 var(--serif);letter-spacing:0;background:linear-gradient(#f0a35c,#c9612a);color:#1d0d06;border:1px solid #ffd9a8a0;box-shadow:0 0 26px #e8873d45,inset 0 1px #ffe9cf90}#start:enabled:after{content:none}#start:hover:enabled{background:linear-gradient(#ffc07a,#dd7434)}
+.secondary{flex-wrap:wrap;margin-top:12px;gap:8px}.secondary button{margin:0;min-height:38px;font-size:15px;background:linear-gradient(#2a2023,#191214)}#ease{border-color:var(--ember);color:#ffd9a8}
+#headline{font:400 clamp(34px,min(3.9vw,8vh),68px)/1.06 var(--serif);transform:none;text-transform:none;letter-spacing:-.015em;text-wrap:balance;text-shadow:0 3px 14px #000}
+#rank{margin-top:8px;font:400 clamp(22px,2.4vw,36px)/1.1 var(--serif);color:var(--ember)}
+#how,#stats,#boons,#news{margin:0 0 12px;font-size:15px;line-height:1.45;max-width:36em;text-shadow:0 1px 5px #000}#how{color:#ddd0c0}#stats{color:#bfb1a3;font-size:14px;font-variant-numeric:tabular-nums}#news{padding:9px 14px;border-left:3px solid var(--ember);background:#1d1213c8;color:#ffd9a8;font:400 17px/1.4 var(--serif)}
+body[data-result=won] #headline{color:#ffe0a8}body[data-result=lost] #headline{color:#f3dccb}body:not([data-view=intro],[data-view=loading]) #description{min-height:0}body[data-view=end] #description{font-size:clamp(18px,min(1.6vw,3vh),25px);color:#ffd9a8;margin-bottom:8px}body[data-view=pause] #description:empty{display:none}body[data-view=pause] #headline{margin-bottom:12px}
+#device{font-weight:600;opacity:.77;border-left:2px solid var(--ember);padding-left:11px}#device:empty{display:none}
+body[data-view=play] #world{cursor:none}body[data-view=pause] #hud,body[data-view=end] #hud{display:none}
+#menu #guide{padding:12px 14px;background:#0d080ab0;border-left:2px solid #ffffff25;width:fit-content;margin-top:14px}#menu #guide[hidden]{display:none}
+@media(orientation:portrait){main{background:linear-gradient(0deg,#0d080af5 12%,#0d080ac8 44%,#0000 68%,#0d080a90)!important}section{width:min(90vw,560px);margin:auto auto 3vh}#logo{width:min(60%,220px)}#menu #guide{width:auto}}
+@media(max-height:760px) and (min-width:700px){#menu #guide{grid-template-columns:repeat(3,auto);justify-content:start}}
+@media(max-height:760px){#goals{font-size:13px;margin-bottom:8px}#goals b{font-size:15px}#classes{margin-bottom:8px}#classes button{min-height:42px}#title{zoom:.78}#themes button{height:36px}#menu #guide{margin-top:8px;gap:4px 16px;font-size:12px;padding:8px 12px}#guide kbd{height:22px;font-size:12px;min-width:24px}}
+@media(max-height:560px){body #menu #guide{display:none}#help{display:none}#headline{font-size:28px}#rank{margin-top:4px;font-size:20px}#how,#stats,#boons,#news{margin-bottom:6px;font-size:12px}}
+@media(max-width:600px){#themes button span{display:none}#device{display:none}}

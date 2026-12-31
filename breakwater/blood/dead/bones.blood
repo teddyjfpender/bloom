@@ -1,0 +1,278 @@
+/// From a pose to bones: limbs by the two-bone solver, hands, feet and what hangs.
+namespace breakwater
+
+/// A real hinge stops before the two links can lie on top of one another
+/// or lock straight. Bounding the solver's radius preserves both bone
+/// lengths, including when a foot lands out of reach.
+priv fn kin_limb(from: V3, to: V3, upper: f32, lower: f32, pole: V3) -> (V3, V3) {
+    kin_span(from,to,upper,lower,pole,v3(0.0,0.0,0.0))
+}
+/// With a planted claw, deck.xz is the deck gradient and deck.y is the
+/// remaining clearance beneath the lowest nail. Other limbs pass zero.
+priv fn kin_span(from: V3, to: V3, upper: f32, lower: f32, pole: V3, deck: V3) -> (V3, V3) {
+    let way = to.sub(from)
+    let d = way.length()
+    let axis = if d > 0.0001 { way.mul(1.0/d) } else { v3(0.0,-1.0,0.0) }
+    let reach = upper+lower
+    // About 8 to 144 degrees of flexion. Soften the last centimetres
+    // of both the fold and the extension to avoid a hard stop at either.
+    let minimum = reach*0.31
+    let fold = std.f32.max(0.0,d-minimum+0.06)
+    let radius = if fold < 0.12 { minimum+fold*fold/0.24 } else { std.f32.min(d,reach+0.06) }
+    let h = MotionHinge { distance: radius, upper, lower, softness: 0.033, along: upper, height: 0.0, extent: radius, valid: 0.0 }
+    solve_hinge(mut h)
+    // On a steep grade the wrist can approach the shoulder more closely
+    // than the elbow allows. Redirect excess reach along the deck,
+    // keeping both link lengths and the joint pole.
+    if h.extent > d && (deck.x != 0.0 || deck.z != 0.0 || deck.y != 0.0) {
+        let normal = v3(-deck.x,1.0,-deck.z)
+        let down = axis.dot(normal)
+        if down*(h.extent-d) < -deck.y {
+            let length = normal.length()
+            let n = normal.mul(1.0/length)
+            let across = axis.sub(n.mul(axis.dot(n)))
+            if across.length() < 0.001 { across = v3(1.0,0.0,0.0).sub(n.mul(n.x)) }
+            let load = (down*d-deck.y)/(length*h.extent)
+            axis = n.mul(load).add(across.unit().mul(std.f32.sqrt(std.f32.max(0.0,1.0-load*load))))
+        }
+    }
+    let side = pole.sub(axis.mul(pole.dot(axis)))
+    if side.length() < 0.001 {
+        side = if std.f32.abs(axis.x) < 0.75 { axis.cross(v3(1.0,0.0,0.0)) } else { axis.cross(v3(0.0,0.0,1.0)) }
+    }
+    (from.add(axis.mul(h.along)).add(side.unit().mul(h.height)),from.add(axis.mul(h.extent)))
+}
+
+/// Rotate both links about the same transverse axis. An independent
+/// "forward" hint for each can roll a shin or sleeve 180 degrees as the
+/// limb sweeps through that direction, even with a well placed joint.
+priv fn kin_links(start: V3, joint: V3, end: V3, arm: bool) -> (KinFrame, KinFrame) {
+    let y = start.sub(joint).unit()
+    let v = joint.sub(end).unit()
+    let x = (if arm { v.cross(y) } else { y.cross(v) }).unit()
+    (KinFrame { x, y, z: x.cross(y), o: start },KinFrame { x, y: v, z: x.cross(v), o: joint })
+}
+
+/// The hinge travels with the reach. Elbows fold behind the body and
+/// open a little away from its ribs. Knees track the toe-out of each foot.
+priv fn kin_arm(start: V3, end: V3, upper: f32, lower: f32, frame: KinFrame, open: f32, beast: bool, deck: V3) -> (V3, V3) {
+    // A wrist changing sides near shoulder height must pass in front
+    // of the socket. Preserve overhead reaches and the rear backswing.
+    let hand = kin_unway(frame,end.sub(start))
+    let front = 0.16-3.9*hand.y*hand.y
+    let target = if beast { end } else { end.add(frame.z.mul(std.f32.max(0.0,front-hand.z))) }
+    let side = frame.x.cross(target.sub(start).unit()).add(frame.x.mul(open))
+    kin_span(start,target,upper,lower,side,deck)
+}
+
+/// Slide the shoulder around the rib cage as the hand reaches. Move
+/// the socket before solving the elbow so the arm keeps its length.
+priv fn kin_socket(width: f32, hand: V3, free: f32) -> V3 {
+    let reach = std.f32.clamp((hand.z-0.045)*1.8,-0.6,1.0)*free
+    let lift = kin_soft(hand.y,-0.04,0.40)*free
+    v3(width*(1.0-0.045*reach*reach),0.395+0.023*lift,0.045+0.040*reach)
+}
+
+/// Shoulder and hip half widths, then upper arm, forearm, thigh and shin.
+@inline priv fn kin_wide(build: f32) -> (f32, f32) { if build > 5.5 { (0.125,0.080) } else if build > 3.5 { (0.310,0.135) } else if build > 0.5 && build < 1.5 { (0.345,0.095) } else { (0.190,0.092) } }
+@inline priv fn kin_long(build: f32) -> (f32, f32, f32, f32) { if build > 5.5 { (0.30,0.285,0.37,0.35) } else { (0.30,0.275,0.42,0.405) } }
+/// Tip a thing over just far enough that neither end is under the floor.
+priv fn kin_clear(f: KinFrame, up: f32, down: f32, r0: f32, ground: f32) -> KinFrame {
+    let r = r0+ground
+    let y = f.y.y
+    if up > 0.0 && f.o.y+y*up < r { y = std.f32.clamp((r-f.o.y)/up,-1.0,1.0) }
+    if down > 0.0 && f.o.y-y*down < r { y = std.f32.clamp((f.o.y-r)/down,-1.0,1.0) }
+    if y == f.y.y { f } else { kin_dip(f,y) }
+}
+@inline priv fn blank_frame() -> KinFrame { KinFrame { x: v3(1.0,0.0,0.0), y: v3(0.0,1.0,0.0), z: v3(0.0,0.0,1.0), o: v3(0.0,0.0,0.0) } }
+/// A Slip stands on the longest two nails. Solve back from their contact
+/// point to the wrist, rolling the whole webbed hand as the heel rises.
+priv fn kin_hook(root: KinFrame, from: V3, tip: V3, pitch: f32, rest: f32, mut deck: V3) -> KinFrame {
+    let a = rest+0.80*pitch
+    let ramp = deck.x != 0.0 || deck.z != 0.0 || deck.y != 0.0
+    let normal = v3(-deck.x,1.0,-deck.z)
+    let lift = tip.y-deck.y
+    let base = if ramp { kin_stand(root.o,normal.lerp(root.y,kin_soft(lift,0.025,0.23)).unit(),root.z) } else { root }
+    let up = kin_way(base,v3(0.0,std.f32.cos(a),std.f32.sin(a)))
+    let along = from.sub(tip).unit()
+    let y = up.lerp(along,0.48*kin_soft(lift,0.01,0.26)).unit()
+    let f = kin_stand(tip,y,root.z)
+    f.o = kin_put(f,v3(0.0,0.226,-0.111))
+    if rest < -0.30 && lift < 0.14 {
+        // A braking haunch can close too far over the heel. Curl the
+        // hock back around the nails before the knee stops folding.
+        let fold = (1.0-kin_soft(from.distance(f.o),0.175,0.291))*(1.0-kin_soft(lift,0.012,0.14))
+        if fold > 0.0 {
+            f = kin_stand(tip,y.sub(root.z.mul(0.55*fold)).unit(),root.z)
+            f.o = kin_put(f,v3(0.0,0.226,-0.111))
+        }
+    }
+    // As a rear hock folds under load, the outside nail can sit below
+    // the centre pair. Its tip is 10 mm up and 54 mm aft in bind space.
+    let rim = 0.054*f.z.y-0.010*f.y.y+0.095*std.f32.abs(f.x.y)
+    if ramp {
+        // Support the two central tips, the outer nails and the web.
+        // Pass any clearance left over to the elbow or knee solve.
+        let x = std.f32.abs(f.x.dot(normal))
+        let y = f.y.dot(normal)
+        let z = f.z.dot(normal)
+        rim = std.f32.max(0.033*x,0.095*x+std.f32.max(0.018*z,0.054*z-0.010*y))-lift
+        deck.y = std.f32.max(0.0,-rim)
+    }
+    f.o.y += std.f32.max(0.0,rim)
+    f
+}
+
+/// Knots: 0 1 hips, 2 3 shoulders, 4 neck, 5 crown, 6 7 arm, 8 9 other arm,
+/// 10 11 leg, 12 13 other leg, 14 waist, 15 skull base, 16 to 19 where each
+/// limb meets the body. Bones: 0 hips, 1 chest, 2 head, 3 4 arm, 5 6 other
+/// arm, 7 8 leg, 9 10 other leg, 11 burden, 12 13 feet, 14 15 hands, 16 jaw,
+/// 17 18 robe front and back (or the rest of the tail), 19 the jaw's other half.
+priv fn kin_solve(k: KinFoe, p: KinPose, l: KinLife, floor: f32, mut knot: [V3; 20]) -> [KinFrame; 22] {
+    let sn = std.f32.sin(l.face)
+    let cs = std.f32.cos(l.face)
+    let beast = k.build > 5.5
+    let (sw,hw) = kin_wide(k.build)
+    let (l1,l2,l3,l4) = kin_long(k.build)
+    let root = KinFrame { x: v3(cs,0.0,-sn), y: v3(0.0,1.0,0.0), z: v3(sn,0.0,cs), o: v3(0.0,0.0,0.0) }
+    let hips = kin_child(root,p.hip,p.hipr)
+    let chest = kin_child(hips,v3(0.0,0.09,0.0),p.spine)
+    let head = kin_child(chest,v3(0.0,0.455,0.075),p.neck)
+    let free = if beast || k.build == 1.0 { 0.0f32 } else { (1.0-p.four)*(1.0-p.two) }
+    let sa = kin_put(chest,kin_socket(sw,p.ha,free))
+    let sb = kin_put(chest,kin_socket(-sw,p.hb,free))
+    let ta = kin_put(chest,p.ha).lerp(kin_way(root,p.ga),p.four)
+    let tb = kin_put(chest,p.hb).lerp(kin_way(root,p.gb),p.four)
+    // Keep the sampled heights intact for a second solve during a hit.
+    let pad = if beast { l.pad } else { [v3(0.0,0.0,0.0); 4] }
+    let ua = root
+    let ub = root
+    if beast {
+        ua = kin_hook(root,sa,ta,p.claw.x,-0.10,mut pad[2])
+        ub = kin_hook(root,sb,tb,p.claw.y,-0.10,mut pad[3])
+        ta = ua.o
+        tb = ub.o
+    }
+    let shoulder = if beast { root } else { chest }
+    let open = if beast { 0.52f32 } else if k.build > 3.5 { 0.40 } else { 0.27 }
+    let arm_a = kin_arm(sa,ta,l1,l2,shoulder,open,beast,pad[2])
+    let arm_b = kin_arm(sb,tb,l1,l2,shoulder,-open,beast,pad[3])
+    let ja = kin_put(hips,v3(hw,-0.03,0.0))
+    let jb = kin_put(hips,v3(-hw,-0.03,0.0))
+    let fa = kin_way(root,p.fa)
+    let fb = kin_way(root,p.fb)
+    let ha = root
+    let hb = root
+    let axis_a = root.x.sub(root.z.mul(0.24))
+    let axis_b = root.x.add(root.z.mul(0.24))
+    if beast {
+        ha = kin_hook(root,ja,fa,p.toe.x,-0.42,mut pad[0])
+        hb = kin_hook(root,jb,fb,p.toe.y,-0.42,mut pad[1])
+        fa = ha.o
+        fb = hb.o
+    } else {
+        // In a turn the planted sole carries the knee with it until
+        // toe-off. Keep enough of the pelvis axis to avoid a reversal.
+        ha = kin_child(root,root.o,v3(0.0,l.foot[0].yaw-l.face+0.14,0.0))
+        hb = kin_child(root,root.o,v3(0.0,l.foot[1].yaw-l.face-0.14,0.0))
+        axis_a = root.x.lerp(ha.x,0.68)
+        axis_b = root.x.lerp(hb.x,0.68)
+        ha = kin_child(ha,root.o,v3(p.toe.x,0.0,l.foot[0].bank))
+        hb = kin_child(hb,root.o,v3(p.toe.y,0.0,l.foot[1].bank))
+    }
+    let leg_a = kin_span(ja,fa,l3,l4,fa.sub(ja).cross(axis_a),pad[0])
+    let leg_b = kin_span(jb,fb,l3,l4,fb.sub(jb).cross(axis_b),pad[1])
+    let out = [root; 22]
+    out[0] = hips
+    out[1] = chest
+    out[2] = head
+    let ar = kin_links(sa,arm_a.0,arm_a.1,true)
+    let al = kin_links(sb,arm_b.0,arm_b.1,true)
+    let lr = kin_links(ja,leg_a.0,leg_a.1,false)
+    let ll = kin_links(jb,leg_b.0,leg_b.1,false)
+    out[3] = ar.0
+    out[4] = ar.1
+    out[5] = al.0
+    out[6] = al.1
+    out[7] = lr.0
+    out[8] = lr.1
+    out[9] = ll.0
+    out[10] = ll.1
+    out[12] = ha
+    out[13] = hb
+    out[12].o = leg_a.1
+    out[13].o = leg_b.1
+    if beast {
+        out[14] = ua
+        out[15] = ub
+        out[14].o = arm_a.1
+        out[15].o = arm_b.1
+        let j = clamp01(p.jaw)
+        out[16] = kin_child(head,v3(0.016,0.040,0.020),v3(0.10+0.72*j,0.62*j,0.35*j))
+        out[19] = kin_child(head,v3(-0.016,0.040,0.020),v3(0.10+0.72*j,-0.62*j,-0.35*j))
+        // Each tangent follows its predecessor. Allow clearance for the
+        // broad, forked fin, including when the haunches are low.
+        let tip = kin_put(hips,v3(0.0,-0.13,-0.03))
+        for i in 0..3u32 {
+            let at = [11u32,17,18][i]
+            let segment = kin_child(root,kin_unway(root,tip),l.tail[i])
+            let bed = if floor < -8.0 { floor } else { l.bed[i] }
+            out[at] = kin_clear(segment,0.0,if i == 2 { 0.50 } else { 0.31 },[0.11f32,0.17,0.18][i],bed)
+            tip = kin_put(out[at],v3(0.0,-0.30,0.0))
+        }
+    } else {
+        let g = if k.build > 3.5 { 1.30f32 } else { 1.0 }
+        // The ulna shares the elbow's hinge. Pronation turns a free
+        // palm inwards without rotating the elbow, shield or bundled net.
+        let grip = 1.38*(1.0-p.four)*(1.0-p.two)
+        let twist_a = if k.kind == 4.0 { 0.0f32 } else { grip }
+        let twist_b = if k.kind == 3.0 { 0.0f32 } else { grip }
+        out[14] = kin_child(out[4],v3(0.0,-l2,0.0),v3(-p.wa.x,p.wa.y-twist_a,p.wa.z))
+        out[15] = kin_child(out[6],v3(0.0,-l2,0.0),v3(-p.wb.x,p.wb.y+twist_b,p.wb.z))
+        out[14].o = arm_a.1
+        out[15].o = arm_b.1
+        let gape = 0.62*clamp01(p.jaw)
+        out[16] = kin_child(head,v3(0.0,0.100,0.073),v3(gape,0.0,0.0))
+        out[17] = kin_child(hips,v3(0.0,0.080,0.118*g),v3(l.robe[0],0.0,0.0))
+        out[18] = kin_child(hips,v3(0.0,0.080,-0.112*g),v3(l.robe[2],0.0,0.0))
+        // What hangs: hair in two lengths, a strand on the chest, something at the belt.
+        let side = frame_bad(k.seed+3.0)
+        let from = act_hang(k.kind)
+        out[11] = if from == 1 { kin_child(chest,v3(0.0,0.30,-0.16),v3(0.0,0.0,0.0)) } else if from == 14 { kin_child(out[14],v3(0.0,-0.09,0.03),v3(0.0,0.0,0.0)) } else if k.kind > 5.5 && k.kind < 6.5 { kin_child(head,v3(0.0,0.26,0.06),v3(0.0,0.0,0.0)) } else { hang_from(head,v3(0.0,0.20,-0.055),head.y.lerp(root.y,0.70),l.hair[0],l.hair[2]) }
+        out[20] = if from == 2 && k.kind < 5.5 { hang_from(out[11],v3(0.0,-0.17,0.0),root.y,1.5*l.hair[0]-0.03*l.hair[1],1.5*l.hair[2]-0.03*l.hair[3]) } else { hang_from(head,v3(0.0,0.20,-0.055),root.y,l.hair[0],l.hair[2]) }
+        out[19] = hang_from(chest,v3(0.13*side,0.40,0.14),root.y.lerp(chest.y,0.35),l.hair[4],l.hair[6])
+        out[21] = hang_from(hips,v3(-0.15*side*g,0.05,0.06),root.y.lerp(hips.y,0.2),l.hair[8],l.hair[10])
+    }
+    if beast { out[20] = head; out[21] = hips }
+    let neck = head.o
+    knot = [ja,jb,sa,sb,neck,kin_put(head,v3(0.0,0.24,0.05)),arm_a.0,arm_a.1,arm_b.0,arm_b.1,leg_a.0,leg_a.1,leg_b.0,leg_b.1,chest.o,neck,sa,sb,ja,jb]
+    out
+}
+
+/// Which bone what it carries hangs from: 2 its head, 14 its right hand, 1 its back.
+@inline priv fn act_hang(kind: f32) -> u32 { match kind.to_u32() { 3 | 7 => 1
+        4 => 14
+        _ => 2
+    } }
+/// A thing that hangs at p on f, its own y along `up` and swung by two angles.
+priv fn hang_from(f: KinFrame, p: V3, up: V3, a: f32, b: f32) -> KinFrame {
+    let g = kin_stand(kin_put(f,p),up.unit(),f.z)
+    let y = g.y.add(g.z.mul(-a)).add(g.x.mul(b)).unit()
+    kin_stand(g.o,y,g.z)
+}
+
+/// Which bone each hanging or gripped piece follows once the body is dead.
+@inline priv fn kin_tied(bone: u32, beast: bool, kind: f32) -> u32 {
+    match bone {
+        11 => if beast { 0 } else { act_hang(kind) }
+        12 => 8
+        13 => 10
+        14 => 4
+        15 => 6
+        16 | 20 => 2
+        19 => if beast { 2 } else { 1 }
+        21 => 0
+        17 => if beast { 11 } else { 0 }
+        _ => if beast { 17 } else { 0 }
+    }
+}

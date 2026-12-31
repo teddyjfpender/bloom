@@ -1,0 +1,156 @@
+/// Static light transfer for the coastal station. Adapted from Bloodshot's
+/// terrain_light.blood field_gather, replacing Metal height-texture reads
+/// with a 64 m orthographic chart rasterized from the game's actual meshes.
+/// The caller streams triangles through the high part of the existing packet.
+namespace bloodshot
+
+priv const CELLS: u64 = 65536
+priv const STREAM: u64 = 131072
+
+@inline
+priv fn chart(out: Packet, i: u64) -> V3 {
+    v3(out.data[i]*4.0+127.5, out.data[i+1], out.data[i+2]*4.0+127.5)
+}
+
+priv fn project(mut out: Packet, start: u64) {
+    let a = chart(out, start)
+    let b = chart(out, start+3)
+    let c = chart(out, start+6)
+    let lo = a.min(b).min(c)
+    let hi = a.max(b).max(c)
+    if hi.y < 0.035 || hi.x < 0.0 || hi.z < 0.0 || lo.x > 255.0 || lo.z > 255.0 { return }
+    let u = b.sub(a)
+    let v = c.sub(a)
+    let det = u.x*v.z - u.z*v.x
+    if det.abs() < 0.00001 { return }
+    let x0 = std.f32.max(0.0, lo.x).to_u64()
+    let z0 = std.f32.max(0.0, lo.z).to_u64()
+    let x1 = std.f32.min(255.0, hi.x).to_u64() + 1
+    let z1 = std.f32.min(255.0, hi.z).to_u64() + 1
+    for z in z0..z1 {
+        let dz = z.to_f32()-a.z
+        for x in x0..x1 {
+            let dx = x.to_f32()-a.x
+            let s = (dx*v.z-dz*v.x)/det
+            let t = (dz*u.x-dx*u.z)/det
+            if s < 0.0 || t < 0.0 || s+t > 1.0 { continue }
+            let j = z*256+x
+            let y = a.y + s*u.y + t*v.y
+            if y > out.data[j] {
+                out.data[j] = y
+                out.data[CELLS+j] = out.data[start+9]
+            }
+        }
+    }
+}
+
+@inline
+priv fn cell(x: f32, z: f32) -> u64 {
+    std.f32.clamp(x+0.5,0.0,255.0).to_u64() + 256*std.f32.clamp(z+0.5,0.0,255.0).to_u64()
+}
+
+@inline
+priv fn octet(x: f32) -> u32 { (clamp01(x)*255.0+0.5).to_u32() }
+
+// Integrate diffuse light over newly exposed solid angles of the horizon.
+// Weight each sector by its projected area and the actual reflector color.
+// The remaining sky fraction lives in alpha. Direct shadows use depth maps.
+priv fn gather(mut out: Packet) {
+    let sun = sun_direction()
+    let toward = v3(-sun.x,0.0,-sun.z).unit()
+    for i in 0..CELLS {
+        let x = (i % 256).to_f32()
+        let z = (i / 256).to_f32()
+        let dx = 0.965925826f32
+        let dz = 0.258819045f32
+        let occlusion = 0.0f32
+        let flux = v3(0.0,0.0,0.0)
+        for _ in 0..12 {
+            let horizon = 0.0f32
+            let distance = 1.0f32
+            let illumination = 0.24 + 0.76 * clamp01(toward.x*dx + toward.z*dz)
+            for _ in 0..9 {
+                let at = cell(x+dx*distance, z+dz*distance)
+                let height = out.data[at]-0.05
+                if height > 0.0 {
+                    let r = 0.25*distance
+                    let pole = height*height / (r*r + height*height)
+                    if pole > horizon {
+                        let wedge = (pole-horizon)/(1.0+0.18*r)
+                        let color = out.data[CELLS+at].to_u32()
+                        let tint = v3((color&255).to_f32(), ((color>>8)&255).to_f32(), (color>>16).to_f32())
+                        flux = flux.add(tint.mul(wedge*illumination))
+                        occlusion += wedge
+                        horizon = pole
+                    }
+                }
+                distance *= 1.67
+            }
+            let old = dx
+            dx = 0.8660254*dx - 0.5*dz
+            dz = 0.5*old + 0.8660254*dz
+        }
+        let light = flux.mul(1.0/765.0)
+        out.triangles[i] = octet(light.x) | (octet(light.y)<<8) | (octet(light.z)<<16) |
+            (octet(1.0-occlusion/12.0)<<24)
+    }
+}
+
+// Commands share the single exported entry point with studio props.
+priv fn lighting(mut out: Packet, id: u32) {
+    if id == 12 {
+        for i in 0..STREAM { out.data[i] = 0.0 }
+    } else if id == 13 {
+        gather(mut out)
+        illustration(mut out,false)
+    } else if id == 6568 {
+        illustration(mut out,true)
+    } else if id > 6568 && id <= 13121 {
+        for i in 0..(id-6568).to_u64() { card_face(mut out,STREAM+i*10) }
+    } else if id <= 6567 {
+        for i in 0..(id-14).to_u64() { project(mut out, STREAM+i*10) }
+    }
+}
+
+// Reuse the height chart as a depth buffer for radar and equipment.
+// Each equipment render uses the geometry of the actual upgraded weapon.
+priv fn card_face(mut out: Packet, i: u64) {
+    let a = v3(out.data[i],out.data[i+1],out.data[i+2])
+    let b = v3(out.data[i+3],out.data[i+4],out.data[i+5])
+    let c = v3(out.data[i+6],out.data[i+7],out.data[i+8])
+    let n = b.sub(a).cross(c.sub(a)).unit()
+    let shade = 0.58 + 0.95*clamp01(n.dot(v3(0.4,0.81,0.42)))
+    let color = out.data[i+9].to_u32()
+    let rgb = v3((color&255).to_f32(),((color>>8)&255).to_f32(),(color>>16).to_f32())
+    out.data[i+9] = rgba(rgb.mul(shade/255.0),0.0).to_f32()
+    for k in 0..3 {
+        let j = i+3*k
+        let x = out.data[j]
+        let y = out.data[j+1]
+        let z = out.data[j+2]
+        out.data[j] = 55.0*(-z-0.28+0.18*x)
+        out.data[j+1] = 1.0+x+0.22*y+0.18*z
+        out.data[j+2] = 55.0*(0.07-y+0.22*x)
+    }
+    project(mut out,i)
+}
+
+priv fn illustration(mut out: Packet, card: bool) {
+    for i in 0..CELLS {
+        let h = out.data[i]
+        let color = out.data[CELLS+i].to_u32()
+        let x = (i%256).to_f32()
+        let z = (i/256).to_f32()
+        let ink = 0u32
+        if h > 0.0 {
+            let edge = if out.data[cell(x-1.0,z-1.0)] > h+0.35 { 0.57f32 } else { 1.0f32 }
+            let r = std.f32.sqrt((color&255).to_f32()/255.0)
+            let g = std.f32.sqrt(((color>>8)&255).to_f32()/255.0)
+            let b = std.f32.sqrt(((color>>16)&255).to_f32()/255.0)
+            ink = rgba(v3(r,g,b).mul(edge),1.0)
+        } else if !card && out.data[cell(x-4.0,z+2.0)] > 1.0 {
+            ink = 0x910f0804
+        }
+        out.triangles[CELLS+i] = ink
+    }
+}
