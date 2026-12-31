@@ -13,6 +13,7 @@ import { createEdge, createFlow, createStride, firing } from './flow.js'
 import { kinds } from './foes.js'
 import { createPlay } from './play.js'
 import { createSeals } from './seals.js'
+import { survey, surveySize } from './survey.js'
 import { heavy } from './foes.js'
 import { createCinders, glare } from './cinders.js'
 import { burn } from './flares.js'
@@ -33,7 +34,14 @@ const castClips = [...clips, 'reload']
 const V = T.Vector3, rad = Math.PI / 180, r3 = x => Math.round(x * 1000) / 1000, vec = v => [r3(v.x), r3(v.y), r3(v.z)]
 
 // A game stage only ever shows play, so it casts and draws for that alone.
-export async function createStage(canvas, code, doc, foundry, { game = false } = {}) {
+export async function createStage(canvas, code, doc, foundry, { game = false, front = null } = {}) {
+  const map = front || maps.necropolis
+  // Outdoor assets stay off the studio and minster loading paths.
+  const [outdoor, signals, surveyCode] = front ? await Promise.all([
+    import('./wilds.js'), import('./beacons.js'),
+    WebAssembly.compileStreaming(fetch(new URL('./survey/survey.wasm', import.meta.url)))
+  ]) : []
+  let shade
   const renderer = new T.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' })
   renderer.debug.checkShaderErrors = !game; renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap; renderer.toneMapping = T.ACESFilmicToneMapping
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(34, 1, .05, 320), sample = await createWardenMotion(code)
@@ -45,23 +53,23 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   // Metal needs something to reflect: a dim vault, one warm door, one cold slit.
   const room = new T.Scene(), panel = (color, power, w, h, x, y, z) => { const p = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(power), side: T.DoubleSide })); p.position.set(x, y, z); p.lookAt(0, 1, 0); room.add(p) }
   room.background = new T.Color(0x24242b); panel(0xffe6cc, 11, 3, 9, -7, 5, -6); panel(0xa9c4ee, 9, 2, 10, 9, 5, -2); panel(0xa9c4ee, 7, 2.5, 8, -8, 5, 6); panel(0xffb070, 8, 6, 2.5, 4, 5, 8); panel(0xf4eee8, 3.2, 9, 5, 0, 10, -2); panel(0x6b5548, 1, 20, 20, 0, -6, 0)
-  const daylight = fetch(new URL('./light.bin', import.meta.url)).then(unpack), glow = createGlow(renderer), pmrem = new T.PMREMGenerator(renderer); if (!game) scene.environment = room.light = pmrem.fromScene(room, .04).texture
+  const daylight = front ? null : fetch(new URL('./light.bin', import.meta.url)).then(unpack), glow = createGlow(renderer), pmrem = new T.PMREMGenerator(renderer); if (!game) scene.environment = room.light = pmrem.fromScene(room, .04).texture
   // Outdoors the sky itself lights the metal.
   let skyKey = '', skyMap; const dome = new T.Scene()
-  const skylight = () => { const key = JSON.stringify(doc.world); if (key !== skyKey) { skyKey = key; skyMap?.dispose(); const home = world.sky.parent; dome.add(world.sky); skyMap = pmrem.fromScene(dome, .01, .1, 400); home.add(world.sky) } return skyMap.texture }
+  const skylight = () => { const key = JSON.stringify([world.id, doc.world]); if (key !== skyKey) { skyKey = key; skyMap?.dispose(); const home = world.sky.parent; dome.add(world.sky); skyMap = pmrem.fromScene(dome, .01, .1, 400); home.add(world.sky) } return skyMap.texture }
   const backdrop = (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 288; const g = c.getContext('2d'), r = g.createRadialGradient(256, 130, 10, 256, 150, 330); r.addColorStop(0, '#5a5c66'); r.addColorStop(.45, '#33343c'); r.addColorStop(1, '#131318'); g.fillStyle = r; g.fillRect(0, 0, 512, 288); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t })()
   const plinth = new T.Mesh(new T.CylinderGeometry(1.5, 1.62, .1, 48).translate(0, -.05, 0), new T.MeshStandardMaterial({ color: 0x25232a, roughness: .8 })); plinth.receiveShadow = true
   plinth.userData = { part: 'plinth', joint: 'stage', material: 'stage', settings: [], source: 'design/stage.js' }; if (!game) scene.add(plinth)
   const view = { subject: game ? 'play' : 'character', clip: 'idle', time: 0, playing: true, speed: 1, azimuth: 24, elevation: 6, distance: 6.4, calm: false, focus: '', overlay: 'none', who: 'afterglow/hero', map: 'afterglow', foe: 'all', act: 'roam', shoulder: 1.3 }
   let worn, lens, warden, ghost, world, fx, skeleton, clock = 0, horde, selection = null, width = 1280, height = 720
   // The rig and its effects ride one carrier, so play can move them together.
-  const seals = createSeals()
+  const seals = front ? signals.createBeacons() : createSeals()
   const carrier = new T.Group(); scene.add(carrier, seals.root)
   const spot = new V(), input = { x: 0, y: 0, aim: 0, hold: false, sprint: false, fire: false, slash: false, charge: false, special: false, cast: false, burst: false, parry: false }, eye = new V(), heard = []; let cinders, armfx, dazzle = 0, lastStep = 1 / 60, moved = 0, eyeSet = false
-  const play = createPlay({ code, night: () => ({ class: doc.class, ...view.night }), timing: () => Object.fromEntries(clips.map(c => [c, sample(doc, c, 0).duration])), contact: clip => contactTime(doc, clip), moments: () => moments(doc), travel: (d, clip, t) => -sample(d, clip, t).rootZ * scale() })
+  const play = createPlay({ code, map, night: () => ({ class: doc.class, ...view.night }), timing: () => Object.fromEntries(clips.map(c => [c, sample(doc, c, 0).duration])), contact: clip => contactTime(doc, clip), moments: () => moments(doc), travel: (d, clip, t) => -sample(d, clip, t).rootZ * scale() })
   // A fresh run must not inherit the last one's dead.
   const impact = createImpact(code), renew = play.reset; let frame = null, ended = 0
-  const wipe = () => { eyeSet = false; horde?.kin.clear(); replayed.id = ''; ended = 0; frame = null; punch = 0; grip.x = grip.y = 0; armfx?.clear(); impact.clear() }, again = play.retry
+  const wipe = () => { eyeSet = false; horde?.kin.clear(); replayed.id = ''; ended = 0; frame = null; punch = 0; grip.x = grip.y = 0; armfx?.clear(); seals.clear?.(); impact.clear() }, again = play.retry
   play.reset = () => { renew(); flow.reset(); drawn.clear(); shown = null; wipe() }; play.retry = () => { const yes = again(); if (yes) wipe(); return yes }
   // Blows, shots and footfalls reach the camera through the same Bloodshot
   // carriage as the other worlds: sideways, lift, push (m), bank (degrees),
@@ -132,17 +140,40 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     // The old parts keep their shaders alive until the new ones have been drawn.
     const land = JSON.stringify([doc.world, doc.palette.ember]), sameLand = world && land === landKey; landKey = land
     for (const o of [warden, ghost, sameLand ? null : world, fx, ...line.map(x => x.rig)]) if (o) { o.root.removeFromParent(); retired.push(o) }
-    warden = createWarden(doc, foundry, worn = fine(view.subject)); ghost = createWarden(doc); if (!sameLand) world = createWorld(doc, foundry); fx = createVfx(doc)
-    carrier.add(warden.root, fx.root); scene.add(world.root); if (cinders?.ember !== doc.palette.ember) { if (cinders) { cinders.root.removeFromParent(); retired.push(cinders) } cinders = createCinders(doc.palette.ember, code); scene.add(cinders.root); lens.soft = cinders.smoke
-    if (armfx) { armfx.root.removeFromParent(); retired.push(armfx) } armfx = createArmFx({ doc, code, map: { hall: maps.necropolis.hall, get stones() { return play.state.arena.stones }, get walls() { return play.state.arena.walls } } }); armfx.dress(warden); scene.add(armfx.root) }
+    warden = createWarden(doc, foundry, worn = fine(view.subject)); ghost = createWarden(doc); if (!sameLand) {
+      world = front ? outdoor.createWilds(doc, foundry, front) : createWorld(doc, foundry)
+      if (front) {
+        if (!shade) {
+          shade = new T.DataTexture(survey(surveyCode, map, world.lighting.dir), surveySize, surveySize, T.RedFormat)
+          shade.magFilter = shade.minFilter = T.LinearFilter
+          shade.needsUpdate = true
+        }
+        world.setShade(shade)
+      }
+    }
+    fx = createVfx(doc)
+    carrier.add(warden.root, fx.root); scene.add(world.root); if (cinders?.ember !== doc.palette.ember) { if (cinders) { cinders.root.removeFromParent(); retired.push(cinders) } cinders = createCinders(doc.palette.ember, code, map); scene.add(cinders.root); lens.soft = cinders.smoke
+    if (armfx) { armfx.root.removeFromParent(); retired.push(armfx) } armfx = createArmFx({ doc, code, map: { hall: map.hall, get stones() { return play.state.arena.stones }, get walls() { return play.state.arena.walls } } }); armfx.dress(warden); scene.add(armfx.root) }
     // The roster stands every class side by side at true scale.
     line = []; if (view.subject === 'roster') buildLine()
     if (skeleton) scene.remove(skeleton); skeleton = new T.Group(); skeleton.renderOrder = 10; scene.add(skeleton)
     // The enemy looks the same whoever fights it, so it is sewn once.
-    if (!horde) { horde = createHorde(code, foundry, { half: maps.necropolis.hall[0], stones: maps.necropolis.stones, walls: maps.necropolis.walls }); scene.add(horde.root); horde.bare(); if (lens) lens.relic = horde.relic }
+    if (!horde) { horde = createHorde(code, foundry, { half: map.hall[0], stones: map.stones, walls: map.walls }); scene.add(horde.root); horde.bare(); if (lens) lens.relic = horde.relic }
     const l = doc.light, dir = (az, el) => new V(Math.sin(az * rad) * Math.cos(el * rad), Math.sin(el * rad), -Math.cos(az * rad) * Math.cos(el * rad))
     key.color.set(l.key); key.intensity = l.keyPower; sunward.copy(dir(l.azimuth, l.elevation)); fill.color.set(l.fill); fill.intensity = l.fillPower * 1.6
     rim.color.set(l.rim); rim.intensity = l.rimPower; rim.position.copy(dir(l.azimuth + 165, 28)).multiplyScalar(20); renderer.toneMappingExposure = l.exposure
+    if (front) {
+      const sky = world.lighting
+      key.color.set(sky.key)
+      key.intensity = sky.keyPower
+      sunward.copy(sky.dir)
+      fill.color.set(sky.fill)
+      fill.groundColor.set(sky.ground)
+      fill.intensity = sky.fillPower
+      rim.color.set(sky.rim)
+      rim.intensity = sky.rimPower
+      rim.position.set(-sunward.x, .48, -sunward.z).normalize().multiplyScalar(20)
+    }
     applyOverlay(); setSubject()
   }
   function buildLine() {
@@ -159,7 +190,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     const s = view.subject, old = s === 'cast' || s === 'map'; carrier.visible = !old; if (library?.ready) library.ready.root.visible = s === 'cast'; if (gameMap) gameMap.root.visible = s === 'map'
     if (s === 'roster' && !line.length) { buildLine(); applyOverlay() } for (const o of line) o.rig.root.visible = s === 'roster'; const rows = s === 'foes' && view.foe === 'all'; carrier.visible &&= s !== 'foes'; plinth.scale.set(s === 'roster' ? 3.9 : rows ? 6.4 : 1, 1, s === 'roster' ? 1.15 : rows ? 1.4 : 1); plinth.position.x = s === 'roster' ? line.reduce((a, o) => a + o.x, 0) / (line.length + 1) : 0; world.root.visible = inWorld(); plinth.visible = !inWorld(); if (s !== staged) { staged = s; horde.kin.clear(); replayed.id = ''; frame = null; for (const f of play.state.foes) f.fresh = !f.out } horde.root.visible = ['play', 'combat', 'foes'].includes(s); cinders.root.visible = s === 'play'; eyeSet = false; if (inWorld() !== outdoors) { outdoors = inWorld(); speed.reset(); resize(width, height) } if (s !== 'play') { carrier.position.set(0, 0, 0); carrier.rotation.y = 0; shown = null }
     const wide = s === 'map' ? 32 : 11; if (key.shadow.camera.right !== wide) { Object.assign(key.shadow.camera, { left: -wide, right: wide, top: wide, bottom: -wide, far: s === 'map' ? 110 : 60 }); key.shadow.camera.updateProjectionMatrix() }
-    scene.environmentIntensity = inWorld() ? .55 : 1.15; scene.fog = null; scene.environment = inWorld() ? skylight() : room.light; scene.background = inWorld() ? null : backdrop; if (s === 'map' && gameMap) { scene.background = new T.Color(gameMap.theme.fog); scene.fog = new T.FogExp2(gameMap.theme.fog, .0107) }
+    scene.environmentIntensity = inWorld() ? (world.lighting?.env ?? .55) : 1.15; scene.fog = null; scene.environment = inWorld() ? skylight() : room.light; scene.background = inWorld() ? null : backdrop; if (s === 'map' && gameMap) { scene.background = new T.Color(gameMap.theme.fog); scene.fog = new T.FogExp2(gameMap.theme.fog, .0107) }
     plinth.visible &&= s !== 'map'
     for (const [name, o] of Object.entries(warden.joints)) if (!['blade', 'gun', 'barrels'].includes(name)) o.traverse(x => { if (x.isMesh) x.visible = s !== 'blade' && s !== 'gun' })
     warden.joints.blade.visible = s !== 'gun'; warden.joints.gun.visible = s !== 'blade'; fx.root.visible = s !== 'blade' && s !== 'gun'
@@ -192,7 +223,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     const hits = view.subject === 'combat' ? strikes() : [], px = height / (2 * Math.tan(camera.fov * rad / 2))
     if (view.subject === 'combat') spar(hits)
     if (horde.root.visible) horde.light(px, playing ? play.state.bolts ?? [] : [], playing ? play.state.cues ?? [] : [])
-    world.update(clock, play.state.arena, view.subject === 'play' ? play.state.tale : null); if (inWorld()) key.intensity = doc.light.keyPower * (.55 + .45 * world.mood.sun)
+    world.update(clock, play.state.arena, view.subject === 'play' ? play.state.tale : null); if (inWorld()) key.intensity = (world.lighting?.keyPower ?? doc.light.keyPower) * (.55 + .45 * world.mood.sun)
     fx.update({ pose: playing ? { ...p, flash: 0 } : p, time: view.time, clock, sampleAt, edgeAt: playing ? drawn.reader(fx.root, sampleAt) : sampleAt, strikes: hits, bursts: playing ? play.state.blasts.map(b => { const at = carrier.worldToLocal(new V(b.x, 0, b.z)); return { x: at.x, z: at.z - shift, age: b.age, radius: b.radius } }) : !doc.combat.splash ? [] : view.subject === 'combat' && view.clip === 'fire' && view.time > .32 ? [{ x: -.45, z: -2.9, age: view.time - .32 }] : [], px })
     if (view.overlay === 'skeleton') {
       skeleton.clear(); const j = warden.joints, at = n => j[n].getWorldPosition(new V())
@@ -200,7 +231,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     }
     seals.update(playing ? play.state : null, view.calm)
     armfx.root.visible = playing
-    if (playing) { armfx.hear(heard); const { clink } = armfx.update(moved, { warden, p: play.state, arms: play.state.arms, clock, px, foes: play.state.foes, calm: view.calm }); if (clink > 1 && view.playing) onEvents?.([{ type: 'clink', power: clink }], doc); cinders.hear(heard, carrier.position); cinders.update(moved, clock, px, { rings: play.state.rings ?? [], goal: play.state.journey?.seals.length ? null : play.state.goal ?? null, bolts: play.state.bolts, boss: play.state.boss, calm: view.calm }); heard.length = 0; moved = 0 } else burn(lastStep, 0, 0)
+    if (playing) { armfx.hear(heard); const { clink } = armfx.update(moved, { warden, p: play.state, arms: play.state.arms, clock, px, foes: play.state.foes, calm: view.calm }); if (clink > 1 && view.playing) onEvents?.([{ type: 'clink', power: clink }], doc); cinders.hear(heard, carrier.position); cinders.update(moved, clock, px, { rings: play.state.rings ?? [], goal: front || play.state.journey?.seals.length ? null : play.state.goal ?? null, bolts: play.state.bolts, boss: play.state.boss, calm: view.calm }); heard.length = 0; moved = 0 } else burn(lastStep, 0, 0)
     aimCamera()
   }
   // The dead tumble, so a scrubbed moment is played up to from the start.
@@ -387,7 +418,15 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     }
     ticks++; jog.value.set(ticks & 3, ticks >> 2 & 3); tint(lastStep)
     camera.updateMatrixWorld(); if (inWorld()) world.part(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null, posts); if (horde.root.visible) { horde.clear(camera, playing ? spot.set(p.x, doc.body.height * .55, p.z) : null); horde.shade(playing ? shot.hidden : [], p.foes) }
-    key.target.position.set(c.x, 0, c.z); key.position.copy(key.target.position).addScaledVector(sunward, view.subject === 'map' ? 55 : 26); surfaceClock.value = clock; hall.hallOn.value = inWorld() ? 1 : 0; if (inWorld()) { world.cull(camera, key.target.position); glow.render(world.hues, world.held); glow.tread(playing ? walkers() : [], c.x, c.z) } lens.render((inWorld() ? .5 : .28) * (view.calm ? .3 : 1), inWorld() ? world.veil : null, playing ? p.hurt * .8 : 0, playing && view.playing ? frame : null, { bodies: playing ? walkers() : [], keyDir: sunward, clock, ...tone, fallen: playing && frame?.size !== 'small' && frame ? play.state.foes.flatMap((f, i) => f.out && f.idle < .8 ? [{ id: 'gone' + i, x: f.x, z: f.z, r: .75, h: 2.2 * kinds[f.kind].tall }] : []) : [] })
+    key.target.position.set(c.x, 0, c.z); key.position.copy(key.target.position).addScaledVector(sunward, view.subject === 'map' ? 55 : 26); surfaceClock.value = clock; hall.hallOn.value = inWorld() && !front ? 1 : 0
+    if (inWorld()) {
+      world.cull(camera, key.target.position)
+      if (!front) {
+        glow.render(world.hues, world.held)
+        glow.tread(playing ? walkers() : [], c.x, c.z)
+      }
+    }
+    lens.render((inWorld() ? .5 : .28) * (view.calm ? .3 : 1), inWorld() ? world.veil : null, playing ? p.hurt * .8 : 0, playing && view.playing ? frame : null, { bodies: playing ? walkers() : [], keyDir: sunward, clock, ...tone, fallen: playing && frame?.size !== 'small' && frame ? play.state.foes.flatMap((f, i) => f.out && f.idle < .8 ? [{ id: 'gone' + i, x: f.x, z: f.z, r: .75, h: 2.2 * kinds[f.kind].tall }] : []) : [] })
     for (const o of retired.splice(0)) o.dispose()
   }
   // The line through the middle of the picture, for the gun to follow. Not while an
@@ -546,7 +585,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
       foes: p.foes.filter(f => !f.out).map(f => ({ kind: f.kind, x: r3(f.x), z: r3(f.z), hp: f.hp, act: f.act, u: r3(f.u ?? 0), ...(f.reel > 0 && { staggered: true }), ...(f.mark && { target: true }) })), note: p.offer ? `Waiting for an upgrade: call drive with choose 1 to ${p.offer.length}.` : p.over ? 'The run is over: call drive with reset.' : 'Paused on the last frame. Use view with playing true to hand control back to the user.' }
   }
   lens = createLens(renderer, scene, camera)
-  await Promise.all([rebuild(doc), foundry.grain().then(layGrain), daylight.then(glow.load)])
+  await Promise.all([rebuild(doc), foundry.grain().then(layGrain), daylight?.then(glow.load)])
   let onEvents
   // Where a point lands on the screen, as fractions, for labels in the HUD.
   const project = (x, y, z) => { spot.set(x, y, z).project(camera); return { x: spot.x * .5 + .5, y: .5 - spot.y * .5, ahead: spot.z < 1 } }

@@ -5,6 +5,9 @@ import { startForge } from './forge.js'
 import { createSound } from './sound.js'
 import { clockText, createHud, guide } from './hud.js'
 import { atlas } from './pilgrim-hud.js'
+import { frontOf } from './fronts.js'
+import { startOperation, finishOperation, operationReport, readWar, minsterGain } from './war.js'
+import { createFieldHud } from './field-hud.js'
 import { takeControls } from './controls.js'
 import { resolve } from './schema.js'
 import { boons, toNextRank } from './run.js'
@@ -25,14 +28,33 @@ const count = key => { const n = Math.floor(Number(recall(key))); return n > 0 ?
 // The best score on one day's shared night.
 const dayBest = day => { const [when, score] = (recall(recordKey('tonight')) ?? '').split(':'); return when === day && Number(score) > 0 ? Math.floor(Number(score)) : 0 }
 const query = new URLSearchParams(location.search)
-const testing = Object.hasOwn(trials, query.get('trial'))
-let route = testing ? 'trial' : query.get('mode') === 'siege' ? 'siege' : 'pilgrimage'
+const front = frontOf(query.get('front'))
+const minster = !front && frontOf(query.get('minster'))
+const campaign = front || minster
+const board = () => location.assign('/vigil/war' + (campaign ? '?front=' + campaign.id : ''))
+const testing = !campaign && Object.hasOwn(trials, query.get('trial'))
+let route = front ? 'field' : testing ? 'trial' : !minster && query.get('mode') === 'siege' ? 'siege' : 'pilgrimage'
 let trial = testing ? query.get('trial') : 'dash'
 const names = () => knownNames(list('register'))
 const journey = () => route !== 'siege'
-const recordKey = key => route === 'siege' ? key : route === 'trial' ? 'trial.' + trial + '.' + key : 'pilgrimage.' + key
+const recordKey = key => front ? 'field.' + front.id + '.' + key : route === 'siege' ? key : route === 'trial' ? 'trial.' + trial + '.' + key : 'pilgrimage.' + key
 function tonight() {
   const on = recall('won') ? list('extras') : list('extras').filter(id => ['steady', 'slow'].includes(id)); const dated = route !== 'trial' && on.includes('tonight')
+  if (front) {
+    const deployment = startOperation(front.id, 1 + Math.floor(Math.random() * 2147483645))
+    return {
+      class: chosen, seed: deployment.seed, deployment,
+      steady: on.includes('steady'), slow: on.includes('slow'), falls: count(recordKey('falls'))
+    }
+  }
+  if (minster) {
+    const deployment = startOperation(minster.id, 1 + Math.floor(Math.random() * 2147483645), 'minster')
+    return {
+      class: chosen, seed: deployment.seed, deployment,
+      pilgrimage: true, names: names(), keepsake: recall('keepsake'), legacy: recall('legacy'),
+      steady: on.includes('steady'), slow: on.includes('slow'), falls: count('falls'), nights: count('nights'), done: list('deeds')
+    }
+  }
   const mods = modifiers.map(m => m.id).filter(id => on.includes(id) && !(id === 'prayer' && journey()))
   return {
     class: chosen, pilgrimage: journey(), legacy: recall('legacy'), trial: route === 'trial' ? trial : null, names: route === 'trial' ? [] : names(),
@@ -55,6 +77,7 @@ const remember = (key, value) => { try { storage?.setItem('bloom.vigil.' + key, 
 // Sound, comfort and look speed follow the player's settings in the main menu.
 const book = profiles(storage, matchMedia('(prefers-reduced-motion: reduce)').matches), cfg = book.active.settings
 const sound = createSound(), hud = createHud(el('hud'), { taught: recall('lessons') === '2', onTaught: () => remember('lessons', '2'), onChoose: selectCard, onRedraw: () => playing() && stage.play.redraw(), onNextTrial: switchTrial }), mode = () => body.dataset.view, playing = () => mode() === 'play'
+const fieldHud = front && createFieldHud(front, el)
 let words, stage, file, foundry, chosen, best = Number(recall(recordKey('best'))) || 0, last = performance.now(), ready = false, casting = 0, choosing = false, over = 0, manned = false, eager = null, onward = false, dark = 0
 const listen = () => { sound.volume(cfg.audio ? cfg.volume / 100 : 0); el('audio').title = cfg.audio ? 'Mute game sound' : 'Enable game sound'; el('audio').setAttribute('aria-pressed', String(cfg.audio)) }
 const fail = error => { console.error(error); ready = false; el('poster').hidden = true; el('description').textContent = 'Could not load the Ashen Vigil. ' + (error.message ?? error); el('start').disabled = true }
@@ -68,6 +91,12 @@ function panel(id, open) {
   if (target.tagName === 'DIALOG' && open !== target.open) open ? target.showModal() : target.close()
 }
 function invitation() {
+  if (front) return fieldHud.brief()
+  if (minster) {
+    const war = readWar(), gain = minsterGain(war.fronts.find(f => f.id === minster.id))
+    return 'Defeat the Prior in seven rooms for +' + gain + '% control at ' + minster.name + '. ' +
+      (war.chapter === 2 ? 'Each dangerous route brings home a cache, up to three.' : 'Falling ends the mission.')
+  }
   if (route === 'trial') return trials[trial].line
   if (route === 'siege') return 'The original watch. Endure seven stages in the open minster, with a boon between each.'
   if (recall('won') && list('extras').includes('tonight')) return 'Tonight’s route begins in the Gate Yard. Everyone shares the same doors. Keepsakes stay in the register.'
@@ -92,12 +121,14 @@ function appearance() {
     : about[chosen]
   el('details').textContent = route === 'trial' ? 'Each trial opens with two boons. Only a pilgrimage adds names to the register.' : 'Choose a rule for the next run.'
   const collected = names(), person = collected.includes(recall('keepsake')) && register[recall('keepsake')]
-  const shared = recall('won') && list('extras').includes('tonight')
-  const iron = recall('won') && list('extras').includes('coldiron')
+  const shared = !minster && recall('won') && list('extras').includes('tonight')
+  const iron = !minster && recall('won') && list('extras').includes('coldiron')
   el('ledger').querySelector('small').textContent = collected.length + ' of 5 names' + (shared ? '  ·  Shared night, no keepsake' : person && iron && person.gift === 'blowback' ? '  ·  Choose a keepsake for Cold Iron' : person ? '  ·  Carrying ' + person.name + '’s keepsake' : collected.length ? '  ·  Choose a keepsake' : '  ·  Find a name in each district')
   el('ledger').querySelector('i').innerHTML = Object.keys(register).map(k => '<i class="' + (collected.includes(k) ? 'lit' : '') + '"></i>').join('')
 }
 function selectRoute(next, variant = trial) {
+  if (next === 'war') return board()
+  if (campaign) return location.assign('/vigil' + (next === 'trial' ? '?trial=' + variant : next === 'siege' ? '?mode=siege' : ''))
   route = next; trial = variant
   const url = new URL(location.href)
   url.searchParams.delete('trial'); url.searchParams.delete('mode')
@@ -124,7 +155,7 @@ function showRegister() {
     const gift = boons.find(b => b.id === person.gift), name = rooms[id].name
     row.innerHTML = found ? '<b>' + person.name + ' · ' + person.trade + '</b><span>“' + person.line + '”</span><small>' + gift.name + ' · ' + gift.line + '</small>' : '<b>—  ' + name + '</b><span>Missing</span>'
     if (found) {
-      if (person.gift === 'blowback' && recall('won') && list('extras').includes('coldiron')) {
+      if (!minster && person.gift === 'blowback' && recall('won') && list('extras').includes('coldiron')) {
         row.disabled = true
         row.querySelector('small').textContent = 'Blowback requires a gun. Unavailable with Cold Iron.'
       }
@@ -168,7 +199,7 @@ function selectCard(i) {
   if (!playing()) return
   const p = stage.play.state, from = p.stage
   if (!stage.play.choose(i)) return
-  if (p.journey && p.stage !== from) {
+  if (!front && p.journey && p.stage !== from) {
     Object.assign(stage.view, { azimuth: 180, elevation: 12 })
     if (!cfg.steady) el('world').animate([{ opacity: .12 }, { opacity: 1 }], { duration: 390, easing: 'ease-out' })
   }
@@ -182,6 +213,23 @@ function setMode(name) {
   const p = stage?.play.state ?? {}, night = stage?.view.night ?? {}
   const intro = name === 'intro', end = name === 'end', won = end && p.over === 'won', lost = end && !won
   const mapping = name === 'pause' && p.journey
+  if (front) {
+    if (intro) appearance()
+    helping(false)
+    for (const id of ['worlds', 'settings', 'ledger']) panel(id, false)
+    if (end) {
+      best = Math.max(best, p.score)
+      remember(recordKey('best'), best)
+      if (lost && !p.field.counted) {
+        remember(recordKey('falls'), Math.min(999, count(recordKey('falls')) + 1))
+        p.field.counted = true
+      }
+    }
+    fieldHud.menu(name, stage?.play, ready, best, list('extras'))
+    document.exitPointerLock?.()
+    if (!choices().includes(document.activeElement)) el('start').focus({ preventScroll: true })
+    return
+  }
   el('menu').classList.toggle('mapping', !!mapping)
   el('atlas').hidden = !mapping
   if (mapping) {
@@ -207,7 +255,7 @@ function setMode(name) {
   const falls = count('falls')
   const complete = won && route === 'pilgrimage' && legacies.find(o => o.id === p.journey.fate)
   const took = intro ? [] : p.journey ? p.journey.loadout.map(b => b.name) : hud.taken(p.boons ?? [])
-  onward = won && route !== 'trial' && p.tale.watch === 1
+  onward = won && !minster && route !== 'trial' && p.tale.watch === 1
   const ways = [p.tale?.watch === 2 && secondWatch.name, ...modifiers.filter(m => night.mods?.includes(m.id)).map(m => m.name), night.steady && steady.name].filter(Boolean)
   body.dataset.result = end ? won ? 'won' : 'lost' : ''
   put('headline', intro ? '' : complete ? 'The roll of the living' : won ? close.title : lost ? defeatLine(falls) : 'Paused')
@@ -256,7 +304,7 @@ function setMode(name) {
   el('lobby').hidden = intro
   helping(false)
   panel('worlds', false)
-  panel('settings', won && route !== 'trial')
+  panel('settings', !minster && won && route !== 'trial')
   panel('ledger', false)
   el('compare').hidden = route !== 'trial'
   el('settings').hidden = !intro
@@ -265,11 +313,28 @@ function setMode(name) {
   if (intro) appearance()
   const quick = Number(recall(recordKey('time')))
   el('record').textContent = best ? 'Best ' + best.toLocaleString('en-US') + (quick ? '  ·  Fastest win ' + clockText(quick) : '') : route === 'trial' ? 'Trial run  ·  No story progress' : journey() ? 'Seven rooms  ·  Five names  ·  One night' : 'Seven stages'
+  if (minster) {
+    el('location').textContent = minster.name + '   /   Minster'
+    el('journeys').hidden = el('ease').hidden = true
+    el('lobby').hidden = end
+    el('lobby').textContent = intro ? 'War map' : 'Leave for war map'
+    el('start').textContent = end ? 'War map' : intro && ready ? 'Enter the minster' : el('start').textContent
+    el('restart').hidden = !end
+    el('restart').textContent = 'Deploy again'
+    for (const b of el('vows').children) b.hidden = !['steady','slow'].includes(b.dataset.id)
+    if (end) {
+      const result = p.journey.result, last = result?.view.last
+      put('how', !result?.applied ? result?.error || 'This turn was already resolved.' :
+        minster.name + '   ·   ' + (last.delta >= 0 ? '+' : '') + last.delta + '% control. ' +
+          (!result.saved ? 'Browser storage unavailable.' : last.dispatch || result.view.order.line))
+    }
+  }
   document.exitPointerLock?.()
   if (!choices().includes(document.activeElement)) el('start').focus({ preventScroll: true })
 }
 function controlsGuide() {
   const labels = controls.labels()
+  if (front) return guide(labels) + fieldHud.guide(labels.pad)
   return guide(labels) + (journey() && !labels.pad ? '<div><kbd>M</kbd><span>Room map and boons</span></div>' : '')
 }
 function helping(on) { el('guide').innerHTML = controlsGuide(); el('guide').hidden = !on; if (on) el('guide').scrollIntoView({ block: 'nearest' }); el('help').setAttribute('aria-expanded', String(on)); el('help').textContent = on ? 'Hide controls' : 'Controls' }
@@ -282,25 +347,34 @@ function showGoals() {
     o.onclick = () => { remember('trim.' + chosen, on ? '' : d.id); if (mode() === 'intro') choose(chosen); else showGoals() }; return o
   }))
 }
-function pause() { if (playing()) { stage.view.playing = false; setMode('pause') } }
+function pause() { if (playing() && !stage.play.state.over) { stage.view.playing = false; setMode('pause') } }
 addEventListener('keydown', e => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.code !== 'KeyM' || !stage?.play.state.journey) return
   if (playing()) pause()
   else if (mode() === 'pause') begin(false)
 })
+addEventListener('keydown', e => {
+  if (!front || e.repeat || e.metaKey || e.ctrlKey || e.altKey || !stage || !playing() || stage.play.state.offer) return
+  if (e.code === 'KeyB') stage.play.signal()
+  if (e.code === 'KeyT') stage.play.cycle(e.shiftKey ? -1 : 1)
+})
 // In the menu the class stands in the world, turned to face the player.
-function pose() { stage.view.night = {}; stage.play.reset(); stage.play.state.yaw = 0; stage.play.state.events.length = 0; Object.assign(stage.view, { playing: false, clip: 'idle', time: 0, azimuth: -25, elevation: 3, distance: 5, shoulder: innerWidth < innerHeight ? 0 : -1.5 }) }
+function pose() { stage.view.night = {}; stage.play.reset(); stage.play.state.yaw = front ? Math.PI : 0; stage.play.state.events.length = 0; Object.assign(stage.view, { playing: false, clip: 'idle', time: 0, azimuth: front ? 155 : -25, elevation: 3, distance: 5, shoulder: innerWidth < innerHeight ? 0 : -1.5 }) }
 function begin(fresh) {
   if (!ready || playing() || dark || el('register').open) return
   // The enemies are still being made ready behind the menu: go in as soon as they are.
   if (!manned) { eager = fresh ?? true; el('start').textContent = 'Opening the gates…'; return }
-  if (fresh && fresh !== 'again') { stage.view.night = tonight(); if (route !== 'trial') remember('nights', Math.min(999, stage.view.night.nights + 1)) }
+  if (fresh && fresh !== 'again') { stage.view.night = tonight(); if (!front && route !== 'trial') remember('nights', Math.min(999, stage.view.night.nights + 1)) }
   Object.assign(stage.input, { charge: false, burst: false, slash: false, parry: false, special: false, cast: false }); over = 0; if (fresh === 'again' && stage.play.retry()) { choosing = false; stage.view.azimuth = 180; stage.view.elevation = 12 } else if (fresh) { stage.play.reset(); choosing = false; stage.view.azimuth = 180; stage.view.elevation = 12 }
   Object.assign(stage.view, { playing: true, distance: 6.4, shoulder: innerWidth < innerHeight ? .8 : 1.6 }); sound.wake(); setMode('play'); document.activeElement?.blur(); if (!stage.play.state.offer) controls.grab(); last = performance.now()
 }
 // What the big button does: carry on, fight the same stage again, or start over.
 const watching = on => remember('extras', [...list('extras').filter(id => id !== 'watch'), ...(on ? ['watch'] : [])].join())
-const go = () => { if (mode() === 'end' && onward) watching(true); begin(mode() === 'pause' ? false : mode() === 'end' && stage.play.state.over === 'lost' ? 'again' : true) }
+function go() {
+  if (campaign && mode() === 'end') return board()
+  if (mode() === 'end' && onward) watching(true)
+  begin(mode() === 'pause' ? false : mode() === 'end' && stage.play.state.over === 'lost' ? 'again' : true)
+}
 function lobby() { pose(); setMode('intro') }
 // The last tenth is lighting the scene and drawing everything once.
 const loading = (n, all) => { if (!ready) el('start').textContent = `Loading ${Math.floor(90 * n / Math.max(1, all))}%` }
@@ -328,10 +402,20 @@ function frame(now) {
   else if (mode() === 'pause' && pad.edge & 2) begin(false)
   else if (!playing() && pad.edge & 1) { const b = document.activeElement; b?.tagName === 'BUTTON' ? b.click() : el('start').click() }
   else if (!playing() && pad.edge & 0xf000) { const list = choices(), at = document.activeElement; (list.includes(at) ? neighbour(list, at, directions[31 - Math.clz32(pad.edge & 0xf000)]) : el('start')).focus() }
+  else if (campaign && !playing() && pad.edge & 2) board()
   if (playing() && upgrade) hud.pad(pad.edge)
+  else if (front && playing()) {
+    if (pad.edge & (1 << 12)) stage.play.signal()
+    if (pad.edge & (3 << 14)) stage.play.cycle(pad.edge & (1 << 14) ? -1 : 1)
+  }
   if (dark) return; stage.tick(dt); const p = stage.play.state
   if (mode() === 'intro') { stage.view.clip = 'idle'; stage.view.time = (stage.view.time + dt) % stage.duration() }
   sound.mute(!playing()); sound.score(p, dt); sound.whine(p, dt); if (playing()) hud.show(p, { left: stage.play.left(), keys, aim: stage.input.aim, project: stage.project, calm: stage.view.calm })
+  if (front && playing()) fieldHud.show(p, keys, stage.input.aim)
+  if (campaign && playing() && p.over) {
+    const destination = p.field || p.journey
+    destination.result ??= finishOperation(operationReport(p))
+  }
   // Let the last blow land and the dead settle before the result comes up.
   if (playing() && p.over && (over += dt) > (p.over === 'won' ? 3 : .8)) { stage.view.playing = false; setMode('end') }
   if (ready || playing()) { stage.draw(); if (posed) unveil() }
@@ -340,7 +424,7 @@ for (const x of extras) { const b = document.createElement('button'); b.type = '
     if (mode() === 'intro') { el('description').textContent = invitation(); appearance() }
   }
   el('vows').append(b) }
-el('start').onclick = go; el('restart').onclick = () => begin(true); el('lobby').onclick = lobby; el('help').onclick = () => helping(el('guide').hidden)
+el('start').onclick = go; el('restart').onclick = () => begin(true); el('lobby').onclick = campaign ? board : lobby; el('help').onclick = () => helping(el('guide').hidden)
 el('ease').onclick = () => { remember('extras', [...new Set([...list('extras'), 'steady'])].join()); stage.view.night = { ...stage.view.night, steady: true, falls: count('falls') }; begin('again') }
 // The browser can take the graphics away at any time. Stop the fight, say so, and
 // carry on when it comes back; if it does not, a reload is the only way.
@@ -350,7 +434,7 @@ el('audio').onclick = () => { cfg.audio = !cfg.audio; book.save(); listen() }
 el('full').hidden = !document.fullscreenEnabled; el('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
 el('world').addEventListener('click', () => { if (playing() && !controls.aiming()) controls.grab() })
 addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat) { if (!el('register').hidden) closeBook(); else pause() } }); addEventListener('blur', pause); document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
-const shakes = { dashcut: [65, .22, .64], cutHit: [74, .55, .28], sunblade: [55, .08, .55], catch: [44, .12, .24], gravebind: [115, .36, .09], gravebreak: [170, .66, .33], charged: [40, .1, .5], onbeat: [35, .15, .5], vented: [160, .8, .5], loaded: [40, .3, .2], knock: [60, .25, 0], lamp: [160, .3, .2], doorshut: [400, 1, .4], pound: [600, .9, .3], tombcrack: [200, .8, .4], crash: [300, 1, .5], toll: [350, .5, .3], breach: [200, .6, .3], turned: [260, .2, .5], swept: [120, .8, .4], maimed: [70, .4, .5], kneel: [200, .3, .1], slab: [900, .3, .1], landed: [70, .55, .3], parried: [90, .9, .9], execute: [120, .5, .5], severed: [160, 1, .6], rammed: [80, .8, .3], wallhit: [60, .5, .3], guard: [80, .7, .4], blocked: [50, .2, .6], evaded: [70, .1, .6], howl: [200, .15, .3], won: [500, .6, .6], wounded: [130, .8, .5], burst: [260, 1, .8], charge: [60, .3, .3], slam: [120, .5, .2], locked: [90, .1, .6] }
+const shakes = { signal: [140, .44, .23], supply: [90, .23, .26], lift: [350, .26, .74], dashcut: [65, .22, .64], cutHit: [74, .55, .28], sunblade: [55, .08, .55], catch: [44, .12, .24], gravebind: [115, .36, .09], gravebreak: [170, .66, .33], charged: [40, .1, .5], onbeat: [35, .15, .5], vented: [160, .8, .5], loaded: [40, .3, .2], knock: [60, .25, 0], lamp: [160, .3, .2], doorshut: [400, 1, .4], pound: [600, .9, .3], tombcrack: [200, .8, .4], crash: [300, 1, .5], toll: [350, .5, .3], breach: [200, .6, .3], turned: [260, .2, .5], swept: [120, .8, .4], maimed: [70, .4, .5], kneel: [200, .3, .1], slab: [900, .3, .1], landed: [70, .55, .3], parried: [90, .9, .9], execute: [120, .5, .5], severed: [160, 1, .6], rammed: [80, .8, .3], wallhit: [60, .5, .3], guard: [80, .7, .4], blocked: [50, .2, .6], evaded: [70, .1, .6], howl: [200, .15, .3], won: [500, .6, .6], wounded: [130, .8, .5], burst: [260, 1, .8], charge: [60, .3, .3], slam: [120, .5, .2], locked: [90, .1, .6] }
 function feel(events, doc) { for (const e of events) { const s = e.type === 'landed' && e.heavy ? [130, 1, .6] : e.type === 'shot' ? [45, doc.combat.slug > 2 ? .7 : .12, .35] : e.type === 'impact' && e.hold ? [70, 1, .8] : e.type === 'release' ? { medium: [120, .7, .5], big: [260, 1, .8], final: [500, 1, 1] }[e.size] : shakes[e.type]; if (s) controls.rumble(...s) } }
 el('crest').setAttribute('d', vigil.emblem)
 for (const t of [...themes, vigil]) { const card = worldCard(t, () => { if (t === vigil) return; cfg.theme = t.id; book.save(); location.assign('/') }); card.setAttribute('aria-pressed', String(t === vigil)); el('themes').append(card) }
@@ -366,7 +450,7 @@ async function run() {
   for (const name of Object.keys(file.classes)) { const b = document.createElement('button'); b.type = 'button'; b.dataset.name = b.textContent = name; b.onclick = () => { if (name !== chosen) choose(name) }; el('classes').append(b); b.setAttribute('aria-pressed', String(name === chosen)) }
   words = controls.labels(); el('guide').innerHTML = guide(words); setMode('intro')
   foundry = await making; foundry.open([chosen]); const code = await compiled; let worn = chosen
-  const built = await createStage(el('world'), code, dress(worn), foundry, { game: true }), size = () => built.resize(Math.max(1, innerWidth), Math.max(1, innerHeight)); size(); addEventListener('resize', size)
+  const built = await createStage(el('world'), code, dress(worn), foundry, { game: true, front }), size = () => built.resize(Math.max(1, innerWidth), Math.max(1, innerHeight)); size(); addEventListener('resize', size)
   built.listen((events, doc) => {
     if (route === 'trial') {
       for (const e of events) if (e.type === 'trialClear') remember(recordKey('clear'), e.time.toFixed(1))

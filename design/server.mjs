@@ -14,6 +14,7 @@ const studioFiles = new Map([['/three/utils/BufferGeometryUtils.js', 'node_modul
 const gameRoutes = new Map([
   ['/', '/afterglow/index.html'], ['/afterglow', '/afterglow/index.html'], ['/afterglow/', '/afterglow/index.html'],
   ['/classic', '/index.html'], ['/play', '/index.html'],
+  ['/vigil/war', '/design/war/index.html'], ['/vigil/war/', '/design/war/index.html'],
   ['/vigil/trials', '/design/trials/index.html'], ['/vigil/trials/', '/design/trials/index.html'],
   ['/vigil', '/design/game.html'], ['/vigil/', '/design/game.html'],
   ['/breakwater', '/breakwater/index.html'], ['/breakwater/', '/breakwater/index.html'],

@@ -210,6 +210,16 @@ export function createSound(bench) {
     slam(o, t) { v.tone(o, t, 74, 22, .8, 1.2); v.air(o, t, 500, 60, .5, .6, .9, 'lowpass'); v.air(o, t + .06, 2600, 700, .8, .4, .25) }, bolt(o, t) { v.tone(o, t, 900, 240, .34, .42, 'sawtooth'); v.air(o, t, 700, 2600, 2, .3, 1) }, boltHit(o, t) { v.air(o, t, 2200, 200, .7, .25, .5); thud(o, t, 60, .4, .2) },
     wounded(o, t, e) { v.tone(o, t, 110, 45, .28, .9, 'triangle'); clang(o, t, 196, .26, .4); v.air(o, t, 1100, 250, .7, .14, .5); if (e.n > 15) thud(o, t, 34, .8, .5) }, boot(o, t, e) { const n = Math.min(1.5, e.n ?? .7), low = e.side > 0 ? 1 : .92; v.tone(o, t, 78 * low, 28, .13 + .10 * n, .32 + .42 * n); v.air(o, t, 1500, 420, 1.2, .05 + .04 * n, .09 + .10 * n); v.metal(o, t + .012, 1150 * low, .010 + .008 * n, .07); if (n > .7) { v.tone(o, t, 46, 24, .30, .5 * (n - .5)); v.air(o, t + .03, 3200, 900, .8, .16, .05 * n) } },
     howl(o, t, e) { if (e.show) return calls[e.show](o, t); e.kind === 'prior' ? (growl(o, t, 62, 38, 1.7, .8), v.metal(o, t, 73, .4, 3, [1, 1.19, 1.5, 2.7])) : e.kind === 'vastling' ? (growl(o, t, 380, 880, .3, .3), growl(o, t + .28, 860, 230, .5, .34)) : growl(o, t, 130, 220, .6, .4) },
+    // A flare climbing, then the shell screaming down to meet it. The
+    // impact itself comes from the blast event when the shell actually lands.
+    signal(o, t) {
+      thud(o, t, 81, .22, .65)
+      v.air(o, t, 330, 2600, .6, .36, .38, 'bandpass')
+      v.air(o, t + .36, 2900, 280, 1.8, .58, .54, 'bandpass', .38)
+    },
+    supply(o, t) { clang(o, t, 1020, .18, .46); v.air(o, t, 550, 3800, .9, .28, .29) },
+    lift(o, t) { thud(o, t, 49, .5, .82); v.metal(o, t, 108, .38, 2.6, toll) },
+    contact(o, t) { thud(o, t, 68, .24, .52); v.air(o, t, 440, 100, .8, .42, .32) },
     vesper(o, t) { v.metal(o, t, 131, .42, 3.4); v.tone(o, t, 55, 33, 1.6, .5) }, goal: (o, t) => v.metal(o, t, 262, .14, 1.2), silence(o, t) { [196, 247, 294].forEach((f, i) => v.metal(o, t + i * .12, f, .16, 2)) }, offer(o, t) { [330, 392, 494].forEach((f, i) => v.tone(o, t + i * .09, f, f, 1.4, .20, 'triangle', .02)) }, chosen(o, t) { clang(o, t, 330, .3, 1); v.tone(o, t, 165, 330, .5, .25, 'triangle', .1); thud(o, t, 48, .6, .3) },
     knock(o, t, e) { const g = { soft: .55, clear: 1.1, under: .8 }[e.how]; v.tone(o, t, 96, 58, .16, g, 'sine', 0, .05); v.air(o, t, 420, 160, 1.6, .06, g * .5, 'lowpass'); v.tone(o, t + .012, 190, 140, .05, g * .3, 'triangle') }, answer(o, t) { v.tone(o, t + .5, 104, 62, .2, .5, 'sine', 0, .05); v.tone(o, t + .5, 208, 200, .5, .05, 'triangle', .02) },
     lamp(o, t) { v.air(o, t, 300, 2400, .8, .7, .6, 'bandpass', .12); v.tone(o, t + .08, 98, 147, 1.4, .25, 'triangle', .2) }, relight(o, t) { play.lamp(o, t) }, snuff(o, t) { v.air(o, t, 2600, 180, .9, .8, .5); v.tone(o, t, 147, 73, 1.2, .3) },

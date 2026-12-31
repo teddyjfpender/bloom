@@ -94,6 +94,13 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
     names: trial ? [] : knownNames(options.names), loadout: [], trial: trial ? options.trial : '',
     prompt: null, echo: '', earned: '', seals: [], cleared: 0, risks: 0, redraws: 1
   }
+  const contract = options.deployment?.mode === 'minster' ? options.deployment : null
+  if (contract) {
+    j.deployment = contract
+    j.suit = options.class
+    s.laws.harmIn *= 1 + .055 * (contract.threat - 1)
+    if (contract.threat >= 3) s.laws.guards = true
+  }
   const knows = id => s.boons.includes(id)
   function receive(b) {
     if (!b || knows(b.id)) return
@@ -104,6 +111,7 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
   }
   const allowed = b => s.laws.gun || b.family !== 'gun'
   if (!saved) {
+    if (contract?.support) receive(get(contract.support))
     if (trial) trial.kit.forEach(id => receive(get(id)))
     else if (!options.dated && j.names.includes(options.keepsake)) {
       const gift = get(register[options.keepsake].gift)
@@ -399,7 +407,8 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
     if (s.laws.guards && free.length) add('warder')
     if (chief) tell('howl', { kind: chief.kind, x: chief.x, z: chief.z })
     if (stage === 1 && !saved && !trial) {
-      if (legacy) s.furnace = 1
+      if (contract?.support) j.echo = 'Fleet support  ·  ' + get(contract.support).name
+      if (legacy || contract?.reinforced) s.furnace = 1
       starter()
     }
   }

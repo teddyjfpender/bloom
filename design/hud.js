@@ -202,6 +202,9 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       const [life, near, tone] = { omen: [1.3, 8, 'red'], turned: [3, 99, 'warn'], floored: [1.2, 9, 'down'], maimed: [1.6, 9, 'down'] }[e.type] ?? []; if (life && Math.hypot(e.x - p.x, e.z - p.z) < near) alerts.push({ x: e.x, z: e.z, tone, until: performance.now() + life * 1000 })
       if (e.type === 'lesson') sayUntil = performance.now() + 5000
       if (e.type === 'evaded' && e.repaired) { repaired = Math.round(e.repaired); repairUntil = performance.now() + 1400 }
+      if (e.type === 'supply') banner('Supplies recovered', 'Armour, fuel and one fleet strike')
+      if (e.type === 'withdrew') banner('Withdrew from ' + e.name, 'Choose another site or return to try again')
+      if (e.type === 'lift') banner('The fleet answers', 'Hold the ring')
       if (e.type === 'silence') banner(e.title ?? 'Stage cleared', '')
       if (e.type === 'prize') banner('Trouble answered', 'Four upgrades to choose from next time'); if (e.type === 'tombcrack') banner('The hollow tomb', 'Armour mended. Furnace full.'); if (e.type === 'deed' && p?.tale?.phase !== 'dawn') banner('Goal met', e.line)
       if (e.type === 'parried') { on('#combo', 'flash', false); void get('#combo').offsetWidth; on('#combo', 'flash', true) } } },
@@ -233,7 +236,7 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       text('#tally b', (p.score ?? 0).toLocaleString('en-US')); text('#tally span', `${p.streak > 4 ? `×${Math.min(8, 1 + Math.floor(p.streak / 5))}  ·  ` : ''}${clockText(p.clock)}`)
       const g = p.goal, boss = p.boss && !p.boss.out ? p.boss : null; on('#goal', 'plain', !!boss); show('#goal', !!g && g.type !== 'dawn')
       if (g) {
-        const stage = p.journey?.trial && p.stage === 1 ? 'Trial' : g.type === 'walk' ? `Next, stage ${p.stage + 1} of ${p.stages}` : `${p.journey ? 'Room' : 'Stage'} ${p.stage} of ${p.stages}`
+        const stage = p.field ? p.field.name + '  ·  ' + p.journey.cleared + (p.field.exit.open ? ' secured  ·  Exit open' : ' / 3 sites') : p.journey?.trial && p.stage === 1 ? 'Trial' : g.type === 'walk' ? `Next, stage ${p.stage + 1} of ${p.stages}` : `${p.journey ? 'Room' : 'Stage'} ${p.stage} of ${p.stages}`
         text('#goal small', stage + (g.type === 'slay' && left ? `  ·  ${left} left` : ''))
         text('#goal b', g.title ?? ''); text('#goal span', g.line ?? ''); fill('#goal', g.progress)
       }

@@ -51,6 +51,8 @@ Pick a class, a subject and a clip. **Roster** stands the classes side by side; 
 
 ### Play
 
+Open [The Last Coast](http://127.0.0.1:47936/vigil/war) to direct the fleet. Pick a front, then either fight through seven rooms of the minster or take an open field assignment. Both affect the same campaign in this browser. See the [field guide and host integration](COAST.md).
+
 [Begin a pilgrimage](http://127.0.0.1:47936/vigil) or [compare three builds](http://127.0.0.1:47936/vigil/trials) on the studio server. With `npm start` use port 47935. Use the same browser and port to keep the register, scores and trial notes together.
 
 **Pilgrimage** starts with a choice of three powers. Clear the room, then choose a door by its objective and promised boon. You get that boon when you finish the next room. The left door repairs 20 armour. The right door adds two enemies and fills the furnace on a clear. You can reroll the boons once per night. The rooms and the prices stay put.

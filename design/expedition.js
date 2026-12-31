@@ -1,0 +1,506 @@
+// An expedition is one continuous fight. No room changes and no respawning
+// between sites. The player can break contact and take another approach.
+import { clear, outside } from './arena.js'
+import { rulesOf } from './campaign.js'
+import { kinds } from './foes.js'
+import { fieldRules as rules, siteIntel } from './fronts.js'
+import { relics, fusions } from './powers.js'
+import { boons, rankOf } from './run.js'
+import { initialWar, planOperation } from './war.js'
+
+const reach = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+const nearest = (from, choices) => choices.reduce((best, p) => !best || reach(from, p) < reach(from, best) ? p : best, null)
+const mixes = {
+  relay: ['pilgrim', 'pilgrim', 'wick', 'pilgrim', 'warder', 'pilgrim'],
+  hunt: ['vastling', 'vastling', 'pilgrim', 'vastling', 'pilgrim'],
+  convoy: ['pilgrim', 'wick', 'pilgrim', 'pilgrim'],
+  choir: ['warder', 'pilgrim', 'pilgrim', 'wick', 'pilgrim'],
+  forge: ['wick', 'pilgrim', 'warder', 'pilgrim', 'wick']
+}
+export { siteIntel } from './fronts.js'
+export const fieldBoons = [
+  { id: 'undertaker', name: 'Deep Roots', family: 'bind', line: 'Gravebind pulls enemies in from beyond the circle.' },
+  { id: 'reliquary', name: 'Soul Harvest', family: 'bind', line: 'Each enemy caught when Gravebind bursts restores 4 armour.' },
+  { id: 'sundial', name: 'High Noon', family: 'sun', line: 'The returning Sunblade hits twice as hard and breaks shields.' },
+  { id: 'dawnfire', name: 'Wildfire', family: 'sun', line: 'The Sunblade ignites the ground where it turns back.' },
+  { id: 'cascade', name: 'Chain Reaction', family: 'aid', line: 'Executions instantly restore Sunblade and Gravebind.' },
+  { id: 'broadside', name: 'Broadside', family: 'aid', line: 'Each signal calls three cannon strikes along your line of fire.' }
+]
+const deck = [...relics, ...fusions, ...fieldBoons, ...boons]
+const starter = family => relics.find(b => b.starter && b.family === family)
+const first = relics.filter(b => b.starter)
+const families = { relay: 'dash', hunt: 'blade', choir: 'gun', convoy: 'bind', forge: 'sun' }
+const support = { secondwind: 'Second Wind', pyre: 'Pyre', piercing: 'Long Nails' }
+const live = f => !f.out
+const inside = (point, pool) => {
+  const u = point.x - pool.x, v = point.z - pool.z
+  return ((u * pool.c - v * pool.s) / pool.w) ** 2 + ((u * pool.s + v * pool.c) / pool.d) ** 2 <= 1
+}
+const report = {
+  shoals: ['The last light died at Shipbreaker Pier.', 'Watch the water. They move under it.'],
+  pines: ['Find the column. Bring our people home.', 'The woods are moving again.'],
+  caldera: ['The furnaces are firing without hands.', 'They are making armour out of our ships.']
+}
+const fieldNotes = {
+  hunt: 'The pack has lost the scent.',
+  relay: 'Two salvos standing by. Mark your target.',
+  choir: 'No more curses. We can speak again.',
+  forge: 'Their supply of iron is cut.',
+  convoy: 'The wounded made it through. Medics en route.'
+}
+const wave = {
+  shoals: ['wick', 'pilgrim', 'warder', 'pilgrim'],
+  caldera: ['pilgrim', 'wick', 'wick', 'bearer'],
+  pines: ['vastling', 'pilgrim', 'vastling', 'cantor']
+}
+
+export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, blast, strikeBrand, options }) {
+  const pools = map.pools.map(([x, z, w, d, a]) => ({ x, z, w, d, c: Math.cos(a), s: Math.sin(a) }))
+  const hazard = point => pools.some(pool => inside(point, pool))
+  let field, journey, op, q, targets, elapsed, nextBrand, reinforcement, pending, draftSite, stop, patrol, pulse
+  const roll = () => (q = q * 16807 % 2147483647) / 2147483647
+  const has = id => s.boons.includes(id)
+  const at = () => field.active
+  const held = kind => journey.path.some(a => a.id === kind)
+  const reserves = () => wave[map.id].map(kind =>
+    kind === 'vastling' && held('hunt') || (kind === 'warder' || kind === 'bearer') && held('forge')
+      ? 'pilgrim' : kind)
+  function dispatch(text) {
+    s.tale.say = { who: 'fleet', text, until: s.clock + 3.25 }
+    tell('voice', { who: 'fleet' })
+  }
+  const alive = () => targets.filter(t => live(t.foe) && t.seed === t.foe.seed).map(t => t.foe)
+  function receive(card) {
+    if (has(card.id)) return
+    s.boons.push(card.id)
+    if (card.id === 'secondwind') s.dashes = 2
+    journey.loadout.push(card)
+    journey.earned = card.name
+    tell('chosen', { id: card.id })
+  }
+  function offer(prompt, cards) {
+    journey.prompt = prompt
+    s.offer = cards
+    tell('offer', { n: cards.length })
+  }
+  function draft(exclude = []) {
+    const cards = []
+    const spare = deck.filter(b => !has(b.id) && !exclude.includes(b.id) && (
+      b.needs ? b.needs.every(has) : !relics.includes(b) || b.starter || has(starter(b.family).id)
+    ))
+    function pick(...priorities) {
+      for (const match of [...priorities, () => true]) {
+        const choices = spare.filter(b => !cards.includes(b) && match(b))
+        if (!choices.length) continue
+        const b = choices[Math.floor(roll() * choices.length)]
+        cards.push(b)
+        return
+      }
+    }
+    pick(b => b.family === families[draftSite.kind])
+    pick(b => b.needs, b => first.some(a => has(a.id) && b.family === a.family))
+    pick(b => fieldBoons.includes(b), b => b.starter)
+    offer('reward', cards.map(b => ({ ...b, combo: b.needs ? 'Fusion' : b.starter ? 'New power' : '' })))
+  }
+  function redraw() {
+    if (!s.offer || journey.prompt !== 'reward' || !journey.redraws) return false
+    journey.redraws--
+    draft(s.offer.map(b => b.id))
+    return true
+  }
+  function choose(i) {
+    const card = s.offer?.[i]
+    if (!card || s.over) return false
+    s.offer = null
+    journey.prompt = null
+    receive(card)
+    s.grace = Math.max(s.grace, 1.2)
+    if (!journey.cleared && !field.started) {
+      field.started = true
+      dispatch(report[map.id][op.seed % 2])
+      // A sentry patrol is already crossing the road ahead of the player.
+      group({ x: s.x, z: s.z - 11 }, [wave[map.id][0], 'pilgrim', 'pilgrim'], 3.5, true)
+    } else if (draftSite) dispatch(fieldNotes[draftSite.kind])
+    navigate()
+    return true
+  }
+  function begin() {
+    const settings = options()
+    op = settings.deployment ?? planOperation(initialWar(), map.id, settings.seed || 7)
+    if (op.frontId !== map.id) throw new Error('Deployment and landscape do not match')
+    q = op.seed
+    targets = []
+    pending = []
+    draftSite = stop = null
+    pulse = elapsed = 0
+    patrol = 6
+    field = s.field = {
+      id: map.id, name: map.name, suit: settings.class || 'warden', deployment: op,
+      sites: map.sites.map(place => ({
+        ...place, status: 'open',
+        pads: place.pads?.map(p => ({ ...p, lit: false, progress: 0 }))
+      })),
+      active: null, pin: null, waypoint: null, caches: map.caches.map(c => ({ ...c, taken: false })),
+      exit: { ...map.exit, id: 'exit', name: 'Evacuation', open: false, progress: 0, hot: false },
+      signals: 1, strikes: [], started: false, terrain: '', pace: 1, grip: 1
+    }
+    journey = s.journey = {
+      seed: op.seed, path: [], seals: [], names: [], loadout: [], cleared: 0,
+      trial: '', redraws: 1, prompt: null, brand: null, warning: '', echo: '', earned: ''
+    }
+    s.turn = { add: op.threat >= 4 ? 1 : 0, cap: 2 }
+    s.laws = rulesOf({ steady: settings.steady, slow: settings.slow, falls: settings.falls })
+    s.laws.harmIn *= .94 + (op.threat - 1) * .07
+    s.tale = { phase: 'fight', watch: 1, lamps: 0, snuffed: [], layers: 3, deeds: [], answered: 0, half: 0 }
+    Object.assign(s, { x: map.start[0], z: map.start[1], stage: 1, stages: map.sites.length, stageClock: 0, boons: [], lull: 2.2, boss: null })
+    if (op.support) receive(boons.find(b => b.id === op.support))
+    if (op.reinforced) s.furnace = 1
+    journey.echo = [op.support && 'Fleet support · ' + support[op.support], op.reinforced && 'Furnace full'].filter(Boolean).join('   •   ') || 'Secure three sites, then reach evacuation.'
+    navigate()
+    offer('starter', first)
+  }
+
+  // A pin is a suggestion. Walking into a different encounter accepts it.
+  function waypoints() {
+    return [...field.sites.filter(site => site.status === 'open'),
+      ...field.caches.filter(c => !c.taken), ...field.exit.open ? [field.exit] : []]
+  }
+  function navigate() {
+    if (at() || stop) return
+    const { exit, sites } = field
+    const next = waypoints().find(p => p.id === field.pin) ||
+      (exit.open ? exit : nearest(s, sites.filter(a => a.status === 'open')))
+    const distance = Math.round(reach(s, next))
+    field.waypoint = next
+    const extraction = next === exit
+    const cache = !next.name
+    const line = extraction ? exit.hot ? 'Return to the ring to finish extraction.' : journey.cleared < sites.length ? 'Enter the ring or press on for more boons.' : 'All sites secure. Hold the ring to leave.'
+      : cache ? 'Recover armour, furnace fuel and a fleet signal.' : siteIntel[next.kind].tactic
+    s.goal = {
+      title: (cache ? 'Supply cache' : next.name) + '  ·  ' + distance + ' m',
+      line, type: 'hold', x: next.x, z: next.z, r: extraction ? rules.extraction : cache ? rules.cache : rules.approach,
+      progress: extraction ? exit.progress : Math.min(1, journey.cleared / rules.required)
+    }
+  }
+  function pin(id) {
+    if (at() || s.offer || stop !== null || s.over || !waypoints().some(p => p.id === id)) return false
+    field.pin = id
+    navigate()
+    return true
+  }
+  function cycle(direction) {
+    const choices = waypoints()
+    if (!choices.length || at()) return false
+    const index = choices.indexOf(field.waypoint)
+    return pin(choices[(index + direction + choices.length) % choices.length].id)
+  }
+
+  // Arrivals use real cover. Never send a patrol inside a wall, a body,
+  // a live extraction circle, the player's sword reach or the burning slag.
+  function spawn(kind, origin, radius, angle, ready, flags) {
+    const k = kinds[kind], room = Math.max(k.girth, k.body + 1.1)
+    for (let i = 0; i < 16; i++) {
+      const a = angle + i * 2.39996, d = radius + (i ? i * .44 : 0)
+      const [x, z] = outside(map, origin.x + Math.cos(a) * d, origin.z + Math.sin(a) * d, room + .2)
+      const pos = { x, z }
+      if (Math.abs(x) > 84 || Math.abs(z) > 84 || reach(s, pos) < (ready ? 6 : 4.5) ||
+          (field.exit.hot && reach(field.exit, pos) < 6) || map.id === 'caldera' && hazard(pos) ||
+          s.foes.some(f => live(f) && reach(f, pos) < 1.75) || !clear(map, x, z, x, z, room)) continue
+      const f = send(kind, pos)
+      if (!f) return null
+      Object.assign(f, {
+        elite: false, mother: false, stout: false, vow: false, rush: false,
+        snared: false, rise: ready ? 0 : 1, ...flags
+      })
+      if (flags?.hp) f.max = flags.hp
+      if (f.mark) targets.push({ seed: f.seed, foe: f })
+      return f
+    }
+    return null
+  }
+  function group(origin, list, radius, ready = false) {
+    const phase = roll() * 6.28
+    for (const [i, kind] of list.entries()) spawn(kind, origin, radius + roll() * 2, phase + i * 6.28 / list.length, ready)
+  }
+  function activate(site) {
+    field.active = site
+    field.pin = null
+    field.waypoint = site
+    site.status = 'active'
+    elapsed = s.stageClock = 0
+    s.stage = journey.cleared + 1
+    s.turn.cap = Math.min(4, 2 + Math.floor((journey.cleared + op.threat - 1) / 2))
+    s.turn.add = Number(op.threat + journey.cleared >= 4)
+    targets = []
+    nextBrand = site.kind === 'choir' ? 1.5 : 3.6
+    reinforcement = 5
+    const level = journey.cleared + op.threat
+    pending = ({
+      relay: [],
+      hunt: [['vastling', { mother: true, size: 1.45, hp: 32 + level * 7, stout: true, rush: true }]],
+      choir: [['cantor', { hp: 13 + level * 3 }], ['cantor', { hp: 13 + level * 3 }]],
+      convoy: [['warder', { hp: 14 + level }], ['warder', { hp: 14 + level }]],
+      forge: [['bearer', { vow: true, elite: true, size: 1.23, hp: 45 + 8 * level }]]
+    })[site.kind]
+    summon()
+    // On later sites the enemy responds from positions left under its control.
+    const guard = mixes[site.kind].map(kind => kind === 'warder' && held('forge') ? 'pilgrim' : kind)
+    group(site, [...guard, ...reserves().slice(0, Math.max(0, level - 2))], 6.2)
+    if (journey.cleared >= 1 && site.kind !== 'hunt' && !held('hunt')) {
+      group(site, ['vastling', 'vastling'], 9.5)
+    }
+    if (journey.cleared >= 2 && site.kind !== 'forge' && !held('forge')) {
+      spawn('bearer', site, 8, roll() * Math.PI * 2, false, { elite: true, size: 1.15 })
+    }
+    s.tale.duet = site.kind === 'choir'
+    tell('contact', { id: site.id, name: site.name, x: site.x, z: site.z })
+  }
+  // A full body pool delays the objective enemy, never counts it as a kill.
+  function summon() {
+    while (pending.length) {
+      const [kind, flags] = pending[0]
+      const f = spawn(kind, at(), 4.8, pending.length > 1 ? Math.PI : 0, false, { mark: true, ...flags })
+      if (!f) break
+      pending.shift()
+    }
+  }
+  function claim(site) {
+    site.status = 'cleared'
+    field.active = field.pin = null
+    journey.path.push({ id: site.id, name: site.name })
+    s.tale.lamps = ++journey.cleared
+    s.tale.duet = false
+    journey.brand = null
+    field.exit.open = journey.cleared >= rules.required
+    draftSite = site
+    stop = .65
+    if (site.kind === 'relay') field.signals += 2
+    if (site.kind === 'convoy') journey.redraws++
+    if (held('convoy')) mend(Math.round(s.full * .20))
+    s.score += 350
+    s.grace = 2
+    s.goal.progress = 1
+    journey.echo = site.name + '   ·   ' + siteIntel[site.kind].benefit
+    journey.warning = journey.cleared === 3 ? 'Evacuation open. Stay for more boons and control.' :
+      journey.cleared === 5 ? 'Full sweep. Extract to shield every front.' : ''
+    tell('silence', { title: site.name + ' secure', x: site.x, z: site.z })
+    patrol = 6
+  }
+  function brand(dt, source) {
+    if (!source || source.reel > 0 || source.gripped) { journey.brand = null; nextBrand = elapsed + 1; return }
+    if (elapsed >= nextBrand && !journey.brand) {
+      journey.brand = { x: s.x, z: s.z, r: 2.8, red: true, k: 0 }
+      tell('omen', { x: s.x, z: s.z })
+    }
+    const mark = journey.brand
+    if (!mark) return
+    mark.k += dt / (1.5 * s.laws.warn)
+    if (mark.k < 1) s.rings.push(mark)
+    else {
+      journey.brand = null
+      nextBrand = elapsed + 3
+      strikeBrand(mark)
+    }
+  }
+  function fight(site, dt) {
+    elapsed += dt
+    summon()
+    const targets = alive()
+    let line = siteIntel[site.kind].tactic
+    let goal = nearest(s, targets) || site
+    let progress = 0, done = false, radius = 1.8
+    if (site.kind === 'choir') brand(dt, targets[0])
+    else if (journey.cleared && !held('choir')) brand(dt, site)
+    if (s.clip === 'death') return
+    if (site.kind === 'relay') {
+      for (const pad of site.pads) {
+        if (pad.lit || reach(s, pad) > rules.pad) continue
+        pad.progress = Math.min(1, pad.progress + (s.clip === 'charge' ? 1 : dt / .68))
+        if (pad.progress >= 1) {
+          pad.lit = true
+          tell('toll', { x: pad.x, z: pad.z, radius: 5 })
+          ring(pad.x, pad.z, 5, 8, 'relay', 12)
+        }
+      }
+      goal = nearest(s, site.pads.filter(p => !p.lit)) || site
+      radius = rules.pad
+      progress = (site.pads[0].progress + site.pads[1].progress) / 2
+      done = progress >= 1
+    } else {
+      const convoy = site.kind === 'convoy'
+      const left = (convoy ? targets.filter(f => !f.bare) : targets)
+      if (convoy) {
+        for (const f of targets) if (f.bare) f.mark = false
+        goal = nearest(s, left) || site
+        line = left.length ? 'Cleave the guards’ shields or kill both guards.' : 'The way is clear. Reach the convoy.'
+        radius = 3.2
+      }
+      const count = convoy || site.kind === 'choir' ? 2 : 1
+      done = !pending.length && !left.length && (!convoy || reach(s, site) < radius)
+      progress = 1 - (pending.length + left.reduce((sum, f) => sum + Math.max(0, f.hp / f.max), 0)) / count
+      if (convoy) progress *= .85
+      if (goal.reel > 0) line = 'Close the gap and strike to execute.'
+    }
+    s.goal = { type: goal.kind && goal !== site ? 'slay' : 'hold', title: site.name, line, progress, x: goal.x, z: goal.z, r: radius }
+    field.waypoint = goal
+    if (done) return claim(site)
+    if (elapsed >= reinforcement && s.foes.filter(live).length < 8 && reach(site, s) < 26) {
+      reinforcement = elapsed + 7
+      group(site, reserves().slice(0, 2 + (op.threat >= 3 ? 1 : 0)), 10)
+    }
+  }
+
+  function loot(cache) {
+    cache.taken = true
+    if (field.pin === cache.id) field.pin = null
+    field.signals++
+    mend(Math.round(s.full * .22))
+    s.furnace = Math.min(1, s.furnace + .4)
+    s.score += 180
+    tell('supply', { x: cache.x, z: cache.z })
+  }
+
+  function signal() {
+    if (!field.signals || field.strikes.length || s.clip === 'death' || s.over || s.offer) return false
+    const dx = -Math.sin(s.aim), dz = -Math.cos(s.aim)
+    let distance = 8, best = 0
+    // Aim the centre on the best target in a loose cone. Shells fall from
+    // above, but aiming through a wall should never waste a signal.
+    for (const f of s.foes) {
+      if (f.out || f.gripped || f.bound) continue
+      const x = f.x - s.x, z = f.z - s.z, d = x * dx + z * dz
+      const score = (f.mark ? 2 : 1) - .08 * Math.abs(d - 9)
+      if (d > 0 && d < 22 && Math.abs(x * dz - z * dx) < 3 && score > best && clear(map, s.x, s.z, f.x, f.z)) {
+        best = score
+        distance = Math.max(2, d)
+      }
+    }
+    field.signals--
+    for (const [i, offset] of (has('broadside') ? [-4, 0, 4] : [0]).entries()) {
+      let d = Math.max(1, distance + offset)
+      while (d > 1 && !clear(map, s.x, s.z, s.x + d * dx, s.z + d * dz)) d -= .5
+      const x = Math.max(-85, Math.min(85, s.x + d * dx)), z = Math.max(-85, Math.min(85, s.z + d * dz))
+      field.strikes.push({ x, z, r: 4.6, k: 0, life: .88 + i * .18, red: false })
+    }
+    tell('signal', { x: s.x, z: s.z })
+    return true
+  }
+  function barrage(dt) {
+    for (const shell of field.strikes) {
+      shell.k += dt / shell.life
+      if (shell.k < 1) { s.rings.push(shell); continue }
+      blast(shell.x, shell.z, shell.r)
+      ring(shell.x, shell.z, shell.r, 19, 'barrage', 14)
+    }
+    field.strikes = field.strikes.filter(o => o.k < 1)
+  }
+  function surface(dt) {
+    const contact = hazard(s)
+    field.pace = contact && map.id === 'pines' ? 1.38 : 1
+    field.grip = contact && map.id === 'pines' ? .42 : 1
+    field.terrain = contact ? { shoals: 'Seawater · cooling', caldera: 'Slag · keep moving', pines: 'Ice · glide' }[map.id] : ''
+    if (contact && map.id === 'shoals' && s.arms) {
+      s.arms.heat = s.heat = Math.max(0, s.arms.heat - dt * .6)
+      if (s.heat < .35) s.arms.locked = s.locked = false
+    }
+    if (map.id !== 'caldera' || (pulse -= dt) > 0) return
+    pulse = .68
+    if (contact && s.speed < 4 && s.clip !== 'charge') wound(5, s.x, s.z, 0, 'slag')
+    if (s.clip === 'death') return
+    for (const f of s.foes) if (!f.out && hazard(f)) hurt(f, 5, 'fire')
+  }
+
+  function evacuate(dt) {
+    const exit = field.exit
+    if (!exit.hot) {
+      exit.hot = true
+      exit.alarm = 0
+      s.stage = Math.min(5, journey.cleared + 1)
+      s.turn.cap = 4
+      group(exit, [...reserves(), 'wick', 'pilgrim', 'pilgrim'], 10)
+      if (!held('forge')) spawn('bearer', exit, 8, roll() * 6.28, false, { size: 1.25, elite: true })
+      if (!held('hunt')) group(exit, ['vastling', 'vastling', 'vastling'], 12)
+      tell('lift', { x: exit.x, z: exit.z })
+      exit.reinforcement = 2.6
+    }
+    if (!held('choir')) {
+      elapsed = exit.alarm += dt
+      nextBrand = exit.nextBrand ?? 1.4
+      brand(dt, exit)
+      exit.nextBrand = nextBrand
+      if (s.clip === 'death') return
+    }
+    field.waypoint = exit
+    exit.progress = Math.min(1, exit.progress + dt / rules.hold)
+    const seconds = Math.ceil((1 - exit.progress) * rules.hold)
+    s.goal = { type: 'hold', title: 'Hold the ring  ·  ' + seconds + ' s', line: 'Stay inside to escape with your supplies.', progress: exit.progress, x: exit.x, z: exit.z, r: rules.extraction }
+    if ((exit.reinforcement -= dt) <= 0) {
+      exit.reinforcement = 2.5
+      group(exit, [...reserves(), ...(op.threat >= 3 && !held('hunt') ? ['vastling'] : [])], 9)
+    }
+    if (exit.progress < 1) return
+    s.rank = rankOf(s)
+    s.over = 'won'
+    tell('won', { x: exit.x, z: exit.z })
+  }
+  function step(dt) {
+    if (s.offer || s.over) return
+    s.stageClock += dt
+    if (s.tale.say && s.clock >= s.tale.say.until) s.tale.say = null
+    if (stop !== null) {
+      stop -= dt
+      if (stop <= 0 && !s.staged && !s.victim) {
+        stop = null
+        draft()
+      }
+      return
+    }
+    surface(dt)
+    if (s.clip === 'death') return
+    for (const cache of field.caches) if (!cache.taken && reach(s, cache) <= rules.cache) loot(cache)
+    if (field.strikes.length) barrage(dt)
+    if (at() && reach(s, at()) > 34 && !s.victim) {
+      // Breaking contact leaves the survivors in pursuit. They cease to
+      // count as targets if this site is approached a second time.
+      for (const f of alive()) f.mark = f.vow = f.elite = f.mother = f.stout = false
+      const site = at()
+      site.status = 'open'
+      for (const pad of site.pads ?? []) { pad.lit = false; pad.progress = 0 }
+      targets = []
+      pending = []
+      field.active = journey.brand = null
+      s.tale.duet = false
+      tell('withdrew', { name: site.name })
+    }
+    if (!at()) {
+      if (field.exit.open && reach(s, field.exit) <= rules.extraction) return evacuate(dt)
+      if (field.exit.hot) journey.brand = null
+      const site = field.sites.find(o => o.status === 'open' && reach(s, o) <= rules.approach)
+      if (site) activate(site)
+    }
+    if (at()) return fight(at(), dt)
+    // On the march, patrols cross the route from alternating sides. Holding
+    // ground in an empty stretch never becomes an endless survival wave.
+    navigate()
+    const next = field.waypoint
+    if ((patrol -= dt) <= 0 && s.speed > 1.5 && s.foes.filter(live).length < 4 && reach(s, next) > 20) {
+      const direction = Math.atan2(next.z - s.z, next.x - s.x) + (roll() < .5 ? -.62 : .62)
+      group({ x: s.x + 14 * Math.cos(direction), z: s.z + 14 * Math.sin(direction) }, reserves().slice(0, 2 + op.threat % 2), 3)
+      patrol = 7 + roll() * 3
+    }
+  }
+  function hear(type, event) {
+    if (type === 'felled') {
+      if (event.by === 'execute' && has('cascade')) {
+        s.bindWait = s.sunWait = 0
+        tell('cascade', { x: event.x, z: event.z })
+      }
+    }
+  }
+  return {
+    begin, step, hear, choose, redraw, signal, pin, cycle,
+    mercy: () => s.health < s.full * .35 ? .85 : .34,
+    left: () => at() ? pending.length + alive().length : 0,
+    call: list => group(s, list, 10)
+  }
+}

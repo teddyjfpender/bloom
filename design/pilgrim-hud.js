@@ -2,12 +2,14 @@
 // the two roads. Draw once per draft, including when two drafts touch.
 import { nextTrial, trials } from './pilgrimage.js'
 
-const familyName = { dash: 'Dash', blade: 'Blade', gun: 'Gun', aid: 'Aid' }
+const familyName = { dash: 'Dash', blade: 'Blade', gun: 'Gun', aid: 'Aid', sun: 'Sunblade', bind: 'Gravebind' }
 const marks = {
   dash: 'M2 16 10 5h3l-4 8 5-4 8-3-8 10-8 3 4-5-8 4m11-4 4-3',
   blade: 'M6 17 19 3l2 1-1 4-13 10m-3-5 7 7m-4-3-4 4',
   gun: 'M3 13V8h18v4H10l-1 2-2 6H3l3-7Zm8-1v4h3l1-4M6 5l3 3m9-2v4',
   aid: 'M12 2 5 5v8q0 4 7 9 7-5 7-9V5Zm0 5v9m-4-6h8',
+  sun: 'M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M7 12a5 5 0 1 0 10 0a5 5 0 0 0-10 0',
+  bind: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 5l5 7-5 7-5-7Z',
   name: 'M2 5q5-2 10 1 5-3 10-1v13q-5-1-10 1-5-2-10-1ZM12 6v13'
 }
 const mark = name => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${marks[name] || marks.aid}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>`
@@ -34,6 +36,17 @@ const mirror = (paths, x = 100) => paths + `<g transform="translate(${2 * x} 0)s
 // A resonant bell, three swords through the veil, a wheellock spitting
 // lightning, and the brazier carried by the warders.
 const seals = {
+  sun: `<g transform="rotate(32 100 95)">
+    <circle cx="100" cy="92" r="40" stroke-width="2"/><circle cx="100" cy="92" r="31" stroke-dasharray="3 4"/>
+    ${repeat(12, i => `<path transform="rotate(${i * 30} 100 92)" d="M96 50 100 27 104 50z" fill="currentColor"/>`)}
+    <path d="M91 120V55L100 8 109 55V120L100 128Z" fill="var(--ink)"/><path d="M100 12v106l-7-5V55Z" fill="currentColor"/>
+    <path d="M65 106 84 119H116L135 106 128 123 105 130V155L100 167 95 155V130L72 123Z" fill="currentColor"/>
+    <path d="M62 155A65 65 0 0 1 56 40L49 51 45 43 66 30 62 54 57 45A59 59 0 0 0 62 155" fill="currentColor"/>
+  </g>`,
+  bind: `<path d="M100 24 151 102 100 169 49 102Z" fill="var(--ink)"/>
+    ${repeat(6, i => `<g transform="rotate(${i*60} 100 96)"><path d="M100 13l-7 20 7 9 7-9Z" fill="currentColor"/><circle cx="100" cy="56" r="9"/><path d="M100 59 90 80 100 95 110 80Z" fill="currentColor"/></g>`)}
+    <ellipse cx="100" cy="96" rx="78" ry="27" stroke-width="2"/><ellipse cx="100" cy="96" rx="69" ry="21" stroke-dasharray="5 4"/>
+    <path d="M100 62 121 96 100 130 79 96Z" fill="var(--ink)"/><path d="M100 74 110 96 100 118 90 96Z" fill="currentColor"/>`,
   dash: `<g transform="rotate(-14 100 100)">
     <path d="M72 69 48 58 24 29Q25 54 61 83L27 69Q33 84 66 95L40 92Q48 102 64 109M127 72 153 62 179 31Q176 61 139 87L174 72Q164 91 133 98L161 95Q153 105 136 111" fill="currentColor" fill-opacity=".6"/>
     <path d="M85 48 100 23 115 48 100 65ZM100 27v32M92 40h16"/>
@@ -187,13 +200,16 @@ export function createPilgrimHud(root, cards, esc, redraw, changeTrial) {
       deck.querySelector('.fork')?.remove()
       deck.style.removeProperty('--count')
     },
-    open({ journey: j, offer: options, stage, stages }, calm) {
+    open({ journey: j, field, offer: options, stage, stages }, calm) {
       prompt = j.prompt
       const fate = prompt === 'fate', route = prompt === 'route' || fate, start = prompt === 'starter'
       root.classList.add('drafting')
       offer.className = (fate ? 'route fate' : prompt) + (calm ? ' calm' : '')
       const room = prompt === 'route' ? stage + 1 : stage
-      path.innerHTML = `<span>${j.trial ? 'Trial' : 'Pilgrimage'}</span>${lights(room, stages)}<span>Room ${room} of ${stages}</span>`
+      again.title = field ? 'Replace the offered boons. Rescue the convoy to earn another redraw.' : 'Replace the offered boons once this night. Keep the same rooms.'
+      path.innerHTML = field
+        ? `<span>${esc(field.name)}</span>${lights(j.cleared, stages)}<span>${j.cleared} of ${stages} sites</span>`
+        : `<span>${j.trial ? 'Trial' : 'Pilgrimage'}</span>${lights(room, stages)}<span>Room ${room} of ${stages}</span>`
       path.title = (j.path ?? []).map(place => place.name).join('  →  ')
       const sample = j.trial && stage === 1 && prompt === 'route'
       title.textContent = sample ? 'Trial cleared' : fate ? 'Where will you lead them?' : route ? 'Choose your path' : start ? 'Choose your first boon' : 'Choose another boon'
@@ -235,7 +251,7 @@ export function createPilgrimHud(root, cards, esc, redraw, changeTrial) {
       pad = controller
       padKey = key
       offer.classList.toggle('pad', pad)
-      again.textContent = (pad ? keyset.special : 'R') + '  ·  Reroll boons ×1'
+      again.textContent = (pad ? keyset.special : 'R') + '  ·  Reroll boons ×' + (current?.redraws ?? 1)
       if (compare.isConnected) compare.textContent = (pad ? keyset.strike : 'T') + '  ·  Try ' + trials[nextTrial(current.trial)].name
       controls.innerHTML = pad
         ? `<span>Left stick</span> Move <span>${esc(key)}</span> Choose`

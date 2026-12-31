@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100f10">
+  <title>The Last Coast · Ashen Vigil</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="/design/war/coast.jpg" as="image">
+  <link rel="preload" href="/design/war/fronts.jpg" as="image">
+  <link rel="stylesheet" href="/design/war/board.css">
+</head>
+<body>
+  <main id="board">
+    <section class="theatre" aria-labelledby="campaign">
+      <div class="world">
+        <div class="land">
+          <img src="/design/war/coast.jpg" alt="" width="1536" height="1024" draggable="false" fetchpriority="high">
+          <svg id="roads" aria-hidden="true" viewBox="0 0 1536 1024" fill="none"></svg>
+          <canvas id="lights" width="1536" height="1024" aria-hidden="true"></canvas>
+        </div>
+        <div id="fronts" role="group" aria-label="Choose a front"></div>
+      </div>
+      <header>
+        <div class="identity">
+          <a class="rubric" href="/vigil" title="Return to Ashen Vigil">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path id="crest" fill-rule="evenodd"/></svg>
+            Ashen Vigil
+          </a>
+          <h1 id="campaign">The Last Coast</h1>
+        </div>
+        <div class="history">
+          <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3a10 10 0 1 0 5 14 10 10 0 0 1-5-14ZM18 6l-1 4-3 1 3 1 1 4 1-4 3-1-3-1Z"/></svg>Turn <b id="turn"></b></span>
+          <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 22V2m.4 2c4-5 10 3 16-1l-3 6 2 5c-6 5-10-5-16 0" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Victories <b id="victories"></b></span>
+        </div>
+      </header>
+      <div class="notes">
+        <section class="order" aria-labelledby="order">
+          <svg viewBox="0 0 60 78" class="seal" fill="none" aria-hidden="true">
+            <path d="M30 2 6 10l2 16-5 6L11 56l19 18 19-18 8-24-5-6 2-16Z" fill="#322421" stroke="currentColor"/>
+            <path d="M30 6 10 13l2 14-5 6L15 54l15 14 15-14 8-21-5-6 2-14Z" stroke="currentColor" stroke-opacity=".5"/>
+            <path d="m30 11-4 17-10-4 5 9-9 3 9 3-5 9 10-4 4 17 4-17 10 4-5-9 9-3-9-3 5-9-10 4Z" fill="currentColor"/>
+            <path d="M30 24 24 36l6 12 6-12Z" fill="#291914"/><path d="M30 31 27 36l3 5 3-5Z" fill="currentColor"/>
+          </svg>
+          <div>
+            <p class="rubric">Major order <span id="chapter"></span></p>
+            <h2 id="order"></h2>
+            <p id="directive"></p>
+            <div class="order-progress" role="progressbar" aria-labelledby="order">
+              <div id="steps"></div><b id="done"></b>
+            </div>
+          </div>
+        </section>
+        <div id="compass" aria-hidden="true"></div>
+        <section id="report" hidden aria-label="Last sortie">
+          <p id="outcome" class="rubric"></p>
+          <p><strong id="from"></strong> <span id="delta"></span></p>
+          <p id="dispatch"></p>
+        </section>
+      </div>
+      <nav aria-label="Chart controls">
+        <a class="shortcut" href="/vigil" id="back"><kbd data-key="back">Esc</kbd> Back</a>
+        <span class="shortcut" id="cycle"><kbd data-key="cycle">← →</kbd> Change front</span>
+        <button class="shortcut" id="scout" type="button" aria-haspopup="dialog" aria-controls="survey"><kbd data-key="scout">M</kbd> Scout sites</button>
+      </nav>
+    </section>
+    <aside id="brief" aria-labelledby="name">
+      <div class="scene">
+        <div class="panorama" aria-hidden="true"></div>
+        <div class="front-title">
+          <p class="rubric" id="priority"></p>
+          <h2 id="name"></h2>
+        </div>
+        <div class="arrows">
+          <button id="previous" type="button" aria-label="Previous front"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 3 6 10l7 7"/></svg></button>
+          <button id="next" type="button" aria-label="Next front"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 3 7 7-7 7"/></svg></button>
+        </div>
+      </div>
+      <div class="sheet">
+        <div class="balance">
+          <div class="control">
+            <div><span class="rubric">Control</span><b id="control"></b></div>
+            <div class="ruler"><i id="hold"></i></div>
+          </div>
+          <div class="threat">
+            <span class="rubric">Threat</span>
+            <div id="threat" role="img"></div>
+          </div>
+        </div>
+        <div class="assignment">
+          <h3 id="objective"></h3>
+          <p id="description"></p>
+        </div>
+        <div class="plan">
+          <div class="rule rubric">Control on extraction</div>
+          <p id="mission"></p>
+          <div class="gains">
+            <span id="minimum"></span>
+            <i aria-hidden="true"></i>
+            <span id="sweep"></span>
+          </div>
+        </div>
+        <div class="prize">
+          <svg aria-hidden="true" id="gift" viewBox="0 0 60 60" fill="none"></svg>
+          <div>
+            <div class="rubric">Extraction reward</div>
+            <p id="reward"></p>
+          </div>
+        </div>
+      </div>
+      <div class="leave">
+        <a class="deploy" href="/vigil"><kbd data-key="deploy">Enter</kbd> Deploy <svg viewBox="0 0 36 20" aria-hidden="true"><path d="M0 9h21L19 3l17 7-17 7 2-6H0Z"/></svg></a>
+        <a id="minster" href="/vigil">
+          <kbd data-key="minster">P</kbd>
+          <span>Enter the minster<small>Seven rooms · defeat the Prior for <b id="gain"></b> control</small></span>
+        </a>
+      </div>
+    </aside>
+  </main>
+  <dialog id="survey" aria-labelledby="siteTitle">
+    <div class="survey-head">
+      <div><div class="rubric">Field survey</div><h2 id="siteTitle" tabindex="-1" autofocus></h2></div>
+      <button type="button" id="close" class="shortcut"><kbd data-key="back">Esc</kbd> Close</button>
+    </div>
+    <div class="survey-body">
+      <div class="drawing">
+        <svg id="chart" viewBox="-87 -87 174 174" role="img" aria-label="Survey of the area"></svg>
+        <div class="legend">
+          <span><i class="start"></i>Entry</span>
+          <span><i class="exit"></i>Extraction</span>
+          <span><i class="cache"></i>Supplies</span>
+        </div>
+      </div>
+      <div class="manifest">
+        <p id="surveyGoal"></p>
+        <div id="sites" role="group" aria-label="Inspect a site"></div>
+        <p id="siteNote" role="status"></p>
+      </div>
+    </div>
+    <div class="survey-foot">
+      <span class="shortcut"><kbd data-key="sites">↑ ↓</kbd> Inspect site</span>
+      <a class="deploy" href="/vigil"><kbd data-key="deploy">Enter</kbd> Deploy <svg viewBox="0 0 36 20" aria-hidden="true"><path d="M0 9h21L19 3l17 7-17 7 2-6H0Z"/></svg></a>
+    </div>
+  </dialog>
+  <span id="announce" role="status"></span>
+  <script type="module" src="/design/war/board.js"></script>
+</body>
+</html>

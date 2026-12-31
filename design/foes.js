@@ -131,7 +131,7 @@ export function createDirector({ s, rnd, tell, map, squad, react, bled, solid, s
     pilgrim(f, a, gap) { if (gap < 1.75) ask(f, 'rake', a.urge); else if (gap > 2.2 && gap < 4.6 && f.leaper && !crawls(f) && a.sight) ask(f, 'leap', a.urge * .5 + (s.lesson?.kind === 'still' ? 1 : 0)) },
     warder(f, a, gap) { if (gap < 2) ask(f, 'bash', a.urge) },
     // Too stupid to go round a pillar, so standing behind one is a trap for it.
-    bearer(f, a, gap) { if (gap < 1.7) ask(f, rnd() < .5 ? 'slam' : 'swat', 1); else if (gap > 3.4 && gap < 10.8 && (a.sight || clear(map, f.x, f.z, s.x, s.z)) && Math.abs(wrap(toward(f) - f.yaw)) < .3) ask(f, 'rush', .8) },
+    bearer(f, a, gap) { if (gap < 1.7) ask(f, rnd() < .5 ? (s.field && f.elite ? 'quake' : 'slam') : 'swat', 1); else if (gap > 3.4 && gap < 10.8 && (a.sight || clear(map, f.x, f.z, s.x, s.z)) && Math.abs(wrap(toward(f) - f.yaw)) < .3) ask(f, 'rush', .8) },
     wick(f, a, gap) { f.heat = 1; if (gap < 1.3) begin(f, 'burn') },
     cantor(f, a) { ask(f, 'bolt') },
     vastling(f, a, gap) { if (gap < 1.7) ask(f, 'bite', a.urge); else if (gap < 5 && a.sight && Math.abs(wrap(toward(f) - f.yaw)) < 1.2) ask(f, 'spring', a.urge) },

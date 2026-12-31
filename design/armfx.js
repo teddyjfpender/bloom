@@ -15,7 +15,7 @@ const V = T.Vector3, PARTICLES = 128, CARDS = PARTICLES + 192, BRASS = 64, SHELL
 const FACE = 0, ALONG = 1, ACROSS = 2, STRIP = 3, PLANE = 4
 // What is drawn on it.
 const GLINT = 0, TONGUE = 1, STAR = 2, TRACER = 3, BEAM = 4, RING = 5, GATHER = 6, SEAL = 7, SWORD = 8, ARC = 9, ICE = 10
-const SUN = 11, SIGIL = 12, CHAIN = 13, WAKE = 14, SWEEP = 15, STAKE = 16
+const SUN = 11, SIGIL = 12, CHAIN = 13, WAKE = 14, SWEEP = 15, STAKE = 16, EMBERS = 17
 
 const cardVertex = `attribute vec3 at,axis,tint,span; attribute vec4 shape,look; varying vec2 p; varying vec3 c; varying vec4 l; varying float len;
   void main(){ p=position.xy; c=tint; l=look; vec3 w; float s=sin(shape.w),k=cos(shape.w); len=length(axis);
@@ -162,7 +162,7 @@ const cardFragment = noise + `uniform float relicGlare; varying vec2 p; varying 
       float fine=exp(-abs(d+width*1.6)*230.)+.6*exp(-abs(d-.063)*177.);
       col=(heat(1.55*edge+body*.72)+c*tail*(fine+.34*exp(-abs(d)*11.)))*(1.-u);
     }
-    else {
+    else if(k<16.5){
       // The split diamond on each stake rises as the bind closes.
       float x=.5+.5*p.x, y=abs(p.y);
       float tooth=abs(abs(x-.67)*3.4+y-.58);
@@ -170,6 +170,18 @@ const cardFragment = noise + `uniform float relicGlare; varying vec2 p; varying 
       float gem=exp(-tooth*13.)+.45*exp(-tooth*3.5);
       float ash=exp(-abs(x-.68)*7.)*exp(-y*3.7);
       col=(heat(shaft+gem)+c*ash)*(1.-smoothstep(.8,1.,y));
+    }
+    else {
+      // Embers give the true footprint of a live fire, even after the
+      // initial blast has faded. The last coals go out at the damage cutoff.
+      float breaks=n31(vec3(p*6.1,seed+u*3.));
+      float flares=n31(vec3(p*14.+breaks,seed-u*6.));
+      float rim=abs(r-.88+.095*(breaks-.5));
+      float coal=smoothstep(.54,.84,.54*breaks+.46*flares);
+      float edge=exp(-rim*45.)*(.22+.95*breaks);
+      float fade=(1.-smoothstep(.88,.99,r))*(1.-smoothstep(.75,1.,u));
+      solid=fade*(.17+.55*breaks);
+      col=fade*(heat(1.22*coal+edge)+c*(.09+.42*breaks));
     }
     if(k>6.5) col*=relicGlare;
     if(max(max(col.r,col.g),max(col.b,solid))<.003) discard; gl_FragColor=vec4(col,solid); }`
@@ -487,6 +499,22 @@ export function createArmFx({ doc, code, map }) {
       stamp(GLINT, FACE, tip, up, pearl, .93, .45, .28, 1 - force * .68, 0, 1.4, dim)
       keepLit(tip.x, tip.y, tip.z, jade, dim * force * 11, 4.4)
     } else cutWake.draw(dt)
+    // Stay in the existing instanced weapon batch. Old patches cannot
+    // displace the live blade, chains or stakes during a crowded fight.
+    for (const patch of p?.fires ?? []) {
+      const age = patch.age / 2.6, seed = patch.x * .79 + patch.z * .47
+      stamp(EMBERS, ACROSS, A.set(patch.x, .059, patch.z), up, brassLight, patch.r / .88, 0, 0, age, seed, 1)
+      if (patch.r > 2) {
+        keepLit(patch.x, .7, patch.z, brassLight, dim * (1 - age) * 11, patch.r + 2)
+        for (let j = 0; j < 12; j++) {
+          const phase = age * 4 + j * .61
+          const u = phase - Math.floor(phase), a = seed + j * 2.4
+          const r = patch.r * (.28 + .56 * (j % 4) / 3)
+          A.set(patch.x + Math.cos(a) * r, .05, patch.z + Math.sin(a) * r)
+          stamp(TONGUE, ALONG, A, B.set(.13 * u, .38 + .82 * u, -.14), brassLight, 0, .26, 0, u, seed + j, 1, dim * .86)
+        }
+      }
+    }
   }
 
   const later = []

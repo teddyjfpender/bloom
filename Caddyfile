@@ -16,6 +16,8 @@
 	rewrite /play /index.html
 	rewrite /vigil /design/game.html
 	rewrite /vigil/ /design/game.html
+	rewrite /vigil/war /design/war/index.html
+	rewrite /vigil/war/ /design/war/index.html
 	rewrite /vigil/trials /design/trials/index.html
 	rewrite /vigil/trials/ /design/trials/index.html
 	file_server {

@@ -1,0 +1,47 @@
+#journeys [data-route=war] { color:#f5be72 }
+#journeys [data-route=war]::after { content:" ↗"; font:500 .75em system-ui }
+[data-route=field] #menu #journeys, [data-route=field] #tally, [data-route=field] #goal .pilgrim-progress { display:none }
+[data-route=field] #menu #worldName { letter-spacing:-.05em }
+[data-route=field] #menu #stats { color:var(--gold); font-weight:600; letter-spacing:.04em }
+[data-route=field] #goal { padding:8px 8px 10px 12px; border-left:2px solid #e3b677; background:linear-gradient(95deg,#100c10c9,#150f1780 83%,transparent); text-shadow:0 2px 4px #000 }
+[data-route=field] #goal small { font:700 11px/1.35 system-ui; color:#ffe1ac; text-transform:uppercase; letter-spacing:.09em; margin-bottom:5px }
+[data-route=field] #goal b { font-weight:500; letter-spacing:-.03em; color:white }
+[data-route=field] #goal span { padding-top:4px; line-height:1.35 }
+#hud #survey { position:absolute; top:18px; right:var(--edge); display:grid; justify-items:center; gap:4px; font:600 12px/1.3 system-ui,sans-serif; text-shadow:0 1px 3px #000,0 0 8px #000 }
+#survey canvas, .field-chart canvas { position:static; inset:auto; height:auto }
+#survey canvas { width:clamp(108px,min(13vw,20vh),184px); border-radius:50%; border:2px solid #eac28c; outline:1px solid #f9dfb973; outline-offset:3px; box-shadow:0 2px 12px #0008; margin-bottom:7px }
+#survey span { color:#ffdfa8; letter-spacing:.035em }
+#survey small { font-size:11px }
+#hud.bare #survey { opacity:0 }
+.drafting #offer [data-family=sun] { --light:#ffdc86 }
+.drafting #offer [data-family=bind] { --light:#c7afff }
+[data-route=field] #atlas { padding:clamp(12px,2vh,32px) }
+.field-chart { display:grid; grid-template-columns:minmax(0,1fr) minmax(148px,.58fr); gap:10px; align-items:center }
+.field-chart canvas { display:block; width:100%; max-height:47vh; aspect-ratio:1; object-fit:contain }
+.field-chart>div { display:grid; gap:3px }
+.field-chart button { color:var(--bone); display:grid; grid-template-columns:20px 1fr; align-items:center; gap:4px; font:400 clamp(15px,1.05vw,20px)/1.1 var(--serif); padding:5px; min-height:44px; text-align:left; background:transparent; box-shadow:none; border-color:transparent }
+.field-chart button[aria-pressed=true] { color:var(--gold); border-color:#f7c17c66; background:#f7c17c14 }
+.field-chart button small { display:block; font:500 12px/1.4 system-ui,sans-serif; color:var(--pale) }
+.field-chart button strong { font:600 17px/1 var(--serif); text-align:center; color:#ffd6a2 }
+.field-chart button:disabled { opacity:.68 }
+#atlas .keyline { color:var(--gold); margin:10px 0; font:500 12px/1.3 system-ui }
+#atlas .keyline em { color:#ff9874; font-style:normal }
+.field-gifts { display:grid; grid-template-columns:repeat(2,1fr); gap:6px 14px; border-top:1px solid var(--rule); padding-top:10px }
+.field-gifts>div { color:var(--pale); font:500 clamp(12px,.87vw,15px)/1.3 system-ui }
+.field-gifts b { font:400 1.2em var(--serif); color:var(--gold); padding-right:3px }
+@media (max-height:620px),(max-width:760px) {
+  #hud #survey { top:10px; right:14px; gap:2px; font-size:10px }
+  #survey canvas { width:88px; margin-bottom:5px }
+  #survey small { font-size:9px }
+  [data-route=field] #goal { top:9px; left:10px; padding:6px; width:min(44vw,232px) }
+  [data-route=field] #goal b { font-size:18px }
+  [data-route=field] #goal span { font-size:12px }
+  [data-route=field] #goal small { font-size:9px; letter-spacing:.04em }
+}
+@media (max-width:530px) {
+  .field-chart { grid-template-columns:1fr }
+  .field-chart>div { grid-template-columns:1fr 1fr }
+  .field-gifts { grid-template-columns:1fr }
+  #journeys button { font-size:14px; padding:0 1px }
+}
+#menu #journeys[hidden] { display:none }

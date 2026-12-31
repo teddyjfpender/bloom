@@ -72,7 +72,7 @@ export const script = {
     fall: ['prior', 'Keep them warm. I never could.'], after: ['below', 'There are lamps on the road. Hundreds.'], end: ['beside', 'Move over, Warden. I brought a lamp.']
   }
 }
-export const speakers = { prior: 'The Prior', below: 'A voice below', beside: 'Someone beside you' }
+export const speakers = { prior: 'The Prior', below: 'A voice below', beside: 'Someone beside you', fleet: 'The fleet' }
 // One for each defeat, in order, then any of them.
 export const defeats = ['Something knocked after you fell.', 'It stopped when you stood up.', 'Chalk on stone: another night.', 'A child is counting. Badly.', 'They heard you fighting. They are sure.']
 export const hints = { bell: 'Ring for trouble. Better reward.', lamp: 'Light the last lamp' }

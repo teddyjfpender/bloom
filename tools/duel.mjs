@@ -16,7 +16,7 @@ import * as motion from '../design/motion.js'
 const code = new WebAssembly.Module(readFileSync(new URL('../afterglow/studio/studio.wasm', import.meta.url))), file = JSON.parse(readFileSync(new URL('../design/vigil.json', import.meta.url)))
 // Fight with the real clips where the animation says when its blows land.
 const sample = motion.moments && await motion.createWardenMotion(code), rigs = new Map()
-const rig = (name, doc) => { if (!sample) return {}; if (!rigs.has(name)) { const t = Object.fromEntries(motion.clips.map(c => [c, sample(doc, c, 0).duration])), m = motion.moments(doc); rigs.set(name, { timing: () => t, moments: () => m, travel: (d, clip, s) => -sample(d, clip, s).rootZ * d.body.height / 2.34 }) } return rigs.get(name) }
+export const rig = (name, doc) => { if (!sample) return {}; if (!rigs.has(name)) { const t = Object.fromEntries(motion.clips.map(c => [c, sample(doc, c, 0).duration])), m = motion.moments(doc); rigs.set(name, { timing: () => t, moments: () => m, travel: (d, clip, s) => -sample(d, clip, s).rootZ * d.body.height / 2.34 }) } return rigs.get(name) }
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 export const bots = {
   still: () => () => ({}),

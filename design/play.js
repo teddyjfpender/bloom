@@ -21,6 +21,7 @@ import { createSquad } from './squad.js'
 import { rooms } from './rooms.js'
 import { createDirector, heavy, kinds } from './foes.js'
 import { createRun, stages, summons } from './run.js'
+import { createExpedition } from './expedition.js'
 import { hand, lineTo, sightOn } from './aim.js'
 import { createArms, ease, pinDrag, press as pin, splashOn, touches, trace } from './arsenal.js'
 import { rulesOf } from './campaign.js'
@@ -268,9 +269,10 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     }
     if (!is('death')) ring(x, z, r, 12, 'fire', 11)
   }
-  const run = createRun({ s, rnd, tell, send, map, stagger, mend, strikeBrand, gate: map.gates ? () => arena.gate(view()) : null, options: () => ({ class: doc?.class, ...night() }), quell: () => { for (const f of live()) { f.hp = 0; die(f, 'quelled', { dx: rnd() - .5, dz: rnd() - .5 }) } s.gone = 0; s.bolts = []; s.rings = [] } })
+  const makeRun = map.field ? createExpedition : createRun
+  const run = makeRun({ s, rnd, tell, send, map, stagger, mend, strikeBrand, hurt, wound, blast, ring, gate: map.gates ? () => arena.gate(view()) : null, options: () => ({ class: doc?.class, ...night() }), quell: () => { for (const f of live()) { f.hp = 0; die(f, 'quelled', { dx: rnd() - .5, dz: rnd() - .5 }) } s.gone = 0; s.bolts = []; s.rings = [] } })
   const relicEffects = createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar })
-  const techniques = createTechniques({ s, solid, tell, hurt, shove, jar, hall: map.hall })
+  const techniques = createTechniques({ s, solid, tell, hurt, shove, jar, mend, hall: map.hall })
   function resetAttacks() {
     relicEffects.reset()
     techniques.reset()
@@ -296,6 +298,8 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     down = {}; kept = {}; beat.clear(); s.staged = null
   }
   function resetBody() {
+    const deployment = night().deployment
+    if (deployment) q = deployment.seed
     resetAttacks()
     Object.assign(s, { x: 0, z: 0, yaw: 0, aim: 0, vx: 0, vz: 0, speed: 0, phase: 0, gait: null, course: 0, aiming: 0, sight: null, point: null, line: null, grace: 0, gunWait: 0, clip: 'idle', time: 0, health: full, full, lull: 0, stirred: false, swung: false, finisher: '', entry: 0, stale: 0, dashed: -9, killed: -9, battered: 0, tried: 0, ease: 0, retries: 0, felled: 0, gone: 0, shots: 0, blasts: [], fires: [], bolts: [], cues: [], rings: [], blendFrom: 0, heat: 0, locked: false, furnace: 0, ready: 0, dashes: 1, streak: 0, chain: 0, score: 0, freeze: 0, slow: 1, calm: 0, calmAt: -9, hurt: 0, dash: 0, events: [],
       tap: 0, big: 0, parryAsk: 0, dashAsk: 0, trail: 0, swept: 0, keen: 3, rammed: null, held: 0, combo: 0, link: 0, cut: null, mark: null, prey: null, victim: null, takes: 1, parryWait: 0, open: false, evaded: false, arms: arms?.state ?? null, lesson: null, told: {}, habits: { gun: 0, blade: 0, still: 0, time: 0, early: 0, late: 0 }, boons: [], offer: null, over: null, rank: null, clock: 0, stageClock: 0, stage: 1, stages: stages.length, goal: null, boss: null, wounds: 0, executions: 0, parries: 0, evades: 0, beats: { parry: [.03, .25] } })
@@ -308,7 +312,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   // After a defeat: the same stage from its start, with every upgrade kept and
   // the furnace half full. The Prior keeps most of what you did to him. Bells already answered stay answered. It costs rank, and the stage leans on you less.
   function retry() {
-    if (s.over !== 'lost') return false
+    if (s.field || s.over !== 'lost') return false
     const { journey, stage: n, boons, clock, felled, wounds, executions, parries, evades, retries, entry, told } = s
     const boss = s.boss && { phase: s.boss.phase, hp: s.boss.hp }, { answered, said } = s.tale
     // Rebuild only this room. Opening a new night would draw a second starter.
@@ -400,7 +404,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     const heading = swinging ? (s.mark ? toward(s.mark) : course) : is('fire') ? s.line ?? (s.sight ? toward(s.sight) : input.aim) : course
     if (is('fire') || swinging && s.time < land || is('walk', 'run') && moving) s.yaw = wrap(s.yaw + wrap(heading - s.yaw) * (1 - Math.exp(-own * doc.gait.turn * (is('fire') ? 3 : 2))))
     // Weight shows in how the suit gathers and sheds speed, not in lag.
-    const top = doc.gait.run * (is('idle', 'walk', 'run') ? (input.sprint ? sprint : 1) : is('fire') ? .62 * arms.state.drag : is('hit') ? .5 : is('parry') ? .35 : 0) * push, grip = 1 - Math.exp(-own * (top ? 10 : 14))
+    const top = doc.gait.run * (s.field?.pace ?? 1) * (is('idle', 'walk', 'run') ? (input.sprint ? sprint : 1) : is('fire') ? .62 * arms.state.drag : is('hit') ? .5 : is('parry') ? .35 : 0) * push, grip = 1 - Math.exp(-own * (top ? 10 : 14) * (s.field?.grip ?? 1))
     s.vx += (-Math.sin(course) * top - s.vx) * grip; s.vz += (-Math.cos(course) * top - s.vz) * grip; s.x += s.vx * own; s.z += s.vz * own; s.speed = Math.hypot(s.vx, s.vz)
     // Reaching for a foe carries the body in, so a strike closes the gap.
     if (swinging && s.mark && s.time < land) { const gap = far(s.mark) - (girth + kinds[s.mark.kind].body + .45) - Math.max(0, travel(doc, s.clip, land) - travel(doc, s.clip, s.time)), left = Math.max(.03, (land - s.time) / rate); if (gap > 0) { const v = Math.min(11, gap / left) * own; s.x -= Math.sin(heading) * v; s.z -= Math.cos(heading) * v } }
@@ -641,5 +645,5 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     const ease = 1 - Math.exp(-dt * 14); s.foes.forEach((f, i) => { if (f.out) return; f.x = bodies[i + 1].x; f.z = bodies[i + 1].z; if (dt < 1e-6) return
       const vx = (f.x - f.ox - f.kx) / dt, vz = (f.z - f.oz - f.kz) / dt, sn = Math.sin(f.yaw), cs = Math.cos(f.yaw), cap = v => Math.max(-12, Math.min(12, v)); f.fwd += (cap(vx * sn + vz * cs) - f.fwd) * ease; f.side += (cap(vx * cs - vz * sn) - f.side) * ease })
   }
-  reset(); return { state: s, step, reset, retry, impact, left: () => run.left(), redraw: run.redraw, choose: i => run.choose(i), begin: (n, again) => { for (const f of s.foes) Object.assign(f, { out: true, idle: 9 }); s.offer = s.over = null; run.begin(n, again) } }
+  reset(); return { state: s, step, reset, retry, impact, signal: run.signal, cycle: run.cycle, pin: run.pin, left: () => run.left(), redraw: run.redraw, choose: i => run.choose(i), begin: (n, again) => { for (const f of s.foes) Object.assign(f, { out: true, idle: 9 }); s.offer = s.over = null; run.begin(n, again) } }
 }

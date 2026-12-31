@@ -9,7 +9,8 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const target = f => !f.out && !f.gripped && !f.bound && f.rise < .75
 const chest = f => ({ x: f.x, y: kinds[f.kind].tall * f.size, z: f.z, i: f.i })
 
-export function createTechniques({ s, solid, tell, hurt, shove, jar, hall }) {
+export function createTechniques({ s, solid, tell, hurt, shove, jar, mend, hall }) {
+  const has = id => s.field && s.boons.includes(id)
   const open = (a, b) => clear(solid, a.x, a.z, b.x, b.z, .92)
   const [half, near, end] = hall
   function clearField() {
@@ -41,6 +42,12 @@ export function createTechniques({ s, solid, tell, hurt, shove, jar, hall }) {
     const field = { x: s.x, z: s.z, r: grave.radius }
     s.gravebind = { ...field, age: 0, life: grave.life }
     s.bindWait = grave.wait
+    if (has('undertaker')) for (const f of s.foes) {
+      const d = distance(s, f)
+      if (!target(f) || d <= field.r - .3 || d > field.r + 3 || !open(s, f)) continue
+      shove(f, s.x - f.x, s.z - f.z, 8 * (d - field.r + .7))
+      tell('undertow', { ...chest(f), to: { x: s.x, y: .4, z: s.z } })
+    }
     tell('gravebind', field)
   }
   function bind(dt) {
@@ -59,12 +66,17 @@ export function createTechniques({ s, solid, tell, hurt, shove, jar, hall }) {
       if (hurt(f, grave.damage, 'gravebind', { dx, dz, poise: 25, reaction: 'blast' })) caught++
     }
     if (over) {
+      if (caught && has('reliquary')) mend(caught * 4)
       if (caught) jar(.038)
       tell('gravebreak', { x: g.x, z: g.z, r: g.r, hits: caught })
       s.gravebind = null
     }
   }
   function turn(b) {
+    if (has('dawnfire')) {
+      s.fires.push({ x: b.x, z: b.z, r: 3.4, age: 0 })
+      tell('blast', { x: b.x, z: b.z, radius: 3.4 })
+    }
     b.returning = true
     b.met.clear()
   }
@@ -89,8 +101,13 @@ export function createTechniques({ s, solid, tell, hurt, shove, jar, hall }) {
         const d = Math.hypot(f.x - b.x - t * b.dx, f.z - b.z - t * b.dz)
         if (d > .63 + kinds[f.kind].body || !open(b, f)) continue
         b.met.add(f)
+        const noon = b.returning && has('sundial')
+        if (noon && f.kind === 'warder' && !f.bare) {
+          f.bare = true
+          tell('guard', { x: f.x, z: f.z })
+        }
         const amplified = b.returning && f.snared
-        if (hurt(f, sun.damage * (amplified ? 2 : 1), 'sunblade', { dx: b.dx, dz: b.dz, poise: amplified ? 24 : 8, reaction: 'cut', clip: 'whirl' })) {
+        if (hurt(f, sun.damage * (amplified ? 2 : 1) * (noon ? 2 : 1), 'sunblade', { dx: b.dx, dz: b.dz, poise: amplified ? 24 : 8, reaction: 'cut', clip: 'whirl' })) {
           tell('sunhit', { ...chest(f), returning: b.returning, amplified })
           if (amplified) jar(.026)
         }

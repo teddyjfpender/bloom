@@ -100,7 +100,7 @@ npm run build
 
 The build stages the public files in `dist/site`. Use the included Caddyfile for the root, classic and embed routes. The local development server serves the same game modules directly from source. The existing deployment script targets the upstream author's domain and requires the classic WAD. It is unnecessary for local play.
 
-The **Dark future** card opens [Ashen Vigil](design/README.md#play). Start a [Pilgrimage](http://127.0.0.1:47935/vigil) through seven rooms, [try three builds](http://127.0.0.1:47935/vigil/trials), or play the original [Siege](http://127.0.0.1:47935/vigil?mode=siege). Vigil uses a keyboard and mouse or a controller and requires the local server or the hosted site.
+The **Dark future** card opens [Ashen Vigil](design/README.md#play). Lead a fleet on [The Last Coast](http://127.0.0.1:47935/vigil/war), start a [Pilgrimage](http://127.0.0.1:47935/vigil) through seven rooms, [try three builds](http://127.0.0.1:47935/vigil/trials), or play the original [Siege](http://127.0.0.1:47935/vigil?mode=siege). Vigil uses a keyboard and mouse or a controller and requires the local server or the hosted site.
 
 Run `npm run design` to review Ashen Vigil and [Breakwater](design/README.md#breakwater) in the [design studio](design/README.md). Click a detail in Breakwater to save a frame and feedback for an agent.
 

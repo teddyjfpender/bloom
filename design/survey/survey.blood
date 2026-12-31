@@ -1,0 +1,54 @@
+/// Soft ground occlusion around solid landmarks in an open expedition.
+/// Each obstacle stamps only its footprint plus its falloff. A low contact
+/// shadow and a second, softer lobe on the sheltered side ground tall ruins
+/// even outside the moving, high-resolution directional shadow frustum.
+namespace bloodshot
+
+@repr(C)
+pub struct Field {
+    count: u32, half: f32, light_x: f32, light_z: f32
+    // x, z, extents, yaw, height. Zero depth denotes a cylindrical stone.
+    shapes: [f32; 288]
+    open: [f32; 262144]
+}
+
+priv fn sample_distance(x: f32, z: f32, w: f32, d: f32, c: f32, s: f32) -> f32 {
+    if d == 0.0 { return sdf_sphere(v3(x,0.0,z),w) }
+    sdf_round_box(v3(x*c-z*s,0.0,z*c+x*s),v3(w,2.0,d),0.14)
+}
+
+@export("survey")
+pub fn survey(mut out: Field) {
+    let step = out.half/256.0
+    if step <= 0.0 || out.count > 48 { return }
+    for k in 0..262144u64 { out.open[k] = 1.0 }
+    for i in 0..out.count.to_u64() {
+        let at = i*6
+        let x = out.shapes[at]
+        let z = out.shapes[at+1]
+        let w = out.shapes[at+2]
+        let d = out.shapes[at+3]
+        let c = std.f32.cos(out.shapes[at+4])
+        let s = std.f32.sin(out.shapes[at+4])
+        let h = out.shapes[at+5]
+        let border = std.f32.max(w,d)+h*1.6+3.0
+        let left = std.f32.clamp((x-border+out.half)/step,0.0,512.0).to_u64()
+        let top = std.f32.clamp((z-border+out.half)/step,0.0,512.0).to_u64()
+        let right = std.f32.clamp((x+border+out.half)/step+1.0,0.0,512.0).to_u64()
+        let bottom = std.f32.clamp((z+border+out.half)/step+1.0,0.0,512.0).to_u64()
+        for row in top..bottom {
+            let dz = (row.to_f32()+0.5)*step-out.half-z
+            for col in left..right {
+                let dx = (col.to_f32()+0.5)*step-out.half-x
+                let reach = std.f32.max(0.0,sample_distance(dx,dz,w,d,c,s))
+                let contact = 0.48/std.f32.pow(1.0+reach*0.9,2.0)
+                let shift = h*0.48
+                let shade = sample_distance(dx+out.light_x*shift,dz+out.light_z*shift,w,d,c,s)
+                let falloff = std.f32.clamp(1.0-std.f32.max(0.0,shade)/(h+1.0),0.0,1.0)
+                let light = 1.0-contact-0.14*falloff*falloff
+                let index = row*512+col
+                out.open[index] = std.f32.min(out.open[index],light)
+            }
+        }
+    }
+}

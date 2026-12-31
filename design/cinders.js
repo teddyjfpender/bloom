@@ -19,9 +19,17 @@ export function createEmbers(code, stones, hot) {
   const e = new WebAssembly.Instance(code).exports; e.__wasm_call_ctors?.()
   const base = e.blood_alloc(WORDS * 4, 16); if (!base) throw Error('Could not allocate the embers')
   const f = new Float32Array(e.memory.buffer, base, WORDS), u = new Uint32Array(e.memory.buffer, base, 4)
-  f.fill(0); u[3] = stones.length; stones.forEach(([x, z, yaw], i) => f.set([x, z, Math.cos(yaw), Math.sin(yaw), .85, 1.55, 1.1], HEAD + i * 8))
+  f.fill(0)
+  function lay(shapes) {
+    u[3] = Math.min(32, shapes.length)
+    for (let i = 0; i < u[3]; i++) {
+      const [x, z, yaw = 0, w = .85, d = 1.55, height = 1.1] = shapes[i]
+      f.set([x, z, Math.cos(yaw), Math.sin(yaw), w, d, height], HEAD + i * 8)
+    }
+  }
+  lay(stones)
   return {
-    gpu: f.subarray(HEAD + STONES, HEAD + STONES + GPU),
+    lay, gpu: f.subarray(HEAD + STONES, HEAD + STONES + GPU),
     // Six beds of embers, brightest first: x, y, z, how bright, then their colour.
     lamps: f.subarray(LAMPS, LAMPS + 48),
     // look says what flies, aim which way: a fan from axis a towards b.
@@ -91,8 +99,15 @@ const SLOTS = 15, STEPS = 3, CORNERS = webQuads * 4, RINGS = 20
 const KEEP = 42
 // Marks that stay on the floor: soot, a blade's groove, burning blood, a skid.
 const SCARS = 64, scorch = 0, groove = 1, splash = 2, skid = 3
-export function createCinders(ember, code) {
-  const root = new T.Group(), hot = new T.Color(ember), embers = createEmbers(code, maps.necropolis.stones, hot), { spray } = embers, motes = createMotes(embers.gpu), crack = createFractures(code); root.name = 'cinders'; root.add(motes.mesh)
+export function createCinders(ember, code, map = maps.necropolis) {
+  // The native particle packet holds 32 boxes. On the coast stream the
+  // nearest cover, including the long walls by distance to their edges.
+  const blockers = map.field ? [
+    ...map.walls.map(([x, z, w, d, a]) => [x, z, a, w, d, 3.5]),
+    ...map.stones.map(([x, z]) => [x, z, 0, .89, .89, 3.5])
+  ] : null
+  let lastX = Infinity, lastZ = Infinity
+  const root = new T.Group(), hot = new T.Color(ember), embers = createEmbers(code, map.stones, hot), { spray } = embers, motes = createMotes(embers.gpu), crack = createFractures(code); root.name = 'cinders'; root.add(motes.mesh)
   const smokeClock = { value: 0 }, smoke = createSmoke(motes, smokeClock)
   const now = { value: 0 }, me = { x: 0, y: 0, z: 0 }, last = { x: 0, z: 0 }; let wake = 0, seed = 1
   // A fan leaves along (ax, ay, az) and opens towards n x a; stray thickens it.
@@ -337,6 +352,13 @@ export function createCinders(ember, code) {
     // tipAt is where the player stands; anything without a place of its own happens there.
     hear(events, tipAt) {
       if (tipAt) { me.x = tipAt.x; me.y = tipAt.y; me.z = tipAt.z }
+      if (blockers && Math.hypot(me.x - lastX, me.z - lastZ) >= 6) {
+        lastX = me.x
+        lastZ = me.z
+        const distance = ([x, z, , w, d]) => Math.hypot(x - me.x, z - me.z) - Math.hypot(w, d)
+        blockers.sort((a, b) => distance(a) - distance(b))
+        embers.lay(blockers)
+      }
       for (const e of events) hear1[e.type]?.(e, e.x ?? me.x, e.z ?? me.z)
     },
     // state is { rings: [{ x, z, r, k, wave, red }], goal }.

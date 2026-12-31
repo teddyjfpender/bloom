@@ -1,0 +1,223 @@
+// The campaign only exchanges plain, versioned records with the game.
+// No storage, DOM or clock touches planning, simulation, or settlement.
+import { fronts, frontOf, fieldRules } from './fronts.js'
+
+export const warVersion = 1
+export const warKey = 'bloom.vigil.coast.v1'
+const ids = Object.keys(fronts)
+const intelligence = {
+  shoals: {
+    objective: 'Relight the piers', difficulty: 1, support: 'secondwind',
+    description: 'The drowned are climbing the sea walls. Start at Shipbreaker Pier. Cross the shallows to cool your gun.',
+    reward: 'Second Wind · two dashes on your next sortie'
+  },
+  caldera: {
+    objective: 'Break the siege', difficulty: 3, support: 'pyre',
+    description: 'The dead are casting new armour. Lead them into the hot slag, then break through to the western lift.',
+    reward: 'Pyre · executions explode on your next sortie'
+  },
+  pines: {
+    objective: 'Recover the lost', difficulty: 2, support: 'piercing',
+    description: 'The last supply column vanished in the pass. Free the convoy and ride the ice back to the signal fire.',
+    reward: 'Long Nails · piercing shots on your next sortie'
+  }
+}
+const chapters = [
+  { title: 'Light the coast', line: 'Extract from two different fronts to open the sea road.', target: 2 },
+  { title: 'Feed the fleet', line: 'Bring six supply caches back to the ships across sorties.', target: 6 },
+  { title: 'The last crossing', line: 'Secure all five sites and extract on any front.', target: 1 }
+]
+const dispatches = [
+  'The first ships reach the narrows. Their holds are empty.',
+  'The fleet is provisioned. The families on shore are still waiting.',
+  'The last ferry clears the breakers. Another fleet waits beyond the mist.'
+]
+export function initialWar() {
+  return {
+    version: warVersion, turn: 1, chapter: 1, cycle: 1, victories: 0,
+    control: { shoals: 42, caldera: 18, pines: 31 },
+    progress: 0, flags: [], last: null
+  }
+}
+const int = (n, max, min = 0) => Number.isInteger(n) && n >= min && n <= max
+const validOutcome = s => s === 'extracted' || s === 'fallen'
+const unique = (array, ok) => Array.isArray(array) && array.length <= ids.length && new Set(array).size === array.length && array.every(ok)
+export function isCampaign(w) {
+  return !!w && w.version === warVersion && int(w.turn, 1e9, 1) && int(w.cycle, w.turn, 1) &&
+    int(w.chapter, chapters.length, 1) && int(w.victories, w.turn - 1) &&
+    ids.every(id => int(w.control?.[id], 100)) && int(w.progress, chapters[w.chapter - 1].target - 1) &&
+    unique(w.flags, id => ids.includes(id)) && (w.chapter === 1 ? w.progress === w.flags.length : !w.flags.length) &&
+    (w.last === null || (ids.includes(w.last?.id) && validOutcome(w.last.outcome) &&
+      int(w.last.sites, 5) && (w.last.mode !== 'minster' || int(w.last.rooms, 7)) && int(w.last.delta, 100, -100) && int(w.last.order, 3)))
+}
+function priorityOf(w) {
+  const choices = ids.filter(id => !w.flags.includes(id))
+  // Open the operation on the coast, then rotate to the weakest exposed front.
+  if (w.turn === 1) return 'shoals'
+  const rate = id => w.control[id] + (w.last?.id === id ? 19 : 0)
+  return choices.sort((a, b) => rate(a) - rate(b))[0]
+}
+function strength(w, id) {
+  const pressure = w.control[id]
+  return Math.max(1, Math.min(5, intelligence[id].difficulty + Math.min(2, w.cycle - 1)
+    + (pressure < 15 ? 1 : pressure >= 70 ? -1 : 0)))
+}
+export function describeWar(w) {
+  const priority = priorityOf(w)
+  return {
+    turn: w.turn, chapter: w.chapter, cycle: w.cycle, victories: w.victories,
+    order: { ...chapters[w.chapter - 1], progress: w.progress },
+    last: w.last && { ...w.last, dispatch: dispatches[w.last.order - 1] || null },
+    fronts: ids.map(id => ({
+      id, name: fronts[id].name, ...intelligence[id], control: w.control[id],
+      threat: strength(w, id), priority: id === priority, secured: w.flags.includes(id)
+    }))
+  }
+}
+
+// A host may issue the seed. The turn binds the receipt to one deployment slot.
+export function planOperation(w, frontId, seed, mode = 'field') {
+  if (mode !== 'field' && mode !== 'minster') throw new RangeError('Invalid operation type')
+  if (!isCampaign(w) || !ids.includes(frontId) || !int(seed, 2147483646, 1)) throw new RangeError('Invalid deployment')
+  const support = w.last?.outcome === 'extracted' ? intelligence[w.last.id].support : null
+  return {
+    version: warVersion, key: [w.turn, frontId, mode, seed].join('/'), turn: w.turn, frontId, mode, seed,
+    threat: strength(w, frontId), priority: frontId === priorityOf(w),
+    chapter: w.chapter, order: { ...chapters[w.chapter - 1], progress: w.progress },
+    support, reinforced: !!w.last?.order, control: w.control[frontId]
+  }
+}
+
+export function operationReport(s) {
+  const op = s.field?.deployment ?? s.journey?.deployment
+  if (!op || !['won', 'lost'].includes(s.over)) throw new Error('No completed operation')
+  const minster = op.mode === 'minster'
+  const rooms = minster ? s.journey.path.slice(0, s.journey.cleared).map(room => room.roomId) : []
+  return {
+    version: warVersion, key: op.key, frontId: op.frontId, turn: op.turn, seed: op.seed,
+    outcome: s.over === 'won' ? 'extracted' : 'fallen',
+    mode: op.mode, rooms, risks: minster ? s.journey.risks : 0,
+    sites: minster ? [] : s.field.sites.filter(a => a.status === 'cleared').map(a => a.id),
+    caches: minster ? [] : s.field.caches.filter(a => a.taken).map(a => a.id),
+    suit: minster ? s.journey.suit : s.field.suit, boons: [...s.boons], kills: s.felled, seconds: Math.round(s.clock)
+  }
+}
+export function controlGain(front, sites) {
+  return Math.min(100 - front.control, 8 + 4 * sites + (front.priority ? 6 : 0))
+}
+export const minsterGain = front => Math.min(100 - front.control, 28 + (front.priority ? 6 : 0))
+function validClaim(array, list) {
+  return Array.isArray(array) && array.length <= list.length && new Set(array).size === array.length &&
+    array.every(id => list.some(place => place.id === id))
+}
+
+// An old receipt never pays twice. Hosts can compare the returned reference
+// for a no-op and use the same turn for an atomic compare-and-swap.
+export function settleWar(w, report) {
+  if (!isCampaign(w)) throw new RangeError('Invalid campaign')
+  const r = report, map = frontOf(r?.frontId)
+  if (!map || r.version !== warVersion || r.turn !== w.turn || !validOutcome(r.outcome) ||
+      !int(r.seed, 2147483646, 1) || !validClaim(r.sites, map.sites) || !validClaim(r.caches, map.caches)) return w
+  if (!['field', 'minster'].includes(r.mode) || !Array.isArray(r.rooms)) return w
+  const id = map.id, op = planOperation(w, id, r.seed, r.mode), won = r.outcome === 'extracted', sites = r.sites.length
+  const minster = r.mode === 'minster', rooms = r.rooms.length
+  if (op.key !== r.key) return w
+  if (minster) {
+    if (sites || r.caches.length || rooms > 7 || won && rooms !== 7 ||
+        !int(r.risks, Math.min(5, Math.max(0, rooms - 1))) ||
+        !r.rooms.every((key, n) => n === 6 ? key === 'altar' : ['court','yard','garden','choir','crossing'].includes(key))) return w
+  } else if (rooms || r.risks !== 0 || (won && sites < fieldRules.required)) return w
+  const next = { ...w, turn: w.turn + 1, victories: w.victories + Number(won), control: { ...w.control }, flags: [...w.flags] }
+  let order = 0
+  if (won) {
+    if (w.chapter === 1 && !w.flags.includes(id)) {
+      next.flags.push(id)
+      next.progress++
+    } else if (w.chapter === 2) next.progress += minster ? Math.min(3, r.risks) : r.caches.length
+    else if (w.chapter === 3 && sites === map.sites.length) next.progress++
+    if (next.progress >= op.order.target) {
+      order = w.chapter
+      next.chapter = w.chapter % chapters.length + 1
+      if (next.chapter === 1) next.cycle++
+      next.flags = []
+      next.progress = 0
+    }
+  }
+  // A long push can protect the other fronts from the counterattack.
+  const gained = won ? (minster ? minsterGain(op) : controlGain(op, sites)) : -6 + (minster ? rooms : 2 * sites)
+  for (const other of ids) {
+    const change = other === id ? gained : order ? 8 : won && (minster || sites === 5) ? 0 : -3
+    next.control[other] = Math.max(0, Math.min(100, w.control[other] + change))
+  }
+  next.last = { id, mode: r.mode, rooms, outcome: r.outcome, delta: next.control[id] - w.control[id], sites, order }
+  return next
+}
+
+function defaultStorage() {
+  if (globalThis.vigilCampaign) return globalThis.vigilCampaign
+  try { return globalThis.localStorage } catch { return null }
+}
+let memory = initialWar()
+// The optional host owns a synchronous snapshot. It can reserve the next
+// seed and atomically accept the receipt, or decline it if the turn changed.
+// Keep its state completely separate from the browser's solo campaign.
+function hosted(storage) {
+  return typeof storage?.read === 'function' && typeof storage?.commit === 'function'
+}
+const transient = new WeakMap()
+export function loadCampaign(storage = defaultStorage()) {
+  if (hosted(storage)) {
+    const state = storage.read()
+    if (!isCampaign(state)) throw new RangeError('Invalid campaign snapshot')
+    return state
+  }
+  try {
+    const data = storage?.getItem(warKey)
+    // If a quota error left an earlier save in place, retain subsequent
+    // turns until a different tab replaces that save or a write succeeds.
+    const local = transient.get(storage)
+    if (local && data === local.base) return local.state
+    if (local) transient.delete(storage)
+    if (!data) return storage ? initialWar() : memory
+    const value = JSON.parse(data)
+    if (isCampaign(value)) return value
+  } catch { return memory }
+  return initialWar()
+}
+export const readWar = storage => describeWar(loadCampaign(storage))
+export function startOperation(id, seed, mode = 'field', storage = defaultStorage()) {
+  const before = loadCampaign(storage)
+  const chosen = hosted(storage) ? storage.seedFor?.({ turn: before.turn, frontId: id, mode }) : null
+  return planOperation(before, id, chosen ?? seed, mode)
+}
+export function finishOperation(report, storage = defaultStorage()) {
+  const before = loadCampaign(storage)
+  const after = settleWar(before, report)
+  const applied = after !== before
+  let saved = false
+  if (applied) {
+    if (hosted(storage)) {
+      let ok
+      try { ok = storage.commit({ expectedTurn: before.turn, report, next: after }) }
+      catch { return { applied: false, saved: false, error: 'The fleet could not record this mission.', view: describeWar(before) } }
+      if (ok !== true) return { applied: false, saved: false, view: readWar(storage) }
+      saved = true
+    } else {
+      memory = after
+      try {
+        if (storage) {
+          storage.setItem(warKey, JSON.stringify(after))
+          transient.delete(storage)
+          saved = true
+        }
+      } catch {
+        try { transient.set(storage, { base: storage.getItem(warKey), state: after }) } catch { /* No readable store. */ }
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('vigil:report', { detail: report }))
+      window.dispatchEvent(new CustomEvent('vigil:war', { detail: describeWar(after) }))
+    }
+  }
+  return { applied, saved, view: describeWar(after) }
+}

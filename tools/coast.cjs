@@ -1,0 +1,164 @@
+// Playwright release smoke test for the campaign board and both mission types.
+// The browser uses an isolated profile. Button presses go through the live pad
+// sampler. Skips between fights are confined to this intercepted test page.
+const { chromium } = require(process.env.PLAYWRIGHT || 'playwright')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const base = process.env.VIGIL_URL || 'http://127.0.0.1:47945/vigil'
+const errors = []
+
+async function run() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--use-angle=' + (process.env.ANGLE ?? 'metal')] })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+    page.setDefaultTimeout(75000)
+    page.on('pageerror', e => errors.push(e.stack))
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
+    page.on('response', r => { if (r.status() >= 400) errors.push([r.status(), r.url()]) })
+    await page.addInitScript(() => {
+      const pad = { id: 'DualSense', connected: true, index: 0, mapping: 'standard', axes: [0,0,0,0],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }
+      navigator.getGamepads = () => [pad]
+      window.holdButton = (n, down) => { pad.buttons[n] = { pressed: down, value: +down } }
+      window.reports = []
+      addEventListener('vigil:report', e => reports.push(e.detail))
+      const gl = WebGL2RenderingContext.prototype, compile = gl.linkProgram
+      window.links = 0
+      gl.linkProgram = function (...args) { window.links++; return compile.apply(this, args) }
+    })
+    await page.route('**/design/game.js', async r => {
+      const response = await r.fetch()
+      const body = (await response.text()).replace("stage.set({ subject: 'play'", "window.stage = stage; stage.set({ subject: 'play'")
+      await r.fulfill({ response, body })
+    })
+    const frames = n => page.evaluate(async count => {
+      for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame)
+    }, n)
+    async function pad(n) {
+      await page.evaluate(n => holdButton(n,true), n)
+      await frames(3)
+      await page.evaluate(n => holdButton(n,false), n)
+      await frames(3)
+    }
+    // Navigation discards the whole old document, including its pad state.
+    async function navigate(n, location) {
+      const arrived = page.waitForURL(base + location)
+      await page.evaluate(n => holdButton(n,true), n)
+      await arrived
+      await frames(8)
+    }
+    const shot = async name => {
+      if (process.env.OUT) await page.screenshot({ path: path.join(process.env.OUT, name + '.jpg'), type: 'jpeg', quality: 86 })
+    }
+    const ready = async () => {
+      await page.waitForFunction(() => window.stage && !document.getElementById('start').disabled)
+      await page.evaluate(() => stage.rest())
+      await frames(5)
+    }
+    const play = async () => {
+      await pad(9)
+      await page.waitForSelector('#offer.starter')
+      await page.waitForTimeout(520)
+      await pad(0)
+      await page.waitForFunction(() => !stage.play.state.offer)
+    }
+    const end = async outcome => {
+      await page.waitForFunction(() => document.body.dataset.view === 'end')
+      const reports = await page.evaluate(() => window.reports)
+      assert.equal(reports.length, 1)
+      assert.equal(reports[0].outcome, outcome)
+      assert.equal(await page.textContent('#start'), 'War map')
+      return reports[0]
+    }
+    await page.goto(base + '/war')
+    await page.waitForSelector('.front')
+    await frames(6)
+    await shot('war')
+    await pad(2)
+    await page.waitForSelector('#survey[open]')
+    await pad(1)
+    await navigate(0, '?front=shoals')
+    await ready()
+    await shot('brief')
+    await play()
+    const links = await page.evaluate(() => window.links)
+    await pad(15)
+    assert.equal(await page.evaluate(() => stage.play.state.field.pin), 'hunt')
+    await pad(12)
+    assert.equal(await page.evaluate(() => stage.play.state.field.signals), 0)
+    const dims = await page.locator('#survey canvas').boundingBox()
+    assert.ok(Math.abs(dims.height - dims.width) < 1 && dims.x > 800)
+    await shot('salvo')
+    await pad(9)
+    await page.waitForSelector('.field-chart')
+    await page.click('.field-chart button:nth-child(3)')
+    assert.equal(await page.evaluate(() => stage.play.state.field.pin), 'convoy')
+    await shot('chart')
+    await pad(1)
+    // Test the actual starter-to-reward handoff on the relay.
+    async function place(index) {
+      await page.evaluate(index => {
+        const s = stage.play.state
+        const point = s.field.sites[0].pads[index]
+        Object.assign(s, { x: point.x, z: point.z, vx: 0, vz: 0, grace: 20 })
+      }, index)
+      await page.waitForFunction(index => stage.play.state.field.sites[0].pads[index].lit, index)
+    }
+    await place(0)
+    await place(1)
+    await page.waitForSelector('#offer.reward')
+    await page.waitForTimeout(520)
+    await shot('boons')
+    await pad(3)
+    assert.equal(await page.evaluate(() => stage.play.state.journey.redraws), 0)
+    await page.waitForTimeout(480)
+    await pad(0)
+    await page.waitForFunction(() => !stage.play.state.offer)
+    // Fast-forward two sites and the quiet part of the nine second hold.
+    await page.evaluate(() => {
+      const s = stage.play.state, field = s.field
+      for (const site of field.sites.slice(1,3)) {
+        site.status = 'cleared'
+        s.journey.path.push({ id: site.id, name: site.name })
+      }
+      s.journey.cleared = 3
+      field.exit.open = true
+      field.exit.progress = .71
+      Object.assign(s, { x: field.exit.x, z: field.exit.z, vx: 0, vz: 0, grace: 20 })
+    })
+    await page.waitForFunction(() => stage.play.state.field.exit.hot)
+    await shot('lift')
+    const report = await end('extracted')
+    assert.equal(report.sites.length, 3)
+    assert.equal(report.mode, 'field')
+    assert.equal(await page.evaluate(() => window.links), links, 'compiled a shader on first use')
+    await shot('result')
+    await navigate(0, '/war?front=shoals')
+    await page.waitForSelector('.front')
+    assert.match(await page.textContent('#outcome'), /Extracted/)
+    assert.match(await page.textContent('#done'), /1\s*\/\s*2/)
+    await pad(15)
+    await navigate(3, '?minster=caldera')
+    await ready()
+    await shot('minster')
+    await play()
+    assert.ok(await page.evaluate(() => stage.play.state.boons.includes('secondwind')))
+    // A defeat also generates one receipt, and cannot be retried for extra credit.
+    await page.evaluate(() => Object.assign(stage.play.state, { health: 0, clip: 'death', time: 2.5 }))
+    const loss = await end('fallen')
+    assert.equal(loss.mode, 'minster')
+    assert.equal(loss.frontId, 'caldera')
+    await navigate(0, '/war?front=caldera')
+    await page.waitForSelector('.front')
+    const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('bloom.vigil.coast.v1')))
+    assert.equal(persisted.turn, 3)
+    assert.equal(persisted.victories, 1)
+    assert.equal(persisted.last.mode, 'minster')
+    assert.deepEqual(errors, [])
+    console.log('Passed board, field, controller, reward, extraction, transfer, minster and return.')
+  } finally {
+    await browser.close()
+    if (errors.length) console.error(errors.slice(0, 12))
+  }
+}
+run().catch(e => { console.error(e); process.exitCode = 1 })
