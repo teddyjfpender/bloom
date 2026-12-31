@@ -165,8 +165,7 @@ Hits pay nothing, so feeding bullets into a crowd is never a job. *Checked*: at 
 difficulty scaling. `blood/watch/mission.blood` owns the choice and
 objective state. Only the first three waves and the approach of the launch
 use the shorter calendar. The normal quest and daily keep the Long Call
-calendar. Machine parts, doors, the benches, ammo and tattoos work in all
-four runs.
+calendar. The four short runs keep regular entrance, damage and movement rules.
 
 | Mode | After the opening wave | Finish |
 |---|---|---|
@@ -174,6 +173,7 @@ four runs.
 | 1 · Last Boat | Open D1 for fuel or D6 for dressings. The second wave waits for the cargo. | Open D9, clear the third wave, hold the landing, then board. |
 | 2 · Dead Air | Choose D2 for the main aerial or D1 for the launch radio. | D2 and D7 lead to the final signal on the terrace. Clear its escort. |
 | 3 · Bell Hunt | Fit the first compatible firearm and set the tide for both remaining waves. | Defeat the Diver and clear the last escort. |
+| 4 · Six Names | Send the names to double headshot kills or destroy the page to double kills within four metres. | Bank 4, 6 and 8 marks per gun and finish the last pursuit. |
 
 `Mission.route` is zero until the decision. The two replies set it to 1
 or 2. `World.spare[1] == 3` suspends the page for this decision. The
@@ -183,6 +183,16 @@ walks backwards along the current pursuit field ten times a second and
 aims at the furthest visible turn. The radio and landing clocks stop when
 the player leaves or goes down. Run records separate both paths at each
 difficulty. Only a completed ending sets a time.
+
+Six Names uses two scores in `Mission.scores` and stores the per-gun goal
+in `Mission.target`. The director admits up to five extra pursuers at once
+until both tallies are complete. A kill with the borrowed gun can earn one
+or two marks. Event 103 gives the responsible gun, the new total, marks for
+this kill in `a` and whether it completed a tag in `b`. The six-bit tag
+collection stays in the local profile. New weapons arrive during slack
+water. Modifications follow their original slot and skip incompatible guns.
+Guns on the racks supply rounds for the pair. New gun purchases, machine
+builds and winch draws stay closed for this run.
 
 ## 3. Weapons
 
@@ -479,7 +489,11 @@ One job a button. The shared action is △ held, which only does anything in sla
 
 **Whole-picture flashes.** One purse, `flash.js`: nothing may brighten or darken the whole picture except through it. At most one a second in practice, never three in any second, never saturated red. Lightning asks the purse too. Comfort mode refuses every request: lightning becomes a slow glow in the cloud over 0.8 s, impact frames become a ring, the camera does not shake.
 
-**Impact frames** are earned: a Capstan loop of five or more, a Fathom closing on eight, the hose cut, a charge into stone, the bell. 0.14 to 0.22 s of rules time slowed to a tenth, ink and one colour.
+**Heavy blows** can leave a short burst of ink at the point of contact.
+The Capstan loop, a cut hose and a charge into stone can trigger it.
+The image outside a circle covering at most 18% of the frame stays
+unchanged by the ink pass. A full-strength hit lasts 220 ms and slows
+the simulation to 65% for 50 ms. Comfort keeps the pressure ring alone.
 
 **Picture budget at 1512 × 982, scale 2, 24 dead and a boss in view** (16.6 ms; drawn at 0.62 of each side and rebuilt over frames, `pace.js` may go to 0.5).
 
@@ -589,9 +603,9 @@ World (65 words)
   remaining:u@64
 Station (4 words)
   x:f@0 z:f@1 radius:f@2 ticks:u@3
-Mission (12 words)
-  mode:u@0 route:u@1 post:u@2 progress:u@3 target:u@4 inside:u@5 stage:u@6 secured:u@7 finish:f@8 guide_x:f@9 guide_z:f@10
-  distance:f@11
+Mission (14 words)
+  mode:u@0 route:u@1 post:u@2 progress:u@3 target:u@4 inside:u@5 stage:u@6 secured:u@7 scores:u2@8 finish:f@10 guide_x:f@11
+  guide_z:f@12 distance:f@13
 Event (12 words)
   tag:u@0 who:u@1 kind:u@2 value:f@3 x:f@4 y:f@5 z:f@6 nx:f@7 ny:f@8 nz:f@9 a:f@10 b:f@11
 Floor (12 words)
@@ -625,7 +639,7 @@ Stain (12 words)
 ```
 
 ```text
-State (6279 words)
+State (6281 words)
   @0 input: Input
   @16 me: Me
   @79 arms: [Arm; 2]
@@ -634,8 +648,8 @@ State (6279 words)
   @2921 cables: [Cable; 2]
   @3129 world: World
   @3194 mission: Mission
-  @3206 event_count: u32
-  @3207 events: [Event; 256]
+  @3208 event_count: u32
+  @3209 events: [Event; 256]
 Deck (4256 words)
   @0 seed: u32
   @1 floors_n: u32

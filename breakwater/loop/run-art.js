@@ -1,4 +1,4 @@
-// Four outpost prints, cut from the same paper. These are idle menu art.
+// Outpost prints, cut from the same paper. These are idle menu art.
 // No extra world camera, canvas, live textures or screen effects in play.
 const prints = [
   // The lamp, above a falling coast.
@@ -38,12 +38,29 @@ const prints = [
     <path d="M85 138q-41-30-18-65 16-19 34-16" stroke-width="6" stroke-dasharray="1.6 4"/></g>
     <path d="M156 82l17 3-4 6-8-1zm41-3-15 6 5 5 6-2z" fill="#fff2b6"/>
   </g>
-  <g stroke="#ffeed4" fill="none" opacity=".7"><circle cx="235" cy="55" r="4"/><circle cx="249" cy="39" r="7"/><circle cx="233" cy="21" r="2"/></g>`
+  <g stroke="#ffeed4" fill="none" opacity=".7"><circle cx="235" cy="55" r="4"/><circle cx="249" cy="39" r="7"/><circle cx="233" cy="21" r="2"/></g>`,
+  // Two stamped tags washed ashore with the new guns.
+  `<g fill="none" stroke="#10262a" stroke-width="3.1" stroke-linecap="round">
+    <path d="M68 -4Q102 33 136 57M90 -4Q122 42 139 56M216 -4Q201 19 182 43M250 -4Q206 46 182 47" stroke-dasharray="1.1 5"/>
+  </g>
+  <g transform="rotate(21 132 95)">
+    <rect x="95" y="40" width="66" height="106" rx="19"/>
+    <rect x="100" y="45" width="56" height="96" rx="14" fill="none" stroke="currentColor" stroke-width="2"/>
+    <circle cx="128" cy="55" r="5.5" fill="currentColor"/>
+    <path stroke="currentColor" stroke-width="3" d="M108 77h28m3 0h9m-40 8h39m-39 8h17m3 0h11m-31 8h28m-28 8h33"/>
+  </g>
+  <g transform="rotate(-17 183 88)">
+    <rect x="151" y="32" width="70" height="115" rx="20" stroke="currentColor" stroke-width="3"/>
+    <rect x="157" y="38" width="58" height="103" rx="15" fill="none" stroke="currentColor" stroke-width="2"/>
+    <circle cx="186" cy="47" r="6" fill="currentColor"/>
+    <path stroke="#feefcb" stroke-width="4" d="M165 66h13m4 0h22m-39 9h42m-42 9h15m3 0h16m-34 9h12m3 0h23"/>
+    <path d="M171 108v17m7-17v17m7-17v17m7-17v17m10-17v17m-36-5 31-10" fill="none" stroke="currentColor" stroke-width="3"/>
+  </g>`
 ]
 
-const inks = ['#ffbf67','#79cfc7','#82b7d1','#f48964']
+const inks = ['#ffbf67','#79cfc7','#82b7d1','#f48964','#c3bcf0']
 export function runPrint(i) {
-  const sun = [[133,86],[131,92],[166,83],[160,90]][i]
+  const sun = [[133,86],[131,92],[166,83],[160,90],[162,94]][i]
   return `<svg class="run-print" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="color:${inks[i]}" fill="#10262a">
     <rect width="320" height="180" fill="currentColor"/>
     <circle cx="${sun[0]}" cy="${sun[1]}" r="66" fill="#fff7d6" opacity=".56"/>
@@ -57,6 +74,7 @@ export function runPrint(i) {
 }
 
 const symbols = {
+  tags:'M4 4l5-2 6 2v13l-5 2-6-2zM8 7h2m-2 4h4m-4 3h2M15 6l4 1 2 12-8 3-3-3',
   lamp:'M12 2 7 6v5h10V6zM9 11 7 21h10l-2-10m-4-4v2m-6 0H2m20 0h-3',
   boat:'M2 13h20l-4 6H6ZM7 13V9h8l3 4m-6-4V3m0 1h5M4 22h16',
   radio:'M4 3a12 12 0 0 0 0 14m16 0a12 12 0 0 0 0-14M7 6a6 6 0 0 0 0 8m10 0a6 6 0 0 0 0-8M8 22l4-12 4 12m-7-3h6M12 8v2',

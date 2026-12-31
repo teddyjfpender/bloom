@@ -5,7 +5,7 @@ import { Raycaster } from 'three'
 import { blocks, doors, floors, map } from '../../breakwater/data/map.js'
 import { capacity, guns, reserveCapacity } from '../../breakwater/data/guns.js'
 import { kin } from '../../breakwater/data/kin.js'
-import { runs } from '../../breakwater/data/runs.js'
+import { runs, SIX_NAMES } from '../../breakwater/data/runs.js'
 import { refits } from '../../breakwater/data/shop.js'
 import { cameraHome, fits } from './review.js'
 
@@ -186,11 +186,18 @@ export async function createIsland({ frame }) {
     // the first single-step can accept a trigger press.
     Object.assign(state.me, { slot: 0, act: 0, act_t: 0, act_len: 0 })
     const arm = state.arms[0]
-    Object.assign(arm, { id: v.gun, refit:  +((v.refit || v.run===3) && !!refits[v.gun]), mods: fits(v.gun) & v.mods, charge: 1 })
+    if (v.run===SIX_NAMES) {
+      // Watch hands out both guns and fits the active pair for this wave.
+      bw.ask(5, v.round | v.route<<8)
+      arm.mods |= fits(arm.id) & v.mods
+      Object.assign(state.me, { slot:0, act:0, act_t:0, act_len:0 })
+    } else {
+      Object.assign(arm, { id:v.gun, refit:+((v.refit || v.run===3) && !!refits[v.gun]), mods:fits(v.gun) & v.mods, charge:1 })
+    }
     arm.mag = capacity(arm)
     arm.reserve = reserveCapacity(arm)
-    if (v.run) bw.ask(5, v.round | v.route<<8)
-    else {
+    if (v.run && v.run!==SIX_NAMES) bw.ask(5, v.round | v.route<<8)
+    else if (!v.run) {
       w.open = v.open ? allDoors : 0
       w.power = +v.power
       bw.ask(3, v.round)

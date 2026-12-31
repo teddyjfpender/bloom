@@ -22,10 +22,10 @@ playtesting and feedback pinned to individual frames.
 
 ## Pick a run
 
-![Four runs on Outpost 44.](frames/runs.jpg)
+![Five runs on Outpost 44.](frames/runs.jpg)
 
 Open **Run type** on the title screen. Use the D-pad or arrows to compare
-the four cards. Choose a weapon separately in **Armoury**. Each short run
+the five cards. Choose a weapon separately in **Armoury**. Each short run
 fills the starting reserve, offers a decision after the first wave and
 records a best time for each ending and wind. **Records** keeps the wireless
 messages from endings you’ve found. The timer stops when the objective is
@@ -37,6 +37,7 @@ complete and pauses during menus.
 | Last Boat | Recover cargo, clear three waves and board at the west end of the Mole | Fuel shortens the defence to 30 seconds. Dressings give a lifeline and a 45-second defence |
 | Dead Air | Stand in three radio circles and clear the waves | Take the 30-second wide signal in Generator Hall or 20 seconds in the flooded Boathouse |
 | Bell Hunt | With a refitted gun, break the escort, cut the hose and shoot the Diver’s helmet | Choose dry ground with faster reloads and more ammunition, or the flood with Rapid Fire and a brake |
+| Six Names | Fill both tallies in each of three pairs of modern guns | Send the names for double headshot marks, or tear out the page for double marks within four metres |
 
 Follow the amber arrow. It points along open passages. The **Map** marks
 the target and **Orders** repeats the current job. In Last Boat, hold
@@ -46,6 +47,33 @@ a circle pauses progress. Each headshot kill inside saves one second.
 At one and two thirds, feedback staggers light enemies in the circle.
 
 ![Joss leaves the west landing with the injured crew aboard.](frames/launch.jpg)
+
+### Six Names
+
+Your starting gun determines the order. A classic selection starts this
+run with the Kestrel. Each pair comes plated and fully loaded. Switch
+with **Y** on the keyboard or **△ / Y** on a controller. Tap **1** or **2**
+to draw a specific gun. A point goes to the gun that made the kill, even
+if the Cinder Belt keeps burning after you switch.
+
+| First sling | Second sling |
+|---|---|
+| Kestrel | Osprey |
+| Vectorline | Bastion |
+| Meridian | Barrage |
+
+Get **4 marks per gun** in wave one, **6** in wave two and **8** in wave
+three. Complete a tally to recover its owner's tag. Read it in **Records**
+even if you fall. After the first wave, choose between armoured crew in
+a blackout and runners at high tide. Finish both tallies and clear the
+remaining enemies to move on.
+
+The pair stays with you for the wave. A fitting follows its sling to
+each compatible gun. The Gambler starts with Extended Mags in place of
+the Boat Rifle. A gun with an unfinished tally gets a spare magazine if
+you run completely dry. You still need to reload.
+
+### Survival and daily challenges
 
 From round 20 of **The Long Call**, choose an oath every five waves.
 Each one changes the rules for both sides. Once you have four, renew
@@ -84,6 +112,9 @@ It expires after 1.25 seconds.
 - Let the Netter lead your run, then break left or right. Dodge a charging
   Plater at the wall to knock its plate loose. Break the Diver’s hose with
   a shot or the boathook, then switch to the helmet.
+- If a Netter catches you, press **V** or **R3** to cut the net with
+  the boathook. A rescue line to a ring or the Netter also breaks the
+  hold. For a Hand, turn to face it before you strike.
 - A pack can learn two complete circuits of the same loop. Cut across it,
   reverse course or take one of them down to break the pattern.
 
@@ -127,7 +158,7 @@ This measures one play style.
 
 ### Try a refit
 
-Bell Hunt issues the plated version immediately. In survival, spend
+Bell Hunt and Six Names issue plated guns immediately. In survival, spend
 salvage at the plating tank. The label above your ammunition shows when
 a technique works.
 
@@ -498,6 +529,16 @@ up to 83 ms. The 34 ms worst-frame target remains open.
   52 recorded no whole-picture or saturated-red changes in 21,802 frames.
   Six matching standard runs peaked at two changes per second with zero
   saturated-red changes in 21,929 frames.
+- Repeating the stress test on the Six Names build exposed a peak of
+  four large changes in a second with the Kestrel. Heavy blows now leave
+  a small ink mark at the contact. The lightning builds over 115 ms and
+  the searchlight has a softer edge. Across six 62-second standard runs
+  with the plated guns, seed 52 and all compatible fittings, the count
+  fell from 82 changes in 21,971 frames to 16 in 21,975. The peak in the
+  second batch was one change in a rolling second. Neither batch had a
+  saturated-red change. Six Comfort runs had zero large changes and
+  zero saturated-red changes over 22,118 frames. Frame timing and the
+  number of shots can vary.
 
 ## Reproduce the checks
 
@@ -515,10 +556,15 @@ node breakwater/tools/falls.mjs              # optional argument is an earlier d
 node breakwater/tools/drive.cjs shell
 node breakwater/tools/drive.cjs controls
 node breakwater/tools/drive.cjs arrival
+node breakwater/tools/drive.cjs impact     # compare ink coverage in three aspect ratios
+node breakwater/tools/drive.cjs wakes      # dry deck and a walk through the Reef
 node breakwater/tools/drive.cjs modern
 node breakwater/tools/drive.cjs runs       # menu, branch, pickups, endings, replay
-node breakwater/tools/patrols.mjs 1 31     # 108 input-driven missions on one seed
-WIND=1,2 GUN=26 node breakwater/tools/patrols.mjs 8 31
+node breakwater/tools/drive.cjs oaths      # renewals and replacements to round 50
+ROUTE=1 GUN=23 QUERY=seed=36 node breakwater/tools/drive.cjs relay
+node breakwater/tools/patrols.mjs 1 31     # 144 input-driven missions on one seed
+MODE=4 node breakwater/tools/patrols.mjs 6 33
+MODE=1,2,3 WIND=1,2 GUN=26 node breakwater/tools/patrols.mjs 8 31
 node breakwater/tools/mastery.mjs          # paired refit trials
 GUN=23 QUERY=seed=71 node breakwater/tools/drive.cjs endurance 2700 .91
 node breakwater/tools/armoury.mjs           # rebuild the seven starter previews

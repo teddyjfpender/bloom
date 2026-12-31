@@ -82,6 +82,8 @@ pub fn lodestone_hand(mut w: Watch, slot: u32, hold: bool, aim: bool) {
             w.s.things[i].kind = 11
             w.s.things[i].state = 1
             w.s.things[i].a = 6.0
+            // The net's owner seed is not an armour plate.
+            w.s.things[i].b = 0.0
             w.s.things[i].ttl = 9.0
         }
         if t.kind != 11 { continue }

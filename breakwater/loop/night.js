@@ -1,6 +1,7 @@
 // One night from the page's side: how it was set, what did the killing, and
 // what the last page says about it.
 import { runs, validRun, duration } from '../data/runs.js'
+import { modern } from '../data/guns.js'
 import { ranks } from '../data/lines.js'
 export function createNight(keep) {
   let set = {}, shots = {}, had = 0, from = 0
@@ -8,7 +9,17 @@ export function createNight(keep) {
     get set() { return set },
     // day: the day's own night, or nothing for the player's choice.
     start(day, weapon = keep.settings.weapon, mode = keep.settings.mode) { shots = {}; had = keep.deeds; from = keep.step; return set = day ? { ...day } : { wind: keep.settings.wind, kit: keep.settings.kit, weapon, ...(validRun(mode) && { mode }), second: keep.ended > 0 } },
-    hear(events, state) { for (const e of events) { if (e.tag === 31) { const id = e.kind === 2 ? 0 : e.kind === 4 || e.kind === 5 ? 12 : state.arms[state.me.slot].id; shots[id] = (shots[id] ?? 0) + 1 } if (e.tag === 93) keep.page(e.kind) } },
+    hear(events, state) {
+      for (const e of events) {
+        if (e.tag === 31) {
+          const credit = state.mission?.mode ? events.find(t=>t.tag===103 && t.who===e.who) : null
+          const id = credit?.kind ?? (e.kind === 2 ? 0 : e.kind === 4 || e.kind === 5 ? 12 : e.b || state.arms[state.me.slot].id)
+          shots[id] = (shots[id] ?? 0) + 1
+        }
+        if (e.tag === 93) keep.page(e.kind)
+        if (e.tag === 103 && e.b) keep.tag(modern.indexOf(e.kind))
+      }
+    },
     // Which three oaths are asked, or null for how it ends.
     answers: state => state.world.spare[1] === 1 ? [0, 1, 2].map(i => state.world.spare[2] >>> i * 8 & 255) : null,
     end(state, title) {

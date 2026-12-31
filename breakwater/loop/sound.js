@@ -11,6 +11,7 @@ export const bank = {
   shot13: [160, 3], shot14: [161, 2], shot15: [162, 2], shot16: [163, 2], shot17: [164, 4], shot18: [165, 2], shot19: [166, 2], shot20: [167, 3],
   shot21: [168, 3], shot22: [169, 4], shot23: [170, 3], shot24: [171, 3], shot25: [172, 4], shot26: [173, 3],
   ledge: [174, 3], sill: [175, 3], tide: [176, 3],
+  feed: [177, 2], stagger: [178, 2], catch: [179, 2], settle: [180, 2], cinder: [181, 2], hurl: [182, 2],
   dry: [12, 2], round: [13, 3], clip: [14, 2], shut: [15, 2], bolt: [16, 2], draw: [17, 2], brass: [18, 3],
   swing: [20, 3], thud: [21, 4], skull: [22, 3], cut: [23, 3], body: [24, 3], tear: [25, 2], snap: [26, 2],
   moan: [30, 5], windup: [31, 4], run: [32, 4], die: [33, 3], breath: [34, 1], call: [35, 1], gurgle: [36, 2], scrape: [37, 1], net: [38, 1], swell: [39, 1], burst: [40, 1], knock: [41, 1], gasp: [42, 1],
@@ -57,6 +58,7 @@ export function createSound() {
   function ask() {
     if (asked || typeof Worker === 'undefined') return; asked = true; const w = new Worker(new URL('./sound-worker.js', import.meta.url), { type: 'module' })
     w.onmessage = ({ data }) => { if (data.done) { w.terminate(); return } const b = ctx?.createBuffer(1, Math.max(1, data.wave.length), data.key.startsWith('room') ? ctx.sampleRate : RATE); if (!b) return; b.copyToChannel(data.wave, 0); kept.set(data.key, b)
+      if (pending) flushShot()
       const r = /^room(\d)1$/.exec(data.key); if (r) { const a = kept.get(`room${r[1]}0`), n = Math.min(a.length, b.length), two = ctx.createBuffer(2, n, ctx.sampleRate); two.copyToChannel(a.getChannelData(0).subarray(0, n), 0); two.copyToChannel(data.wave.subarray(0, n), 1); g.rooms[+r[1]].c.buffer = two } }
     w.onerror = () => w.terminate(); w.postMessage({ url: new URL('../wasm/sound.wasm', import.meta.url).href, rate: RATE, jobs: jobs(ctx.sampleRate) })
   }
@@ -84,17 +86,69 @@ export function createSound() {
   const again = (key, gap) => { const t = ctx.currentTime; if (t - (lately.get(key) ?? -9) < gap) return false; lately.set(key, t); return true }
   // Loud things push the music and the weather down for a moment, so that they are loud.
   const duck = (depth, time) => { for (const n of [g.music, g.bed]) { const v = n.gain, base = n === g.music ? .55 : .8, t = ctx.currentTime; v.cancelScheduledValues(t); v.setValueAtTime(v.value, t); v.linearRampToValueAtTime(base * depth, t + .02); v.setTargetAtTime(base, t + .06, time) } }
+  // Keep one pending ignition while Web Audio wakes or the worker
+  // finishes the opening sample. Never replay a queue after a stall.
+  let pending
+  function reportShot(id) {
+    return play('shot' + id, { loud: report[id] ?? .85, vary: id >= 21 ? .027 : .04 })
+  }
+  function waitForShot(id) {
+    if (level > 0 && !hushed && id >= 21 && id <= 26) {
+      pending = { id, until: performance.now() + 75, end: ctx.currentTime + .075 }
+    }
+  }
+  function flushShot() {
+    if (!pending) return
+    if (hushed || level <= 0 || performance.now() > pending.until || ctx.currentTime > pending.end) {
+      pending = null
+    } else if (ctx.state === 'running' && kept.has('shot' + pending.id + '0')) {
+      reportShot(pending.id)
+      pending = null
+    }
+  }
   const ear = { x: 0, y: 0, z: 0 }, big = { 2: 1, 3: 1, 9: 1, 15: 1, 16: 1, 24: 1, 26: 1 }
   const report = {
     1: .9, 2: 1, 3: 1, 4: .62, 11: .8, 15: 1, 16: 1, 17: .67, 20: .72,
     21: .8, 22: .52, 23: .68, 24: .94, 25: .63, 26: .87
   }
   const ground = (x, z) => roomOf(x, z) === 1 && zoneRoof(x, z).id !== 'generator' ? 'plank' : zoneRoof(x, z)?.id === 'generator' ? 'plate' : 'step'
+  // Delay the return from the target a little, never the trigger.
+  // Cap travel time so distant hits still match the visible reaction.
+  function travel(e) {
+    return Math.min(.055, .013 + Math.hypot(e.x - ear.x, e.z - ear.z) / 343)
+  }
+  // Local workings stay with the weapon. Impacts come from the target.
+  const refits = {
+    21: { key: 'feed', loud: .15, at: .042 },
+    22: { key: 'stagger', loud: .20, at: .014, spatial: true },
+    23: { key: 'catch', loud: .14, at: .034 },
+    24: { key: 'settle', loud: .17, at: .087 },
+    25: { key: 'cinder', loud: .20, at: .015, spatial: true },
+    26: { key: 'hurl', loud: .22, at: .053, spatial: true }
+  }
+  let accent
+  function quietAccent() {
+    if (accent && live.has(accent.s)) {
+      const t = ctx.currentTime
+      accent.v.gain.setTargetAtTime(0, t, .004)
+      accent.s.stop(t + .018)
+    }
+    accent = null
+  }
+  function reward(e, calm) {
+    const cue = refits[e.kind]
+    if (!cue || ctx.currentTime - (lately.get('warning') ?? -9) < .25 || !again('refit', .34)) return
+    const loud = cue.loud * (calm ? .6 : 1)
+    accent = cue.spatial
+      ? from(cue.key, e.x, e.y, e.z, { loud, near: 6, at: cue.at + travel(e), vary: .035 })
+      : play(cue.key, { loud, at: cue.at, vary: .025 })
+  }
   const hear = {
     1(e) {
       if (e.a) return
       const id = e.kind || 1
-      play('shot' + id, { loud: report[id] ?? .85, vary: id >= 21 ? .027 : .04 })
+      pending = null
+      if (!reportShot(id)) waitForShot(id)
       // Keep the suppressed report quiet in the mix as well as at source.
       if (id !== 22) duck(big[id] ? .35 : .6, big[id] ? .35 : .14)
       if (id === 2) play('bolt', { at: .34, loud: .5 })
@@ -115,8 +169,29 @@ export function createSound() {
     8(e) { from('swell', e.x, e.y, e.z, { rate: 1.8, loud: .5 }) }, 9(e) { if (e.kind === 55) from('stake', e.x, e.y, e.z, { loud: .4 }); else play('leap', { loud: .6 }) }, 10(e) { if (e.kind === 1) { play('shot7', { loud: .9 }); duck(.35, .4) } }, 11(e) { from('stake', e.x, e.y, e.z, { to: 'place' }); if (e.value) from('splash', e.x, e.y, e.z, { loud: .5 }) },
     12(e) { if (again('arc', .09)) from('arc', e.x, e.y, e.z, { to: 'place', loud: e.kind ? 1.1 : .6, rate: 1 + Math.random() * .3 }) }, 13(e) { if (e.kind === 2) from('shot9', e.x, e.y, e.z, { loud: .5, rate: 1.3 }); else { play('shot9', { rate: e.kind ? .8 : 1.15, loud: 1 }); duck(.25, .5) } },
     14(e) { from('draws', e.x, e.y, e.z, { to: 'place', loud: 1.1, near: 5 }) }, 15(e) { from('burst', e.x, e.y, e.z, { to: 'place', loud: 1.3, rate: .75, near: 6 }); duck(.35, .4) }, 16(e) { from(e.kind ? 'splash' : 'shot3', e.x, e.y, e.z, { to: 'place', near: 5, rate: .85 }) }, 17(e) { from('burst', e.x, e.y, e.z, { to: 'place', near: 7, rate: .6, loud: 1.4 }); duck(.3, .5) }, 18() { play('swing', { rate: 1.4, loud: .6 }) }, 19() { play('winch', { rate: 2.4, loud: .3 }) }, 20() { play('part', { rate: 1.3, loud: .6 }) },
-    30(e, f) { if (!again('hit', .02)) return; if (e.kind === 1) { from('skull', e.x, e.y, e.z, { loud: .8, near: 5 }); play('snap', { loud: .35 }) } else from('thud', e.x, e.y, e.z, { loud: .8, near: 4 }) },
-    31(e, f) { const foe = f.state.foes[e.who], head = foe?.lost & 16, h = again('fell', .05); if (!h) return; from(head ? 'skull' : e.kind === 2 || e.kind === 6 ? 'cut' : 'thud', e.x, e.y + 1, e.z, { loud: 1.1, near: 6 }); if (!head && again('die', .25)) from('die', e.x, e.y + 1.4, e.z, { loud: .7, rate: 1 / (foe?.size || 1) }); from('body', e.x, e.y, e.z, { at: .38 + Math.random() * .14, loud: .55 }) },
+    30(e, f, modern) {
+      if (!again('hit', .02)) return
+      // A shell can hit the body before a head pellet. Let the
+      // head strike speak once. Leave the longer rifle blast room.
+      if (modern === 26 && e.kind !== 1) e = f.events.find(hit => hit.tag === 30 && hit.kind === 1) ?? e
+      const at = modern ? travel(e) + (modern === 24 ? .018 : 0) : 0
+      if (e.kind === 1) {
+        from('skull', e.x, e.y, e.z, { loud: modern ? .51 : .8, near: 5, at })
+        play('snap', { loud: modern ? .135 : .35, at })
+      } else from('thud', e.x, e.y, e.z, { loud: modern ? .56 : .8, near: 4, at })
+    },
+    31(e, f, modern) {
+      if (!again('fell', .05)) return
+      const foe = f.state.foes[e.who], head = foe?.lost & 16
+      // Watch posts both a hit and a fall on a lethal round. Keep the
+      // single positioned hit, the voice and the body landing later.
+      const hit = modern && f.events.some(o => o.tag === 30 && o.who === e.who)
+      if (!hit) from(head ? 'skull' : e.kind === 2 || e.kind === 6 ? 'cut' : 'thud', e.x, e.y + 1, e.z,
+        { loud: 1.1, near: 6, at: modern ? travel(e) : 0 })
+      if (!head && again('die', .25)) from('die', e.x, e.y + 1.4, e.z,
+        { loud: .7, rate: 1 / (foe?.size || 1), at: modern ? .087 : 0 })
+      from('body', e.x, e.y, e.z, { at: .38 + Math.random() * .14, loud: .55 })
+    },
     32(e) { if (again('tear', .06)) from('tear', e.x, e.y + 1, e.z, { loud: .8, near: 4 }) },
     // The one that matters: he is about to strike.
     33(e, f) { const foe = f.state.foes[e.who], kind = foe?.kind ?? 0, name = ['windup', 'gurgle', 'breath', 'scrape', 'net', 'swell', 'windup', 'gasp'][kind] ?? 'windup'; from(name, e.x, e.y, e.z, { loud: kind === 7 ? 1.6 : 1.25, near: 4.5, sure: true, rate: (kind === 7 ? .7 : 1) / (foe?.size || 1) }) },
@@ -169,9 +244,9 @@ export function createSound() {
   }
   let f0 = { x: 0, z: 0, wade: 0 }, whine = null, lastClock = 0
   const api = {
-    prepare() { prepare(); if (ctx) ask() }, wake() { api.prepare(); ctx?.resume?.() }, volume(v) { level = v; if (g) g.out.gain.setTargetAtTime(v, ctx.currentTime, .02) }, ready: () => ctx?.state === 'running', loaded: () => kept.size, play: (n, o) => play(n, o), count: () => live.size,
+    prepare() { prepare(); if (ctx) ask() }, wake() { api.prepare(); ctx?.resume?.() }, volume(v) { level = v; if (!v) pending = null; if (g) g.out.gain.setTargetAtTime(v, ctx.currentTime, .02) }, ready: () => ctx?.state === 'running', loaded: () => kept.size, play: (n, o) => play(n, o), count: () => live.size,
     // While a menu or the log is up: the world drops away, the tune stays.
-    rest(on, name) { if (!g || hushed === +on) { if (on && ctx?.state === 'running') { score.step({ mood: name === 'end' ? 'end' : 'menu', heat: 0 }); bed('sea', .3, .016) } return } hushed = +on; for (const n of [g.own, g.dead, g.place]) n.gain.setTargetAtTime(on ? 0 : n === g.place ? .9 : 1, ctx.currentTime, .08); g.bed.gain.setTargetAtTime(on ? .3 : .8, ctx.currentTime, .2) },
+    rest(on, name) { if (on) pending = null; if (!g || hushed === +on) { if (on && ctx?.state === 'running') { score.step({ mood: name === 'end' ? 'end' : 'menu', heat: 0 }); bed('sea', .3, .016) } return } hushed = +on; for (const n of [g.own, g.dead, g.place]) n.gain.setTargetAtTime(on ? 0 : n === g.place ? .9 : 1, ctx.currentTime, .08); g.bed.gain.setTargetAtTime(on ? .3 : .8, ctx.currentTime, .2) },
     // Speech, as it comes over the set: a sound for each syllable, no words. who: 0 Tam, 1 Edda, 2 Joss. Returns how long it takes.
     silence,
     speak(text, who) {
@@ -192,20 +267,34 @@ export function createSound() {
       return t+.3
     },
     step(f) {
-      if (ctx?.state !== 'running') return; const { me, state, look, events, foes } = f, w = state.world, dt = Math.max(.001, f.dt), l = ctx.listener, cy = Math.cos(look.yaw), sy = Math.sin(look.yaw); f0 = me; ear.x = me.x; ear.z = me.z
+      if (ctx?.state !== 'running') {
+        if (ctx) for (const e of f.events) if (e.tag === 1 && !e.a) waitForShot(e.kind)
+        return
+      }
+      const { me, state, look, events, foes } = f, w = state.world, dt = Math.max(.001, f.dt), l = ctx.listener, cy = Math.cos(look.yaw), sy = Math.sin(look.yaw); f0 = me; ear.x = me.x; ear.z = me.z
       if (l.positionX) { const t = ctx.currentTime; l.positionX.setValueAtTime(me.x, t); l.positionY.setValueAtTime(me.y + 1.6, t); l.positionZ.setValueAtTime(me.z, t); l.forwardX.setValueAtTime(-sy, t); l.forwardY.setValueAtTime(0, t); l.forwardZ.setValueAtTime(-cy, t) } else { l.setPosition(me.x, me.y + 1.6, me.z); l.setOrientation(-sy, 0, -cy, 0, 1, 0) }
-      if (w.clock < lastClock) lately.clear()
+      if (w.clock < lastClock) { lately.clear(); pending = null; quietAccent() }
       lastClock = w.clock
       // New arrivals may share a tick or an opening. Prioritise the
       // closest distinct entrance without delaying or stacking warnings.
-      let entry, distance = 31
+      let entry, earned, warning = false, distance = 31
+      // Watch emits impacts before the report, including several
+      // pellets. Identify the gun once and only cue a confirmed effect.
+      const modern = events.find(e => e.tag === 1 && !e.a && e.kind >= 21 && e.kind <= 26)?.kind
       for (const e of events) {
-        if (e.tag !== 40) { hear[e.tag]?.(e, f); continue }
+        if (e.tag === 101) { earned = e; continue }
+        if (e.tag === 33 || e.tag === 34 || e.tag === 35 || e.tag === 43 || e.tag === 50) warning = true
+        if (e.tag !== 40) { hear[e.tag]?.(e, f, modern); continue }
         if (ctx.currentTime - (lately.get('entry' + e.value) ?? -9) < .85) continue
         const d = Math.hypot(e.x - ear.x, e.z - ear.z)
         if (d < distance) { entry = e; distance = d }
       }
       if (entry) hear[40](entry, distance)
+      if (pending) flushShot()
+      if (warning || entry) {
+        lately.set('warning', ctx.currentTime)
+        quietAccent()
+      } else if (earned) reward(earned, f.calm)
       // Their feet and throats. A shuffle a stride, from the few who are nearest; nobody comes up behind without them.
       const near = []; let close = 0, runs = 0; for (const o of foes) { if (o.state === 8 || o.state === 0) continue; const d = Math.hypot(o.x - me.x, o.z - me.z); if (d < 22) near.push({ o, d }); if (d < 12) { close++; if (Math.hypot(o.vx, o.vz) > 4) runs++ } } near.sort((a, b) => a.d - b.d)
       for (const [i, { o, d }] of near.slice(0, 7).entries()) {

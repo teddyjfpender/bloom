@@ -43,7 +43,8 @@ pub fn deeds_round(mut w: Watch, r: u32) {
     if r >= 4 && w.deeds.round_shots == 0 && w.deeds.round_kills > 0 { deed(mut w,16) }
     if r >= 5 && w.s.world.open == 0 { deed(mut w,17) }
     if r >= 10 && w.s.me.ink[0] == 0 { deed(mut w,18) }
-    if w.s.world.open&511 == 511 { deed(mut w,19) }
+    // The hunt and relay open the island on issue.
+    if w.s.mission.mode == 0 && w.s.world.open&511 == 511 { deed(mut w,19) }
     if r >= 13 && w.s.world.special == 3 { deed(mut w,20) }
     if r >= 15 { deed(mut w,21) }
     w.deeds.round_shots = 0

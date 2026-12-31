@@ -73,33 +73,83 @@ pub fn sea(mut p: SeaPack) {
     let dt = std.f32.min(p.dt,0.1)
     let fade = 1.0-0.42*dt
     let thin_ = 1.0-0.050*dt
-    for j in 0..DEEP_ { for i in 0..WIDE {
-        let c = j*WIDE+i
-        let x = i.to_f32()*0.5-35.75
+    let period = std.f32.max(dt,0.001)
+    let steep = 0.35+0.85*p.storm
+    let stained = false
+    // The eight wave trains cross a regular grid. Separate the X phase
+    // from the Z and time phase using sin(a+b) for the full-resolution sea.
+    let px = [0.0f32; 1152]
+    let sx = [0.0f32; 1152]
+    let cx = [0.0f32; 1152]
+    for n in 0..8u32 {
+        let w = wave(n)
+        // The columns mirror one another about x=0.
+        for i in 0..WIDE/2 {
+            let a = (i.to_f32()*0.5-35.75)*w.0
+            let sn = std.f32.sin(a)
+            let cs = std.f32.cos(a)
+            let west = n*WIDE+i
+            let east = (n+1)*WIDE-1-i
+            px[west] = a
+            sx[west] = sn
+            cx[west] = cs
+            px[east] = -a
+            sx[east] = -sn
+            cx[east] = cs
+        }
+    }
+    for j in 0..DEEP_ {
         let z = j.to_f32()*0.5-23.75
-        let ground = p.ground[c]
-        let depth = p.water-ground
-        // Inside walls (the ground there is not the bed of the open sea) it only stirs.
-        let deep = std.f32.clamp(depth*0.34,0.0,1.0)
-        let h = p.water+swell(x,z,p.clock)*(0.045+deep*(0.35+0.85*p.storm))
-        let was = p.height[c]
-        p.height[c] = h
-        // Foam: where a crest runs up on something, and in a thin line along every edge.
-        let edge = 9.0f32
-        if i > 0 { edge = std.f32.min(edge,h-p.ground[c-1]) }
-        if i+1 < WIDE { edge = std.f32.min(edge,h-p.ground[c+1]) }
-        if j > 0 { edge = std.f32.min(edge,h-p.ground[c-WIDE]) }
-        if j+1 < DEEP_ { edge = std.f32.min(edge,h-p.ground[c+WIDE]) }
-        let rush = std.f32.clamp((h-was)/std.f32.max(dt,0.001)*0.9,0.0,1.0)
-        let f = p.foam[c]*fade
-        if h > ground-0.05 {
-            if edge < 0.10 { f = std.f32.max(f,0.22+0.75*rush*(0.4+p.storm)) } else if edge < 0.7 { f = std.f32.max(f,0.55*rush*(0.3+p.storm)*(1.0-edge)) }
+        let line = [0.0f32; 144]
+        for n in 0..8u32 {
+            let w = wave(n)
+            let cross = z*w.1
+            let phase = p.clock*w.3
+            let b = cross-phase
+            let sz = std.f32.sin(b)
+            let cz = std.f32.cos(b)
+            for i in 0..WIDE {
+                let k = n*WIDE+i
+                let a = px[k]
+                let sum = sx[k]*cz+cx[k]*sz
+                // Match the phase rounded by swell() and the open-water
+                // shader. At long clock times reordering the additions
+                // can otherwise move a crest across a foam threshold.
+                let d = ((a+cross-phase)-b)-a
+                let s = sum+d*(cx[k]*cz-sx[k]*sz-0.5*d*sum)
+                line[i] += w.2*(s+0.28*(s*s-0.5))
+            }
+        }
+        for i in 0..WIDE {
+            let c = j*WIDE+i
+            let ground = p.ground[c]
+            let deep = std.f32.clamp((p.water-ground)*0.34,0.0,1.0)
+            let h = p.water+line[i]*(0.045+deep*steep)
+            let was = p.height[c]
+            p.height[c] = h
+            p.blood[c] *= thin_
+            if p.blood[c] > 0.0 { stained = true }
+            if h <= ground-0.05 {
+                p.foam[c] = 0.0
+                continue
+            }
+            // Foam gathers as a crest reaches the highest adjacent bank.
+            let high = if i > 0 { p.ground[c-1] } else { p.ground[c+1] }
+            if i+1 < WIDE { high = std.f32.max(high,p.ground[c+1]) }
+            if j > 0 { high = std.f32.max(high,p.ground[c-WIDE]) }
+            if j+1 < DEEP_ { high = std.f32.max(high,p.ground[c+WIDE]) }
+            let edge = h-high
+            let f = p.foam[c]*fade
+            if edge < 0.7 {
+                let rush = std.f32.clamp((h-was)/period*0.9,0.0,1.0)
+                if edge < 0.10 { f = std.f32.max(f,0.22+0.75*rush*(0.4+p.storm)) }
+                else { f = std.f32.max(f,0.55*rush*(0.3+p.storm)*(1.0-edge)) }
+            }
             let crest = (h-p.water)-0.50
             if crest > 0.0 { f = std.f32.max(f,std.f32.min(1.0,crest*1.6)) }
-        } else { f = 0.0 }
-        p.foam[c] = f
-        p.blood[c] = p.blood[c]*thin_
-    } }
+            p.foam[c] = f
+        }
+    }
     let many = if p.pokes_n > 64 { 64u32 } else { p.pokes_n }
     for k in 0..many {
         let x = p.pokes[k*4]
@@ -109,10 +159,16 @@ pub fn sea(mut p: SeaPack) {
         let ci = (x+35.75)*2.0
         let cj = (z+23.75)*2.0
         let r = 1.2+2.4*hard
-        for j in 0..DEEP_ {
+        // A splash covers at most eight cells across. Clamp its box
+        // before converting to indices, including off-grid splashes.
+        let i0 = std.f32.clamp(ci-r,0.0,WIDE.to_f32()).to_u32()
+        let i1 = std.f32.clamp(ci+r+1.0,0.0,WIDE.to_f32()).to_u32()
+        let j0 = std.f32.clamp(cj-r,0.0,DEEP_.to_f32()).to_u32()
+        let j1 = std.f32.clamp(cj+r+1.0,0.0,DEEP_.to_f32()).to_u32()
+        if blood { stained = true }
+        for j in j0..j1 {
             let dj = j.to_f32()-cj
-            if std.f32.abs(dj) > r { continue }
-            for i in 0..WIDE {
+            for i in i0..i1 {
                 let di = i.to_f32()-ci
                 let d = std.f32.sqrt(di*di+dj*dj)/r
                 if d > 1.0 { continue }
@@ -122,6 +178,7 @@ pub fn sea(mut p: SeaPack) {
         }
     }
     p.pokes_n = 0
+    if !stained { return }
     // Blood spreads a little and goes with the wind.
     let k = std.f32.min(0.22,1.1*dt)
     let dx = p.wind[0]*0.35*dt

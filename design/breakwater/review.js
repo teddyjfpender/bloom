@@ -1,8 +1,8 @@
 // The same view travels through the URL, the feedback notebook and the
 // live studio bridge. Only documented values reach the renderers.
-import { guns, acceptsMod, modDeck } from '../../breakwater/data/guns.js'
+import { guns, acceptsMod, modDeck, modern } from '../../breakwater/data/guns.js'
 import { refits } from '../../breakwater/data/shop.js'
-import { runs } from '../../breakwater/data/runs.js'
+import { runs, SIX_NAMES, openingPair } from '../../breakwater/data/runs.js'
 import { kin } from '../../breakwater/data/kin.js'
 
 export const weapons = guns.flatMap((g, id) => g?.name ? [id] : [])
@@ -57,7 +57,9 @@ export function update(view, patch, locations) {
   }
   if (isModel(v) && !clips[v.subject].includes(v.clip)) throw Error('Unknown clip for ' + names[v.subject])
   if (!isModel(v)) v.clip = 'idle'
-  v.mods &= fits(v.gun)
+  const relay=v.subject==='play' && v.run===SIX_NAMES
+  if (relay && !modern.includes(v.gun)) v.gun=modern[0]
+  v.mods &= fits(relay ? openingPair(v.gun,v.round)[0] : v.gun)
   if (!refits[v.gun]) v.refit = false
   if (v.clip === 'reload' && !guns[v.gun].reserve) v.clip = 'idle'
   if (v.grip === 'first') v.focus = 'weapon'

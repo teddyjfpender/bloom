@@ -291,7 +291,7 @@ function stations(root,piece,spark) {
     }
   }
 }
-const titles = { 1: 'The sea has the island', 2: 'Relieved', 3: 'They are home', 5:'Transmission sent', 6:'Bell silenced' }
+const titles = { 1: 'The sea has the island', 2: 'Relieved', 3: 'They are home', 5:'Transmission sent', 6:'Bell silenced', 7:'Roll complete' }
 const soft = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(.25, '#ffffff90'); r.addColorStop(1, '#fff0'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c) }
 export function createTale({ scene, flares, lens, sea }) {
   // Nothing here has been dry or clean for years: paint gone dark, rust in blotches, bare metal where it is handled.
@@ -326,9 +326,10 @@ export function createTale({ scene, flares, lens, sea }) {
   return {
     over: how => ({ title: titles[how] ?? titles[1], ranks }),
     // How long the end is looked at before the page comes up.
-    hold: how => ({ 1: 2.6, 2: 9, 3: 16, 5:5.8, 6:6 })[how] ?? 2.6,
+    hold: how => ({ 1: 2.6, 2: 9, 3: 16, 5:5.8, 6:6, 7:6.6 })[how] ?? 2.6,
     reset() { markers.reset(); ended = 0; fired = 9; shipAt = 60; lit = 0 },
     step({ dt, state, me, events, camera, calm, clock: time }) {
+      const rollComplete=state.world.over===7 && state.mission.route===1
       const w = state.world, over = w.over
       clock += dt
       markers.step(state,clock,calm,events,dt)
@@ -366,9 +367,9 @@ export function createTale({ scene, flares, lens, sea }) {
       fired += dt; flare.visible = fired < 7; if (flare.visible) { const h = Math.min(34, fired * 24) - Math.max(0, fired - 1.5) * 1.6; flare.position.set(-31 + fired * .6, 2 + h, 28); flare.material.opacity = Math.min(1, (7 - fired) * .7); if (dt) flares.add({ x: flare.position.x, y: Math.min(12, flare.position.y), z: 28, hue: 0xff5236, power: calm ? 60 : 170, life: .05, far: 46 }) }
       const want = w.boat === 3 || over === 2 ? 0 : w.boat === 2 ? 54 * w.boat_t / (state.mission.target/60 || 75) : 60
       shipAt = w.boat === 3 ? 0 : shipAt + (want - shipAt) * (1 - Math.exp(-dt * 2.5))
-      ship.visible = bow.visible = shipAt < 56 || over === 2
+      ship.visible = bow.visible = shipAt < 56 || over === 2 || rollComplete
       if (!ship.visible) sea.pack.launch[6] = 0
-      else if (over !== 2) steer(w,shipAt,0,time)
+      else if (!rollComplete && over !== 2) steer(w,shipAt,0,time)
       // The light. In the last hour it goes where you look; after the bell it turns for them all.
       const land = state.things[79], burns = w.phase === 3 && w.spare[5] === 3, done = w.quest_bits & 1 << 17 && !w.night; lit += ((burns || done || over === 3 ? 1 : 0) - lit) * (1 - Math.exp(-dt * 2)); if (burns && land.on) aim(land.x, heightAt(land.x, land.z), land.z, 2.6, .30 * lit); else if (done || over === 3) { const a = clock * .5; aim(27 + Math.sin(a) * 60, 6, 3 + Math.cos(a) * 60, 5, .30 * lit) } else cone.visible = false
       if (burns && land.on && dt) flares.add({ x: land.x, y: land.y + 2.6, z: land.z, hue: 0xffe0a8, power: 90, life: .05, far: 11 }); lampSpark.visible = lit > .02; lampSpark.position.copy(from); lampSpark.material.opacity = lit
@@ -377,9 +378,13 @@ export function createTale({ scene, flares, lens, sea }) {
     // Morning comes up over whatever the light says.
     dawn(over) { if (over !== 3) return; const k = Math.min(1, ended / 12); lens.air.fog.value.lerp(sky.setRGB(.46, .31, .22), k * .7); lens.air.glare.value.lerp(sky.setRGB(.7, .38, .14), k * .8) },
     // The endings that are watched from outside. True when the camera has been taken.
-    camera(cam, over, w, time) {
+    camera(cam, over, w, time, route) {
       if (over < 2) return false
       const t = ended
+      // The last shot can come from a magnified sight. Establish a fixed
+      // frame for the cut, even if that shot used the marksman's optic.
+      cam.fov = Math.max(51, 360/Math.PI*Math.atan(.76/cam.aspect))
+      cam.updateProjectionMatrix()
       if (over===5) {
         // The broadcast ends at the rooftop aerial.
         eyeAt.set(34+t*.85,8+t*.5,-20-t)
@@ -388,6 +393,19 @@ export function createTale({ scene, flares, lens, sea }) {
         // The Diver's last bubbles drift towards the light.
         eyeAt.set(44+t,3.5+t*1.2,27-t*1.2)
         eyeTo.set(27,8+t,3)
+      } else if (over===7) {
+        const k=Math.min(1,t/6.6)
+        if (route===1) {
+          // Stay abeam as the boat passes the reef.
+          steer(w,0,t+1.7,time)
+          const {x,z}=ship.position
+          eyeAt.set(x-13.4+k*2.2,5.6+5.2*k,z+8.5+k*4)
+          eyeTo.set(x+1,2.2+1.7*k,z-2-k*2)
+        } else {
+          // The ledger is empty. Hold on the vacant slip.
+          eyeAt.set(-47-k*5,4.5+k*5,39+k*6)
+          eyeTo.set(-34,2.6+k*4,27-k*7)
+        }
       } else if (over === 2) {
         // The camera leaves with the launch. Keep the island in sight.
         steer(w,0,t,time)

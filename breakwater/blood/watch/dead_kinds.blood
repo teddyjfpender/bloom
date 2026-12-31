@@ -489,18 +489,24 @@ pub fn missile(mut w: Watch, kind: u32, from: u32, at: V3, v: f32) {
 pub fn missile_step(mut w: Watch) {
     for k in 88..96u32 {
         let o = w.s.things[k]
-        if o.on == 0 { continue }
-        o.ttl -= DT
+        // These slots also hold rewards, scrap and the winch's catch.
+        // Only a net or a mooring block is a projectile. things_step
+        // already advances the lifetime of every active thing.
+        if o.on == 0 || (o.kind != 8 && o.kind != 12) { continue }
         o.a += DT
-        if o.ttl <= 0.0 { w.s.things[k].on = 0
-            continue }
         if o.state > 0 {
             // A net on the player goes where he goes; on the floor it lies.
             if o.state == 2 {
                 o.x = w.s.me.x
                 o.y = w.s.me.y+0.9
                 o.z = w.s.me.z
-                if w.dead.snare <= 0.0 || w.dead.snared_by != o.owner { o.on = 0 }
+                if w.dead.snare <= 0.0 || w.dead.snared_by != o.owner {
+                    // Let the slack net crumple at the keeper's feet.
+                    o.y = floor_at(w,o.x,o.z)
+                    o.state = 1
+                    o.ttl = 0.45
+                    if o.y < -40.0 { o.on = 0 }
+                }
             }
             w.s.things[k] = o
             continue

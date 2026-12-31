@@ -5,7 +5,7 @@ import { guns, modDeck } from './guns.js'
 import { kin } from './kin.js'
 import { tally } from './tally.js'
 import { arrange } from './shop.js'
-import { packRun } from './runs.js'
+import { packRun, SIX_NAMES, openingPair } from './runs.js'
 // night: how hard, which kit, the day's own tides; see arrange in shop.js.
 export function packDeck(deck, seed = 1, night) {
   deck.u.fill(0); deck.seed = seed >>> 0
@@ -20,6 +20,7 @@ export function packDeck(deck, seed = 1, night) {
   fill(deck.mods, modDeck, 'modifications')
   deck.tide.set([map.tide.ebb, map.tide.half, map.tide.flood, map.tide.surge]); deck.start.set(map.start); doors.forEach((d, i) => { deck.doors[i] = d.price })
   packRun(deck, night)
+  if (deck.mode===SIX_NAMES) return arrange(deck,{...night,weapon:openingPair(night.weapon)[0]})
   return arrange(deck, night)
 }
 export const makeDeck = (seed, night) => { const u = new Uint32Array(sizeOf('Deck')); return packDeck(view('Deck', new Float32Array(u.buffer), u), seed, night) }

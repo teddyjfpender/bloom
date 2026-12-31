@@ -7,7 +7,7 @@
 /// (use_id which, see quest.blood).
 /// Me.use_why: 0 allowed, 1 too poor, 2 no power, 3 needs a part, 4 no charge,
 /// 5 no place left on your skin, 6 full or busy, 7 only in slack water,
-/// 23 the selected weapon cannot accept this modification.
+/// 23 the selected weapon cannot accept this modification, 24 fixed loan weapon.
 namespace breakwater
 @repr(C)
 @derive(Copy)
@@ -19,6 +19,8 @@ pub struct ShopMind {
     tick_kills: u32, tick_how: u32, warm: f32, given: u32
     /// Newest oath first, one-based so an empty place is zero. Daily rules stay in the deck.
     terms: u32
+    /// Purchased fittings follow the two slings during Six Names.
+    fittings: [u32; 2]
 }
 /// World.spare, by what this module and its neighbours keep there.
 /// 0 what the tide left you (kind, and ticks left above bit 8). 1 a choice that
@@ -51,6 +53,7 @@ pub fn pay(mut w: Watch, i: u32, how: u32, entering: bool) {
     let base = w.deck.kin[f.kind].pay
     let n = base
     let head = f.lost&16 != 0 && how == 1
+    if w.s.mission.mode == SIX_NAMES && how == 1 { mission_score(mut w,i,w.s.arms[w.s.me.slot].id,head) }
     if head {
         n = base+30
         w.s.me.heads += 1
@@ -167,6 +170,7 @@ pub fn shop_boot(mut w: Watch) {
     }
     if kit == 3 {
         w.s.me.salvage = 0
+        if w.deck.mode == SIX_NAMES { return }
         let _ = arms_give(mut w,2)
         w.s.arms[1].reserve = 16
         w.s.me.act = 0
@@ -203,6 +207,11 @@ pub fn shop_choose(mut w: Watch, n: u32) {
 priv fn offer(mut w: Watch, kind: u32, id: u32, cost: u32, why: u32) {
     w.s.me.use_kind = kind
     w.s.me.use_id = id
+    if w.s.mission.mode == SIX_NAMES && (kind == 21 || kind == 25 || kind == 40 || (kind == 20 && carries(w,id) == NONE)) {
+        w.s.me.use_cost = 0
+        w.s.me.use_why = 24
+        return
+    }
     w.s.me.use_cost = cost
     w.s.me.use_why = if why == 0 && cost > w.s.me.salvage { 1 } else { why }
 }

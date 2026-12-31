@@ -62,10 +62,13 @@ test('the worker covers the entire starting rack before rendering variations', (
   for (const name of ['windup','sill','tide','ledge']) assert.ok(ready.has(name+'0'))
 })
 
-test('the nearest entrance gets one spatial warning, and scatter pellets make one report', t => {
-  const starts = [], panners = []
+// Run the real routing, buffer arrivals and Web Audio scheduling on
+// an independent clock. The source spy records the requested start.
+function playback(t, opening = []) {
+  const starts = [], panners = [], played = [], stops = []
+  let worker
   const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, cancelScheduledValues() {}, linearRampToValueAtTime() {} })
-  const node = () => ({ connect() {}, disconnect() {} })
+  const node = () => ({ connect(to) { this.bus = to }, disconnect() {} })
   class Device {
     sampleRate = RATE
     state = 'running'
@@ -81,11 +84,22 @@ test('the nearest entrance gets one spatial warning, and scatter pellets make on
       panners.push(p)
       return p
     }
-    createBufferSource() { return { ...node(), playbackRate: param(), start() { starts.push(this.buffer.key.slice(0, -1)) } } }
+    createBufferSource() {
+      return { ...node(), playbackRate: param(), stop(at) { stops.push(at) }, start(at) {
+        const key = this.buffer.key.slice(0, -1)
+        starts.push(key)
+        played.push({ key, at, loud: this.bus.gain?.value, pan: this.bus.bus?.positionX?.value })
+      } }
+    }
   }
   class BankWorker {
-    postMessage({ jobs }) {
-      for (const { key } of jobs) if (/^(shot26|ledge|tide|sill|moan)0$/.test(key)) this.onmessage({ data: { key, wave: key } })
+    postMessage() { worker = this }
+  }
+  const install = (...names) => {
+    for (const name of names) {
+      assert.ok(bank[name], name)
+      const key = name + '0'
+      worker.onmessage({ data: { key, wave: key } })
     }
   }
   const ctx = new Device()
@@ -99,12 +113,18 @@ test('the nearest entrance gets one spatial warning, and scatter pellets make on
   t.mock.method(Math,'random',()=>.99)
   const sound = createSound()
   sound.prepare()
+  install(...opening)
   const me = { x: 0, y: 0, z: 0, slot: 0, hp: 100, hp_max: 100 }
-  const state = { me, arms: [{ id: 26 }], cables: [{}], world: { round: 1, phase: 1, clock: 0, spare: [] } }
+  const state = { me, arms: [{ id: 26 }], cables: [{}], foes: [{ lost: 0, size: 1 }], world: { round: 1, phase: 1, clock: 0, spare: [] } }
   const run = (time, ...events) => {
     state.world.clock = ctx.currentTime = time
-    sound.step({ me, state, events, foes: [], dt: .016, look: { yaw: 0 } })
+    sound.step({ me, state, events, calm: state.calm, foes: [], dt: .016, look: { yaw: 0 } })
   }
+  return { starts, panners, played, stops, run, install, ctx, sound, state }
+}
+
+test('the nearest entrance gets one spatial warning, and scatter pellets make one report', t => {
+  const { starts, panners, run } = playback(t, ['shot26', 'ledge', 'tide', 'sill', 'moan'])
   const board = { tag: 40, value: 8, kind: 3, x: 6, y: 1, z: -3 }
   const tide = { tag: 40, value: 9, kind: 5, x: -11, y: 0, z: 5 }
   run(.1, tide, board, board)
@@ -119,4 +139,116 @@ test('the nearest entrance gets one spatial warning, and scatter pellets make on
   assert.deepEqual(starts, ['sill', 'tide', 'ledge', 'shot26', 'moan'])
   const last = panners.at(-1)
   assert.deepEqual([last.positionX.value,last.positionY.value,last.positionZ.value],[-33,.35,27])
+})
+
+const cues = ['feed', 'stagger', 'catch', 'settle', 'cinder', 'hurl']
+const shot = kind => ({ tag: 1, kind, a: 0 })
+const earned = kind => ({ tag: 101, kind, who: 0, x: -3, y: 1.35, z: -4 })
+
+test('the first report survives a late buffer or device wake without replaying stale shots', t => {
+  const { run, ctx, played, starts, install, sound } = playback(t)
+  run(.1, shot(23))
+  assert.equal(starts.length, 0)
+  ctx.currentTime += .015
+  install('shot22', 'shot23', 'shot25')
+  assert.deepEqual(starts, ['shot23'])
+  assert.equal(played[0].at, ctx.currentTime)
+  ctx.state = 'suspended'
+  run(.2, shot(25))
+  ctx.state = 'running'
+  run(.215)
+  assert.deepEqual(starts, ['shot23', 'shot25'])
+  run(.3, shot(24))
+  ctx.currentTime += .10
+  install('shot24')
+  run(.5, shot(26))
+  sound.volume(0)
+  install('shot26')
+  sound.volume(.7)
+  run(.6, shot(21))
+  sound.rest(true)
+  install('shot21')
+  sound.rest(false)
+  assert.deepEqual(starts, ['shot23', 'shot25'])
+})
+
+test('refit cues mark successful actions once, respect warning priority and stay below the report', t => {
+  const { run, played, starts } = playback(t, [...cues, 'windup', ...cues.map((_, i) => 'shot' + (21 + i))])
+  for (const [i, cue] of cues.entries()) {
+    const id = 21 + i, start = i + 1
+    run(start, shot(id))
+    assert.ok(!starts.includes(cue))
+    run(start + .1, shot(id), earned(id), earned(id))
+    const mark = played.find(v => v.key === cue)
+    assert.ok(mark.at > start + .1 && mark.at < start + .20, cue)
+    assert.ok(mark.loud > 0 && mark.loud <= .22, cue)
+    assert.equal(mark.pan, [22, 25, 26].includes(id) ? -3 : undefined)
+    run(start + .2, shot(id), earned(id))
+    run(start + .6, earned(id), { tag: 33, who: 0, x: -3, y: 1.5, z: -4 })
+    run(start + .7, earned(id))
+    assert.equal(starts.filter(v => v === cue).length, 1)
+  }
+})
+
+test('an incoming attack can stop a pending refit effect and comfort mode softens it', t => {
+  const { run, played, state, stops } = playback(t, ['settle', 'windup'])
+  run(.1, earned(24))
+  run(.12, { tag: 33, who: 0, x: 0, y: 1.3, z: 2 })
+  assert.ok(stops.length === 1 && stops[0] < played[0].at)
+  state.calm = true
+  run(.6, earned(24))
+  const cues = played.filter(v => v.key === 'settle')
+  assert.equal(cues.length, 2)
+  assert.ok(cues[1].loud < cues[0].loud * .7)
+})
+
+test('one impact comes from the target after the report, including lethal hits under sustained fire', t => {
+  const { run, played, starts, state } = playback(t, ['shot22', 'thud', 'body'])
+  const target = { who: 0, kind: 0, x: 3, y: 1.2, z: -4 }
+  state.arms[0].id = 22
+  for (let i = 0; i < 20; i++) {
+    const at = .3 + i / 20
+    const events = [{ ...target, tag: 30 }]
+    if (i === 19) events.push({ ...target, tag: 31 })
+    run(at, ...events, shot(22))
+    const report = played.findLast(o => o.key === 'shot22')
+    const impact = played.findLast(o => o.key === 'thud')
+    assert.equal(report.at, at)
+    assert.ok(impact.at > at + .015 && impact.at < at + .03)
+    assert.equal(impact.pan, 3)
+  }
+  assert.equal(starts.filter(v => v === 'shot22').length, 20)
+  assert.equal(starts.filter(v => v === 'thud').length, 20)
+  assert.equal(starts.filter(v => v === 'body').length, 1)
+})
+
+test('the refit effects decay quickly and leave space between the fastest belt shots', () => {
+  const power = samples => samples.reduce((sum, v) => sum + v*v, 0)
+  for (const name of cues) {
+    const w = make(m, { id: bank[name][0], seed: 42 })
+    assert.ok(w.length < .18 * RATE && w.at(-1) === 0, name)
+    assert.ok(power(w.subarray(0, Math.floor(.02 * RATE))) > .1, name)
+  }
+  const period = Math.floor(RATE / 15), length = RATE / 100
+  let attack = 0, floor = 0
+  for (const job of jobs().filter(j => j.id === bank.shot25[0])) {
+    const w = make(m, job)
+    attack += power(w.subarray(0, length))
+    floor += power(w.subarray(period - length, period))
+  }
+  assert.ok(attack > floor * 16, 'less than 12 dB between onset and next shot')
+})
+
+test('one Barrage head pellet takes priority over body impacts and the fall of the same target', t => {
+  const { run, played, starts, state } = playback(t, ['shot26', 'thud', 'skull', 'body', 'snap'])
+  state.arms[0].id = 26
+  state.foes[0].lost = 16
+  const target = { who: 0, x: 3, y: 1.2, z: -4 }
+  run(.5, { ...target, tag: 30, kind: 0 }, shot(26), { ...target, tag: 30, kind: 1, x: 2.9 },
+    { ...target, tag: 31, kind: 1 }, { ...shot(26), a: 1 })
+  assert.equal(starts.filter(v => v === 'shot26').length, 1)
+  assert.equal(starts.filter(v => v === 'skull').length, 1)
+  assert.equal(starts.filter(v => v === 'body').length, 1)
+  assert.ok(!starts.includes('thud'))
+  assert.equal(played.find(v => v.key === 'skull').pan, 2.9)
 })

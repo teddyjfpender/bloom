@@ -29,7 +29,8 @@ export function createLight({ scene, lens, renderer, camera, flash, calm }) {
       // One rise and one decay for each granted stroke. A denied
       // request leaves the sky untouched, including in comfort mode.
       boltTime = calm() ? 1 : boltTime + real
-      const strike = boltTime < .85 ? bolt * .58 * clamp(boltTime / .055) * Math.exp(-Math.max(0,boltTime-.055)*6.5) : 0
+      const rise = clamp(boltTime / .115)
+      const strike = boltTime < .95 ? bolt * .37 * rise * (2-rise) * Math.exp(-Math.max(0,boltTime-.115)*5.4) : 0
       light.strike = strike
       hall.storm.value = w.storm; hall.now.value = clock; hall.tideAt.value = w.water
       hall.skyHigh.value.setRGB(...kind.high).add(wob.setRGB(.30, .38, .46).multiplyScalar(strike)); hall.skyLow.value.setRGB(...kind.low).add(wob.multiplyScalar(.8)); hall.skyGlow.value.setRGB(...kind.glow); lens.air.fog.value.setRGB(...kind.fog).add(wob.setRGB(.05, .065, .08).multiplyScalar(strike)); lens.air.glare.value.setRGB(...kind.air); lens.air.haze.value = .0065 + .0085 * w.storm
@@ -51,8 +52,8 @@ export function createLight({ scene, lens, renderer, camera, flash, calm }) {
       // Burning Glass. Keep its aim and the timing of the sweep intact.
       const quiet = calm()
       beam.angle = mix(quiet ? .33 : harbour.angle, .085, g)
-      beam.penumbra = quiet ? .92 : .45
-      beam.intensity = (quiet ? mix(105, 170, g) : mix(760, 5200, g)) * light.beamOn
+      beam.penumbra = quiet ? .92 : .66
+      beam.intensity = (quiet ? mix(105, 170, g) : mix(620, 4600, g)) * light.beamOn
       beam.target.position.set(harbour.x + sx * harbour.out, 0, harbour.z + cz * harbour.out); if (g > .01 && w.spare[7]) { aim.set((w.spare[7] - 20000) / 100, 0, (w.spare[8] - 20000) / 100); beam.target.position.lerp(aim, g) }; // The two shadows take turns, a frame each.
       if (beat % 2 || beat < 4) sun.shadow.needsUpdate = true; if (beat % 2 === 0 && light.beamOn > .02 || beat < 4) beam.shadow.needsUpdate = true
       const turn = ((w.sweep / (2 * Math.PI)) % 1 + 1) % 1 * WEDGES; for (let i = 0; i < WEDGES; i++) { let d = Math.abs(turn - i); d = Math.min(d, WEDGES - d); hues[SPECIAL + lamps.length + i].setRGB(1, .83, .56).multiplyScalar((quiet ? 8 : 26) * light.beamOn * Math.max(0, 1 - d)) }

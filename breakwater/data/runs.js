@@ -1,6 +1,8 @@
+import { modern } from './guns.js'
+
 // Alternate watches are complete stories on the same island. Post numbers
 // and wave order travel with the deck so the log and the rules agree.
-export const LONG_CALL = 0, LAST_BOAT = 1, DEAD_AIR = 2, BELL_HUNT = 3
+export const LONG_CALL = 0, LAST_BOAT = 1, DEAD_AIR = 2, BELL_HUNT = 3, SIX_NAMES = 4
 
 export const runs = [
   {
@@ -50,12 +52,45 @@ export const runs = [
       { name: 'The shallows', icon: 'rapid', place: 'High tide', effect: 'Rapid Fire · Muzzle Brake', line: 'Take on swimmers and a Netter. Your starting gun fires faster with less kick.',
         ending: 'One clean breath', coda: 'The bubbles stop. On the wireless, Edda takes a breath and asks who brought you here.' }
     ]
+  },
+  {
+    name: 'Six Names', win: 7, style: 'Gun relay', length: '3 pairs · 6 refits', icon: 'tags',
+    pitch: 'Fight with two guns at a time. Fill both tallies for the next pair.',
+    brief: 'Six names in the helmet. Six guns from a wreck that hasn’t happened yet. Each wave issues two refits. Score with both, then clear the survivors. Your modern pick goes first.',
+    plan: ['Mark the first pair', 'Choose how to remember them', 'Finish the roll'],
+    question: 'The last entry',
+    voice: 'Tam', message: 'Six men lost tomorrow. I can send their names now or cut them out of the book.',
+    routes: [
+      { name: 'Send the names', icon: 'radio', place: 'The wireless', effect: 'Headshot kills count twice', line: 'Aim high. Armoured crew and Lanterns come looking for the signal.',
+        ending: 'Present', coda: 'Tam calls the roll. Six voices answer. The ship turns away from the reef a day before it sails.' },
+      { name: 'Tear out the page', icon: 'tags', place: 'The ledger', effect: 'Kills within 4 m count twice', line: 'Let them close. Slips and runners pour in with the flood.',
+        ending: 'Blank paper', coda: 'The paper burns blue. Joss counts six empty bunks on the relief boat. Nobody remembers who slept there.' }
+    ]
   }
 ]
 // Route numbers in Watch start at one. Route zero means the choice is still ahead.
 export const recordId = (mode,route,wind) => (mode-1)*6+(route-1)*3+wind
 export const duration = seconds => `${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}`
 export const validRun = mode => Number.isInteger(mode) && mode >= 0 && mode < runs.length ? mode : LONG_CALL
+
+// Opposite positions on the six-gun rack form a pair. The weapon
+// selected in the armoury rotates the starting position for this run.
+export function openingPair(weapon,wave=1) {
+  const first=(Math.max(0,modern.indexOf(weapon))+wave-1)%6
+  return [modern[first],modern[(first+3)%6]]
+}
+
+// The gun numbers survive a change of starting pair. The dates on the
+// six tags are the same, one day later than the keeper's last entry.
+export const crew = [
+  { name:'Ivo Reyes', trade:'Radio operator', line:'Waits three beats before he signs off. His daughter taps the fourth from shore.' },
+  { name:'Will Pike', trade:'Cook', line:'Puts out a seventh plate. Says you never know who the tide will send.' },
+  { name:'Tom Ariki', trade:'Bosun', line:'Tied the blue rope on the bell. He could splice it blindfolded.' },
+  { name:'Eli Ward', trade:'Lookout', line:'Drew the island on a matchbox. The lighthouse is missing from the drawing.' },
+  { name:'Finn Chen', trade:'Engineer', line:'Left a note on the engine cover. Enough for one more crossing.' },
+  { name:'Owen Moss', trade:'Deckhand', line:'Wrote his brother’s name on the inside of the helmet. His brother never sailed.' }
+]
+export const crewOf = id => crew[modern.indexOf(id)]
 
 // Coordinates are on clear ground. Transmission times count 60 Hz ticks.
 // A route picks one of the two cargo sites or one of the two middle relays.
@@ -92,6 +127,11 @@ const waves = {
     patrol(15,10,220,1.15,.68,1,{ crier:1 }),
     patrol(22,14,265,.95,.74,1),
     patrol(23,15,310,.94,.78,0,{ special:4 })
+  ],
+  [SIX_NAMES]: [
+    patrol(8,7,175,.97,.70,1),
+    patrol(11,10,240,.88,.74,1),
+    patrol(15,13,304,.78,.8,1)
   ]
 }
 

@@ -1,9 +1,11 @@
-import { runs, posts, LAST_BOAT, DEAD_AIR, BELL_HUNT } from '../data/runs.js'
+import { runs, posts, LAST_BOAT, DEAD_AIR, BELL_HUNT, SIX_NAMES, crewOf } from '../data/runs.js'
+import { guns } from '../data/guns.js'
+import { refits, refitEffects } from '../data/shop.js'
 import { runIcon } from './run-art.js'
 
 // The chart, the corner of the screen and the journal describe the same
 // objective. Distance and the next visible waypoint come from Watch.
-export function orderOf(state) {
+export function orderOf(state, swap='Switch') {
   const { mission:m,world:w } = state
   const run = runs[m.mode], route = run.routes?.[m.route-1], p = posts[m.post]
   let action = run.plan[Math.min(2,Math.max(0,m.stage-1))]
@@ -38,6 +40,18 @@ export function orderOf(state) {
       track = !m.inside
       action = (track ? m.progress ? 'Resume signal' : 'Reach the relay' : !w.phase ? 'Stand by' : 'Hold the signal')+' · '+left+'s'
     }
+  } else if (m.mode === SIX_NAMES) {
+    const slot=state.me.slot, total=m.target
+    const shown=k=>guns[state.arms[k].id].name+' '+m.scores[k]+'/'+total
+    const done=m.scores[slot]>=total
+    const bonus=m.route===1 ? 'Headshots ×2' : m.route===2 ? 'Inside 4 m ×2' : 'Each kill scores'
+    action=done ? 'Switch · '+swap : shown(slot)
+    detail=done ? shown(1-slot) : m.scores[1-slot]===total ? bonus : shown(1-slot)+' · '+swap
+    if (m.progress===2*total) {
+      action='Clear the survivors'
+      detail=m.secured+' of 6 tags found'
+    }
+    progress=m.progress/(total*2)
   } else if (m.mode === BELL_HUNT) {
     const boss = w.boss && state.foes[w.boss-1], exposed = boss && boss.act===14
     if (boss) {
@@ -63,19 +77,20 @@ export function createOrders(root) {
   const set = (el,text)=>{ if (el.textContent!==text) el.textContent=text }
   return {
     reset() { card.hidden=true; mode=0 },
-    step(state,yaw) {
+    step(state,yaw,swap) {
       const m=state.mission
       if (!m.mode || state.world.over) {
         if (mode) { mode=0; card.hidden=true }
         return
       }
-      const { run,action:text,detail:place,progress,track,post }=orderOf(state)
+      const { run,action:text,detail:place,progress,track,post }=orderOf(state,swap)
       if (mode!==m.mode) {
         mode=m.mode
         icon.innerHTML=runIcon(run.icon)
         card.hidden=false
       }
-      set(name,run.name+' · '+Math.min(3,m.stage)+'/3')
+      const counter=m.mode===SIX_NAMES ? m.secured+'/6 tags' : Math.min(3,m.stage)+'/3'
+      set(name,run.name+' · '+counter)
       set(action,text)
       set(detail,place)
       const frame=progress!==undefined
@@ -107,8 +122,14 @@ export function journal(state) {
     const label = i===1 && route ? route.name : item
     return `<li class="${done?'done':now?'now':''}"><b>${label}</b>${now?`<p>${action} · ${detail}</p>`:''}</li>`
   })
+  const pair=m.mode!==SIX_NAMES ? '' : state.arms.map(({id},k)=>{
+    const name=crewOf(id), marks=m.scores[k]
+    return `<article><h3>${guns[id].name} · ${marks}/${m.target}</h3>
+      <p>${marks===m.target ? name.name+' · '+name.trade : 'Unread tag'}</p>
+      <p>${refits[id]} · ${refitEffects[id]}</p></article>`
+  }).join('')
   return `<div class="call"><h2>${run.name}</h2><ol>${steps.join('')}</ol></div>
-    <div class="leaves"><article><h3>${run.style}</h3><p>${run.brief}</p></article>
+    <div class="leaves">${pair}<article><h3>${run.style}</h3><p>${run.brief}</p></article>
     <article><h3>${run.voice} · ${route?.place ?? 'First call'}</h3><p>“${run.message}”</p>
     ${route?`<p>${state.world.over===run.win?route.coda:route.line}</p>`:''}</article></div>`
 }

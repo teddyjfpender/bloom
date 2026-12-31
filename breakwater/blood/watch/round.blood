@@ -511,6 +511,12 @@ pub fn round_step(mut w: Watch) {
         }
         return
     }
+    // A trap, a missed shot, or using the same gun all wave must not
+    // leave a tally stranded. Use the same physical, warned entrances.
+    if m.mode == SIX_NAMES && m.progress < m.target*2 {
+        let _ = round_send(mut w,5,1.08)
+        return
+    }
     // A silent transmitter draws a steady trickle until it sends.
     // For a missing cargo let the keeper search the island in peace.
     if tuning {

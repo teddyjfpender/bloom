@@ -12,7 +12,7 @@ export const structs = {
   World: s('round:u phase:u phase_t:f clock:f left:u alive:u tide:u next:u3 special:u water:f water_to:f storm:f wind_x:f wind_z:f sweep:f power:u open:u shut:u shut_t:f trap:u6 trap_t:f6 haul_at:u haul_t:f haul_a:u haul_b:u tank:f crane:f crane_to:f quest:u quest_bits:u quest_t:f boss:u boss_phase:u bolt_t:f bolt_x:f bolt_z:f boat:u boat_t:f over:u night:u boards:u turn_x:f turn_z:f spare:u9 remaining:u'),
   // Short runs. A post is a physical pickup or signal radius.
   Station: s('x:f z:f radius:f ticks:u'),
-  Mission: s('mode:u route:u post:u progress:u target:u inside:u stage:u secured:u finish:f guide_x:f guide_z:f distance:f'),
+  Mission: s('mode:u route:u post:u progress:u target:u inside:u stage:u secured:u scores:u2 finish:f guide_x:f guide_z:f distance:f'),
   Event: s('tag:u who:u kind:u value:f x:f y:f z:f nx:f ny:f nz:f a:f b:f'),
   // Rules tables, packed from data/*.js and handed over once by boot().
   Floor: s('x0:f z0:f x1:f z1:f h0:f h1:f axis:u door:u zone:u roof:f hole:f reach:f'),

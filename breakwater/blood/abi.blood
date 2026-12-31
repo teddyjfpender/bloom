@@ -253,6 +253,7 @@ pub struct Mission {
     inside: u32
     stage: u32
     secured: u32
+    scores: [u32; 2]
     finish: f32
     guide_x: f32
     guide_z: f32

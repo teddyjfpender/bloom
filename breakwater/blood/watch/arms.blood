@@ -18,6 +18,8 @@ pub struct ArmsMind {
     pin: [f32; 32]
     burn: [f32; 32]
     flung: [f32; 32]
+    /// The Cinder Belt or Break Point may finish a kill after a swap.
+    cinders: u32, impacts: u32
     trip: [f32; 32]
 }
 pub const CAPSTAN: u32 = 5
@@ -65,12 +67,15 @@ pub fn arms_boot(mut w: Watch) {
     let _ = arms_give(mut w,if modern { issue } else { 1 })
     if modern && issue != KESTREL { w.s.arms[0].reserve = w.s.arms[0].mag }
 }
+pub fn fresh_arm(g: Gun, id: u32) -> Arm {
+    Arm { id, refit: 0, mods: 0, mag: g.mag, reserve: g.reserve, charge: 1.0, heat: 0.0, state: 0, t: 0.0, a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
+}
 /// A new gun goes in the empty hand, or in place of the one held. False if it is already carried.
 pub fn arms_give(mut w: Watch, id: u32) -> bool {
     for k in 0..2u32 { if w.s.arms[k].id == id { return false } }
     let g = w.deck.guns[id]
     let slot = if w.s.arms[0].id == 0 { 0u32 } else { if w.s.arms[1].id == 0 { 1 } else { w.s.me.slot } }
-    w.s.arms[slot] = Arm { id, refit: 0, mods: 0, mag: g.mag, reserve: g.reserve, charge: 1.0, heat: 0.0, state: 0, t: 0.0, a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
+    w.s.arms[slot] = fresh_arm(g,id)
     if slot != w.s.me.slot {
         w.arms.holstered = 0.0
         arms_swap(mut w)
@@ -377,6 +382,7 @@ priv fn arms_fire(mut w: Watch) {
                         note = said(101,h.foe,arm.id,note.value+1.0,h.at.x,h.at.y,h.at.z)
                     }
                     arms_alight(mut w,h.foe,1.25)
+                    if w.s.mission.mode == SIX_NAMES { w.arms.cinders = w.arms.cinders|(1<<h.foe) }
                 }
             }
             arms_after(mut w,arm,h.foe)
@@ -444,6 +450,7 @@ priv fn arms_fire(mut w: Watch) {
             // Otherwise dead_bowl can hit twice or overwrite the direction.
             if who != note.who { w.dead.soul[note.who].impact = 0.0 }
             arms_fling(mut w,who,dir.x/l,dir.z/l,if who == note.who { 9.4 } else { 8.1 })
+            if w.s.mission.mode == SIX_NAMES { w.arms.impacts = w.arms.impacts|(1<<who) }
             note.value = 1.0
         }
     }
@@ -531,9 +538,11 @@ priv fn arms_swing(mut w: Watch) {
     let fz = -std.f32.cos(me.yaw)
     // The hose at your feet is a real contact and uses one of the
     // three swings. A second hit on its owner would count it twice.
+    let cut = net_cut(mut w)
     let done = hose_hook(mut w,fx,fz)
     let low = me.stance == 1 || me.stance == 2
     let first = if done > 0 { 1u32 } else { 0 }
+    if cut { first += 1 }
     for _ in first..3u32 {
         let best = 2.25f32
         let who = NONE
@@ -563,7 +572,7 @@ priv fn arms_swing(mut w: Watch) {
         if killed && arms_ink(w,4) { w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+25.0) }
     }
     w.arms.struck = 1
-    if done != 0 { w.legs.kick_vx -= 0.35
+    if done != 0 || cut { w.legs.kick_vx -= 0.35
         w.legs.kick_vy -= 0.25 }
 }
 /// Reach for whoever is just too far, so a swing that looks right lands.
@@ -837,6 +846,8 @@ priv fn arms_bodies(mut w: Watch) {
             w.arms.burn[i] = 0.0
             w.arms.flung[i] = 0.0
             w.arms.trip[i] = 0.0
+            w.arms.cinders = w.arms.cinders&~(1<<i)
+            w.arms.impacts = w.arms.impacts&~(1<<i)
             continue
         }
         w.arms.trip[i] = std.f32.max(0.0,w.arms.trip[i]-DT)
@@ -853,12 +864,15 @@ priv fn arms_bodies(mut w: Watch) {
             // Fire bites five times a second, and passes to whoever it leans on.
             if w.ticks%12 == i%12 {
                 gas_line(mut w,v3(f.x,f.y+1.0,f.z),v3(f.x,f.y+1.0,f.z))
-                let _ = dead_hurt(mut w,i,Blow { how: 3, part: 0, damage: 16.0+0.03*f.hp_max, at: v3(f.x,f.y+1.0,f.z), dir: v3(0.0,1.0,0.0), push: 0.0, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+                let burned = dead_hurt(mut w,i,Blow { how: 3, part: 0, damage: 16.0+0.03*f.hp_max, at: v3(f.x,f.y+1.0,f.z), dir: v3(0.0,1.0,0.0), push: 0.0, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
+                if burned && w.arms.cinders&(1<<i) != 0 { mission_score(mut w,i,BASTION,false) }
             }
+            if w.arms.burn[i] <= 0.0 { w.arms.cinders = w.arms.cinders&~(1<<i) }
         } else { if w.s.foes[i].burn > 0.0 { w.s.foes[i].burn = std.f32.max(0.0,w.s.foes[i].burn-DT) } }
-        if w.arms.flung[i] > 0.0 {
+        if w.arms.flung[i] > 0.0 && living(w.s.foes[i]) {
             w.arms.flung[i] = w.arms.flung[i]-DT
             arms_edge(mut w,i)
+            if w.arms.flung[i] <= 0.0 { w.arms.impacts = w.arms.impacts&~(1<<i) }
         }
     }
 }
@@ -914,6 +928,7 @@ priv fn arms_edge(mut w: Watch, i: u32) {
             emit(mut w,q)
             let _ = dead_hurt(mut w,i,Blow { how: 7, part: 0, damage: 14.0*into, at: v3(f.x,f.y+1.1,f.z), dir: v3(-a.nx,0.1,-a.nz), push: 0.4, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
         }
+        if !living(w.s.foes[i]) && w.arms.impacts&(1<<i) != 0 { mission_score(mut w,i,BARRAGE,false) }
         return
     }
 }

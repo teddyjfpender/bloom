@@ -130,7 +130,9 @@ try {
   assert.deepEqual(await game(()=>[bw.state.mission.post,bw.state.mission.secured,bw.state.world.power]),[5,1,1])
   await view({ run:3, round:3, route:2, mods:0 })
   assert.deepEqual(await game(()=>[bw.state.arms[0].refit,bw.state.arms[0].mods,bw.state.world.special]),[1,10,4])
-  await view({ run:1, round:1 })
+  await view({ run:4, round:3, route:2, gun:23, mods:3 })
+  assert.deepEqual(await game(()=>[...bw.state.arms.map(a=>a.id),bw.state.arms[0].mods,bw.state.mission.secured,bw.state.mission.target]),[25,22,3,4,8])
+  await view({ run:1, round:1, mods:0 })
   await click('#play')
   await game(()=>{
     const { state,watch } = bw

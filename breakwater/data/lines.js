@@ -138,6 +138,12 @@ watch:3:diver 3 tam See that line behind her? Shoot it or hook it.
 watch:3:down 3 edda The helmet's empty. It always was.
 watch:3:end:1 3 tam Six names inside the helmet. There's room for one more.
 watch:3:end:2 3 edda Wait. Who brought you here?
+watch:4 3 tam I found six tags inside the helmet. Each one matches a gun.
+watch:4:route:1 3 tam Sending their names. Aim for the head. It counts twice.
+watch:4:route:2 3 tam I'll strike them out. Let them close. Four metres.
+watch:4:third 3 joss Two more tags. I can hear them knocking on the hull.
+watch:4:end:1 3 tam Six present. And the reef is clear.
+watch:4:end:2 3 joss Who made up these bunks? There's nobody down here.
 `
 const people = { tam: 0, edda: 1, joss: 2 }
 export const names = ['Tam', 'Edda', 'Joss']

@@ -144,7 +144,7 @@ pub fn get_up(mut w: Watch) {
     w.s.me.stance = 0
     emit(mut w,said(52,NOBODY,0,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
 }
-/// how: 1 dead, 2 relieved, 3 brought home, 4 kept the watch, 5 signal sent, 6 bell recovered.
+/// how: 1 dead, 2 relieved, 3 brought home, 4 kept the watch, 5 signal sent, 6 bell recovered, 7 roll complete.
 pub fn over(mut w: Watch, how: u32) {
     if w.s.world.over > 0 { return }
     w.s.world.over = how

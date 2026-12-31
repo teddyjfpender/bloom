@@ -1,6 +1,6 @@
-import { guns, acceptsMod } from '../../breakwater/data/guns.js'
+import { guns, acceptsMod, modern } from '../../breakwater/data/guns.js'
 import { mods, modEffect, refits } from '../../breakwater/data/shop.js'
-import { runs } from '../../breakwater/data/runs.js'
+import { runs, SIX_NAMES, openingPair } from '../../breakwater/data/runs.js'
 import { kin } from '../../breakwater/data/kin.js'
 import { icon } from './icons.js'
 import { enemies, weapons, isModel, limits, fits } from './review.js'
@@ -91,24 +91,28 @@ export function showPanel(box, v, apply) {
         element('p', 'Press Play to use a controller or keyboard. Click the scene to aim with the mouse. WASD moves, R reloads, Esc pauses. Setup changes restart the round.', 'panel-note'))
     }
     const arm = group(v.subject === 'weapon' ? 'Weapon' : 'Loadout')
-    arm.append(choice('gun', 'weapon', weapons.map(id => [id, guns[id].name]), true))
+    const relay=v.subject==='play' && v.run===SIX_NAMES
+    const pair=relay ? openingPair(v.gun,v.round) : null
+    const active=pair?.[0] ?? v.gun
+    arm.append(choice('gun', relay ? 'Opening weapon' : 'weapon', (relay ? modern : weapons).map(id => [id, guns[id].name]), true))
     if (v.subject === 'weapon') {
       arm.append(segments('grip', 'Presentation', { weapon: 'Model', held: 'Held', first: 'First person' }))
       if (v.grip !== 'first') arm.append(choice('focus', 'Focus', [['weapon','Full weapon'],['grip','Grip'],['sights','Sights'],['muzzle','Muzzle']]))
     }
-    if (v.subject==='play' && v.run===3 && refits[v.gun]) arm.append(element('p','Issued refit · '+refits[v.gun],'panel-note'))
+    if (relay) arm.append(element('p','Issued pair · '+pair.map(id=>refits[id]).join(' + '),'panel-note'))
+    else if (v.subject==='play' && v.run===3 && refits[v.gun]) arm.append(element('p','Issued refit · '+refits[v.gun],'panel-note'))
     else if (refits[v.gun]) arm.append(check('refit', 'Refit · ' + refits[v.gun]))
-    if (fits(v.gun)) {
+    if (fits(active)) {
       const list = element('div', undefined, 'checks')
       for (const [id, mod] of Object.entries(mods)) {
         const field = element('label'), input = element('input')
-        Object.assign(input, { type: 'checkbox', checked: !!(v.mods & +id), disabled: !acceptsMod(v.gun, +id) })
-        field.title = input.disabled ? 'Unavailable on this weapon' : modEffect({ id:v.gun, refit:v.refit, mods:v.mods }, +id)
+        Object.assign(input, { type: 'checkbox', checked: !!(v.mods & +id), disabled: !acceptsMod(active, +id) })
+        field.title = input.disabled ? 'Unavailable on this weapon' : modEffect({ id:active, refit:relay || v.refit, mods:v.mods }, +id)
         input.onchange = () => apply({ mods: v.mods ^ +id })
         field.append(input, mod.name)
         list.append(field)
       }
-      group('Fittings').append(list)
+      group(relay ? 'Fittings · '+guns[active].name : 'Fittings').append(list)
     }
   } else if (v.subject === 'zombie') {
     group('Zombie').append(choice('enemy', 'zombie', enemies.map(i => [i, kin[i].name]), true), integer('seed', 'Variant seed'))

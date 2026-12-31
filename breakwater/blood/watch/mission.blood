@@ -1,10 +1,85 @@
-/// Three short watches alongside the open-ended Long Call. Each uses the
+/// Four short watches alongside the open-ended Long Call. Each uses the
 /// island's own doors, weapon rules, entrances, tides and combat. The page
 /// presents the orders and returns one choice. Only Watch advances them.
 namespace breakwater
 pub const LAST_BOAT: u32 = 1
 pub const DEAD_AIR: u32 = 2
 pub const BELL_HUNT: u32 = 3
+pub const SIX_NAMES: u32 = 4
+
+/// Opposite positions on the six-gun rack form a pair. Start on the
+/// keeper's chosen modern weapon and take one step round each wave.
+/// A fitting stays on the same sling for every gun that can accept it.
+priv fn mission_pair(mut w: Watch, wave: u32) {
+    let issue = (w.deck.doors[10]>>8)&255
+    let offset = if issue >= KESTREL && issue <= BARRAGE { issue-KESTREL } else { 0u32 }
+    w.s.mission.scores = [0,0]
+    w.s.mission.progress = 0
+    w.s.mission.target = 2+wave*2
+    w.s.mission.secured = (wave-1)*2
+    for k in 0..2u32 {
+        let id = KESTREL+(offset+wave-1+3*k)%6
+        let g = w.deck.guns[id]
+        let arm = fresh_arm(g,id)
+        arm.refit = 1
+        let carry = w.shop.fittings[k]|w.s.arms[k].mods|(if w.deck.doors[9] == 3 { 1u32 } else { 0 })
+        w.shop.fittings[k] = carry
+        for j in 0..10u32 {
+            let mod = w.deck.mods[j]
+            if mod.fits&(1<<id) != 0 { arm.mods = arm.mods|(mod.bit&carry) }
+        }
+        arm.mag = full(g,arm)
+        arm.reserve = full_reserve(g,arm)
+        w.s.arms[k] = arm
+    }
+    // The last kill may have landed mid-burst or while drawing the other
+    // gun. Finish that action here. No trigger carries to the next pair.
+    w.arms.cinders = 0
+    w.arms.impacts = 0
+    w.s.me.slot = 0
+    w.arms.holstered = 0.0
+    w.arms.cool = 0.0
+    w.arms.held = 0.0
+    w.arms.since = 9.0
+    w.arms.snapped = 1
+    w.arms.want = 0
+    w.arms.spent = 0
+    w.legs.late_fire = 0.0
+    w.legs.late_reload = 0.0
+    w.legs.late_swap = 0.0
+    arms_do(mut w,3,0.32)
+}
+
+/// Count real kills, including a delayed Cinder Belt burn or a launch
+/// into a wall. Credit follows the gun responsible if the keeper swaps.
+pub fn mission_score(mut w: Watch, i: u32, id: u32, head: bool) {
+    let m = w.s.mission
+    if m.mode != SIX_NAMES || w.s.world.over != 0 || m.stage != w.s.world.round { return }
+    let k = if w.s.arms[0].id == id { 0u32 } else { 1u32 }
+    if w.s.arms[k].id != id || m.scores[k] >= m.target { return }
+    let f = w.s.foes[i]
+    let bonus = (m.route == 1 && head) || (m.route == 2 && hyp2(f.x-w.s.me.x,f.z-w.s.me.z) <= 4.0)
+    let score = std.num.min<u32>(m.target,m.scores[k]+(if bonus { 2u32 } else { 1 }))
+    w.s.mission.scores[k] = score
+    w.s.mission.progress = m.scores[1-k]+score
+    if score == m.target { w.s.mission.secured += 1 }
+    let signal = said(103,i,id,score.to_f32(),f.x,f.y,f.z)
+    signal.a = if bonus { 2.0f32 } else { 1.0 }
+    signal.b = if score == m.target { 1.0f32 } else { 0.0 }
+    emit(mut w,signal)
+}
+
+priv fn mission_spares(mut w: Watch) {
+    for k in 0..2u32 {
+        let a = w.s.arms[k]
+        // An outstanding mark must remain possible, even after a long
+        // stretch away from a rack. The keeper still has to reload.
+        if a.mag+a.reserve == 0 && w.s.mission.scores[k] < w.s.mission.target {
+            w.s.arms[k].reserve = w.deck.guns[a.id].mag
+            emit(mut w,said(102,NOBODY,6,a.id.to_f32(),w.s.me.x,w.s.me.y,w.s.me.z))
+        }
+    }
+}
 
 /// Post 0 is no objective, 1 and 2 are cargo, 3 is the boat landing and
 /// 4 through 7 are transmitters. One position drives the prop, log and rules.
@@ -21,10 +96,15 @@ priv fn mission_post(mut w: Watch, post: u32) {
 
 pub fn mission_boot(mut w: Watch) {
     let mode = w.deck.mode
-    if mode == 0 || mode > BELL_HUNT || w.deck.doors[10]&4 != 0 { return }
+    if mode == 0 || mode > SIX_NAMES || w.deck.doors[10]&4 != 0 { return }
     w.s.mission.mode = mode
     w.s.mission.stage = 1
     if mode == DEAD_AIR { mission_post(mut w,4) }
+    if mode == SIX_NAMES {
+        w.s.world.power = 1
+        w.s.world.open = 511
+        mission_pair(mut w,1)
+    }
     if mode == BELL_HUNT {
         // Every starter has a plating. It is fitted before the first draw.
         w.s.arms[0].refit = 1
@@ -89,6 +169,23 @@ pub fn mission_choose(mut w: Watch, n: u32) {
             w.s.world.power = 1
             w.s.world.tank = 1.0
         } else { w.deck.tally[1].slip = 3 }
+    }
+    if m.mode == SIX_NAMES {
+        if route == 1 {
+            w.deck.tally[1].plater = 1
+            w.deck.tally[2].plater = 1
+            w.deck.tally[2].lantern = 1
+            w.deck.tally[2].special = 1
+            w.deck.tally[2].tide = 0
+        } else {
+            w.deck.tally[1].slip = 2
+            w.deck.tally[1].tide = 2
+            w.deck.tally[2].slip = 3
+            w.deck.tally[2].tide = 2
+            w.deck.tally[2].run = 1.0
+            w.deck.tally[2].lurch = 0.0
+        }
+        mission_pair(mut w,2)
     }
     if m.mode == BELL_HUNT {
         mission_fit(mut w,route)
@@ -187,6 +284,10 @@ priv fn mission_pulse(mut w: Watch, p: Station, now: u32) {
 /// moving out of the circle and going down all stop the transmission.
 pub fn mission_step(mut w: Watch, heads: u32) {
     let m = w.s.mission
+    if m.mode == SIX_NAMES && w.s.world.over == 0 {
+        mission_spares(mut w)
+        return
+    }
     if m.post == 0 || w.s.world.over > 0 { return }
     let p = w.deck.posts[m.post]
     let me = w.s.me
@@ -218,7 +319,7 @@ pub fn mission_clear(mut w: Watch) -> bool {
     let m = w.s.mission
     if m.mode == 0 { return false }
     let r = w.s.world.round
-    w.s.world.phase_t = 12.0
+    w.s.world.phase_t = if m.mode == SIX_NAMES { 6.0 } else { 12.0 }
     w.s.mission.stage = r+1
     arms_fill(mut w)
     if r == 1 {
@@ -231,6 +332,7 @@ pub fn mission_clear(mut w: Watch) -> bool {
             mission_open(mut w,7)
             mission_post(mut w,7)
         }
+        if m.mode == SIX_NAMES { mission_pair(mut w,3) }
         if m.mode == LAST_BOAT { mission_open(mut w,9) }
         let tide = w.deck.tally[2].tide
         if tide != w.s.world.tide { tide_turn(mut w,tide) }
@@ -240,7 +342,7 @@ pub fn mission_clear(mut w: Watch) -> bool {
         mission_post(mut w,3)
         boat_call(mut w)
     } else {
-        over(mut w,if m.mode == DEAD_AIR { 5 } else { 6 })
+        over(mut w,if m.mode == DEAD_AIR { 5 } else { if m.mode == SIX_NAMES { 7 } else { 6 } })
     }
     true
 }

@@ -16,14 +16,20 @@ export function createKeep(storage) {
     layout: layout(data.layout), settings: own, said: { ...data.said }, deeds: num(data.deeds) >>> 0, pages: num(data.pages) >>> 0, taught: num(data.taught), nights: num(data.nights), stuck: num(data.stuck), step: num(data.step), ended: num(data.ended), day: num(data.day), dayRound: num(data.dayRound),
     // Compare each ending at each wind separately. A short watch can never
     // advance the tower quest or overwrite a survival or daily record.
+    tags: num(data.tags) & 63,
     routes: Array.from({length:(watches.length-1)*6},(_,i)=>({
       best:num(data.routes?.[i]?.best), wins:num(data.routes?.[i]?.wins)
     })),
     best: [0, 1, 2].map(i => num(data.best?.[i])), arms: { ...data.arms }, runs: (Array.isArray(data.runs) ? data.runs : []).slice(0, 8),
-    save() { try { const { layout, settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs, routes } = k; storage.setItem(slot, JSON.stringify({ layout, settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs, routes })) } catch { } },
+    save() { try { const { layout, settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs, routes, tags } = k; storage.setItem(slot, JSON.stringify({ layout, settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs, routes, tags })) } catch { } },
     // Turn a setting to its next value, or the one before.
     turn(key, by = 1) { const list = choices[key]; own[key] = list[(list.indexOf(own[key]) + by + list.length) % list.length]; k.save(); return own[key] },
     deed(n) { if (n > 23 || k.deeds & 1 << n) return null; k.deeds = (k.deeds | 1 << n) >>> 0; k.save(); return deeds[n] },
+    tag(i) {
+      if (!Number.isInteger(i) || i<0 || i>=6 || k.tags & 1<<i) return
+      k.tags |= 1<<i
+      k.save()
+    },
     page(n) { k.pages |= 1 << n - 1; k.save() },
     get count() { let n = 0; for (let i = 0; i < 24; i++) n += k.deeds >>> i & 1; return n },
     // Three nights that got no further, and the log says it plainly.

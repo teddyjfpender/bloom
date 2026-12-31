@@ -11,7 +11,7 @@ import { field, gridOf, sees } from './bot.mjs'
 import { turnTo } from './keeper.js'
 import { spots } from '../data/map.js'
 import { guns, modern, capacity, reserveCapacity, modStation, modPrices, acceptsMod } from '../data/guns.js'
-import { posts, runs, LAST_BOAT, DEAD_AIR, BELL_HUNT } from '../data/runs.js'
+import { posts, runs, LAST_BOAT, DEAD_AIR, BELL_HUNT, SIX_NAMES, openingPair } from '../data/runs.js'
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 const clamp = (x, m) => Math.max(-m, Math.min(m, x))
@@ -203,6 +203,12 @@ function pilot(r, profile, seed, fitting) {
     } else if (near.length) yaw = angle(me,near[0].f)
     else yaw += .08
     if (arm.reserve && (!arm.mag || (!w.phase || !target && !danger) && arm.mag < .48*capacity(arm)) && me.act!==2 && !keys.has('use')) keys.add('reload')
+    if (m.mode===SIX_NAMES && !me.down && m.scores[me.slot]===m.target && m.scores[1-me.slot]<m.target) {
+      keys.delete('fire')
+      keys.delete('gaff')
+      keys.delete('reload')
+      if (me.act!==3) keys.add('swap')
+    }
     if (me.down) move = [0,0]
     return { keys, move, yaw, pitch }
   }
@@ -212,6 +218,7 @@ function pilot(r, profile, seed, fitting) {
       last.keys.delete('gaff')
       last.keys.delete('reload')
       last.keys.delete('change')
+      last.keys.delete('swap')
       if (!guns[s.arms[me.slot].id].auto) last.keys.delete('fire')
     }
     const [x,z] = last.move
@@ -223,19 +230,19 @@ function pilot(r, profile, seed, fitting) {
 }
 
 export function patrol(seed, mode, weapon, wind, route, profile = 'regular', cap = 245, trace = false, fitting = 0) {
-  if (![1,2,3].includes(mode) || ![1,2].includes(route) || ![0,1,2].includes(wind) ||
+  if (!runs[mode]?.routes || !Number.isInteger(mode) || ![1,2].includes(route) || ![0,1,2].includes(wind) ||
       !Object.hasOwn(profiles, profile) || (weapon!==1 && !modern.includes(weapon)) || !Number.isFinite(cap) || cap <= 0) {
     throw Error('Expected a short mode, route 1 or 2, wind 0–2, gun 1 or 21–26, a known profile and positive time limit')
   }
   const r = start(seed,{ mode, weapon, wind })
   const { s, me, world: w } = r, m = s.mission, a = s.arms[0]
-  if (m.mode !== mode || a.id !== weapon) throw Error('incorrect loadout')
+  if (m.mode !== mode || a.id !== (mode===SIX_NAMES ? openingPair(weapon)[0] : weapon)) throw Error('incorrect loadout')
   const think = pilot(r,profiles[profile],seed,fitting)
   const result = {
     seed, mode, weapon, wind, route, profile, fitting, bought:0, starts:[], clears:[],
     shots:0, hits:0, damage:0, hpMin:me.hp, downs:0, struck:0, reloads:0, ammoMin:100,
     whileLoading:0, mastery:0, hoseHits:0, cuts:0, bossHits:0, bossHeads:0,
-    bonus:0, startsLoading:0, suit:0, firstBoss:null, firstCut:null, fell:null
+    bonus:0, tags:0, spares:0, switches:0, startsLoading:0, suit:0, firstBoss:null, firstCut:null, fell:null
   }
   let near = 0, active = 0, low = 0, dry = 0, loading = 0, t = 0, last = 0, pause = 0, post = 0
   let boss, hp
@@ -255,9 +262,10 @@ export function patrol(seed, mode, weapon, wind, route, profile = 'regular', cap
       if (me.hp < .4*me.hp_max) low++
       // Capture the trough before free end-of-wave supplies. Terminal
       // reserves alone cannot distinguish a dry run from a comfortable one.
-      const supply = 100*(a.mag+a.reserve)/(capacity(a)+reserveCapacity(a))
+      const held=s.arms[me.slot]
+      const supply = 100*(held.mag+held.reserve)/(capacity(held)+reserveCapacity(held))
       result.ammoMin = Math.min(result.ammoMin,supply)
-      if (!a.mag && !a.reserve) dry++
+      if (!held.mag && !held.reserve) dry++
       if (me.act === 2) loading++
       if (me.act === 2 && before!==2) result.startsLoading++
       if (m.inside) post++
@@ -286,6 +294,10 @@ export function patrol(seed, mode, weapon, wind, route, profile = 'regular', cap
       if (e.tag===80) result.starts.push(time)
       if (e.tag===81) result.clears.push(time)
       if (e.tag===101) result.mastery++
+      if (e.tag===4) result.switches++
+      if (e.tag===103 && e.b) result.tags++
+      if (e.tag===103 && e.a===2) result.bonus++
+      if (e.tag===102 && e.kind===6) result.spares++
       if (e.tag===102 && e.kind===3) result.bonus+=e.value
     }
     if (trace && (t%180===0 || events.some(e=>[43,50,51,80,81,102].includes(e.tag)))) {
@@ -307,7 +319,7 @@ if (process.argv[1]?.endsWith('patrols.mjs')) {
   const count = Number(process.argv[2] ?? 1), from = Number(process.argv[3] ?? 1)
   if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(from)) throw Error('Expected a positive count and integer seed')
   for (let seed=from;seed<from+count;seed++) {
-    for (const mode of choices('MODE',[BELL_HUNT,DEAD_AIR,LAST_BOAT]))
+    for (const mode of choices('MODE',[BELL_HUNT,DEAD_AIR,LAST_BOAT,SIX_NAMES]))
       for (const wind of choices('WIND',[1,0,2]))
         for (const route of choices('ROUTE',[1,2]))
           for (const id of choices('GUN',modern))

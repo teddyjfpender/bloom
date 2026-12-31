@@ -411,6 +411,9 @@ pub fn dead_hurt(mut w: Watch, i: u32, blow: Blow) -> bool {
         k.nx = b.dir.x
         k.nz = b.dir.z
         k.a = b.part.to_f32()
+        // A short watch can replace both guns before the page reads
+        // this event. Remember which one actually made the shot.
+        if b.how == 1 { k.b = w.s.arms[w.s.me.slot].id.to_f32() }
         emit(mut w,k)
         pay(mut w,i,b.how,entering)
         // Only whole bodies on dry ground can fuel the Crier's next call.
@@ -750,6 +753,26 @@ pub fn let_go(mut w: Watch, i: u32) {
     w.dead.snared_by = NOBODY
     w.dead.free_ticks = 24
     w.s.me.held_by = 0
+}
+/// A gaff cuts the rope on contact. It cannot free a Hand's grip
+/// without actually striking the Hand.
+pub fn net_cut(mut w: Watch) -> bool {
+    if w.dead.snare <= 0.0 { return false }
+    let i = w.dead.snared_by
+    if w.s.foes[i].kind != 4 { return false }
+    let_go(mut w,i)
+    true
+}
+/// Only an attached net can still haul you. Pulling out the iron
+/// weights or swinging clear on the rescue line sheds the net.
+priv fn net_held(w: Watch, i: u32) -> bool {
+    let c = w.s.cables[0]
+    if c.on != 0 && c.kind == 2 && c.state == 1 { return false }
+    for k in 88..96u32 {
+        let t = w.s.things[k]
+        if t.on != 0 && t.kind == 8 && t.state == 2 && t.owner == i { return true }
+    }
+    false
 }
 @inline pub fn can_grip(w: Watch) -> bool {
     w.dead.snare <= 0.0 && w.dead.free_ticks == 0 && w.s.me.down <= 0.0
@@ -1226,7 +1249,8 @@ pub fn dead_step(mut w: Watch) {
         let i = w.dead.snared_by
         let holder = w.s.foes[i]
         if w.dead.snare <= DT || !living(holder) || holder.state == 4 || holder.state == 7
-            || (holder.kind != 4 && holder.state != 5) || w.s.me.down > 0.0 || inked(w,2) {
+            || (holder.kind != 4 && holder.state != 5) || w.s.me.down > 0.0 || inked(w,2)
+            || (holder.kind == 4 && !net_held(w,i)) {
             let_go(mut w,i)
         } else { w.dead.snare -= DT }
     }

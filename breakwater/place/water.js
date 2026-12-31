@@ -12,9 +12,13 @@ const waves = [[.196, .092, .210, 1.46], [.300, -.120, .120, 1.78], [.410, .330,
 const f = n => n.toFixed(4)
 export function createWater({ scene, sea }) {
   const { pack, run } = sea, bed = pack.ground
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const x = i * .5 - 35.75, z = j * .5 - 23.75; bed[j * cols + i] = floorAt(x, z) < 0 ? Math.max(rise(x, z), outcrop(x, z)) : heightAt(x, z) }
-  // height above the tide, foam, blood, bed
-  const sheet = new Float32Array(cols * rows * 4), map = new T.DataTexture(sheet, cols, rows, T.RGBAFormat, T.FloatType); map.magFilter = map.minFilter = T.LinearFilter; map.needsUpdate = true
+  // Height above the tide, foam, blood and the fixed sea bed.
+  const sheet = new Float32Array(cols * rows * 4)
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const x = i * .5 - 35.75, z = j * .5 - 23.75, k = j * cols + i
+    sheet[4 * k + 3] = bed[k] = floorAt(x, z) < 0 ? Math.max(rise(x, z), outcrop(x, z)) : heightAt(x, z)
+  }
+  const map = new T.DataTexture(sheet, cols, rows, T.RGBAFormat, T.FloatType); map.magFilter = map.minFilter = T.LinearFilter; map.needsUpdate = true
   // One sheet of points, half a metre apart near by and wider and wider to the horizon.
   const line = (lo, hi) => { const l = []; for (let v = lo; v <= hi + .001; v += .5) l.push(v); for (let v = hi, s = .5; v < 420;) { s *= 1.2; l.push(v += s) } for (let v = lo, s = .5; v > -420;) { s *= 1.2; l.unshift(v -= s) } return l }, xs = line(-35.75, 35.75), zs = line(-23.75, 33.75), pos = [], idx = []
   for (const z of zs) for (const x of xs) pos.push(x, 0, z); for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) { const a = j * xs.length + i; idx.push(a, a + xs.length, a + 1, a + 1, a + xs.length, a + xs.length + 1) }
@@ -65,22 +69,51 @@ export function createWater({ scene, sea }) {
   }
   const tideNow = { value: -1.6 }, rough = { value: .5 }; m.customProgramCacheKey = () => 'breakwater-sea'
   const mesh = patches(g, m, 8, 4.5); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'sea'; scene.add(mesh)
-  let beat = 0, ring = 0, wash = null; const poke = (x, z, hard = .5, blood = 0) => { if (pack.pokes_n >= 64) return; pack.pokes.set([x, z, hard, blood], pack.pokes_n++ * 4); if (!blood) { own.wakes.value[ring = (ring + 1) % RINGS].set(x, z, 0, hard) } }
+  let beat = 0, ring = 0, wash = null
+  function poke(x, z, hard = .5, blood = 0) {
+    if (pack.pokes_n >= 64) return
+    const i = pack.pokes_n++ * 4, p = pack.pokes
+    p[i] = x; p[i + 1] = z; p[i + 2] = hard; p[i + 3] = blood
+    if (!blood) own.wakes.value[ring = (ring + 1) % RINGS].set(x, z, 0, hard)
+  }
+
   const wades = new Map()
+  function wade(id, body, tide, moving) {
+    if (tide - body.y < .05) { wades.delete(id); return }
+    const { x, z } = body, last = wades.get(id)
+    if (!last) { wades.set(id, { x, z }); return }
+    const travel = (x - last.x) ** 2 + (z - last.z) ** 2
+    if (moving && travel <= .55 ** 2) return
+    last.x = x; last.z = z
+    // A paused view or a jump to another part of the map only sets the anchor.
+    if (moving && travel < 4) poke(x, z, .22)
+  }
   return {
     poke, material: m, mesh,
     step({ dt, clock, state, me, foes, events }) {
       const l = pack.launch
       own.wash.value = l[6]
       if (l[6]>0) own.launch.value.set(l[0],l[1],Math.cos(l[3]),-Math.sin(l[3]))
-      const w = state.world; tideNow.value = w.water; own.clockAt.value = clock; rough.value = .395 + .85 * w.storm; for (const r of own.wakes.value) r.z += dt
+      const w = state.world, tide = w.water; tideNow.value = tide; own.clockAt.value = clock; rough.value = .395 + .85 * w.storm; for (const r of own.wakes.value) r.z += dt
       for (const e of events) if (e.tag === 62) wash = { t: 0, way: e.kind ? -1 : 1 }
       if (wash) { wash.t += dt; const k = wash.t / 2.6, z = wash.way > 0 ? 46 - 26 * k : 14 + 26 * k; own.surge.value.set(2.9 * Math.sin(Math.PI * Math.min(1, k * 1.05)) ** .6 || 0, z, -wash.way, 0); if (k >= 1) { wash = null; own.surge.value.x = 0 } }
-      // Whatever wades leaves rings and froth behind it.
-      for (const b of [{ at: 'me', ...me }, ...foes]) { if (w.water - b.y < .05) { continue } const id = b.at ?? b.id, o = wades.get(id); if (!o || Math.hypot(o.x - b.x, o.z - b.z) > .55) { wades.set(id, { x: b.x, z: b.z }); if (o) poke(b.x, b.z, .22) } }
+      // Positions are getters on the ABI rows. Read them directly so the
+      // keeper makes the same rings as anyone else wading through the flood.
+      wade('me', me, tide, dt > 0)
+      for (const b of foes) wade(b.at ?? b.id, b, tide, dt > 0)
+
       if (beat++ % 2 && beat > 3) return
-      pack.dt = dt * 2; pack.clock = clock; pack.water = w.water; pack.storm = w.storm; pack.wind[0] = w.wind_x; pack.wind[1] = w.wind_z; run()
-      const { height, foam, blood } = pack; for (let i = 0, o = 0; i < height.length; i++, o += 4) { sheet[o] = height[i] - w.water; sheet[o + 1] = foam[i]; sheet[o + 2] = blood[i]; sheet[o + 3] = bed[i] } map.needsUpdate = true
+      // Reopening a menu can redraw a held frame many times. A change of
+      // tide, storm or clock, or an incoming splash, still reaches Blood.
+      if (!dt && beat > 1 && !pack.pokes_n && pack.clock === Math.fround(clock) && pack.water === tide && pack.storm === w.storm) return
+      pack.dt = dt * 2; pack.clock = clock; pack.water = tide; pack.storm = w.storm; pack.wind[0] = w.wind_x; pack.wind[1] = w.wind_z; run()
+      const { height, foam, blood } = pack
+      for (let i = 0, o = 0; i < height.length; i++, o += 4) {
+        sheet[o] = height[i] - tide
+        sheet[o + 1] = foam[i]
+        sheet[o + 2] = blood[i]
+      }
+      map.needsUpdate = true
     }
   }
 }

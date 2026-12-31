@@ -3,6 +3,8 @@
 //   node breakwater/tools/drive.cjs play [seconds] [skill]    a run from round 1; pictures as it goes
 //   node breakwater/tools/drive.cjs load [seconds]            crowd after warm-up, default 15 s, 1512 x 982 at scale 2
 //   node breakwater/tools/drive.cjs look                      pictures from set places, both views
+//   node breakwater/tools/drive.cjs impact                    bound the ink pass in three aspect ratios
+//   node breakwater/tools/drive.cjs wakes                     trace the keeper’s wake into the sea shader
 //   node breakwater/tools/drive.cjs controls                  guide, hot-plug, remap, station details and purchase
 //   node breakwater/tools/drive.cjs feel                      live controls, response and shutter pixel checks
 //   node breakwater/tools/drive.cjs arrival                   count visible pixels on the first real vault
@@ -10,12 +12,13 @@
 //   node breakwater/tools/drive.cjs modern                    choose, aim, fire and verify swapped weapons on the walls
 //   node breakwater/tools/drive.cjs upgrades                  buy and fit the Picket with keys and a simulated pad
 //   node breakwater/tools/drive.cjs endurance 3600           sustained WebGL, visibility and frame pacing check
+//   node breakwater/tools/drive.cjs relay                     play all three pairs with a simulated controller
 //   node breakwater/tools/drive.cjs oaths                     late-round oath renewals and replacements
 //   node breakwater/tools/drive.cjs runs                      run list, branch, field prompts and replay
 //   node breakwater/tools/drive.cjs shell                     menu, pause, map, death and start over, by pad and keys
 // GUN=23 starts a normal night with the Meridian. OUT=folder keeps the pictures. VIEW=1 plays in third person. SIZE=1512x982 SCALE=2.
 const { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'); let chromium; for (const from of ['playwright', process.env.PLAYWRIGHT].filter(Boolean)) try { chromium = require(from).chromium; break } catch { } if (!chromium) throw Error('Set PLAYWRIGHT to the folder of the playwright package')
-const [what = 'play', secs = what === 'load' ? 15 : 40, skill = .7] = process.argv.slice(2), root = path.join(__dirname, '../..'), out = process.env.OUT, view = +(process.env.VIEW ?? 0), [w, h] = (process.env.SIZE ?? '1512x982').split('x').map(Number), scale = +(process.env.SCALE ?? 2), query = process.env.QUERY ?? ''
+const [what = 'play', secs = what === 'load' ? 15 : what === 'relay' ? 245 : 40, skill = .7] = process.argv.slice(2), root = path.join(__dirname, '../..'), out = process.env.OUT, view = +(process.env.VIEW ?? 0), [w, h] = (process.env.SIZE ?? '1512x982').split('x').map(Number), scale = +(process.env.SCALE ?? 2), query = process.env.QUERY ?? ''
 const inPage = ({view,weapon}) => {
   if (!localStorage.getItem('bloom.breakwater.v1')) localStorage.setItem('bloom.breakwater.v1', JSON.stringify({ settings: { view, weapon } }))
   const pad = { id: 'DualSense Wireless Controller (Vendor: 054c Product: 0ce6)', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [pad]; window.pad = pad; window.press = (i, on) => { pad.buttons[i] = { pressed: !!on, value: +!!on } }
@@ -25,6 +28,12 @@ const inPage = ({view,weapon}) => {
     const { createKeeper } = await import('/breakwater/tools/keeper.js'), { guns } = await import('/breakwater/data/guns.js'), bot = createKeeper({ skill, buys, seed: Number(new URLSearchParams(location.search).get('seed')) || 11 }), s = bw.state; s.price = id => guns[id].price; window.note = { hurt: 0, closest: 9, hp: 100, far: [], live: 0, most: 0, fast: 0 }; let last = performance.now(), hp = s.me.hp, runs = 0; window.driving = true
     const step = () => { if (!window.driving) return; const t = performance.now(), dt = Math.min(.05, (t - last) / 1000); last = t; if (document.body.dataset.view === 'play') {
       if (god) s.me.hp = s.me.hp_max; if (s.me.hp < hp - 5) note.hurt++; hp = s.me.hp; const p = bot.think(s, dt), look = bw.controls.look, dy = wrap(p.yaw - look.yaw), dp = p.pitch - look.pitch, fast = Math.hypot(s.me.vx, s.me.vz)
+      const m=s.mission
+      if (m.mode===4 && !s.me.down && m.scores[s.me.slot]===m.target && m.scores[1-s.me.slot]<m.target) {
+        for (const key of ['fire','aim','gaff','reload']) p.keys.delete(key)
+        if (s.me.act!==3 && t%350<150) p.keys.add('swap')
+        else p.keys.delete('swap')
+      }
       // The thumb: harder the further off, and the page's own curve does the rest.
       const push = e => Math.sign(e) * Math.min(1, Math.sqrt(Math.abs(e)) * 1.15), c = Math.cos(look.yaw), n = Math.sin(look.yaw), [x, z] = p.move; pad.axes = [x * c - z * n, x * n + z * c, Math.abs(dy) > .004 ? -push(dy) : 0, Math.abs(dp) > .004 ? -push(dp) : 0]; for (const k in buttons) press(buttons[k], p.keys.has(k)); press(10, p.keys.has('sprint') && !(runs++ % 8))
       const near = s.foes.filter(f => f.on && f.state !== 8 && f.state !== 0); note.live = near.length; note.most = Math.max(note.most, near.length); note.fast = Math.max(note.fast, fast); for (const f of near) note.closest = Math.min(note.closest, Math.hypot(f.x - s.me.x, f.z - s.me.z)) }
@@ -48,7 +57,10 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
     console.log('startup ms', await page.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').filter(m => m.name.startsWith('island-')).map(m => [m.name.slice(7), Math.round(m.startTime)]))))
     if (what === 'endurance') await require('./endurance.cjs')({ page, tap, shot, rest, seconds:+secs, skill:+skill })
     if (what === 'oaths') await require('./oaths.cjs')({ page, tap, shot })
+    if (what === 'relay') await require('./relay.cjs')({ page, tap, shot, rest })
     if (what === 'runs') await require('./runs.cjs')({ page, tap, shot, rest })
+    if (what === 'impact') await require('./impact.cjs')({ page, tap })
+    if (what === 'wakes') await require('./wakes.cjs')({ page, tap, shot, rest })
     if (what === 'controls') await require('./controls.cjs')({ page, tap, shot })
     if (what === 'feel') await require('./feel.cjs')({ page, tap, shot, rest })
     if (what === 'arrival') await require('./arrival.cjs')({ page, tap, shot })

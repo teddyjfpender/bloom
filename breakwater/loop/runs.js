@@ -1,5 +1,5 @@
-import { runs, recordId, duration, BELL_HUNT } from '../data/runs.js'
-import { guns } from '../data/guns.js'
+import { runs, recordId, duration, BELL_HUNT, SIX_NAMES, openingPair, crew } from '../data/runs.js'
+import { guns, modern } from '../data/guns.js'
 import { refits, winds } from '../data/shop.js'
 import { runIcon, runPrint } from './run-art.js'
 
@@ -28,6 +28,10 @@ export function runList(keep) {
 }
 export function briefing(mode,weapon) {
   const item = runs[mode]
+  if (mode===SIX_NAMES) {
+    const pair=openingPair(weapon).map(id=>guns[id].name)
+    return `<b>${pair.join(' + ')}</b> ${item.brief}`
+  }
   const name = mode === BELL_HUNT ? refits[weapon] : guns[weapon].name
   return `<b>${item.name} · ${name}</b> ${item.brief}`
 }
@@ -53,9 +57,18 @@ export const replies = routes => routes.map((r,i)=>`<button class="reply" id="pi
   <b>${r.effect}</b>
 </button>`).join('')
 
+export function rollCall(keep) {
+  if (!keep.tags) return ''
+  const list=crew.map((s,i)=>{
+    if (!(keep.tags&1<<i)) return ''
+    return `<div class="record"><h3>${s.name} · ${s.trade}</h3><p>${s.line}</p><span>${guns[modern[i]].name} · ${refits[modern[i]]}</span></div>`
+  }).filter(Boolean)
+  return `<h2>Crew of the relief boat · ${list.length}/6 tags</h2>`+list.join('')
+}
+
 // Reveal each ending as it is earned. Records for different winds stay separate.
 export function routeBook(keep) {
-  if (!keep.routes.some(r=>r.wins)) return ''
+  if (!keep.routes.some(r=>r.wins)) return rollCall(keep)
   let html = '<h2>Wireless archive · shortest times</h2>'
   runs.forEach((run,mode)=>run.routes?.forEach((route,i)=>{
     const marks = winds.map((wind,j)=>{
@@ -64,5 +77,5 @@ export function routeBook(keep) {
     }).filter(Boolean)
     if (marks.length) html+=`<div class="record"><h3>${run.name} · ${route.ending}</h3><p>${route.coda}</p>${marks.join('')}</div>`
   }))
-  return html
+  return html+rollCall(keep)
 }
