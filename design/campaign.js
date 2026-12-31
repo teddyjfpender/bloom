@@ -106,7 +106,7 @@ export const lessons = [
   { id: 'returned', late: true, say: k => `Parry the fire back with ${k.parry}`, met: (s, n) => n.returned >= 1, due: s => s.bolts?.some(b => !b.mine) },
   { id: 'shield', late: true, say: k => `Hold ${k.strike} to break shields`, met: (s, n) => n.guard >= 1, due: s => s.foes.some(f => !f.out && f.kind === 'warder' && !f.bare && far(f, s.x, s.z) < 6) },
   { id: 'heat', late: true, say: () => 'Too hot. Cut to cool it.', met: (s, n) => n.cooled >= 1, due: s => s.locked },
-  { id: 'furnace', late: true, say: k => `Furnace ready: ${k.special}`, met: (s, n) => n.burst >= 1, due: s => s.furnace >= 1 }
+  { id: 'furnace', late: true, say: k => `${k.burst} to unleash the furnace`, met: (s, n) => n.burst >= 1, due: s => s.furnace >= 1 }
 ]
 
 // ---- Ways to play it again

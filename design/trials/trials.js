@@ -3,6 +3,7 @@ import { rooms } from '../rooms.js'
 import { relics } from '../powers.js'
 import { boons } from '../run.js'
 import { vigil } from '../../afterglow/themes.js'
+import { labels, readPad } from '../controls.js'
 
 const el = id => document.getElementById(id)
 el('crest').setAttribute('d', vigil.emblem)
@@ -35,6 +36,45 @@ for (const [id, trial] of Object.entries(trials)) {
     </a>`
   el('trials').append(card)
 }
+// A controller can choose a trial without a detour through the main menu.
+// Never activate a link from the button used to enter this page.
+const links = [...el('trials').querySelectorAll('a')]
+const nextHint = el('next').innerHTML
+const keyboardHints = links.map(a => a.querySelector('.eyebrow').textContent)
+let previous = null, device = null
+function poll() {
+  let pads
+  try { pads = navigator.getGamepads() } catch { return }
+  let pad, raw
+  for (const candidate of pads) {
+    if (candidate?.connected && (raw = readPad(candidate))) { pad = candidate; break }
+  }
+  const id = pad?.id ?? null
+  if (id !== device) {
+    device = id
+    previous = null
+    const k = labels(!!pad, id)
+    const actions = pad ? ['Dash with ' + k.dash, 'Strike with ' + k.strike, 'Fire with ' + k.fire] : keyboardHints
+    links.forEach((a, i) => { a.querySelector('.eyebrow').textContent = actions[i] })
+    el('next').innerHTML = pad ? `D-pad to choose, <kbd>${k.dash}</kbd> to play. After a clear, <kbd>${k.strike}</kbd> tries the next build.` : nextHint
+    if (pad && document.activeElement === document.body && !location.hash) links[0].focus({ preventScroll: true })
+  }
+  if (pad) {
+    const { axes, buttons } = raw
+    const back = axes[0] < -.6 || axes[1] < -.6 || buttons[12] || buttons[14]
+    const ahead = axes[0] > .6 || axes[1] > .6 || buttons[13] || buttons[15]
+    const down = (back ? 1 : 0) | (ahead ? 2 : 0) | (buttons[0] ? 4 : 0)
+    const edge = previous === null ? 0 : down & ~previous
+    previous = down
+    if (edge && !el('report').contains(document.activeElement) && document.hasFocus()) {
+      const at = links.indexOf(document.activeElement)
+      if (at >= 0 && edge & 4) links[at].click()
+      else links[at < 0 ? 0 : (at + (edge & 1 ? -1 : 1) + links.length) % links.length].focus()
+    }
+  }
+  requestAnimationFrame(poll)
+}
+if (navigator.getGamepads) requestAnimationFrame(poll)
 const previews = [...document.querySelectorAll('video')]
 let running = !matchMedia('(prefers-reduced-motion: reduce)').matches
 function motion(on) {

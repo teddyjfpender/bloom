@@ -3,6 +3,48 @@ import { weapons } from './schema.js'
 export const clips = ['idle', 'walk', 'fire', 'slash', 'hit', 'death', 'combo', 'return', 'charge', 'burst', 'run', 'cleave', 'whirl', 'parry', 'rend', 'crush', 'reap', 'skewer', 'kneel']
 // The moves that finish a glowing enemy. Everything that treats them alike reads this.
 export const executions = ['rend', 'crush', 'reap', 'skewer']
+// Keep the travelling pose from the waist down. At the wrist, use the
+// horizontal cut across all four suits (a hook for the Stoker). Timing
+// is shared with the moving blade collision in play.js.
+export const cutArc = { wind: .045, end: .20, recover: .34 }
+export function attackPose(pose, s, doc, sample) {
+  let clip, age, time, weight
+  const ramp = t => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k) }
+  if (s.clip === 'charge' && s.dashCut) {
+    age = s.time - s.cutStart
+    if (age < 0 || age >= cutArc.recover) return pose
+    const { windup, strike, recover } = doc.blade
+    const { wind, end } = cutArc
+    clip = 'slash'
+    time = age < wind ? windup * age / wind
+      : age < end ? windup + strike * (age - wind) / (end - wind)
+        : windup + strike + recover * (age - end) / (cutArc.recover - end)
+    weight = ramp(age / wind) * (1 - ramp((age - end) / (cutArc.recover - end)))
+    doc = { ...doc, kit: { ...doc.kit, weapon: 'cleaver' } }
+  } else if (s.clip === 'idle' || s.clip === 'walk' || s.clip === 'run') {
+    const bind = s.gravebind?.age ?? Infinity, blade = s.sunblade?.age ?? Infinity
+    age = Math.min(bind, blade)
+    if (age >= .36) return pose
+    // Snap the forearm out for a throw. The ground spell opens the arms
+    // and sinks through the hips. Neither gesture interrupts locomotion.
+    if (age === blade) {
+      clip = 'return'
+      time = doc.blade.windup + doc.blade.strike * ramp(age / .16)
+    } else {
+      clip = 'burst'
+      time = .27 + .64 * age / .36
+    }
+    weight = .8 * ramp(age / .08) * (1 - ramp((age - .16) / .20))
+  } else return pose
+  const q = sample(doc, clip, time), out = { ...pose }
+  for (const key of ['pyaw', 'proll', 'ppitch', 'spitch', 'syaw', 'sroll', 'hpitch', 'hyaw',
+    'bx', 'by', 'bz', 'bpitch', 'byaw', 'broll', 'gx', 'gy', 'gz', 'gpitch', 'gyaw', 'heat']) {
+    out[key] += (q[key] - out[key]) * weight
+  }
+  if (clip === 'burst') out.py -= .085 * weight
+  if (clip === 'slash') out.trail = Math.max(pose.trail, weight * q.trail)
+  return out
+}
 const channels = ['rootZ', 'px', 'py', 'pz', 'pyaw', 'ppitch', 'proll', 'spitch', 'syaw', 'sroll', 'hpitch', 'hyaw',
   'lx', 'ly', 'lz', 'lp', 'rx', 'ry', 'rz', 'rp', 'bx', 'by', 'bz', 'bpitch', 'byaw', 'broll',
   'gx', 'gy', 'gz', 'gpitch', 'gyaw', 'spin', 'flash', 'trail', 'heat', 'dust', 'fall', 'phase', 'duration', 'rootYaw']

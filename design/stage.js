@@ -7,7 +7,7 @@ import { createPace } from './pace.js'
 import { jog, layGrain, surfaceClock } from './surface.js'
 import { createWorld, worldCastings } from './world.js'
 import { createVfx } from './vfx.js'
-import { createWardenMotion, clips, executions, moments } from './motion.js'
+import { createWardenMotion, clips, executions, moments, attackPose } from './motion.js'
 import { contactTime, resolve, shotsPerBurst, weapons } from './schema.js'
 import { createEdge, createFlow, createStride, firing } from './flow.js'
 import { kinds } from './foes.js'
@@ -57,7 +57,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   // The rig and its effects ride one carrier, so play can move them together.
   const seals = createSeals()
   const carrier = new T.Group(); scene.add(carrier, seals.root)
-  const spot = new V(), input = { x: 0, y: 0, aim: 0, hold: false, sprint: false, fire: false, slash: false, charge: false, burst: false, parry: false }, eye = new V(), heard = []; let cinders, armfx, dazzle = 0, lastStep = 1 / 60, moved = 0, eyeSet = false
+  const spot = new V(), input = { x: 0, y: 0, aim: 0, hold: false, sprint: false, fire: false, slash: false, charge: false, special: false, cast: false, burst: false, parry: false }, eye = new V(), heard = []; let cinders, armfx, dazzle = 0, lastStep = 1 / 60, moved = 0, eyeSet = false
   const play = createPlay({ code, night: () => ({ class: doc.class, ...view.night }), timing: () => Object.fromEntries(clips.map(c => [c, sample(doc, c, 0).duration])), contact: clip => contactTime(doc, clip), moments: () => moments(doc), travel: (d, clip, t) => -sample(d, clip, t).rootZ * scale() })
   // A fresh run must not inherit the last one's dead.
   const impact = createImpact(code), renew = play.reset; let frame = null, ended = 0
@@ -200,7 +200,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     }
     seals.update(playing ? play.state : null, view.calm)
     armfx.root.visible = playing
-    if (playing) { armfx.hear(heard); const { clink } = armfx.update(moved, { warden, arms: play.state.arms, clock, px, foes: play.state.foes, calm: view.calm }); if (clink > 1 && view.playing) onEvents?.([{ type: 'clink', power: clink }], doc); cinders.hear(heard, carrier.position); cinders.update(moved, clock, px, { rings: play.state.rings ?? [], goal: play.state.journey?.seals.length ? null : play.state.goal ?? null, bolts: play.state.bolts, boss: play.state.boss, calm: view.calm }); heard.length = 0; moved = 0 } else burn(lastStep, 0, 0)
+    if (playing) { armfx.hear(heard); const { clink } = armfx.update(moved, { warden, p: play.state, arms: play.state.arms, clock, px, foes: play.state.foes, calm: view.calm }); if (clink > 1 && view.playing) onEvents?.([{ type: 'clink', power: clink }], doc); cinders.hear(heard, carrier.position); cinders.update(moved, clock, px, { rings: play.state.rings ?? [], goal: play.state.journey?.seals.length ? null : play.state.goal ?? null, bolts: play.state.bolts, boss: play.state.boss, calm: view.calm }); heard.length = 0; moved = 0 } else burn(lastStep, 0, 0)
     aimCamera()
   }
   // The dead tumble, so a scrubbed moment is played up to from the start.
@@ -234,6 +234,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     const s = play.state, g = geared(), fire = view.clip === 'fire', b = s.beats ?? {}, foe = s.victim ?? s.mark, kind = foe && kinds[foe.kind]; let p = sampleAt(view.time).pose
     // Legs follow the travel, whatever the arms are doing.
     if (['walk', 'run', 'fire'].includes(view.clip) && s.speed > .4) p = stride(p, { walk: (c, u) => sample(g, c, u / g.gait.cadence), clip: fire ? firing(s.speed) : view.clip, girth: doc.body.bulk - 1, phase: s.phase, aside: s.course - s.yaw, share: fire ? Math.min(1, s.speed / 1.6) : 1 })
+    p = attackPose(p, s, g, sample)
     const land = { slash: contactTime(doc), return: contactTime(doc), cleave: b.cleave, whirl: b.whirl?.[0], rend: b.rend?.[0], crush: b.crush?.[0], reap: b.reap?.[0], skewer: b.skewer?.[0] }[view.clip] ?? 0
     p = flow.blend(p, { clip: view.clip, time: view.time, dt, x: s.x, z: s.z, yaw: s.yaw, scale: scale(), doc, ...felt, land, foe: foe && !foe.out ? { x: foe.x, y: 1.05 * (kind?.tall ?? 1), z: foe.z, room: kind?.body ?? .4 } : null })
     if (s.arms) p.spin = s.arms.turn // The arms lane's barrels turn at the speed the rules say.
@@ -532,14 +533,14 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
   }
   // Fixed steps make an agent's test drive repeatable from a reset. A held cut
   // is a tap every third of a second; cleave holds the button down.
-  function drive({ seconds = 1, forward = 0, strafe = 0, fire = false, slash = false, cleave = false, charge = false, burst = false, parry = false, choose, stage, sprint = false, aim: hold = false, turn = 0, reset = false } = {}) {
+  function drive({ seconds = 1, forward = 0, strafe = 0, fire = false, slash = false, cleave = false, charge = false, special = false, cast = false, burst = false, parry = false, choose, stage, sprint = false, aim: hold = false, turn = 0, reset = false } = {}) {
     if (view.subject !== 'play') set({ subject: 'play' })
     if (reset) { play.reset(); view.azimuth = 180 }
     if (stage !== undefined) { if (!Number.isInteger(stage) || stage < 1 || stage > play.state.stages) throw Error(`stage must be 1 to ${play.state.stages}`); play.reset(); play.begin(stage) }
     if (choose !== undefined) { if (!play.state.offer) throw Error('No upgrade is on offer'); if (!(Number.isInteger(choose) && play.state.offer[choose - 1])) throw Error(`choose must be 1 to ${play.state.offer.length}`); play.choose(choose - 1) }
     const p = play.state, was = { felled: p.felled, health: p.health }, all = [], seen = [], told = {}
     view.azimuth += turn; const n = Math.round(Math.min(10, Math.max(.1, seconds)) * 60)
-    for (let i = 0; i < n && !p.offer && !p.over; i++) { play.step(1 / 60, { x: strafe, y: forward, aim: Math.PI - view.azimuth * rad, fire, slash: cleave || slash && i % 20 === 0, charge: charge && !i, burst: burst && !i, parry: parry && !i, sprint, hold }, doc); lastStep = 1 / 60; const now = p.events.splice(0); for (const e of now) { told[e.type] = (told[e.type] ?? 0) + 1; heard.push(e); all.push(e) } jolt(now); follow(1 / 60); if (seen.at(-1) !== p.clip) seen.push(p.clip) }
+    for (let i = 0; i < n && !p.offer && !p.over; i++) { play.step(1 / 60, { x: strafe, y: forward, aim: Math.PI - view.azimuth * rad, fire, slash: cleave || slash && i % 20 === 0, charge: charge && !i, special: special && !i, cast: cast && !i, burst: burst && !i, parry: parry && !i, sprint, hold }, doc); lastStep = 1 / 60; const now = p.events.splice(0); for (const e of now) { told[e.type] = (told[e.type] ?? 0) + 1; heard.push(e); all.push(e) } jolt(now); follow(1 / 60); if (seen.at(-1) !== p.clip) seen.push(p.clip) }
     view.playing = false; onEvents?.(all.slice(-6), doc); draw(); const { type, title, line, progress } = p.goal ?? {}
     return { position: [r3(p.x), r3(p.z)], yaw: r3(p.yaw / rad), health: p.health, felled: p.felled, change: { felled: p.felled - was.felled, health: p.health - was.health }, clips: seen, events: told, stage: p.stage, stages: p.stages, goal: p.goal && { type, title, line, progress: r3(progress ?? 0) }, boss: p.boss && { kind: p.boss.kind, hp: p.boss.hp, max: p.boss.max, phase: p.boss.phase }, left: play.left(), heat: r3(p.heat), locked: p.locked, furnace: r3(p.furnace), combo: p.combo, prey: p.prey?.kind ?? null, score: p.score, clock: r3(p.clock ?? 0), boons: p.boons, lesson: p.lesson?.text ?? null, night: { phase: p.tale.phase, lamps: p.tale.lamps, said: p.tale.say?.text ?? null, hint: p.tale.hint }, offer: p.offer?.map((o, i) => ({ choose: i + 1, name: o.name, line: o.line })) ?? null, over: p.over ?? null, rank: p.rank ?? null,
       foes: p.foes.filter(f => !f.out).map(f => ({ kind: f.kind, x: r3(f.x), z: r3(f.z), hp: f.hp, act: f.act, u: r3(f.u ?? 0), ...(f.reel > 0 && { staggered: true }), ...(f.mark && { target: true }) })), note: p.offer ? `Waiting for an upgrade: call drive with choose 1 to ${p.offer.length}.` : p.over ? 'The run is over: call drive with reset.' : 'Paused on the last frame. Use view with playing true to hand control back to the user.' }
@@ -562,7 +563,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
         view.azimuth = 180; view.elevation = 12
       }
       const real = Math.min(.1, dt * view.speed); steadyHand(real); input.aim = Math.PI - view.azimuth * rad; input.look = middle()
-      let own = 0, turned = 0; for (let left = real; left > 1e-6;) { const h = Math.min(left, 1 / 60 + 1e-4); play.step(h, input, doc); own += play.state.own; turned += h * play.state.slow; input.charge = input.burst = input.parry = false; left -= h }
+      let own = 0, turned = 0; for (let left = real; left > 1e-6;) { const h = Math.min(left, 1 / 60 + 1e-4); play.step(h, input, doc); own += play.state.own; turned += h * play.state.slow; input.charge = input.burst = input.parry = input.special = input.cast = false; left -= h }
       input.slash = false; const now = play.state.events.splice(0); heard.push(...now); jolt(now); if (play.state.staged) lastStep = turned; follow(real, own, turned); grip.az = view.azimuth; grip.el = view.elevation; if (now.length) onEvents?.(now, doc)
     } }
 }

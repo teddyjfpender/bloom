@@ -1,12 +1,34 @@
 // What the player needs to know in a fight, named for the device in their hands.
 // The studio and the game share it. The middle of the screen stays clear.
 import { kinds } from './foes.js'
+import { charge } from './play.js'
+import { grave, sun } from './techniques.js'
 import { lessons, speakers } from './campaign.js'
 import { createPilgrimHud, movePrompt } from './pilgrim-hud.js'
 export { lessons }
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
-const actions = [['strike', 'Strike'], ['parry', 'Parry'], ['dash', 'Dash'], ['fire', 'Fire'], ['aim', 'Aim'], ['special', 'Furnace blast']]
-export const guide = k => [['move', 'Move'], ['look', 'Look around'], ['sprint', k.pad ? 'Sprint (click)' : 'Sprint (hold)'], ['strike', 'Strike twice, then hold to cleave'], ['parry', 'Parry gold glints'], ['dash', 'Dash clear of red, through rings'], ['fire', 'Fire'], ['aim', 'Aim'], ['special', 'Furnace blast'], ['pause', 'Pause']].map(([id, what]) => `<div><kbd>${esc(k[id])}</kbd><span>${what}</span></div>`).join('')
+const actions = [
+  ['aim', 'Aim'], ['fire', 'Fire'], ['parry', 'Parry'],
+  ['strike', 'Strike'], ['dash', 'Dash'], ['dashStrike', 'Dash cut'],
+  ['special', 'Sunblade'], ['cast', 'Gravebind'], ['burst', 'Furnace']
+]
+function keycap(keys, id, compact = false) {
+  const name = keys[id]
+  if (compact && !keys.pad && (id === 'aim' || id === 'fire')) {
+    return `<kbd class="mouse" aria-label="${esc(name)}"><svg aria-hidden="true" viewBox="0 0 18 24"><rect x="2" y="1" width="14" height="22" rx="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 3Q4 4 4 8v2h4Z" transform="${id === 'aim' ? 'translate(18 0)scale(-1 1)' : ''}"/></svg></kbd>`
+  }
+  const shape = !keys.pad ? 'key' : ['strike', 'dash', 'special', 'cast'].includes(id) ? 'face' : 'shoulder'
+  return `<kbd class="${shape}">${esc(name)}</kbd>`
+}
+export const guide = keys => [
+  ['move', 'Move'], ['look', 'Look around'], ['sprint', keys.pad ? 'Click to sprint' : 'Hold to sprint'], ['pause', 'Pause'],
+  ['aim', 'Aim'], ['fire', 'Fire'], ['strike', 'Strike twice, then hold to cleave'], ['parry', 'Parry gold glints'],
+  ['dash', 'Dash through rings and clear of red'], ['burst', 'Furnace blast when full'],
+  ['dashStrike', 'Dash cut', 'Strike during a dash, or press both together.'],
+  ['special', 'Sunblade', `Throw a returning blade. Aim with ${keys.pad ? 'the left stick' : 'movement keys'} or stand still to use the camera.`],
+  ['cast', 'Gravebind', `Slow foes at your feet. The circle bursts after ${grave.life} seconds.`]
+].map(([id, action, detail]) => `<div data-id="${id}"${detail ? ' class="technique"' : ''}>${keycap(keys, id)}<span>${detail ? `<b>${action}</b> ${detail}` : action}</span></div>`).join('') +
+  '<div class="pairing">Sunblade deals double damage on its return through Gravebind.</div>'
 export const clockText = t => `${Math.floor((t ?? 0) / 60)}:${String(Math.floor((t ?? 0) % 60)).padStart(2, '0')}`
 const names = { pilgrim: 'Pilgrim', wick: 'Wick', warder: 'Warder', cantor: 'Cantor', bearer: 'Bearer', prior: 'The Prior', vastling: 'Vastling' }
 // Each lesson stays up until the player has done it: words, then how many times
@@ -45,12 +67,50 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
 <div id="top"><div id="boss" hidden><b></b><i class="fill"></i><i class="fill poise"></i><span></span></div><div id="lesson" role="status"></div></div>
 <div id="banner" role="status"></div><div id="voice" role="status"><small></small><span></span></div><div id="hint" hidden><kbd></kbd><span></span></div><div id="aim"></div>
 <div id="bars"><div id="health"><span>Armour</span><i class="fill"></i></div><div id="heat"><span>Gun heat</span><i class="fill"></i></div><div id="furnace"><span>Furnace</span><i class="fill"></i></div></div>
-<div id="centre"><div id="prompt" hidden><kbd></kbd><span>Execute</span></div><div id="combo"><i></i><i></i><i></i></div><div id="arm" hidden><i></i><i></i><i></i><i></i><span></span></div></div><div id="moves"></div>
+<div id="centre"><div id="prompt" hidden><kbd></kbd><span>Execute</span></div><div id="cut" hidden><kbd></kbd>Dash cut</div><div id="combo"><i></i><i></i><i></i></div><div id="arm" hidden><i></i><i></i><i></i><i></i><span></span></div></div><div id="moves" aria-label="Combat controls"></div>
 <div id="offer" role="dialog" aria-label="Choose an upgrade" hidden><h2>Choose an upgrade</h2><div class="cards">${Array.from({ length: 14 }, (_, i) => i + 1).map(n => `<button type="button"><small>${n}</small><b></b><span></span></button>`).join('')}</div><p></p></div>`
   const el = q => root.querySelector(q), all = q => [...root.querySelectorAll(q)], arrows = all('#edges i'), marks = all('#marks i'), pips = all('#combo i'), notches = all('#arm i'), cards = all('#offer button'), parts = {}
   const get = q => parts[q] ??= el(q), text = (q, s) => { const o = get(q); if (o.textContent !== s) o.textContent = s }, fill = (q, k) => get(q).style.setProperty('--k', Math.max(0, Math.min(1, k || 0)).toFixed(3)), on = (q, name, yes) => get(q).classList.toggle(name, !!yes), show = (q, yes) => { get(q).hidden = !yes }
   const tutor = createTutor({ taught, onTaught }), called = {}; let timer, shown, chips = {}, offered = null, opened = 0, picked = 1, ghost = 1, then = 0, sayUntil = 0, stoked = 0, repairUntil = 0, repaired = 0, alerts = []
   const pilgrim = createPilgrimHud(root, cards, esc, redraw, changeTrial)
+  function combatKeys(keys) {
+    const moves = get('#moves')
+    moves.innerHTML = actions.map(([id, action]) => {
+      const count = id === 'dash' ? '<i class="charges" aria-hidden="true"><i></i><i></i></i>' : ''
+      const clock = id === 'special' || id === 'cast' ? '<small></small>' : ''
+      return `<div data-id="${id}">${keycap(keys, id, true)}<span>${action}${count}</span>${clock}</div>`
+    }).join('')
+    chips = Object.fromEntries([...moves.children].map(c => [c.dataset.id, c]))
+    text('#prompt kbd', keys.strike)
+    text('#cut kbd', keys.strike)
+  }
+  // Leave the bindings visible throughout a recharge. Only update the
+  // numerals when the next tenth changes, and never announce zero early.
+  function cooldown(chip, wait, duration) {
+    const tenths = wait > 0 ? Math.ceil(wait * 10) : 0
+    if (chip.tenths !== tenths) {
+      chip.tenths = tenths
+      chip.lastElementChild.textContent = tenths ? (tenths / 10).toFixed(1) + 's' : ''
+      chip.classList.toggle('ready', !tenths)
+    }
+    if (tenths) chip.style.setProperty('--charge', Math.max(0, 1 - wait / duration).toFixed(3))
+  }
+  function readiness(p) {
+    const dashing = p.clip === 'charge' && p.time < charge.moving && !p.dashCut
+    const dashes = p.dashes ?? (p.ready > 0 ? 0 : 1)
+    const double = dashes > 1 || p.boons?.includes('secondwind')
+    chips.dash.classList.toggle('double', !!double)
+    chips.dash.classList.toggle('two', dashes > 1)
+    chips.dash.classList.toggle('off', !dashes)
+    chips.dashStrike.classList.toggle('off', !dashes && !dashing)
+    chips.dashStrike.classList.toggle('window', dashing)
+    show('#cut', dashing && !p.prey)
+    cooldown(chips.special, p.sunWait, sun.wait)
+    cooldown(chips.cast, p.bindWait, grave.wait)
+    chips.burst.classList.toggle('ready', p.furnace >= 1)
+    chips.burst.classList.toggle('off', p.furnace < 1)
+    chips.fire.classList.toggle('off', p.locked)
+  }
   function changeTrial() {
     if (open() && pilgrim.active && onNextTrial()) opened = Infinity
   }
@@ -149,7 +209,7 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       const now = performance.now(), dt = Math.min(.1, (now - then) / 1000); then = now
       pilgrim.room(p, keys)
       choices(p, keys, now, calm, shown !== keys)
-      if (shown !== keys) { shown = keys; get('#moves').innerHTML = actions.map(([id, what]) => `<div data-id="${id}"><kbd>${esc(keys[id])}</kbd><span>${what}</span></div>`).join(''); chips = Object.fromEntries([...get('#moves').children].map(c => [c.dataset.id, c])); text('#prompt kbd', keys.strike) }
+      if (shown !== keys) { shown = keys; combatKeys(keys) }
       if (pilgrim.active) return
       // A drawing is not written over: titles and prompts wait for a small one, and
       // everything steps aside for a great one.
@@ -167,7 +227,8 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       // A ring closes on the sight and meets it when a second tap counts double.
       const beat = arm.tempo && p.clip === 'fire' && !arm.charge && !arm.early && arm.age < arm.tempo[1] ? arm.age : -1; on('#aim', 'beat', beat >= 0); on('#aim', 'now', beat >= arm.tempo?.[0]); if (beat >= 0) get('#aim').style.setProperty('--b', Math.max(1, 1 + 1.5 * (1 - beat / arm.tempo[0])).toFixed(3))
       on('#furnace', 'ready', p.furnace >= 1); text('#furnace span', p.furnace >= 1 ? 'Furnace ready' : 'Furnace')
-      chips.special.classList.toggle('off', p.furnace < 1); chips.special.classList.toggle('ready', p.furnace >= 1); chips.dash.classList.toggle('off', p.ready > 0); chips.fire.classList.toggle('off', p.locked); on('#aim', 'on', p.sight); on('#aim', 'rest', p.clip !== 'fire')
+      readiness(p)
+      on('#aim', 'on', p.sight); on('#aim', 'rest', p.clip !== 'fire')
       const urgent = p.cues?.reduce((a, c) => (c.k > .25 && (!a || c.k > a.k) ? c : a), null); chips.parry.classList.toggle('gold', !!urgent && !urgent.red); chips.dash.classList.toggle('red', !!urgent?.red)
       text('#tally b', (p.score ?? 0).toLocaleString('en-US')); text('#tally span', `${p.streak > 4 ? `×${Math.min(8, 1 + Math.floor(p.streak / 5))}  ·  ` : ''}${clockText(p.clock)}`)
       const g = p.goal, boss = p.boss && !p.boss.out ? p.boss : null; on('#goal', 'plain', !!boss); show('#goal', !!g && g.type !== 'dawn')
@@ -199,7 +260,7 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
         ? nearby ? keys.strike + ' to ring the bell and stun the guard' : 'Strike beneath the bell to stun the guard.'
         : 'Kill by the green tomb to heal and refill the furnace.'
       const brand = p.journey?.brand ? 'Draw them into the red mark. Dash clear with ' + keys.dash + '.' : ''
-      text('#lesson', p.offer || p.over || ['last', 'dawn'].includes(p.tale?.phase) ? '' : brand || warn || (nearby && secret) || taughtBy || (p.stageClock < 4 && secret) || (p.furnace >= 1 && !tutor.left && now - stoked < 6000 ? `Furnace ready: ${keys.special} blasts everything around you` : '')); on('#lesson', 'enemy', warn)
+      text('#lesson', p.offer || p.over || ['last', 'dawn'].includes(p.tale?.phase) ? '' : brand || warn || (nearby && secret) || taughtBy || (p.stageClock < 4 && secret) || (p.furnace >= 1 && !tutor.left && now - stoked < 6000 ? `Furnace ready. Press ${keys.burst} to blast nearby foes.` : '')); on('#lesson', 'enemy', warn)
     }
   }
 }

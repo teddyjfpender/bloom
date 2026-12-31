@@ -15,6 +15,9 @@ test('a PlayStation pad reads the same however the browser sorts it, and is name
   const raw = readPad({ mapping: '', id: '054c-0ce6-DualSense', axes: [0, 0, .5, -1, -1, .25, 0, 0, 0, 3.3], buttons: press(0) }); assert.equal(raw.buttons[2], 1); assert.deepEqual(raw.axes, [0, 0, .5, .25]); assert.equal(raw.buttons.length, 16); assert.equal(raw.buttons[12], 0)
   assert.equal(readPad({ mapping: '', id: 'unknown stick', axes: [0, 0], buttons: [] }), null)
   const k = labels(true, 'DualSense Wireless Controller (Vendor: 054c)'); assert.deepEqual([k.strike, k.parry, k.fire, k.aim, k.dash, k.special, k.pause], ['□', 'L1', 'R2', 'L2', '×', '△', 'Options'])
+  assert.deepEqual([k.dashStrike, k.cast, k.burst], ['× + □', '○', 'R1'])
+  const xbox = labels(true, 'Xbox')
+  assert.deepEqual([xbox.dashStrike, xbox.special, xbox.cast, xbox.burst], ['A + X', 'Y', 'B', 'RB'])
 })
 // Just enough of a browser to press buttons in.
 function desk(t, more = {}) {
@@ -24,12 +27,33 @@ function desk(t, more = {}) {
   t.after(() => was.forEach(([k, d]) => d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k]))
   const stage = { view: { azimuth: 180, elevation: 9 }, input: { charge: false, burst: false, parry: false }, play: { state: { sight: null, clip: 'run' } } }, controls = takeControls({ addEventListener() {} }, { stage: () => stage, live: () => live, ...more })
   const key = (type, code) => heard[type].forEach(f => f({ code, target: { tagName: 'BODY' }, preventDefault() {} }))
-  return { stage, controls, press: (i, on) => { pad.buttons[i] = { pressed: on, value: +on } }, stick: (...a) => { pad.axes = a }, plug: (...others) => { pads = [pad, ...others] }, pull: () => { pads = [] }, down: c => key('keydown', c), up: c => key('keyup', c), live: on => { live = on }, step() { const i = stage.input; i.charge = i.burst = i.parry = i.slash = false; const p = controls.sample(1 / 60); return { ...i, edge: p.edge } } }
+  return { stage, controls, press: (i, on) => { pad.buttons[i] = { pressed: on, value: +on } }, stick: (...a) => { pad.axes = a }, plug: (...others) => { pads = [pad, ...others] }, pull: () => { pads = [] }, down: c => key('keydown', c), up: c => key('keyup', c), live: on => { live = on }, step() { const i = stage.input; i.charge = i.burst = i.parry = i.slash = i.special = i.cast = false; const p = controls.sample(1 / 60); return { ...i, edge: p.edge } } }
 }
-test('L1 and R parry once a press, and no longer dash; cross and circle still do', t => {
-  const d = desk(t); d.plug(); d.step(); d.press(4, true); let i = d.step(); assert.equal(i.parry, true); assert.equal(i.charge, false); assert.equal(d.step().parry, false, 'a held L1 is one parry'); d.press(4, false); d.step()
-  for (const b of [0, 1]) { d.press(b, true); i = d.step(); assert.equal(i.charge, true); assert.equal(i.parry, false); d.press(b, false); d.step() }
-  d.down('KeyR'); assert.equal(d.step().parry, true); assert.equal(d.step().parry, false)
+test('distinct attacks per face button and shoulder, one press per action, no attack on R3', t => {
+  const d = desk(t); d.plug(); d.step()
+  const attacks = i => ['charge', 'cast', 'slash', 'special', 'parry', 'burst'].filter(k => i[k])
+  for (const [b, action, key] of [[0, 'charge', 'Space'], [1, 'cast', 'KeyG'], [2, 'slash', 'KeyE'], [3, 'special', 'KeyZ'], [4, 'parry', 'KeyR'], [5, 'burst', 'KeyQ'], [11]]) {
+    d.press(b, true)
+    assert.deepEqual(attacks(d.step()), action ? [action] : [])
+    assert.deepEqual(attacks(d.step()), b === 2 ? ['slash'] : [])
+    d.press(b, false); d.step()
+    if (key) {
+      d.down(key)
+      assert.deepEqual(attacks(d.step()), [action])
+      assert.deepEqual(attacks(d.step()), b === 2 ? ['slash'] : [])
+      d.up(key); d.step()
+    }
+  }
+  d.press(0, true); d.press(2, true)
+  assert.deepEqual(attacks(d.step()), ['charge', 'slash'])
+})
+test('holding confirm from a card does not eat a fresh press of another button', t => {
+  const d = desk(t); d.plug(); d.live(false); d.step()
+  d.press(0, true); d.step(); d.live(true); d.controls.clear()
+  d.press(1, true)
+  const i = d.step()
+  assert.equal(i.cast, true)
+  assert.equal(i.charge, false)
 })
 test('a tap of strike lasts one frame and a hold lasts as long as the finger', t => {
   const d = desk(t); d.down('KeyE'); d.up('KeyE'); assert.equal(d.step().slash, true, 'a tap between frames still counts'); assert.equal(d.step().slash, false)

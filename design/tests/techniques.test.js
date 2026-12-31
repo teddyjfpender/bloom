@@ -1,0 +1,188 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from '../schema.js'
+import { createPlay } from '../play.js'
+import { grave, sun } from '../techniques.js'
+import { createWardenMotion, attackPose } from '../motion.js'
+
+const code = new WebAssembly.Module(readFileSync(new URL('../../afterglow/studio/studio.wasm', import.meta.url)))
+const file = JSON.parse(readFileSync(new URL('../vigil.json', import.meta.url)))
+const sample = await createWardenMotion(code)
+function match(points, suit = 'warden') {
+  const doc = resolve(file, suit), log = []
+  const play = createPlay({ code, night: () => ({ pilgrimage: true, class: suit, trial: 'blade' }) })
+  const s = play.state
+  s.boons = []
+  // Isolate contacts in a clear lane of the actual Gate Yard.
+  for (const f of s.foes) {
+    const point = points[f.i]
+    if (!point) { f.out = true; continue }
+    const [right, ahead, other] = point
+    Object.assign(f, { x: s.x + right, z: s.z - ahead, out: false, rise: 0, size: 1, hp: 80, max: 80,
+      kind: 'pilgrim', mark: false, guard: null, move: null, daze: 60, spent: true, wait: 99, ...other })
+  }
+  function tick(n = 1, input = {}) {
+    for (let i = 0; i < n; i++) {
+      play.step(1 / 60, { aim: 0, x: 0, y: 0, ...input }, doc)
+      log.push(...s.events.splice(0))
+    }
+  }
+  const events = type => log.filter(e => e.type === type)
+  return { s, play, doc, tick, events }
+}
+
+for (const suit of Object.keys(file.classes)) {
+  test(suit + ' can sweep a flank once while dashing without a second strike on hold', () => {
+    const p = match([[1.6, 1.1], [0, -2]], suit)
+    const { s, doc, tick, events } = p
+    const z = s.z
+    tick(1, { charge: true, slash: true })
+    assert.equal(s.clip, 'charge')
+    assert.equal(s.dashCut, true)
+    tick(7, { slash: true })
+    const raw = sample(doc, s.clip, s.time), cut = attackPose(raw, s, doc, sample)
+    for (const key of ['lx','ly','lz','lp','rx','ry','rz','rp','rootZ']) assert.equal(cut[key], raw[key])
+    assert.ok(Math.abs(cut.broll - raw.broll) > .4)
+    assert.ok(Object.values(cut).every(Number.isFinite))
+    tick(60, { slash: true })
+    assert.equal(events('dashcut').length, 1)
+    assert.equal(events('cutHit').length, 1)
+    assert.equal(events('swing').length, 0)
+    assert.equal(s.foes[1].hp, 80)
+    assert.ok(s.foes[0].hp < 80)
+    assert.ok(s.z < z - 2)
+    assert.equal(s.dashCut, false)
+    tick(); tick(1, { slash: true })
+    assert.equal(events('swing').length + events('execute').length, 1)
+  })
+}
+test('dash cut accepts both thumb orders and a late strike, with one dash cost', () => {
+  for (const offset of [-3, 0, 2, 10, 17]) {
+    const { s, tick, events } = match([[0, 10]])
+    for (let i = Math.min(0, offset); i < 35; i++) tick(1, { charge: !i, slash: i >= offset && i < offset + 5 })
+    assert.equal(events('dashcut').length, 1, 'offset ' + offset)
+    assert.equal(events('charge').length, 1)
+    assert.equal(s.dashes, 0)
+    assert.equal(s.big, 0)
+  }
+})
+test('a moving cut inherits blade kills and dash refunds and does not replace Bellfall', () => {
+  const { s, tick, events } = match([[1.65, 1.2, { hp: 5 }], [0, 6]])
+  s.boons = ['requiem', 'bellfall', 'bloodrush']
+  tick(1, { charge: true, slash: true }); tick(60)
+  assert.ok(events('felled').some(e => e.by === 'cut'))
+  for (const id of ['requiem', 'bloodrush', 'bellfall']) assert.equal(events(id).length, 1, id)
+  assert.equal(s.dashes, 1)
+})
+test('throw pierces once each way and doubles only the snared return', () => {
+  const { s, tick, events } = match([[0, 2.5], [0, 6], [0, 8, { bound: true }]])
+  tick(1, { cast: true, special: true })
+  assert.equal(s.clip, 'idle')
+  assert.ok(s.gravebind && s.sunblade)
+  assert.equal(s.foes[0].snared, true)
+  assert.equal(s.foes[1].snared, false)
+  tick(56)
+  assert.equal(s.sunblade, null)
+  assert.deepEqual(events('sunhit').map(e => [e.i, e.returning, e.amplified]), [[0,false,false],[1,false,false],[1,true,false],[0,true,true]])
+  assert.deepEqual(s.foes.slice(0, 3).map(f => f.hp), [80 - 3 * sun.damage, 80 - 2 * sun.damage, 80])
+  tick(60)
+  assert.equal(s.foes[0].hp, 80 - 3 * sun.damage - grave.damage)
+  assert.equal(s.foes[0].snared, false)
+  assert.equal(events('gravebreak').length, 1)
+  assert.equal(s.gravebind, null)
+})
+test('the return can follow a new lane and the field stays where it was cast', () => {
+  const { s, tick, events } = match([[0, 6], [2.5, 5]])
+  const x = s.x
+  tick(1, { special: true, cast: true }); tick(24)
+  assert.deepEqual(events('sunhit').map(e => e.i), [0])
+  s.x += 4.5
+  tick(34)
+  assert.equal(s.gravebind.x, x)
+  assert.deepEqual(events('sunhit').map(e => e.i), [0, 1])
+  assert.ok(Math.abs(events('catch')[0].x - s.x) < .01)
+})
+test('a solid wall stops a dash cut, an outgoing blade and a binding field', () => {
+  const { s, tick, events } = match([[0, 3.4]])
+  s.arena.walls.push([0, s.z - 2.1, 5, .3, 0])
+  tick(1, { cast: true, special: true }); tick(100)
+  assert.equal(events('sunhit').length, 0)
+  assert.equal(events('bound').length, 0)
+  assert.equal(s.foes[0].hp, 80)
+  assert.equal(events('catch').length, 1)
+  // Sweep from just below the obstacle, without running into its collision box.
+  s.x = -.9; s.z -= 1.05
+  tick(1, { charge: true, slash: true, x: 1 }); tick(30)
+  assert.equal(events('cutHit').length, 0)
+})
+test('the sunblade cannot cut through fresh cover to reach its owner', () => {
+  const { s, tick, events } = match([[0, 2.7]])
+  tick(1, { special: true }); tick(23)
+  s.arena.walls.push([0, s.z - 6, 5, .25, 0])
+  tick(35)
+  assert.equal(events('sunhit').length, 1)
+  assert.equal(events('catch')[0].blocked, true)
+  assert.equal(s.sunblade, null)
+})
+test('both modes require fresh presses after cooldown and clear active moves on reset', () => {
+  for (const pilgrimage of [false, true]) {
+    const play = createPlay({ code, night: () => ({ pilgrimage, trial: pilgrimage ? 'blade' : null }) })
+    const s = play.state, doc = resolve(file, 'warden')
+    const events = type => s.events.filter(e => e.type === type)
+    const tick = (n = 1, input = {}) => {
+      for (let i = 0; i < n; i++) play.step(1 / 60, { aim: 0, x: 0, y: 0, ...input }, doc)
+    }
+    const first = { cast: true, special: true }
+    tick(8, first); tick(); tick(270, first)
+    assert.equal(events('sunblade').length, 1)
+    assert.equal(events('gravebind').length, 1)
+    assert.equal(s.sunWait, 0)
+    assert.equal(s.bindWait, 0)
+    tick(); tick(1, first)
+    assert.ok(s.sunblade && s.gravebind)
+    play.reset()
+    assert.deepEqual([s.sunblade, s.gravebind, s.sunWait, s.bindWait], [null, null, 0, 0])
+  }
+})
+test('both spells wait through held impact frames, and cannot leak into a new room', () => {
+  const { s, play, tick, events } = match([[0, 8]])
+  play.impact('slam', 'big', [0, 1, 2])
+  tick(10); tick(2, { cast: true, special: true })
+  assert.equal(s.gravebind, null)
+  tick(50)
+  assert.equal(events('sunblade').length, 1)
+  assert.equal(events('gravebind').length, 1)
+  for (const f of s.foes) f.out = true
+  tick(110)
+  assert.equal(s.journey.prompt, 'route')
+  const frozen = s.bindWait
+  tick(30, { cast: true, special: true, slash: true, charge: true })
+  assert.equal(s.bindWait, frozen)
+  play.choose(0)
+  assert.deepEqual([s.gravebind, s.sunblade, s.sunWait, s.bindWait, s.dashCut], [null, null, 0, 0, false])
+})
+
+
+test('the execute prompt waits until the strike button can finish a glowing foe', () => {
+  const { s, tick, events } = match([[1.95, 3, { reel: 3 }]])
+  tick(1, { charge: true })
+  for (let i = 0; i < 15; i++) {
+    tick()
+    assert.equal(s.prey, null)
+  }
+  tick(5)
+  assert.equal(s.prey, s.foes[0])
+  tick(1, { slash: true })
+  assert.equal(events('execute').length, 1)
+  assert.equal(events('dashcut').length, 0)
+})
+
+test('the stick directs a throw, while aiming overrides a sideways strafe', () => {
+  for (const hold of [true, false]) {
+    const { tick, events } = match([[0, 4]])
+    tick(1, { special: true, x: 1, hold })
+    const { dx, dz } = events('sunblade')[0]
+    assert.ok(hold ? dz < -.99 : dx > .99)
+  }
+})

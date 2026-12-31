@@ -384,7 +384,7 @@ test('a partial register leads to a missing district and its one-use landmark', 
   choir.game.hear('swing', {})
   assert.ok(choir.j.landmark)
   Object.assign(choir.s, { x: 0, z: -24.3 })
-  choir.game.hear('swing', {})
+  choir.game.hear('dashcut', {})
   choir.game.hear('swing', {})
   assert.equal(choir.log.filter(e => e.type === 'toll').length, 1)
   assert.ok(choir.s.foes.every(f => f.reel > 0))

@@ -125,6 +125,44 @@ export function createSound(bench) {
     burst(o, t, k) { v.air(o, t, 2600, 300, .5, .4, .8 * k, 'lowpass'); v.tone(dirty, t, 80, 46, .4, .3 * k, 'sawtooth') }, ring(o, t, k) { v.metal(o, t, 392, .22 * k, 1.4, [1, 1.19, 1.5, 2]); v.tone(o, t, 98, 65, .5, .4 * k, 'triangle') }, thrust(o, t, k) { whoosh(o, t, 900, 5200, .22, 1.1 * k); v.metal(o, t, 740, .14 * k, .5) }
   }
   const play = {
+    // A shearing throw followed by short vortices as the teeth pass.
+    // The catch sounds only on contact, even on a very short throw.
+    sunblade(o, t) {
+      v.air(o, t, 6500, 900, 1.3, .25, .64)
+      v.tone(o, t, 1280, 270, .30, .13, 'triangle', .018)
+      for (let i = 0; i < 5; i++) whoosh(o, t + .045 * i, 750, 3400 - 270 * i, .083, .57 - .064 * i)
+    },
+    sunhit(o, t, e) {
+      v.metal(o, t, e.returning ? 1270 : 930, .12, .29, [1, 1.71, 3.6])
+      if (e.amplified) { thud(o, t, 59, .72, .24); v.air(o, t, 8500, 3100, .9, .16, .42) }
+    },
+    catch(o, t, e) {
+      if (e.blocked) { clang(o, t, 290, .20, .42); return }
+      v.air(o, t, 400, 3200, 1, .085, .6, 'bandpass', .046)
+      clang(o, t + .035, 685, .17, .54); thud(o, t + .035, 88, .46, .16)
+    },
+    // Stone giving way, a pair of links going taut, then all the pins
+    // breaking at once. Each follows its own simulation event.
+    gravebind(o, t) {
+      thud(o, t, 44, .76, .45)
+      whoosh(o, t, 370, 2700, .53, .59)
+      v.tone(o, t, 71, 235, .64, .17, 'triangle', .12)
+    },
+    bound(o, t) {
+      clang(o, t, 1470, .082, .18)
+      v.metal(o, t + .044, 823, .12, .28, [1, 1.89, 4.76])
+    },
+    gravebreak(o, t, e) {
+      whoosh(o, t, 920, 215, .29, .96)
+      thud(o, t + .022, 38, e.hits ? 1.2 : .73, .57)
+      v.air(o, t + .018, 5200, 320, .72, .49, .67)
+      for (let i = 0; i < 4; i++) v.metal(o, t + i * .031, 1750 - 312 * i, .061, .48, [1, 1.47, 3.26])
+    },
+    dashcut(o, t) {
+      whoosh(o, t, 290, 4700, .24, 1.26)
+      v.air(o, t + .063, 7300, 1900, 1, .19, .52, 'bandpass', .056)
+    },
+    cutHit(o, t) { thud(o, t, 64, .62, .2); v.metal(o, t, 540, .11, .27, [1, 2.33, 4.6]) },
     // A bell hitting stone, the singing edge of a thrown sword and the
     // much shorter crackle of a discharge. The forks share a sound.
     bellfall(o, t, e) {
@@ -203,7 +241,7 @@ export function createSound(bench) {
     release(o, t, e) { const k = { medium: .55, big: 1, final: 1.35 }[e.size] ?? .5; v.tone(o, t, 98, 24, .35 + .55 * k, .55 + .5 * k); v.air(o, t, 5200, 200, .5, .16 + .34 * k, .6 * k + .2, 'lowpass'); v.air(o, t, 700, 3400, 1.1, .22 * k, .5 * k, 'bandpass', .03); if (k > .9) v.air(o, t + .05, 900, 70, .4, .9 * k, .6, 'lowpass') }
   }
   // The same sound twice within a few milliseconds only makes noise.
-  const gaps = { stormglass: .095, coldfront: .15, requiem: .075, felled: .07, landed: .05, blocked: .06, boot: .12, windup: .09, howl: .3, rammed: .05, wallhit: .08, boltHit: .05, bolt: .06, impact: .1, blast: .06, floored: .09, clink: .07, shellhop: .06, momentum: .08, struck: .05, maimed: .07, scorch: .3, chip: .08, omen: .4, flare: .4, shatter: .1, sweep: .3 }
+  const gaps = { cutHit: .076, bound: .098, sunhit: .055, stormglass: .095, coldfront: .15, requiem: .075, felled: .07, landed: .05, blocked: .06, boot: .12, windup: .09, howl: .3, rammed: .05, wallhit: .08, boltHit: .05, bolt: .06, impact: .1, blast: .06, floored: .09, clink: .07, shellhop: .06, momentum: .08, struck: .05, maimed: .07, scorch: .3, chip: .08, omen: .4, flare: .4, shatter: .1, sweep: .3 }
   // Warnings, and how far the score gives way to each. Notes that belong to a tune stay in it.
   const warnings = { windup: .5, omen: .5, bolt: .45, turned: .3, crack: .5, topple: .35, loosed: .5, howl: .55, burst: .3, slam: .6, laid: .3, toll: .35, parried: .6 }
   const tuned = new Set(['won', 'climb', 'daybreak', 'offer', 'prize', 'silence', 'momentum', 'onbeat', 'charged', 'goal', 'deed', 'walk', 'held', 'answer', 'knock', 'vesper', 'toll', 'bells', 'ringer', 'trouble'])

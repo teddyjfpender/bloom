@@ -68,16 +68,25 @@ Pick a class, a subject and a clip. **Roster** stands the classes side by side; 
 | | Mouse and keyboard | PlayStation pad |
 |---|---|---|
 | Move, look | WASD, mouse | Left stick, right stick |
-| Strike or hold for a cleave | E or V | □, R1 or R3 |
+| Strike, hold for a cleave or execute a glowing foe | E or V | □ |
 | Parry | R | L1 |
 | Fire, aim | Left click, right click | R2, L2 |
-| Dash | Space, C or X | × or ○ |
-| Furnace blast | Q | △ |
+| Dash and ram | Space, C or X | × |
+| Dash cut | Space + E | × + □ |
+| Throw Sunblade | Z | △ |
+| Cast Gravebind | G | ○ |
+| Furnace blast when full | Q | R1 |
 | Sprint | Hold Shift | Click L3 |
 | Pause and see the room map and boons | Esc or M | Options |
 | Choose a door or boon | 1–3, arrow keys then Enter, or click | D-pad or left stick, then × |
 | Reroll offered boons | R when choosing | △ |
 | Next trial after first clear | T | □ |
+
+All four suits have these moves from the start in Pilgrimage, Trials and Siege.
+
+- **Dash cut.** Press both buttons together or strike during the first 0.3 seconds of the dash. The sweep can hit enemies beside you. A killing cut can launch Requiem’s swords and earn Blood Rush’s dash refund together.
+- **Sunblade.** Throw a blade through a line of foes. Steer with the left stick, or stand still to throw towards the camera’s aim. Hold aim for a precise throw. Sidestep to change its return path. The blade recharges in 1.35 seconds.
+- **Gravebind.** Leave a circle at your feet. Foes inside slow down, take double damage from a returning Sunblade and get pulled inward when the circle bursts after 1.6 seconds. The spell recharges in four seconds.
 
 Look speed and vertical inversion follow the main game's settings.
 

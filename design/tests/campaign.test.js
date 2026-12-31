@@ -32,7 +32,7 @@ test('every word on screen is short, plain and ours', () => {
   const said = [...Object.values(script.first), ...Object.values(script.second)]; for (const [who, text] of said) { assert.ok(speakers[who]); assert.ok(words(text) <= 8, text); assert.match(text, /[.!?]$/) }
   assert.deepEqual(Object.keys(script.first), Object.keys(script.second)); assert.equal(new Set(said.map(l => l[1])).size, said.length, 'nothing is said twice')
   for (const m of missions) { assert.ok(words(m.line) <= 8, m.line); if (m.go) assert.ok(words(m.go) <= 8, m.go) } for (const t of [...defeats, ...Object.values(hints), secretLine]) assert.ok(words(t) <= 8, t)
-  const k = { move: 'WASD', strike: 'E', parry: 'R', dash: 'Space', special: 'Q' }; for (const l of lessons) for (const pad of [true, false]) assert.ok(words(l.say({ ...k, pad })) <= 9, l.id)
+  const k = { move: 'WASD', strike: 'E', parry: 'R', dash: 'Space', special: 'Z', cast: 'G', burst: 'Q' }; for (const l of lessons) for (const pad of [true, false]) assert.ok(words(l.say({ ...k, pad })) <= 9, l.id)
   const every = JSON.stringify([script, missions, defeats, modifiers, secondWatch, steady, endings, Object.values(deeds).flat().map(d => d.line), lessons.map(l => l.say(k)), ['rake', 'x'].map(whyYouFell)]); assert.doesNotMatch(every, /marine|emperor|chaos|doom|slayer|imp\b|zombie|heretic|codex|evenstar|undefined/i)
 })
 test('a night is seven stages, six offers and six walks, and the player lights the last lamp', () => {

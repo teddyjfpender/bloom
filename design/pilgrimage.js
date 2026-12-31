@@ -529,7 +529,7 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
       s.furnace = 1
       tell('tombcrack', { x: o.x, z: o.z })
     }
-    if (o.kind === 'bell' && type === 'swing' && byDistance(o, s) <= o.r) {
+    if (o.kind === 'bell' && (type === 'swing' || type === 'dashcut') && byDistance(o, s) <= o.r) {
       j.landmark = null
       s.tale.ringing = 2.8
       tell('toll', { x: o.x, z: o.z, radius: 15, by: 'player' })
