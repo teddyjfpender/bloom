@@ -181,8 +181,20 @@ export function createFieldHud(front, el, moon = false) {
           button.querySelector('small').textContent = 'Stop ' + field.deployment.raid.name
           button.classList.add('enemy')
         }
+        if (!done && site.prize) {
+          const gift = document.createElement('em')
+          const b = site.prize
+          gift.textContent = (b.needs ? 'Fusion · ' : '') + b.name + (b.unlock ? ' → ' + b.unlock : '')
+          button.title = b.name + ' · ' + b.line + ' ' + siteIntel[site.kind].benefit
+          button.querySelector('span').append(gift)
+        }
       }
-      button.onclick = () => { if (play.pin(site.id)) { draw(play); put('description', s.goal.line); el('start').focus() } }
+      button.onclick = () => {
+        if (!play.pin(site.id)) return
+        draw(play)
+        put('description', s.goal.line + (site.prize ? ' ' + site.prize.line : ''))
+        el('start').focus()
+      }
       list.append(button)
     }
     const stores = document.createElement('div')
@@ -244,7 +256,7 @@ export function createFieldHud(front, el, moon = false) {
     put('description', intro ? brief() : pause ? s.offer ? 'Resume to choose a boon.' : s.goal.line :
       !result?.applied ? result?.error || 'This turn was already resolved.' :
       (last.delta >= 0 ? '+' : '') + last.delta + '% control at ' + front.name + '. ' + (last.dispatch || (won ? area.reward + '.' : 'The fleet is regrouping.')))
-    put('how', intro ? '' : pause ? field.active ? 'Finish this objective to set your next course.' : 'Select a destination on the chart to set a waypoint.' : war.order.line)
+    put('how', intro ? '' : pause ? field.active ? 'Finish this objective to set your next course.' : 'Choose a route. Each site offers the boon shown in gold.' : war.order.line)
     put('boons', end ? s.journey.loadout.map(b => b.name).join('  ·  ') : '')
     put('news', end && result?.applied && !result.saved ? 'Browser storage unavailable. This result could not be saved.' : '')
     if (pause) draw(play)

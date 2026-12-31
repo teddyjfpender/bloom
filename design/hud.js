@@ -63,7 +63,7 @@ export function createTutor({ taught = false, onTaught = () => {} } = {}) {
 const pads = { left: 14, right: 15, take: 0 }
 export function createHud(root, { taught = false, onTaught, onChoose = () => {}, onRedraw = () => false, onNextTrial = () => false } = {}) {
   root.innerHTML = `<div id="edges">${'<i></i>'.repeat(6)}</div><div id="marks">${'<i><b></b></i>'.repeat(5)}</div>
-<div id="goal"><small></small><b></b><span></span><i class="fill"></i></div><div id="tally"><b></b><span></span></div>
+<div id="goal"><small></small><b></b><span></span><em></em><i class="fill"></i></div><div id="tally"><b></b><span></span></div>
 <div id="top"><div id="boss" hidden><b></b><i class="fill"></i><i class="fill poise"></i><span></span></div><div id="lesson" role="status"></div></div>
 <div id="banner" role="status"></div><div id="voice" role="status"><small></small><span></span></div><div id="hint" hidden><kbd></kbd><span></span></div><div id="aim"></div>
 <div id="bars"><div id="health"><span>Armour</span><i class="fill"></i></div><div id="heat"><span>Gun heat</span><i class="fill"></i></div><div id="furnace"><span>Furnace</span><i class="fill"></i></div></div>
@@ -242,6 +242,8 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
           const sites = p.journey.cleared + (op.chapter === 3 ? '/5 sites' : exit.open ? ' secured' : '/3 sites')
           const cargo = op.chapter === 2 ? '  ·  ' + caches.filter(c => c.taken).length + ' aboard' : ''
           stage = name + '  ·  ' + sites + cargo + (exit.open ? '  ·  Exit open' : '')
+          const site = p.field.waypoint, b = site?.status === 'open' && site.prize
+          text('#goal em', b ? (b.needs ? 'Fusion  ·  ' : 'Boon  ·  ') + b.name + (b.unlock ? ' → ' + b.unlock : '') : '')
         }
         text('#goal small', stage + (g.type === 'slay' && left ? `  ·  ${left} left` : ''))
         text('#goal b', g.title ?? ''); text('#goal span', g.line ?? ''); fill('#goal', g.progress)

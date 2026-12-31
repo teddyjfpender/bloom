@@ -26,6 +26,8 @@ Fallen enemies leave short-lived red circles. Lure a pursuer into a circle and d
 
 Start with one power. The first patrol is on the road ahead. Walk into any site to start its encounter. If the fight turns against you, retreat beyond 34 metres and regroup. Survivors can follow you. Each site you take earns a choice of boons and changes the rest of the battle.
 
+Your first card names a site where you can find its companion spell. Open the chart with Options or M to see the guaranteed first card at each site in gold. The arrow names the fusion the card unlocks. The next site offers that fusion alongside its own reward. A redraw replaces the full hand, including the guaranteed card.
+
 * At the **relay**, dash across the two seals to ignite them immediately, or stand on them briefly. The fleet sends two extra strikes.
 * To rescue the **convoy**, break both shields and reach the survivors. Field medics restore armour at every subsequent site. Rescue also grants a redraw.
 * End the **hunt** by killing the pack mother to disperse pursuing packs.

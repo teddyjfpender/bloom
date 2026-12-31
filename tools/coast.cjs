@@ -59,6 +59,7 @@ async function run() {
       await pad(9)
       await page.waitForSelector('#offer.starter')
       await page.waitForTimeout(520)
+      await shot('starter')
       await pad(0)
       await page.waitForFunction(() => !stage.play.state.offer)
     }
@@ -91,6 +92,8 @@ async function run() {
     await shot('salvo')
     await pad(9)
     await page.waitForSelector('.field-chart')
+    assert.equal(await page.locator('.field-chart em').count(), 5)
+    assert.match(await page.textContent('.field-chart'), /High Noon → Solstice/)
     await page.click('.field-caches button:nth-child(2)')
     assert.equal(await page.evaluate(() => stage.play.state.field.pin), 'cache-1')
     assert.match(await page.textContent('#description'), /furnace fuel/)

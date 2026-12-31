@@ -80,11 +80,27 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     s.offer = cards
     tell('offer', { n: cards.length })
   }
-  function draft(exclude = []) {
-    const cards = []
-    const spare = deck.filter(b => !has(b.id) && !exclude.includes(b.id) && (
+  function available(exclude = []) {
+    return deck.filter(b => !has(b.id) && !exclude.includes(b.id) && (
       b.needs ? b.needs.every(has) : !relics.includes(b) || b.starter || has(starter(b.family).id)
     ))
+  }
+  // The first card belongs to the site. Scouting, fighting and calling
+  // support never roll it away. Only taking a boon can change its pairing.
+  function scout() {
+    const spare = available()
+    field.sites.forEach((site, index) => {
+      if (site.status !== 'open') return
+      const family = spare.filter(b => b.family === families[site.kind])
+      const pool = family.length ? family : spare
+      const seed = (op.seed + 5237 * (index + 1)) * 16807 % 2147483647
+      const gift = pool.find(b => b.needs) || pool.find(b => synergy(b, deck, has).unlock)
+        || pool[Math.floor(seed * pool.length / 2147483647)]
+      site.prize = synergy(gift, deck, has)
+    })
+  }
+  function draft(exclude = []) {
+    const cards = [], spare = available(exclude)
     function pick(...priorities) {
       for (const match of [...priorities, () => true]) {
         const choices = spare.filter(b => !cards.includes(b) && match(b))
@@ -94,9 +110,9 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
         return
       }
     }
-    pick(b => b.family === families[draftSite.kind])
-    pick(b => b.needs, b => first.some(a => has(a.id) && b.family === a.family))
-    pick(b => fieldBoons.includes(b), b => b.starter)
+    pick(b => b.id === draftSite.prize?.id, b => b.family === families[draftSite.kind])
+    pick(b => b.name === journey.unlock, b => b.needs, b => first.some(a => has(a.id) && b.family === a.family))
+    pick(b => spellBoons.includes(b) && synergy(b, deck, has).unlock, b => fieldBoons.includes(b), b => b.starter)
     offer('reward', cards.map(b => synergy(b, deck, has)))
   }
   function redraw() {
@@ -111,6 +127,8 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     s.offer = null
     journey.prompt = null
     receive(card)
+    journey.unlock = card.unlock
+    scout()
     s.grace = Math.max(s.grace, 1.2)
     if (!journey.cleared && !field.started) {
       field.started = true
@@ -156,7 +174,12 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
       (op.chapter === 1 ? 'Secure three sites, then reach evacuation.' : op.order.line)
     if (op.raid) journey.echo = op.raid.name + '   ·   ' + op.raid.objective + ' commands the raid.'
     navigate()
-    offer('starter', first)
+    offer('starter', first.map(card => {
+      const pair = spellFusions.find(b => b.needs.includes(card.id))
+      const spell = spellBoons.find(b => pair.needs.includes(b.id))
+      const site = field.sites.find(site => families[site.kind] === spell.family)
+      return { ...card, combo: site.name + ' · ' + spell.name + ' → ' + pair.name }
+    }))
   }
 
   // A pin is a suggestion. Walking into a different encounter accepts it.

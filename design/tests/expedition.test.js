@@ -334,3 +334,32 @@ test('the fleet order changes the suggested route after three sites', () => {
     }
   }
 })
+
+test('each starter advertises a reachable spell pairing and clearing the named site delivers it', () => {
+  for (const id of Object.keys(fronts)) {
+    for (const [starter, kind, spell, combo] of [[0, 'forge', 'sundial', 'Solstice'], [1, 'forge', 'dawnfire', 'Cinder Choir'], [2, 'convoy', 'undertaker', 'Storm Cage']]) {
+      const { s, p, f, tick, quiet, visit } = deploy(id)
+      const site = f.sites.find(o => o.kind === kind)
+      assert.ok(s.offer[starter].combo.includes(site.name))
+      p.choose(starter)
+      assert.ok(f.sites.every(o => o.prize && !s.boons.includes(o.prize.id)))
+      assert.equal(site.prize.id, spell)
+      assert.equal(site.prize.unlock, combo)
+      assert.ok(p.pin(site.id))
+      p.signal(); tick(30)
+      quiet(); visit(site); quiet(); tick(60)
+      assert.equal(s.offer[0].id, spell)
+      assert.equal(s.offer[0].unlock, combo)
+      p.choose(0)
+      const next = f.sites.find(o => o.kind === 'hunt')
+      const promised = next.prize.id
+      quiet(); visit(next); quiet(); tick(60)
+      const draw = s.offer.map(b => b.id)
+      assert.equal(draw[0], promised)
+      assert.equal(new Set(draw).size, 3)
+      assert.ok(s.offer.some(b => b.name === combo))
+      assert.ok(p.redraw())
+      assert.ok(s.offer.every(o => !draw.includes(o.id)))
+    }
+  }
+})
