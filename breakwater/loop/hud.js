@@ -1,6 +1,7 @@
 // During play the centre stays precise. Four extra marks show the edge of
 // a wide spread. The armorer's detailed catalogue stays in the log.
 import * as T from 'three'
+import { createDanger } from './danger.js'
 import { acceptsMod, capacity, EXTENDED, RAPID, guns, modernNight, scoped as hasScope, modStation, modRows } from '../data/guns.js'
 import { inks } from '../data/ink.js'
 import { map } from '../data/map.js'
@@ -65,6 +66,17 @@ export function gripHint(state,words) {
   if (!holder?.on || me.down>0 || state.world.over || !words.gaff) return ''
   const key='<kbd>'+words.gaff+'</kbd>'
   return holder.kind===4 ? key+'Cut the net' : 'Face the grabber · '+key+'Strike'
+}
+
+// Mention the opening once per fight, on a successful boathook knockdown.
+// The jump must clear the jacket before the runner begins to sit up.
+export function jumpHint(state,words,i) {
+  const f=state.foes[i],m=state.me
+  if (!words.jump || state.world.over || m.down>0 || m.air || m.held_by || m.wade>.4 || !f?.on || f.kind!==0 ||
+      f.state!==7 || f.k>=.91 || Math.abs(f.y-m.y)>.22) return ''
+  const dx=f.x-m.x,dz=f.z-m.z
+  if (dx*dx+dz*dz>7.29 || dx*Math.sin(m.yaw)+dz*Math.cos(m.yaw)>-.3) return ''
+  return '<kbd>'+words.jump+'</kbd>Jump over the fallen'
 }
 
 const lessons = [['move', c => `<kbd>${c.move}</kbd>Move`], ['gaff', c => `<kbd>${c.gaff}</kbd>Boathook, up close`], ['fire', c => `<kbd>${c.aim}</kbd>Aim<kbd class="two">${c.fire}</kbd>Fire`], ['use', c => `Hold <kbd class="two">${c.use}</kbd>to buy, open and mend`], ['sprint', c => `<kbd>${c.sprint}</kbd>Run round them`]]
@@ -133,7 +145,9 @@ export function createHud(root, { keep } = {}) {
   o.health.setAttribute('aria-valuemin', 0)
   o.fps.hidden = true
   const set = (k, text) => { if (was[k] !== text) o[k].innerHTML = was[k] = text }, show = (k, on) => { if (o[k].hidden === !!on) o[k].hidden = !on }, wide = (node, k) => { const s = (Math.max(0, Math.min(1, k)) * 100).toFixed(1) + '%'; if (node.style.width !== s) node.style.width = s }
-  let mark = 0, call = 0, blows = [], told = '', sensed = '', queue = [], praise = 0, lag = 1, speech = 0
+  let jumpFoe=-1, jumpSeed=0, jumpRound=-1
+  const danger=createDanger(o.where,o.sense,new T.Vector3())
+  let mark = 0, call = 0, queue = [], praise = 0, lag = 1, speech = 0
   const learnt = i => { if (keep && keep.taught === i) { keep.taught++; keep.save() } }, shout = (text, small = '', time = 3) => { o.say.innerHTML = text + (small ? `<small>${small}</small>` : ''); call = time }
   const pop = (text, cls = '') => { const d = document.createElement('div'); d.className = cls; d.textContent = text; o.gain.append(d); setTimeout(() => d.remove(), 1000); while (o.gain.children.length > 5) o.gain.firstChild.remove() }
   // Project from the sign itself, never the player's aim. Keep the ticket
@@ -172,7 +186,7 @@ export function createHud(root, { keep } = {}) {
     // A line from the wireless. Off by a setting; the voice is still heard.
     clearSubtitle() { speech = 0; o.words.style.opacity = 0 },
     subtitle(name, text, time) { if (keep && !keep.settings.subs) return; o.words.innerHTML = `<b>${name}</b>${text}`; speech = time },
-    reset() { orders.reset(); activeUntil=lastSkill=0; o.proc.hidden=true; source = null; soundAt = heardAt = -9; area = ''; o.arrival.hidden = true; vital = createVitals(); blows = []; queue = []; mark = call = praise = speech = 0; lag = 1; for (const k of ['say', 'deed', 'words', 'gain']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
+    reset() { jumpFoe=jumpRound=-1; orders.reset(); activeUntil=lastSkill=0; o.proc.hidden=true; source = null; soundAt = heardAt = -9; area = ''; o.arrival.hidden = true; vital = createVitals(); danger.reset(); queue = []; mark = call = praise = speech = 0; lag = 1; for (const k of ['say', 'deed', 'words', 'gain']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
     step({ dt, state, me, events, look, camera, view, words, foes, calm }) {
       const { me: now, world: w } = state, over = w.over > 0, arm = state.arms[now.slot], g = guns[arm.id] ?? guns[1], other = state.arms[1 - now.slot], left = w.spare[0]
       const mission = state.mission, run = runs[mission.mode]
@@ -208,11 +222,17 @@ export function createHud(root, { keep } = {}) {
         if (e.tag === 102 && e.kind===2) pop('Signal sent · Reserves full','upgrade')
         if (e.tag === 102 && e.kind===3) pop('Signal +'+e.value+'s','upgrade')
         if (e.tag === 102 && e.kind===4) pop('Horn · Reload now','upgrade')
-        if (e.tag === 102 && e.kind===5) pop('Signal pulse · '+e.value+'/3','upgrade')
+        if (e.tag === 102 && e.kind===5) pop((mission.legacy===2?'Dressings · Pulse ':'Signal pulse · ')+e.value+'/2','upgrade')
+        if (e.tag===43 && mission.mode===3 && mission.legacy) pop(mission.legacy===1?'Valve open · 9s':g.reserve?'Deckhand · Gun refilled':'Hose cut','upgrade')
         if (e.tag === 46) { area = lastHeardArea(e.x,e.z); heardAt = w.clock }
         if (e.tag === 99) pop('✓ ' + mods[e.kind].name, 'upgrade')
+        if (e.tag===30 && e.a===2 && jumpRound!==w.round && jumpHint(state,words,e.who)) {
+          jumpFoe=e.who
+          jumpSeed=state.foes[e.who].seed
+          jumpRound=w.round
+        }
         if (e.tag === 30 && e.a >= 0 && (mark < .16 || e.kind === 1)) { mark = .16; o.tick.className = e.kind === 1 ? 'head' : '' }
-        if (e.tag === 31) { mark = .28; o.tick.className = 'kill' + (state.foes[e.who]?.lost & 16 ? ' head' : '') } if (e.tag === 50) blows.push({ x: e.nx, z: e.nz, t: 1.4 })
+        if (e.tag === 31) { mark = .28; o.tick.className = 'kill' + (state.foes[e.who]?.lost & 16 ? ' head' : '') } if (e.tag === 50) danger.hit(e)
         if (e.tag === 80 && mission.mode) shout('Wave '+e.value+' / 3',e.value===1 ? run.name : w.special===3 ? 'The Hush' : w.special===4 ? 'The Diver' : run.routes[mission.route-1]?.name,1.85)
         if (e.tag === 80 && !mission.mode) { const s = { 1: ['Blackout', 'Every lamp is out. Trust none you see'], 2: ['Big Water', 'Get above it'], 3: ['The Hush', 'They cannot see. Walk'], 4: ['The Diver', 'Cut her hose'] }[w.special]; shout(`<i>${e.value}</i>${s?.[0] ?? ''}`, s?.[1] ?? ['The sea is out', '', 'The water is coming up', 'Get above the water'][e.kind], 3.6) }
         if (e.tag === 81 && !mission.mode) shout('Slack water', e.value < 4 ? 'Mend, buy, open the way' : '', 2.6); if (e.tag === 84 && e.value > 9) pop('+' + e.value, e.kind === 10 ? 'big' : ''); if (e.tag === 61) shout('Wave!', 'Off the mole', 2)
@@ -279,7 +299,11 @@ export function createHud(root, { keep } = {}) {
       set('streak', now.streak > 2 ? `<b>${now.streak}</b>${[...Array(8)].map((_, i) => `<i class="${i < now.streak % 8 || now.streak % 8 === 0 ? 'on' : ''}"></i>`).join('')}` : ''); if (now.streak > 2) o.streak.style.opacity = Math.min(1, now.streak_t)
       // What is in reach.
       const escape=now.held_by ? gripHint(state,words) : ''
-      const sign = useFor(state), offer = !escape && offerOf(state, sign)
+      // The opening is short. An idle shop or trap can wait, but keep
+      // showing progress when the player has already started a hold.
+      const leap=jumpFoe>=0 && state.foes[jumpFoe].seed===jumpSeed ? jumpHint(state,words,jumpFoe) : ''
+      if (!leap) jumpFoe=-1
+      const sign = useFor(state), offer = !escape && (!leap || now.use_k>0) && offerOf(state, sign)
       show('use', offer && !(now.down > 0))
       if (offer && !(now.down > 0)) {
         const [what, why, cost] = offer, more = sub(state), verb = verbs[now.use_kind]
@@ -308,18 +332,12 @@ export function createHud(root, { keep } = {}) {
       call -= dt; o.say.style.opacity = call > 0 ? 1 : 0; speech -= dt; o.words.style.opacity = speech > 0 ? 1 : 0; praise -= dt; if (praise < -.4 && queue.length) { const d = queue.shift(); o.deed.innerHTML = `<b>${d.name}</b>${d.how}`; praise = 4 } o.deed.className = praise > 0 ? 'on' : ''
       const bonus = !mission.mode || !slack || !w.round || w.phase_t < 6 ? '' :
         w.round===1 && mission.mode!==3 && mission.mode!==SIX_NAMES && now.salvage>=500 ? 'Fit Fast Reload at the yard bench' :
-        mission.mode===2 && tuning ? 'Headshot kills inside the circle save a second' :
+        mission.mode===2 && tuning ? mission.legacy===1 ? 'Headshot kills inside the circle save two seconds' : 'Headshot kills inside the circle save a second' :
         mission.mode===1 && w.round===2 ? 'Sea gate open · Turn right for the landing' : ''
       const l = !mission.mode && lessons[keep?.taught ?? 9]
-      show('lesson', escape || (l || bonus) && w.clock > 0 && !offer && call <= 0)
-      if (escape || l || bonus) set('lesson',escape || bonus || l[1](words))
-      // Where the last blows came from, and who is close behind.
-      let marks = ''; const bearing = (x, z) => { const a = Math.atan2(-x, -z) - look.yaw; return Math.atan2(Math.sin(a), Math.cos(a)) }; for (const b of blows) { b.t -= dt; if (b.t > 0) marks += `<i style="transform:rotate(${(-bearing(b.x - now.x, b.z - now.z)).toFixed(2)}rad);opacity:${Math.min(1, b.t * 2).toFixed(1)}"></i>` } blows = blows.filter(b => b.t > 0)
-      // The Star shows who is about to strike, through anything.
-      const star = [...now.ink].includes(6); let sense = ''
-      for (const f of foes) { const x = f.x - now.x, z = f.z - now.z, d = Math.hypot(x, z), a = bearing(x, z), strikes = f.state === 3; if (f.state === 0) continue; if (Math.abs(a) > .82 && (d < 3.4 || strikes && d < 9)) marks += `<i class="${strikes ? 'back strike' : 'back'}" style="transform:rotate(${(-a).toFixed(1)}rad);opacity:${strikes ? 1 : (1.2 - d / 3.4).toFixed(1)}"></i>`
-        if (star && strikes && d < 14) { v.set(f.x, f.y + 1.9 * (f.size || 1), f.z).project(camera); if (v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) sense += `<i style="left:${((v.x + 1) * 50).toFixed(1)}%;top:${((1 - v.y) * 50).toFixed(1)}%"></i>` } }
-      if (marks !== told) o.where.innerHTML = told = marks; if (sense !== sensed) o.sense.innerHTML = sensed = sense
+      show('lesson', escape || !offer && (leap || (l || bonus) && w.clock > 0 && call <= 0))
+      if (escape || l || leap || bonus) set('lesson',escape || leap || bonus || l[1](words))
+      danger.step(dt,now,foes,camera,look.yaw)
       // In slack water, once the basics are known, one line on what is worth doing next.
       if (!boss) set('goal', !mission.mode && slack && w.round && call < 0 && !offer ? goalOf(state, keep) : '')
     }

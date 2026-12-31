@@ -24,7 +24,7 @@ playtesting and feedback pinned to individual frames.
 
 ![Five runs on Outpost 44.](frames/runs.jpg)
 
-Open **Run type** on the title screen. Use the D-pad or arrows to compare
+Open **Runs & campaign** on the title screen. Use the D-pad or arrows to compare
 the five cards. Choose a weapon separately in **Armoury**. Each short run
 fills the starting reserve, offers a decision after the first wave and
 records a best time for each ending and wind. **Records** keeps the wireless
@@ -47,6 +47,36 @@ a circle pauses progress. Each headshot kill inside saves one second.
 At one and two thirds, feedback staggers light enemies in the circle.
 
 ![Joss leaves the west landing with the injured crew aboard.](frames/launch.jpg)
+
+### The Seventh Voice
+
+![Joss calls for help at the start of The Seventh Voice.](frames/voyage.jpg)
+
+Someone answers the roll from a boat that hasn't sailed yet. Select
+**The Seventh Voice** in **Runs & campaign** to follow the same crew
+from Last Boat through Six Names. If you still have the revolver, the
+campaign offers a Meridian for this trip. Either start leaves your
+Armoury selection alone. Choose another modern gun in the Armoury first
+to take it instead. Choose **Calm** on the title screen before starting
+for longer warnings.
+
+The two replies after wave one show what you gain now and in the next
+chapter. Each of the 16 possible routes has a different account of what
+happened, with four possible fates for the keeper. Open **Records** to
+reread your unlocked accounts and see your best time on each wind.
+
+| Chapter | First choice carried forward | Second choice carried forward |
+|---|---|---|
+| Last Boat | Fuel saves two seconds per headshot kill in a signal | Dressings heal 25 at each of the two pulses |
+| Dead Air | The engineer keeps the helmet open for nine seconds | The deckhand refills your held firearm when you cut the hose, provided it takes spare rounds |
+| Bell Hunt | Both slings gain Extended Mags and Fast Reload | Both slings gain Rapid Fire and a Muzzle Brake |
+| Six Names | Broadcast the roll | Erase the names |
+
+Every completed chapter saves a checkpoint in this browser. Falling or
+reloading the page takes you back to the start of the current chapter
+with the same seed, kit, starting gun and wind. Only winning attempts
+add time. Choose **Start over** and confirm to replace the checkpoint
+with your current loadout. Standalone and daily records stay separate.
 
 ### Six Names
 
@@ -107,6 +137,9 @@ It expires after 1.25 seconds.
   listen for a groan. With subtitles on, the round counter briefly names the
   nearest room. The hint follows the sound every seven seconds if the enemy
   stays distant. A wounded crawler keeps its own speed.
+- Look for the red warning at the side or rear when a Hand starts its
+  swing. It appears during the wind-up and clears after the blow. If
+  several enemies are in the same direction, the attack takes priority.
 - Sidestep a Hand once its shoulder drops into the swing. Slips commit to
   their leap during the coil. Solid cover can stop both attacks.
 - Let the Netter lead your run, then break left or right. Dodge a charging
@@ -115,6 +148,9 @@ It expires after 1.25 seconds.
 - If a Netter catches you, press **V** or **R3** to cut the net with
   the boathook. A rescue line to a ring or the Netter also breaks the
   hold. For a Hand, turn to face it before you strike.
+- After knocking a Hand flat, sprint and jump over it with **Space**,
+  **×** on PlayStation or **A** on Xbox. Take the gap before it starts
+  sitting up. Standing enemies and heavier bodies still block the way.
 - A pack can learn two complete circuits of the same loop. Cut across it,
   reverse course or take one of them down to break the pattern.
 
@@ -503,6 +539,28 @@ These are favourable starts. With `--regular`, the keeper's ordinary
 aim and trigger timing, it died in all 72 attempts. The pin cannot help
 a player who gets boxed in before needing ammunition.
 
+### Campaign playthroughs
+
+`voyages.mjs` plays each chapter through normal inputs and reloads the
+saved checkpoint after each attempt. With the Keeper on Squall, seeds
+1–16 each took a different path. Each starter faced the same 16 paths,
+with one retry per chapter, no shopping and a five-minute limit per
+attempt. Here is how often the regular pilot finished the entire story.
+
+| Starter | Without a fall | Including retries |
+|---|---:|---:|
+| Kestrel | 7 | 16 |
+| Vectorline | 8 | 13 |
+| Meridian | 13 | 15 |
+| Osprey | 7 | 13 |
+| Bastion | 10 | 15 |
+| Barrage | 3 | 12 |
+
+The pilot finished 48 of 96 on its first try and 84 with retries.
+Dead Air accounted for 40 of 68 failed attempts. All 414 attempts
+ended in a win or a death. These are comparisons for one play style.
+The browser test skips combat to check menus, choices and saving.
+
 ### Zombie visibility
 
 The `arrival` browser check follows the first Hand from its entrance
@@ -602,6 +660,11 @@ up to 83 ms. The 34 ms worst-frame target remains open.
   large changes in 21,827 Comfort frames. The largest affected area was
   17%. Standard peaked at two large changes per second in 21,805 frames.
   Neither set recorded a saturated-red change.
+- The same checks on the first campaign build found 11 large changes in
+  22,162 standard frames, peaking at one in a rolling second. Comfort
+  had none in 22,148 frames and neither set had a saturated-red change.
+  This samples the 3D canvas. Browser controls and the HTML overlay
+  are outside the measurement.
 
 ## Reproduce the checks
 
@@ -618,7 +681,10 @@ node breakwater/tools/response.mjs           # optional argument is another chec
 node breakwater/tools/falls.mjs              # optional argument is an earlier dead.wasm
 node breakwater/tools/drive.cjs shell
 node breakwater/tools/drive.cjs controls
-node breakwater/tools/drive.cjs arrival
+node breakwater/tools/drive.cjs arrival    # includes a turn away at the first attack
+node breakwater/tools/drive.cjs footing    # synthetic slope crossing in the rendered map
+node breakwater/tools/drive.cjs hurdle     # knock down a runner and jump clear with both inputs
+node breakwater/tools/drive.cjs campaign   # menu, carry-over, reload and ending with combat skipped
 node breakwater/tools/drive.cjs supply     # map pins, three sizes, shop and controls
 node breakwater/tools/drive.cjs graphics   # preferences and paused-frame drawing
 node breakwater/tools/drive.cjs impact     # compare ink coverage in three aspect ratios
@@ -630,6 +696,7 @@ ROUTE=1 GUN=23 QUERY=seed=36 node breakwater/tools/drive.cjs relay
 node breakwater/tools/patrols.mjs 1 31     # 144 input-driven missions on one seed
 MODE=4 node breakwater/tools/patrols.mjs 6 33
 MODE=1,2,3 WIND=1,2 GUN=26 node breakwater/tools/patrols.mjs 8 31
+node breakwater/tools/voyages.mjs --count=16 --gun=21,22,23,24,25,26
 node breakwater/tools/mastery.mjs          # paired refit trials
 node breakwater/tools/pairs.mjs            # 36 late waves with and without a supply run
 GUN=23 QUERY=seed=71 node breakwater/tools/drive.cjs endurance 2700 .91

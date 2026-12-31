@@ -14,7 +14,7 @@ export const structs = {
   Station: s('x:f z:f radius:f ticks:u'),
   // A voluntary refill route in survival. A preview never buys or spends.
   Supply: s('tracking:u gun:u source:u cost:u x:f z:f guide_x:f guide_z:f distance:f expires:f climb:u'),
-  Mission: s('mode:u route:u post:u progress:u target:u inside:u stage:u secured:u scores:u2 finish:f guide_x:f guide_z:f distance:f climb:u'),
+  Mission: s('mode:u route:u post:u progress:u target:u inside:u stage:u secured:u scores:u2 finish:f guide_x:f guide_z:f distance:f climb:u legacy:u'),
   Event: s('tag:u who:u kind:u value:f x:f y:f z:f nx:f ny:f nz:f a:f b:f'),
   // Rules tables, packed from data/*.js and handed over once by boot().
   Floor: s('x0:f z0:f x1:f z1:f h0:f h1:f axis:u door:u zone:u roof:f hole:f reach:f'),
@@ -34,7 +34,7 @@ export const structs = {
 }
 export const packs = {
   State: [['input', 'Input', 1], ['me', 'Me', 1], ['arms', 'Arm', 2], ['foes', 'Foe', 32], ['things', 'Thing', 96], ['cables', 'Cable', 2], ['world', 'World', 1], ['mission', 'Mission', 1], ['event_count', 'u', 1], ['events', 'Event', 256], ['supply', 'Supply', 1]],
-  Deck: [['seed', 'u', 1], ['floors_n', 'u', 1], ['walls_n', 'u', 1], ['blocks_n', 'u', 1], ['spots_n', 'u', 1], ['links_n', 'u', 1], ['tide', 'f', 4], ['start', 'f', 3], ['floors', 'Floor', 32], ['walls', 'Wall', 160], ['blocks', 'Block', 48], ['spots', 'Spot', 96], ['links', 'Link', 16], ['guns', 'Gun', 27], ['kin', 'Kin', 8], ['tally', 'Tally', 32], ['doors', 'u', 12], ['inks', 'u', 8], ['mods', 'Fitting', 10], ['mode', 'u', 1], ['posts', 'Station', 8]],
+  Deck: [['seed', 'u', 1], ['floors_n', 'u', 1], ['walls_n', 'u', 1], ['blocks_n', 'u', 1], ['spots_n', 'u', 1], ['links_n', 'u', 1], ['tide', 'f', 4], ['start', 'f', 3], ['floors', 'Floor', 32], ['walls', 'Wall', 160], ['blocks', 'Block', 48], ['spots', 'Spot', 96], ['links', 'Link', 16], ['guns', 'Gun', 27], ['kin', 'Kin', 8], ['tally', 'Tally', 32], ['doors', 'u', 12], ['inks', 'u', 8], ['mods', 'Fitting', 10], ['mode', 'u', 1], ['posts', 'Station', 8], ['voyage', 'u', 3]],
   DeadPack: [['count', 'u', 1], ['dt', 'f', 1], ['water', 'f', 1], ['calm', 'u', 1], ['eye', 'f', 4], ['foes', 'Foe', 32], ['hits_n', 'u', 1], ['hits', 'Event', 64], ['floors_n', 'u', 1], ['blocks_n', 'u', 1], ['floors', 'Floor', 32], ['blocks', 'Block', 48], ['first', 'u', 8], ['many', 'u', 8], ['gore_n', 'u', 1], ['gore', 'Gore', 64], ['marks', 'Mark', 32], ['rows', 'f', 26496]],
   HandsPack: [['dt', 'f', 1], ['third', 'u', 1], ['water', 'f', 1], ['ground', 'f', 1], ['me', 'Me', 1], ['arms', 'Arm', 2], ['cables', 'Cable', 2], ['eye', 'f', 6], ['bones', 'f', 960], ['parts', 'f', 256], ['muzzle', 'f', 8]],
   SprayPack: [['dt', 'f', 1], ['task', 'u', 1], ['water', 'f', 1], ['gore_n', 'u', 1], ['motes_n', 'u', 1], ['stains_n', 'u', 1], ['wind', 'f', 2], ['floors_n', 'u', 1], ['walls_n', 'u', 1], ['floors', 'Floor', 32], ['walls', 'Wall', 160], ['gore', 'Gore', 128], ['motes', 'Mote', 3072], ['stains', 'Stain', 512]],

@@ -54,7 +54,10 @@ test('short runs keep their route and stage in a setup link',()=>{
   assert.equal(pair.mods,1)
   assert.equal(readURL(viewURL(pair,null,base),locations).view.mods,1)
   assert.equal(setting({subject:'play',run:4,gun:1}).gun,21)
-  for (const patch of [{run:-1},{run:2.5},{route:0},{run:3,round:4},{run:4,round:4}]) {
+  const late=update(pair,{legacy:2},locations)
+  assert.equal(readURL(viewURL(late,null,base),locations).view.legacy,2)
+  assert.equal(update(late,{run:2},locations).legacy,0)
+  for (const patch of [{legacy:3},{legacy:1.3},{run:-1},{run:2.5},{route:0},{run:3,round:4},{run:4,round:4}]) {
     assert.throws(()=>update(v,patch,locations),/setting/)
   }
 })

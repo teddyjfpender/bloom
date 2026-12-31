@@ -40,8 +40,22 @@
 .branch .reply{padding:24px;gap:8px}
 .reply .run-hat svg{width:33px;height:33px}
 .reply b{font-size:calc(17px*var(--k))}
+.reply .carry{font:500 calc(15px*var(--k))/1.4 var(--text);color:#d4e4de}
+.reply .carry em{color:var(--sea);font-weight:700;font-style:normal;margin-right:5px}
 .coda{font:500 calc(21px*var(--k))/1.45 var(--slab);max-width:36em;grid-column:1/-1;margin:0 0 18px}
-#menu:has(.records){justify-content:safe center}
+#menu:has(.records,.grid.end){justify-content:safe center;scroll-padding-block:8px}
+#menu .records{grid-template-columns:repeat(12,minmax(0,1fr));width:min(880px,100%)}
+#menu .records :is(#back,#read-path){grid-column:span 4}
+#menu .records .crossing{grid-column:1/-1;padding:20px;border-left:3px solid var(--sea)}
+.crossing h3{font:700 calc(23px*var(--k))/1.15 var(--slab)}
+.crossing p{max-width:70ch;line-height:1.45}
+.crossing .route{color:var(--amber)}
+.crossing span{display:block;line-height:1.4}
+@media(max-width:720px){
+  .records .record{grid-column:1/-1}
+  #menu .records :is(#back,#read-path){grid-column:span 6}
+  .records .sheet{gap:10px 20px}
+}
 .record{grid-column:span 6;background:#16262ae8;padding:16px;font-size:calc(15px*var(--k))}
 .record h3{margin:0;font-family:var(--slab)}
 .record p{margin:8px 0}
@@ -134,3 +148,77 @@
   #log #ammo-pin strong,#log #ammo-pin b{margin-top:0}
 }
 #hud #fps{left:auto;right:16px;top:12px;color:#d0ece6;font:600 12px/1.25 ui-monospace,monospace;font-variant-numeric:tabular-nums}
+
+/* A fourth column in the footer for the linked campaign. */
+@media(min-width:1041px){#run-note{grid-column:span 3}}
+#voyage{background:linear-gradient(120deg,#143637,#162d34);padding:12px 16px;gap:5px;justify-content:center}
+#voyage span{display:flex;gap:8px;align-items:center;font:700 .83em var(--text);color:var(--sea);letter-spacing:.065em;text-transform:uppercase}
+#voyage span svg{width:18px}
+#voyage strong{font:700 1.1em/1.1 var(--slab)}
+#voyage small{color:#e8cf98;font-size:.87em}
+#menu:has(.grid.voyage){align-items:center;justify-content:safe center;padding:4vh 6vw;gap:3vh}
+#menu:has(.voyage) header,.grid.voyage{width:min(940px,100%)}
+#menu:has(.voyage) h1{font-size:clamp(35px,6vh,62px)}
+#menu:has(.voyage) #line{max-width:none;margin-top:6px}
+.grid.voyage{grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.voyage-cover,.voyage-route{background:#10252aea;border:1px solid #8cabb233;border-radius:6px;padding:20px;overflow:hidden}
+.voyage-cover{grid-column:span 7}
+.voyage-route{grid-column:span 5}
+.voyage-cover .run-print{display:block;width:calc(100% + 40px);margin:-20px -20px 16px;height:clamp(100px,19vh,208px)}
+.voyage :is(section,li) small{color:var(--sea);font:700 13px var(--text);letter-spacing:.06em;text-transform:uppercase}
+.voyage h2{font:700 35px/1.05 var(--slab);margin:.22em 0 .36em}
+.voyage p{font:500 calc(16px*var(--k))/1.3 var(--text);margin:8px 0;color:var(--bone)}
+.voyage .legacy{color:#ffd795}
+.voyage .loadout,.voyage-route p{margin:10px 0 0;color:var(--dim);font-size:calc(14px*var(--k))}
+.voyage-route ol{padding:0;margin:0}
+.voyage-route li{display:flex;align-items:center;gap:16px;padding:10px 0;border-bottom:1px solid #abc4cc27}
+.voyage-route li svg{width:33px;color:#7b9399}
+.voyage-route li.current,.voyage-route .current svg,.voyage-route li.done svg{color:var(--sea)}
+.voyage-route li.later,.voyage-route .later small{color:#9eaead}
+.voyage-route strong{display:block;font:700 21px/1.2 var(--slab)}
+.voyage-route em{font:500 14px var(--text);color:#e8cf98}
+.voyage #sail{grid-column:span 6;background:#184444}
+.voyage :is(#reset-voyage,#own-weapon,#back){grid-column:span 3}
+.voyage #back{grid-column-end:-1}
+@media(max-width:1040px){
+  .runs .watch{display:grid;grid-template-columns:minmax(64px,25%) minmax(0,1fr);column-gap:12px;padding:12px;align-content:start}
+  .watch .run-print{grid-row:1/6;grid-column:1;margin:0;width:100%;height:100%;min-height:95px}
+  .watch :is(.run-hat,strong,em,small,.run-mark){grid-column:2}
+  .watch strong{font-size:calc(22px*var(--k))}
+  .watch small{margin:0;font-size:calc(14px*var(--k));line-height:1.3}
+  .watch .run-mark{padding-top:5px;font-size:calc(14px*var(--k))}
+  .watch .run-selected{left:12px;right:auto;top:16px;padding:4px;font-size:12px}
+  .grid.runs #voyage{grid-row:1;grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-start;gap:16px;flex-wrap:wrap}
+  #voyage small{margin-left:auto}
+  #menu:has(.grid.voyage){padding:2.5vh 3vw;gap:12px}
+  .grid.voyage{gap:10px}
+  .voyage-cover,.voyage-route{padding:14px}
+  .voyage-cover .run-print{height:clamp(72px,17vh,120px);width:calc(100% + 28px);margin:-14px -14px 12px}
+  .voyage-route li{padding:5px 0;gap:10px}
+  .voyage-route strong{font-size:18px}
+  .voyage-route li small{font-size:11px}
+}
+@media(max-height:490px) and (min-width:721px){
+  .voyage-cover .run-print,#menu:has(.grid.voyage) #line{display:none}
+  .voyage-route li{padding:2px 0}
+  .voyage-route li small{display:none}
+  .voyage-route li svg{width:20px}
+  .voyage-route strong,.voyage-route em{display:inline;margin-right:6px}
+  .voyage-cover,.voyage-route{padding:10px}
+  .voyage .loadout,.voyage-route p{margin:5px 0 0}
+  .voyage-cover h2{font-size:25px}
+  #menu:has(.grid.voyage){padding:10px}
+}
+@media(max-width:720px){
+  #menu:has(.grid.voyage){padding:16px}
+  .grid.runs #voyage{gap:4px 12px}
+  .grid.runs #voyage span{font-size:13px}
+  .grid.runs #voyage strong{font-size:16px}
+  #voyage small{margin-left:0}
+  .voyage .voyage-cover,.voyage .voyage-route,.voyage #sail{grid-column:1/-1}
+  .voyage-route{grid-row:4}
+  .voyage #sail{grid-row:2}
+  .voyage :is(#reset-voyage,#own-weapon,#back){grid-column:span 6}
+  .voyage:not(:has(#reset-voyage,#own-weapon)) #back{grid-column:1/-1}
+  .voyage-route strong{font-size:19px}
+}

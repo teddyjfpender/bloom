@@ -1,11 +1,12 @@
 /// The Diver. She breathes through a hose that runs across the ground to the sea,
 /// and while she does almost nothing reaches her. Cut it and she is on her knees
-/// for seven seconds. World.boss is her slot plus one; World.boss_phase runs from
+/// for seven seconds, nine with the engineer. World.boss is her slot plus one; boss_phase runs from
 /// 1; cables[1] is the hose, `tension` how much of it is left.
 namespace breakwater
 
 priv const HOSE_LINKS: u32 = 32
 priv const HOSE_LINK: f32 = 0.94
+@inline priv fn diver_assisted(w: Watch) -> bool { w.s.mission.mode == BELL_HUNT && w.s.mission.legacy == 1 }
 priv fn hose_health(w: Watch) -> f32 { if w.s.world.round > 15 { 1500.0 } else { 900.0 } }
 
 pub fn diver_begin(mut w: Watch, i: u32) {
@@ -260,7 +261,7 @@ pub fn hose_hurt(mut w: Watch, how: u32, amount: f32, at: V3) {
             dead_floor(mut w,k,dx/d,dz/d,5.4-0.72*d)
         }
     }
-    emit(mut w,said(43,i,0,7.0,at.x,at.y,at.z))
+    emit(mut w,said(43,i,0,if diver_assisted(w) { 9.0 } else { 7.0 },at.x,at.y,at.z))
 }
 /// How much of a blow gets through the suit.
 pub fn diver_share(w: Watch, f: Foe, part: u32) -> f32 {
@@ -314,9 +315,10 @@ pub fn diver_think(mut w: Watch, i: u32) -> bool {
         for k in 0..FOES { if living(w.s.foes[k]) && w.s.foes[k].kind == 0 { w.dead.soul[k].pace = std.f32.max(w.dead.soul[k].pace,w.deck.kin[0].run) } }
     }
     if f.act == 14 && f.state == 2 {
-        f.u += DT/4.4
+        // Keep the same 0..1.6 animation span and progress display.
+        f.u += DT/(if diver_assisted(w) { 9.0f32/1.6 } else { 4.4 })
         dead_drive(mut f,mut s,w.deck.kin[7].mass,0.0,0.0,f.yaw,0.0,20.0)
-        // Seven seconds on her knees, then into the sea and up somewhere else.
+        // Back into the sea and up somewhere else when the opening closes.
         if f.u >= 1.6 {
             w.s.foes[i] = f
             w.dead.soul[i] = s

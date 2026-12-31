@@ -13,6 +13,26 @@ priv fn kin_floor(pack: DeadPack, k: KinFoe, x: f32, z: f32) -> V3 {
     g
 }
 
+/// A Slip's heel may still be on the incline after the nails reach the
+/// deck. At a trough, support the palm on the line between both treads.
+/// At a crest keep the higher tangent, which clears the middle too.
+priv fn kin_pad(pack: DeadPack, k: KinFoe, point: V3, forward: V3, mut pad: V3) -> f32 {
+    let toe = kin_floor(pack,k,point.x,point.z)
+    // Retain the reach limit at walls and abrupt drops.
+    if toe.x == 0.0 && toe.z == 0.0 && std.f32.abs(toe.y) > 0.65 {
+        return std.f32.clamp(toe.y,-0.34,0.40)
+    }
+    let rear = kin_floor(pack,k,point.x-0.22*forward.x,point.z-0.22*forward.z)
+    let pitch = (toe.y-rear.y)/0.22
+    if std.f32.abs(pitch) < 0.68 {
+        let change = std.f32.min(0.0,pitch-toe.dot(forward))
+        toe.x += forward.x*change
+        toe.z += forward.z*change
+    }
+    pad = toe
+    toe.y
+}
+
 /// Swipes, lunges, hammer fists, charges and grabs have moving feet.
 @inline priv fn kin_melee(k: KinFoe) -> bool {
     k.build < 5.5 && (k.act == 1.0 || k.act == 2.0 || k.act == 3.0 || k.act == 4.0 || k.act == 11.0)
@@ -28,6 +48,7 @@ priv fn kin_plant(mut l: KinLife, k: KinFoe, mut p: KinPose, free: f32, slip: V3
     let time = (match k.build.to_u32() { 1 => 0.17f32, 4 => 0.30, 5 => 0.42, 6 => 0.17, _ => 0.24 })/(1.0+0.45*rush+1.2*clamp01(k.u*2.0)*(if k.act > 0.5 { 1.0 } else { 0.0 }))
     let slack = if beast { 0.13f32 } else { 0.12 }
     let boots = !beast && k.build != 1.0 && (k.act == 0.0 || kin_melee(k)) && !hurt_crawls(k) && k.down == 0.0
+    let claws = beast && k.act == 0.0 && k.wade < 0.34
     let walking = (boots || (beast && k.act == 0.0)) && p.air < 0.25
     let moving = walking && free > 0.01
     let sole_y = if beast { 0.009f32 } else { 0.080 }
@@ -39,7 +60,6 @@ priv fn kin_plant(mut l: KinLife, k: KinFoe, mut p: KinPose, free: f32, slip: V3
         std.f32.clamp(0.67*k.side/pace+0.028*l.spin,-0.55,0.55)*free
     } else { 0.0 }
     let turn = if boots { 1.0-std.f32.exp(-23.0*dt) } else { 1.0 }
-    let near = boots && hyp2(pack.eye[0]-k.x,pack.eye[2]-k.z) < 15.0
     let thump = 0.0f32
     let drag = v3(0.0,0.0,0.0)
     for i in 0..many {
@@ -138,12 +158,14 @@ priv fn kin_plant(mut l: KinLife, k: KinFoe, mut p: KinPose, free: f32, slip: V3
         }
         f.point = show
         // The ankle moves as a boot rolls from the heel onto the ball.
-        // Use the two ends of the cast sole near the player. On a continuous
-        // slope tilt the boot. Across a stair edge support the higher end.
+        // A loaded sole spans the same surfaces at every camera distance.
+        // Follow a continuous incline and brace on the higher side of a lip.
         let step = 0.0f32
         let minimum = if beast { 0.0f32 } else { 0.045 }
         let clearance = if k.kind == 7.0 { 0.30f32 } else { 0.22 }
-        if boots && show.y < clearance {
+        // Probe through the swing too. A raised boot can catch a slope
+        // between updates even if the heel was clear of the last tread.
+        if boots {
             let yaw = f.yaw+(if i == 0 { 0.14f32 } else { -0.14 })
             let sn = std.f32.sin(yaw)
             let cs = std.f32.cos(yaw)
@@ -163,12 +185,12 @@ priv fn kin_plant(mut l: KinLife, k: KinFoe, mut p: KinPose, free: f32, slip: V3
             let back = offset-heel_at*c
             let tip = offset+ball_at*c
             let rear = kin_floor(pack,k,show.x+back*sn,show.z+back*cs)
-            let front = if near { kin_floor(pack,k,show.x+tip*sn,show.z+tip*cs) } else { rear }
+            let front = kin_floor(pack,k,show.x+tip*sn,show.z+tip*cs)
             // The wreck ramp rises 0.65 metres per metre of travel.
             // Compare gradients so the longer boot fits the same ramps.
             // Retain the reach limit at ledges and steps.
             let ramp = rear.x != 0.0 || rear.z != 0.0 || front.x != 0.0 || front.z != 0.0
-            let slope = near && ramp && c > 0.10 && std.f32.abs(front.y-rear.y) <= 0.68*span*c && std.f32.abs(rear.y) < 0.55
+            let slope = ramp && c > 0.10 && std.f32.abs(front.y-rear.y) <= 0.68*span*c && std.f32.abs(rear.y) < 0.55
             let heel = if slope { rear.y } else { std.f32.clamp(rear.y,-0.34,0.40) }
             let ball = if slope { front.y } else { std.f32.clamp(front.y,-0.34,0.40) }
             let rise = ball-heel
@@ -212,9 +234,16 @@ priv fn kin_plant(mut l: KinLife, k: KinFoe, mut p: KinPose, free: f32, slip: V3
                 let width = if k.kind == 7.0 || k.kind == 3.0 || k.kind == 4.0 { 0.077f32 } else { 0.055 }
                 let side = std.f32.abs(up*a-across*b)+0.5*std.f32.abs(rear_bank-front_bank)
                 edge = 0.075*(up*(b-1.0)+across*a)+width*side
-                // At steep toe-off load the bevel beyond the tread.
-                if k.kind != 7.0 { ball += 0.026*std.f32.max(0.0,s-c+front_grade*(c+s)) }
             } else { f.bank = 0.0 }
+            // At steep toe-off the bevel carries the load. It can reach
+            // the landing while the heel remains on the last incline.
+            if k.kind != 7.0 && (ramp || std.f32.abs(step) > 0.001 || std.f32.abs(l.grade[i]) > 0.001) {
+                if s > 0.35 {
+                    let toe = shift-0.049*s+0.166*c
+                    let tread = kin_tread(pack,k,show.x+toe*sn,show.z+toe*cs)
+                    ball = std.f32.max(ball,tread+0.026*(s-c))
+                } else if slope { ball += 0.026*std.f32.max(0.0,s-c+(front.x*sn+front.z*cs)*(c+s)) }
+            }
             let sole = std.f32.max(heel-heel_at*s,ball+ball_at*s)+0.075*c+edge
             minimum = sole-step
             show.x += sn*shift
@@ -222,12 +251,16 @@ priv fn kin_plant(mut l: KinLife, k: KinFoe, mut p: KinPose, free: f32, slip: V3
             show.y += weight*(sole-step-0.075)
         } else {
             f.bank = 0.0
-            if k.act != 12.0 && k.act != 14.0 { step = kin_tread(pack,k,show.x,show.z) }
+            if beast { l.pad[i] = v3(0.0,0.0,0.0) }
+            if claws {
+                step = kin_pad(pack,k,show,root.z,mut l.pad[i])
+                minimum = 0.005
+            } else if k.act != 12.0 && k.act != 14.0 { step = kin_tread(pack,k,show.x,show.z) }
             if i < 2 { l.grade[i] = 0.0 }
         }
         // A planted foot stays put as the root climbs above it. Filtering
         // small changes in root-relative height would lift it off a ramp.
-        let support = near && std.f32.abs(step-l.ground[i]) < 0.075
+        let support = (boots || claws) && std.f32.abs(step-l.ground[i]) < 0.075
         l.ground[i] = if k.fresh > 0.5 || support { step } else { glide_to(l.ground[i],step,22.0,dt) }
         // Ease off a ledge, but never ease up through a stair tread.
         show.y = std.f32.max(show.y+l.ground[i],step+minimum)
@@ -364,6 +397,7 @@ priv fn kin_live(k0: KinFoe, mut l: KinLife, mut hurt: KinHurt, dt: f32, aim: V3
         l.carry = 0.0
         l.brace = 0.0
         l.grade = [0.0; 2]
+        l.pad = [zero; 4]
         l.lean = zero
         l.push = zero
         l.slip = zero

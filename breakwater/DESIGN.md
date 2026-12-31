@@ -619,9 +619,9 @@ Station (4 words)
   x:f@0 z:f@1 radius:f@2 ticks:u@3
 Supply (11 words)
   tracking:u@0 gun:u@1 source:u@2 cost:u@3 x:f@4 z:f@5 guide_x:f@6 guide_z:f@7 distance:f@8 expires:f@9 climb:u@10
-Mission (15 words)
+Mission (16 words)
   mode:u@0 route:u@1 post:u@2 progress:u@3 target:u@4 inside:u@5 stage:u@6 secured:u@7 scores:u2@8 finish:f@10 guide_x:f@11
-  guide_z:f@12 distance:f@13 climb:u@14
+  guide_z:f@12 distance:f@13 climb:u@14 legacy:u@15
 Event (12 words)
   tag:u@0 who:u@1 kind:u@2 value:f@3 x:f@4 y:f@5 z:f@6 nx:f@7 ny:f@8 nz:f@9 a:f@10 b:f@11
 Floor (12 words)
@@ -655,7 +655,7 @@ Stain (12 words)
 ```
 
 ```text
-State (6293 words)
+State (6294 words)
   @0 input: Input
   @16 me: Me
   @79 arms: [Arm; 2]
@@ -664,10 +664,10 @@ State (6293 words)
   @2921 cables: [Cable; 2]
   @3129 world: World
   @3194 mission: Mission
-  @3209 event_count: u32
-  @3210 events: [Event; 256]
-  @6282 supply: Supply
-Deck (4256 words)
+  @3210 event_count: u32
+  @3211 events: [Event; 256]
+  @6283 supply: Supply
+Deck (4259 words)
   @0 seed: u32
   @1 floors_n: u32
   @2 walls_n: u32
@@ -689,6 +689,7 @@ Deck (4256 words)
   @4173 mods: [Fitting; 10]
   @4223 mode: u32
   @4224 posts: [Station; 8]
+  @4256 voyage: [u32; 3]
 DeadPack (30380 words)
   @0 count: u32
   @1 dt: f32

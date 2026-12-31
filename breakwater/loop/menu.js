@@ -6,6 +6,7 @@ import { deeds, rankOf } from '../data/lines.js'
 import { guns } from '../data/guns.js'
 import { daily, kits, oaths, winds } from '../data/shop.js'
 import { choices } from './keep.js'
+import { campaignPage, suggestedWeapon, title as voyageTitle } from './voyage.js'
 import { runList, runButton, replies, routeBook, briefing } from './runs.js'
 import { runs, validRun, SIX_NAMES, openingPair } from '../data/runs.js'
 import { armoury, locker } from './armoury.js'
@@ -30,7 +31,7 @@ export const options = [
   ['quality', 'Graphics', choices.quality, v => ({ balanced: 'Balanced', fast: 'High refresh', detail: 'Fine detail' })[v], 1],
   ['fps', 'Frame rate', choices.fps, v => v ? 'Shown' : 'Hidden', 1]
 ]
-export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestart, onChange, onLog, onChoose, controller = () => "" }) {
+export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestart, onVoyage, onChange, onLog, onChoose, controller = () => "" }) {
   const cfg = () => book.active.settings, own = keep.settings, esc = s => String(s).replace(/[<&]/g, c => ({ '<': '&lt;', '&': '&amp;' })[c]); let page = 'loading', back = 'intro', told = {}, words = null, armed = ''
   root.innerHTML = '<header><h1 id="menu-heading"></h1><p id="line" role="status"></p></header><div id="grid" class="grid"></div><footer id="keys"></footer>'
   const $ = id => root.querySelector('#' + id), items = () => [...$('grid').querySelectorAll('button')].filter(b => !b.disabled), shown = () => !['play', 'log'].includes(document.body.dataset.view)
@@ -38,6 +39,7 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
   const valueOf = ([id, , list, , mine]) => { const v = mine ? own[id] : id === 'volume' && !cfg().audio ? 0 : cfg()[id]; return list.includes(v) ? v : list.reduce((a, c) => Math.abs(c - v) < Math.abs(a - v) ? c : a) }
   const locked = id => cfg().steady && ['blur','shake','bob','surge'].includes(id)
   function change(o, by = 1) { const [id, , list, , mine] = o, v = list[(list.indexOf(valueOf(o)) + by + list.length) % list.length]; if (mine) { own[id] = v; keep.save() } else { cfg()[id] = v; if (id === 'volume') cfg().audio = v > 0; book.save() } onChange(id); paint(id) }
+  let endingIndex=0
   let capture = null, lastPad = '', guideFrom = '', preview = null, testing = false
   const inGuide = () => page === 'controller' || page === 'keyboard'
   const controlsLine = () => {
@@ -75,16 +77,18 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
       + '<div class="menu-tools">' + b('book', "Keeper's log", `${left} of 24 deeds`) + b('records', 'Records', keep.nights ? `${keep.nights} nights` : 'None yet') + guide() + b('settings', 'Settings') + b('lobby', 'Leave') + '</div>' },
     armoury: () => armoury(own.weapon),
     runs: () => runList(keep),
+    voyage: () => campaignPage(keep,armed==='reset-voyage'),
     branch: () => replies(told.routes),
     settings: () => b('keyboard','Keyboard & mouse','Edit bindings','third') + b('controller','Controller',controller() ? 'Connected · Edit buttons' : 'Connect or edit buttons','third') + b('back','Back','','third')
       + options.map(o => locked(o[0]) ? b('set-' + o[0], o[1], 'Off · Comfort mode', 'third', 'disabled') : b('set-' + o[0], o[1], o[3](valueOf(o)), 'third')).join(''),
     keyboard: () => controlsGrid(false), controller: () => controlsGrid(true),
-    records: () => { const top = Object.entries(keep.arms).sort((a, b) => b[1] - a[1]).slice(0, 4); return `<div class="sheet"><div><h2>Furthest</h2>${winds.map((w, i) => `<p><b>${keep.best[i] || '–'}</b> ${w.name}${keep.best[i] ? ` <em>${rankOf(keep.best[i])}</em>` : ''}</p>`).join('')}${keep.ended ? `<p><b>${keep.ended}</b> times brought home</p>` : ''}</div><div><h2>What did it</h2>${top.map(([id, n]) => `<p><b>${n}</b> ${esc(+id === 0 ? 'Boathook' : +id === 12 ? 'Traps and the sea' : guns[id]?.name ?? '')}</p>`).join('') || '<p>Nothing yet</p>'}</div><div><h2>Last nights</h2>${keep.runs.slice(0, 6).map(r => `<p><b>${r.round}</b> ${validRun(r.mode) ? runs[r.mode].name+' · ' : ''}${endings[r.how] ?? ''} <em>${r.kills} down, ${time(r.secs)}, ${date(r.on)}</em></p>`).join('') || '<p>None yet</p>'}</div></div>` + b('back', 'Back') + routeBook(keep) },
+    records: () => { const n=keep.voyage?.paths.length??0, cycle=n>1?b('read-path','Next ending',(endingIndex+1)+' of '+n):''
+      const top = Object.entries(keep.arms).sort((a, b) => b[1] - a[1]).slice(0, 4); return `<div class="sheet"><div><h2>Furthest</h2>${winds.map((w, i) => `<p><b>${keep.best[i] || '–'}</b> ${w.name}${keep.best[i] ? ` <em>${rankOf(keep.best[i])}</em>` : ''}</p>`).join('')}${keep.ended ? `<p><b>${keep.ended}</b> times brought home</p>` : ''}</div><div><h2>What did it</h2>${top.map(([id, n]) => `<p><b>${n}</b> ${esc(+id === 0 ? 'Boathook' : +id === 12 ? 'Traps and the sea' : guns[id]?.name ?? '')}</p>`).join('') || '<p>Nothing yet</p>'}</div><div><h2>Last nights</h2>${keep.runs.slice(0, 6).map(r => `<p><b>${r.round}</b> ${r.campaign?'Campaign · ':''}${validRun(r.mode) ? runs[r.mode].name+' · ' : ''}${endings[r.how] ?? ''} <em>${r.kills} down, ${time(r.secs)}, ${date(r.on)}</em></p>`).join('') || '<p>None yet</p>'}</div></div>` + b('back','Back') + cycle + routeBook(keep,endingIndex) },
     details: () => told.card + b('start','Back to game'),
     pause: () => b('start', 'Resume', '', 'big') + b('book', "Keeper's log", 'Map, pages, deeds', 'side') + guide() + b('settings', 'Settings') + b('again', armed === 'again' ? 'Sure? Press again' : 'Start over') + b('lobby', armed === 'lobby' ? 'Sure? Press again' : 'Leave'),
     oath: () => (told.answers ?? []).map((n, i) => b('pick' + i, (n === told.renew ? 'Renew • ' : '')+oaths[n].name, oaths[n].line, 'card third')).join(''),
     ending: () => b('pick0', 'Bring them home', 'Dawn. The log is closed.', 'card') + b('pick1', 'Keep the watch', 'Put the light out. The rounds go on.', 'card'),
-    end: () => `${told.coda ? `<p class="coda">${told.coda}</p>` : ''}<div class="sheet">${(told.sheet ?? []).map(([n, t]) => `<div><p><b>${n}</b> ${t}</p></div>`).join('')}</div>${told.fresh?.length ? `<p class="fresh">${told.fresh.map(n => `<b>${deeds[n].name}</b> ${deeds[n].how}`).join('<br>')}</p>` : ''}` + b('start', told.mode ? 'Replay '+runs[told.mode].name : 'Stand up again', told.next ?? '', 'big') + b('home', 'Another night', 'Change run, weapon or kit', 'side') + b('book', "Keeper's log", `${keep.count} of 24 deeds`) + b('records', 'Records') + b('lobby', 'Leave')
+    end: () => `${told.coda ? `<p class="coda">${told.coda}</p>` : ''}<div class="sheet">${(told.sheet ?? []).map(([n, t]) => `<div><p><b>${n}</b> ${t}</p></div>`).join('')}</div>${told.fresh?.length ? `<p class="fresh">${told.fresh.map(n => `<b>${deeds[n].name}</b> ${deeds[n].how}`).join('<br>')}</p>` : ''}` + b('start', told.play ?? (told.mode ? 'Replay '+runs[told.mode].name : 'Stand up again'), told.next ?? '', 'big') + b('home', 'Another night', 'Change run, weapon or kit', 'side') + b('book', "Keeper's log", `${keep.count} of 24 deeds`) + b('records', 'Records') + b('lobby', 'Leave')
   }
   function paint(at) {
     const grid = $('grid')
@@ -99,6 +103,7 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
   }
   function go(name, at) {
     page = name
+    if (page==='records') endingIndex=0
     capture = null
     testing = false
     armed = ''
@@ -106,10 +111,14 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
     paint(at)
     if (at) document.activeElement?.scrollIntoView?.({ block: 'nearest' })
   }
-  const heads = { runs: ['Choose a run', 'Choose a watch and a wind. Six Names issues pairs of modern refits.'], armoury: ['Armoury', 'Choose a starting weapon. Any modern choice equips six racks across the island.'], settings: ['Settings', ''], records: ['Records', ''], intro: ['Breakwater', 'Hold the light station. Watch the striped walls and boarded windows.'], pause: ['Paused', ''] }
+  const heads = { runs: ['Choose a run', 'Choose a watch and a wind. Six Names issues pairs of modern refits.'], armoury: ['Armoury', 'Choose a starting weapon. Any modern choice equips six racks across the island.'], settings: ['Settings', ''], records: ['Records', 'Scroll with ↑ ↓ or the D-pad.'], intro: ['Breakwater', 'Hold the light station. Watch the striped walls and boarded windows.'], pause: ['Paused', ''] }
   function sub(name) { back = page; title(...heads[name]); go(name) } function title(a, c = '') { root.querySelector('h1').textContent = a; $('line').textContent = c }
   function leave() {
     const from = page
+    if (page==='voyage') {
+      title(...heads.runs)
+      return go('runs','voyage')
+    }
     if (inGuide()) {
       const settings = guideFrom === 'settings'
       title(...(settings ? heads.settings : told.head))
@@ -122,6 +131,27 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
   // Leaving a night in the middle is asked twice, on the same button.
   const sure = (id, then) => { if (page !== 'pause' || armed === id) { armed = ''; then() } else { armed = id; paint(id) } }
   const press = id => {
+    if(id==='read-path'){
+      endingIndex=(endingIndex+1)%keep.voyage.paths.length
+      paint(id)
+      root.querySelector('.crossing')?.scrollIntoView({block:'nearest'})
+      return
+    }
+    if (id==='voyage') {
+      title(voyageTitle,'Four linked runs. Each decision changes the next chapter.')
+      return go('voyage','sail')
+    }
+    if (id==='reset-voyage') {
+      if (armed==='reset-voyage') return onVoyage(true)
+      armed='reset-voyage'
+      return paint(id)
+    }
+    if (id==='sail') return onVoyage(false,suggestedWeapon(keep))
+    if (id==='own-weapon') return onVoyage(false)
+    if (id==='start' && page==='end' && told.campaign) {
+      if (told.finished) return sub('records')
+      return onVoyage(false)
+    }
     if (id === 'runs') {
       back = page
       title(...heads.runs)
@@ -213,11 +243,18 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
   root.addEventListener('pointermove', describe)
   root.addEventListener('focusin', e => {
     describe(e)
-    if (inGuide()) e.target.scrollIntoView({ block: 'nearest' })
+    if (page!=='records') e.target.scrollIntoView({ block: 'nearest' })
     sound?.play?.('move', { to: 'menu', loud: .25 })
   })
   // A station card has a single action. Leave arrows available to a
   // player who uses one for Inspect.
+  function scrollRecords(sign) { root.scrollTop+=sign*Math.max(80,Math.round(root.clientHeight*.55)) }
+  root.addEventListener('keydown',e=>{
+    if (page!=='records' || !shown() || !['ArrowUp','ArrowDown','PageUp','PageDown'].includes(e.code)) return
+    e.preventDefault()
+    e.stopPropagation()
+    scrollRecords(e.code.endsWith('Up')?-1:1)
+  })
   arrowKeys(() => shown() && page !== 'details' ? items() : [])
   addEventListener('keydown', e => { if (!shown() || e.repeat) return; if (e.code === 'Escape' || e.code === 'Backspace') { e.preventDefault(); api.back() } })
   const api = {
@@ -225,7 +262,7 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
     back() {
       if (capture) cancel()
       else if (testing) testPad(false)
-      else if (inGuide() || page === 'settings' || page === 'records' || page === 'armoury' || page === 'runs') leave()
+      else if (inGuide() || page === 'settings' || page === 'records' || page === 'armoury' || page === 'runs' || page === 'voyage') leave()
       else if (page === 'pause' || page === 'details') onStart()
       else if (page === 'end') api.show('intro')
     },
@@ -279,6 +316,7 @@ export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestar
         if (page === 'controller') for (let i = 0; i < 16; i++) if (pressed(i)) return assign(i)
         return
       }
+      if(page==='records' && edge & (1<<12|1<<13)) return scrollRecords(edge&1<<12?-1:1)
       const list = items(), at = list.includes(document.activeElement) ? document.activeElement : null; for (const [i, way] of Object.entries(directions)) if (edge & 1 << i) { const to = at ? neighbour(list, at, way) : list[0]; to?.focus({ preventScroll: true }); to?.scrollIntoView?.({ block: 'nearest' }) }
       const set = at && options.find(o => 'set-' + o[0] === at.id); if (set && edge & (1 << 4 | 1 << 5)) change(set, edge & 1 << 4 ? -1 : 1); if (edge & 1) (at ?? list[0])?.click(); else if (edge & 2) api.back(); else if (edge & 1 << 9 && ['intro', 'pause', 'end'].includes(page)) press('start')
     }

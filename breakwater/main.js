@@ -33,6 +33,7 @@ import { createTale } from './loop/tale.js'
 import { createKeep } from './loop/keep.js'
 import { decision } from './loop/runs.js'
 import { runs } from './data/runs.js'
+import { beginChapter } from './loop/voyage.js'
 import { createNight } from './loop/night.js'
 import { profiles } from '../afterglow/preferences.js'
 
@@ -42,7 +43,8 @@ const keep = createKeep(storage), night = createNight(keep), sound = createSound
   keep, sound,
   chartAmmo(choice) { state.input.choice=choice; watch.ask(state.ptr,6) }
 })
-const menu = createMenu(document.getElementById('menu'), { book, keep, sound, onStart: go, onRestart: () => { begin(undefined, night.set.day ? night.set : undefined); go() }, onLobby: () => location.assign('/'), onChange: id => { listen(); if (id === 'weapon' || id === 'mode') begin(seed); backdrop.invalidate()
+const menu = createMenu(document.getElementById('menu'), { book, keep, sound, onStart: go, onVoyage: (reset,weapon)=>go(beginChapter(keep,reset,undefined,weapon)),
+  onRestart: () => { begin(undefined, night.set.day || night.set.voyage ? night.set : undefined); go() }, onLobby: () => location.assign('/'), onChange: id => { listen(); if (id === 'weapon' || id === 'mode') begin(seed); backdrop.invalidate()
   if (id === 'quality') { speed.reset(keep.settings.quality); resizeLens() }
   if (id === 'layout') { controls.clear(); menu.words(controls.labels()) } }, controller: () => controls.device, onLog: () => read('menu'), onChoose: n => { state.input.choice = n; watch.ask(state.ptr, 1); go() } })
 const listen = () => { sound.volume(cfg().audio ? cfg().volume / 100 : 0); document.body.dataset.words = keep.settings.words; document.body.dataset.blood = keep.settings.blood }; listen()
@@ -65,7 +67,7 @@ function go(day) {
   if (!ready && mode() !== 'details' && mode() !== 'branch') return
   before = taps = 0
   if (ready) { sound.wake(); listen() }
-  if (mode() === 'end' && night.set.day) day = night.set
+  if (!day && mode() === 'end' && night.set.day) day = night.set
   if (mode() === 'end' || mode() === 'intro') begin(day ? undefined : Number(ask.get('seed')) || undefined, day)
   fresh = false
   document.body.dataset.view = 'play'
@@ -79,7 +81,7 @@ function finish() { menu.show('end', { ...night.end(state, parts.tale.over(state
 // Stop the clock while the player reads either reply.
 function choose() {
   if (state.world.spare[1] === 3) {
-    menu.show('branch',decision(state))
+    menu.show('branch',decision(state,Array.isArray(night.set.voyage)))
     document.exitPointerLock?.()
     return
   }

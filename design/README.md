@@ -23,6 +23,11 @@ Try [the landing with a medical case](http://127.0.0.1:47936/design/?game=breakw
 [the flooded relay](http://127.0.0.1:47936/design/?game=breakwater&subject=play&run=2&route=2&round=2&gun=23)
 [the Diver with Sightline](http://127.0.0.1:47936/design/?game=breakwater&subject=play&run=3&route=1&round=3&gun=24)
 or [the last pair in Six Names](http://127.0.0.1:47936/design/?game=breakwater&subject=play&run=4&route=2&round=3&gun=23).
+The **From** selector brings a decision from the previous campaign
+chapter into the current setup. Try [a longer helmet opening thanks to the engineer](http://127.0.0.1:47936/design/?game=breakwater&subject=play&run=3&round=3&route=1&legacy=1&gun=23)
+or [Rapid Fire and a Muzzle Brake on the last pair](http://127.0.0.1:47936/design/?game=breakwater&subject=play&run=4&route=2&round=3&legacy=2&gun=23).
+The link keeps that setting. Studio tests leave the campaign save alone.
+
 For Six Names, the opening weapon sets the order of the pairs. Fittings
 apply to the gun in the first slot on the selected wave.
 Playtest links store the run, route and starting wave.

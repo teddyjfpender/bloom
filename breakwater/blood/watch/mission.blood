@@ -13,6 +13,14 @@ pub const SIX_NAMES: u32 = 4
 priv fn mission_pair(mut w: Watch, wave: u32) {
     let issue = (w.deck.doors[10]>>8)&255
     let offset = if issue >= KESTREL && issue <= BARRAGE { issue-KESTREL } else { 0u32 }
+    // Issue the previous chapter's fittings on both slings. Keep the
+    // Gambler's magazine and any purchases through incompatible loans.
+    let inherited = match w.s.mission.legacy {
+        1 => FAST_LOAD|1u32
+        2 => BRAKE|2u32
+        _ => 0u32
+    }
+    let kit = inherited|(if w.deck.doors[9] == 3 { 1u32 } else { 0 })
     w.s.mission.scores = [0,0]
     w.s.mission.progress = 0
     w.s.mission.target = 2+wave*2
@@ -22,7 +30,7 @@ priv fn mission_pair(mut w: Watch, wave: u32) {
         let g = w.deck.guns[id]
         let arm = fresh_arm(g,id)
         arm.refit = 1
-        let carry = w.shop.fittings[k]|w.s.arms[k].mods|(if w.deck.doors[9] == 3 { 1u32 } else { 0 })
+        let carry = w.shop.fittings[k]|w.s.arms[k].mods|kit
         w.shop.fittings[k] = carry
         for j in 0..10u32 {
             let mod = w.deck.mods[j]
@@ -95,10 +103,25 @@ priv fn mission_post(mut w: Watch, post: u32) {
     w.s.mission.guide_z = w.deck.posts[post].z
 }
 
+/// An unbroken voyage has a route for each earlier chapter and no
+/// later entries. Only the last completed route affects this watch.
+priv fn mission_legacy(w: Watch) -> u32 {
+    let last = 0u32
+    for k in 0..3u32 {
+        let route = w.deck.voyage[k]
+        if k+1 < w.deck.mode {
+            if route != 1 && route != 2 { return 0 }
+            last = route
+        } else if route != 0 { return 0 }
+    }
+    last
+}
+
 pub fn mission_boot(mut w: Watch) {
     let mode = w.deck.mode
     if mode == 0 || mode > SIX_NAMES || w.deck.doors[10]&4 != 0 { return }
     w.s.mission.mode = mode
+    w.s.mission.legacy = mission_legacy(w)
     w.s.mission.stage = 1
     if mode == DEAD_AIR { mission_post(mut w,4) }
     if mode == SIX_NAMES {
@@ -117,6 +140,18 @@ pub fn mission_boot(mut w: Watch) {
     }
     // A short watch can push a keeper two rooms from their own rack.
     arms_load(mut w,0)
+}
+
+/// The deckhand resupplies the held firearm once per cut, after every
+/// pellet and reserve-fed shot has settled. The gaff keeps the same slot.
+pub fn mission_sever(mut w: Watch) {
+    if w.s.mission.mode != BELL_HUNT || w.s.mission.legacy != 2 { return }
+    let slot = w.s.me.slot
+    let a = w.s.arms[slot]
+    let g = w.deck.guns[a.id]
+    if g.reserve == 0 { return }
+    w.s.arms[slot].mag = full(g,a)
+    w.s.arms[slot].reserve = full_reserve(g,a)
 }
 
 priv fn mission_open(mut w: Watch, door: u32) {
@@ -387,6 +422,9 @@ pub fn mission_landing(mut w: Watch) -> u32 {
 /// Locking each third of the signal sends a short burst of feedback.
 /// It knocks light enemies in the circle off balance. Cover still works.
 priv fn mission_pulse(mut w: Watch, p: Station, now: u32) {
+    if w.s.mission.legacy == 2 && w.s.me.hp > 0.0 && w.s.me.down <= 0.0 {
+        w.s.me.hp = std.f32.min(w.s.me.hp_max,w.s.me.hp+25.0)
+    }
     let from = v3(p.x,floor_at(w,p.x,p.z)+1.15,p.z)
     for i in 0..FOES {
         let f = w.s.foes[i]
@@ -418,7 +456,7 @@ pub fn mission_step(mut w: Watch, heads: u32) {
     } else { w.s.mission.distance = 0.0 }
     if m.mode != DEAD_AIR || m.progress >= m.target || !inside { return }
     if w.s.world.phase != 1 && w.s.world.phase != 2 { return }
-    let bonus = (me.heads-heads)*60
+    let bonus = (me.heads-heads)*(if m.legacy == 1 { 120u32 } else { 60 })
     let now = std.num.min<u32>(m.target,m.progress+1+bonus)
     w.s.mission.progress = now
     let third = m.target/3

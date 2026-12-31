@@ -106,10 +106,17 @@ function hoseSight(s, boss) {
   }
   return at
 }
-function pilot(r, profile, seed, fitting) {
+// The campaign uses this same pilot. A retry varies the pilot seed, keeping
+// the Watch seed, aiming skill, reaction times and movement rules fixed.
+export function createPilot(r, skill, seed, fitting = 0, picket = false) {
+  if (!Object.hasOwn(profiles, skill)) throw Error('Unknown keeper profile')
+  const profile = profiles[skill]
   const { s, me, world: w, input } = r, m = s.mission
   const random = seeded(seed*7919+381)
-  const station = fitting && spots.find(p => p.kind===28 && p.id===modStation(fitting))
+  // Classic nights have the Picket on the yard rack. The relay locks
+  // replacement guns, so retain its issued pair regardless of the policy.
+  const rack = picket && m.mode !== SIX_NAMES && spots.find(p => p.kind===20 && p.id===20)
+  const station = rack || fitting && spots.find(p => p.kind===28 && p.id===modStation(fitting))
   if (fitting && (!station || !acceptsMod(s.arms[0].id, fitting))) throw Error('invalid fitting')
   let previous = [0,0], mark, lock = 0, high, dx, dy, last, fired = -100
   function think(t) {
@@ -136,7 +143,9 @@ function pilot(r, profile, seed, fitting) {
     const d = target ? dist(me,target) : 100
     const keys = new Set()
     let goal
-    const shop = station && w.phase===0 && w.round===1 && w.phase_t>1.5 && !(arm.mods&fitting) && me.salvage>=modPrices[fitting]
+    const shop = station && w.phase===0 && w.round===1 && w.phase_t>1.5 &&
+      (rack ? !s.arms.some(a=>a.id===rack.id) && me.salvage>=guns[rack.id].price
+        : !(arm.mods&fitting) && me.salvage>=modPrices[fitting])
     const use = !shop && m.mode === LAST_BOAT && (m.post === 1 || m.post === 2 || w.boat === 3)
     if (shop) {
       goal = {x:station.at[0], z:station.at[1], stop:.9, use:true}
@@ -159,9 +168,11 @@ function pilot(r, profile, seed, fitting) {
     const intended = use && (w.boat === 3 ? 10 : 13 + m.post)
     if (shop && dist(me,goal) < 1.55) {
       yaw = angle(me,goal)
-      if (me.use_kind===28 && modStation(me.use_id)===station.id) {
+      const ready = rack ? me.use_kind===20 && me.use_id===rack.id && !me.use_why
+        : me.use_kind===28 && modStation(me.use_id)===station.id
+      if (ready) {
         move = [0,0]
-        keys.add(me.use_id===fitting ? 'use' : 'change')
+        keys.add(rack || me.use_id===fitting ? 'use' : 'change')
       }
     } else if (use && dist(me,goal) < 1.65) {
       yaw = angle(me,goal)
@@ -237,7 +248,7 @@ export function patrol(seed, mode, weapon, wind, route, profile = 'regular', cap
   const r = start(seed,{ mode, weapon, wind })
   const { s, me, world: w } = r, m = s.mission, a = s.arms[0]
   if (m.mode !== mode || a.id !== (mode===SIX_NAMES ? openingPair(weapon)[0] : weapon)) throw Error('incorrect loadout')
-  const think = pilot(r,profiles[profile],seed,fitting)
+  const think = createPilot(r, profile, seed, fitting)
   const result = {
     seed, mode, weapon, wind, route, profile, fitting, bought:0, starts:[], clears:[],
     shots:0, hits:0, damage:0, hpMin:me.hp, downs:0, struck:0, reloads:0, ammoMin:100,

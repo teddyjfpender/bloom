@@ -505,7 +505,36 @@ pub fn dead_hurt(mut w: Watch, i: u32, blow: Blow) -> bool {
 /// Share the same contact distance in both movement passes. Even a few
 /// millimetres of disagreement pushes a trapped body deeper into the
 /// next one every tick that the keeper leans against the crowd.
-@inline priv fn keeper_gap(w: Watch, f: Foe) -> f32 { ME_R+girth_of(w,f)+0.006 }
+/// An ordinary runner on its back has a low contact while it is flat
+/// (frame_of). Include the jacket and the elbows above the chest.
+@inline priv fn prone_top(f: Foe) -> f32 { f.y+0.38*f.size }
+@inline priv fn prone(f: Foe) -> bool { f.state == 7 && f.kind == 0 && f.u >= 0.30 && f.u < 1.5 }
+
+/// Both movement passes must use the same clearance, including a player
+/// who stopped moving in the air. Gradually make room as the runner rises.
+@inline priv fn keeper_gap(w: Watch, f: Foe) -> f32 {
+    let r = ME_R+girth_of(w,f)+0.006
+    if !prone(f) || w.s.me.y < prone_top(f)-0.002 { return r }
+    r*clamp01((f.u-1.25)*4.0)
+}
+
+/// Land on the jacket instead of ejecting a stationary jumper sideways.
+/// A normal walking step still needs to go round. The runner gets up
+/// on schedule even when the player is still above it.
+pub fn dead_support(w: Watch, under: f32) -> f32 {
+    let floor = under
+    let m = w.s.me
+    if m.y < under+0.25 { return floor }
+    for i in 0..FOES {
+        let f = w.s.foes[i]
+        if f.on == 0 || !prone(f) { continue }
+        let top = prone_top(f)
+        if top > m.y+0.002 || top <= floor { continue }
+        let r = ME_R+girth_of(w,f)+0.006
+        if hyp2(m.x-f.x,m.z-f.z) < r { floor = top }
+    }
+    floor
+}
 
 /// The player walks into x, z: one body gives way, two abreast do not, and a
 /// slide takes the legs from under whoever it meets.
@@ -1379,6 +1408,12 @@ pub fn dead_step(mut w: Watch) {
             let dz = f.z-w.s.me.z
             let q = dx*dx+dz*dz
             if q < r*r && std.f32.abs(f.y-w.s.me.y) < 1.6 {
+                // A jumper can land straight over the hips. If there is
+                // no separating axis yet, roll the waking runner back.
+                if q < 0.000001 {
+                    dx = -std.f32.sin(f.yaw)*0.001
+                    dz = -std.f32.cos(f.yaw)*0.001
+                }
                 let d = std.f32.max(0.001,std.f32.sqrt(q))
                 f.x = w.s.me.x+dx/d*r
                 f.z = w.s.me.z+dz/d*r

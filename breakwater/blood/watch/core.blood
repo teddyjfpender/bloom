@@ -436,7 +436,7 @@ priv fn body_move(mut w: Watch) {
     w.s.me.x = fx
     w.s.me.z = fz
 
-    let under = ground_at(w,fx,fz,w.s.me.y)
+    let under = dead_support(w,ground_at(w,fx,fz,w.s.me.y))
     w.s.me.ground = under
     if w.s.me.air > 0 {
         w.s.me.vy = w.s.me.vy-14.5*DT
@@ -480,6 +480,7 @@ pub fn boot(mut w: Watch, deck: Deck) {
     w.deck.seed = deck.seed
     w.deck.mode = deck.mode
     w.deck.posts = deck.posts
+    w.deck.voyage = deck.voyage
     w.deck.floors_n = deck.floors_n
     w.deck.walls_n = deck.walls_n
     w.deck.blocks_n = deck.blocks_n
@@ -535,8 +536,10 @@ pub fn tick(mut w: Watch) {
         w.legs.shoulder_offset = v3(w.s.input.cam_x-me.x,w.s.input.cam_y-me.y-me.eye+me.dip,w.s.input.cam_z-me.z)
     }
     let before = w.s.me.heads
+    let hose = w.s.cables[1].state
     body_move(mut w)
     arms_step(mut w)
+    if hose == 0 && w.s.cables[1].state == 1 { mission_sever(mut w) }
     things_step(mut w)
     cable_step(mut w)
     nav_step(mut w)

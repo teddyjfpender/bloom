@@ -2,6 +2,7 @@ import { runs, posts, LAST_BOAT, DEAD_AIR, BELL_HUNT, SIX_NAMES, crewOf } from '
 import { map } from '../data/map.js'
 import { guns } from '../data/guns.js'
 import { refits, refitEffects } from '../data/shop.js'
+import { provision } from './voyage.js'
 import { runIcon } from './run-art.js'
 
 // The chart, the corner of the screen and the journal describe the same
@@ -59,7 +60,9 @@ export function orderOf(state, swap='Switch') {
       action = exposed ? 'Aim for the helmet' : 'Shoot or hook the hose'
       const cable = state.cables[1]
       detail = exposed ? 'Armour down' : 'Air hose'
-      progress = exposed ? 1-boss.u/1.6 : cable.tension
+      // Watch advances the 1.6-second pose over the full opening.
+      // Foe.k is the clock. Foe.u backs the whole simulation buffer.
+      progress = exposed ? 1-boss.k/1.6 : cable.tension
     } else if (m.stage===2) action = m.route===2 ? 'Stop the swimmers' : 'Break the Platers'
     else if (m.stage===3) action = 'Clear the escort'
   }
@@ -149,6 +152,8 @@ export function journal(state) {
     const label = i===1 && route ? route.name : item
     return `<li class="${done?'done':now?'now':''}"><b>${label}</b>${now?`<p>${action} · ${detail}</p>`:''}</li>`
   })
+  const effect=m.legacy ? `<article><h3>The Seventh Voice · Chapter ${m.mode}</h3><p>${provision(m.mode,m.legacy)}</p></article>` : ''
+  const brief=m.mode===DEAD_AIR && m.legacy===1 ? run.brief.replace('save a second','save two seconds') : run.brief
   const pair=m.mode!==SIX_NAMES ? '' : state.arms.map(({id},k)=>{
     const name=crewOf(id), marks=m.scores[k]
     return `<article><h3>${guns[id].name} · ${marks}/${m.target}</h3>
@@ -156,7 +161,7 @@ export function journal(state) {
       <p>${refits[id]} · ${refitEffects[id]}</p></article>`
   }).join('')
   return `<div class="call"><h2>${run.name}</h2><ol>${steps.join('')}</ol></div>
-    <div class="leaves">${pair}<article><h3>${run.style}</h3><p>${run.brief}</p></article>
+    <div class="leaves">${effect}${pair}<article><h3>${run.style}</h3><p>${brief}</p></article>
     <article><h3>${run.voice} · ${route?.place ?? 'First call'}</h3><p>“${run.message}”</p>
     ${route?`<p>${state.world.over===run.win?route.coda:route.line}</p>`:''}</article></div>`
 }

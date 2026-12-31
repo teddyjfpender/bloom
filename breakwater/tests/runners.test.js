@@ -5,6 +5,9 @@ import { gunzipSync } from 'node:zlib'
 import { unpack } from '../../design/casts.js'
 import { wide } from '../abi.js'
 import { kin } from '../data/kin.js'
+import { heightAt, map } from '../data/map.js'
+import { bit } from '../dead/castings.js'
+import { lookOf } from '../dead/looks.js'
 import { morgue } from '../dead/morgue.js'
 import { start } from './rig.js'
 import { yard } from './yard.js'
@@ -116,20 +119,20 @@ test('a braking boot rolls clear and a Slip folds the hock without pushing its n
   }
 })
 
-test('the cast soles and outer nails clear the deck through toe-off and braking', () => {
-  // The toe marker alone cannot catch an overhanging sole. Use every
-  // vertex of each foot, including its heel, tread and individual nails.
-  const file = new URL('../casts/dead.bin', import.meta.url)
-  const casts = unpack(gunzipSync(readFileSync(file))).casts
-  function foot(form, a, b = 0) {
-    const vertices = []
-    for (const [key, mesh] of casts) {
-      const [shape, , size, part] = key.split(':').map(Number)
-      if (mesh && shape === form && size === a && part === b) vertices.push(...mesh.position)
-    }
-    assert.ok(vertices.length)
-    return vertices
+// The toe marker alone cannot catch an overhanging sole. Use every
+// vertex of each foot, including its heel, tread and individual nails.
+const casts = unpack(gunzipSync(readFileSync(new URL('../casts/dead.bin', import.meta.url)))).casts
+function foot(form, a, b = 0) {
+  const vertices = []
+  for (const [key, mesh] of casts) {
+    const [shape, , size, part] = key.split(':').map(Number)
+    if (mesh && shape === form && size === a && part === b) vertices.push(...mesh.position)
   }
+  assert.ok(vertices.length)
+  return vertices
+}
+
+test('the cast soles and outer nails clear the deck through toe-off and braking', () => {
   for (const kind of [0, 1, 3, 4, 7]) {
     const size = +(kind === 3 || kind === 4)
     const feet = kind === 1 ? [foot(214, 8)] : kind === 7 ? [foot(216, 8)] :
@@ -150,6 +153,73 @@ test('the cast soles and outer nails clear the deck through toe-off and braking'
       }
     }
     for (const y of nearest) assert.ok(y > -.003 && y < .006, `kind ${kind}: ${y} m`)
+  }
+})
+
+// Check the actual worn boots against the island, including the flat
+// landings beyond either end of a ramp. Each paw has the same four nails.
+function feetOnDeck(kind) {
+  const size = +(kind === 3)
+  const soles = kind === 1 ? [foot(214, 8)] : kind === 7 ? [foot(216, 8)] : [foot(210, size, 1), foot(210, size, 4)]
+  return rows => {
+    const worn = lookOf(kind, rows[353]).data[0]
+    let gap = Infinity
+    for (let j = 0; j < (kind === 1 ? 4 : 2); j++) {
+      const points = soles.length === 1 ? soles[0] : soles[(worn >> (j ? bit.bootL : bit.bootR)) & 1]
+      const b = (12 + j) * 16, side = j % 2 ? -1 : 1
+      for (let n = 0; n < points.length; n += 3) {
+        const x = side * points[n], y = points[n + 1], z = points[n + 2]
+        const wx = rows[b + 3] + rows[b] * x + rows[b + 1] * y + rows[b + 2] * z
+        const wy = rows[b + 7] + rows[b + 4] * x + rows[b + 5] * y + rows[b + 6] * z
+        const wz = rows[b + 11] + rows[b + 8] * x + rows[b + 9] * y + rows[b + 10] * z
+        gap = Math.min(gap, wy - heightAt(wx, wz))
+      }
+    }
+    return gap
+  }
+}
+
+test('crossing 15 metres from an idle actor cannot drop boots or claws through a ramp', () => {
+  for (const id of ['wreckRamp', 'courtSteps', 'seaGate']) for (const kind of [0, 1, 3, 7]) {
+    const { box: [x0, z0, x1, z1], axis } = map.ramps.find(r => r.id === id)
+    const { p, run } = morgue(dead, deck), clearance = feetOnDeck(kind)
+    const x = (x0 + x1) / 2, z = (z0 + z1) / 2
+    Object.assign(p.foes[0], { on: 1, state: 1, size: 1, seed: 15, kind, x, z, y: heightAt(x, z), yaw: axis === 'x' ? Math.PI / 2 : 0 })
+    p.water = map.tide.ebb
+    p.eye[0] = x
+    p.eye[2] = z - 14.99
+    for (let tick = 0; tick < 60; tick++) run()
+    for (const distance of [14.99, 15.01, 24, 4]) {
+      p.eye[2] = z - distance
+      for (let tick = 0; tick < 30; tick++) {
+        run()
+        if (tick !== 0 && tick !== 29) continue
+        const gap = clearance(p.rows)
+        assert.ok(gap > -.004 && gap < .018, `${id} kind ${kind} at ${distance} m: ${gap}`)
+      }
+    }
+  }
+})
+
+test('the leading toe and four paws clear both ends of the wreck ramp in motion', () => {
+  const { box: [x0, z0, x1, z1] } = map.ramps.find(r => r.id === 'wreckRamp')
+  for (const [kind, seed, hz, dir] of [[0, 15, 30, 1], [7, 15, 60, -1], [1, 23, 120, -1], [1, 25, 60, 1]]) {
+    const { p, run } = morgue(dead, deck), f = p.foes[0], clearance = feetOnDeck(kind)
+    const speed = kin[kind].run
+    Object.assign(f, { on: 1, state: 1, size: 1, seed, kind, x: (x0 + x1) / 2,
+      yaw: dir > 0 ? 0 : Math.PI, fwd: speed, vz: speed * dir })
+    p.dt = 1 / hz
+    p.water = map.tide.ebb
+    for (let tick = -15; tick * speed / hz <= z1 - z0 + 1; tick++) {
+      f.z = (dir > 0 ? z0 : z1) + tick * f.vz / hz
+      f.y = heightAt(f.x, f.z)
+      p.eye[0] = f.x
+      p.eye[2] = f.z - 18
+      run()
+      if (tick < 0) continue
+      const gap = clearance(p.rows)
+      assert.ok(gap > -.004, `kind ${kind} at ${hz} Hz, tick ${tick}: ${gap}`)
+    }
   }
 })
 

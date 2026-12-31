@@ -71,6 +71,8 @@ priv struct KinLife {
     grade: [f32; 2], balance: f32, carry: f32, stride: f32, brace: f32
     sink: f32, drop: f32, crawl: f32, key: f32, u: f32, gone: f32
     foot: [KinFoot; 4], robe: [f32; 4], hair: [f32; 12], ground: [f32; 4], miss: f32
+    // Height and gradient of the deck under each of the Slip's four claws.
+    pad: [V3; 4]
     // The Slip's three tail tangents, their angular velocities and the
     // floor under each. The rig still submits the same 22 bones.
     tail: [V3; 3], flow: [V3; 3], bed: [f32; 3]

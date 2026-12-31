@@ -1,6 +1,7 @@
 import { guns, acceptsMod, modern } from '../../breakwater/data/guns.js'
 import { mods, modEffect, refits } from '../../breakwater/data/shop.js'
 import { runs, SIX_NAMES, openingPair } from '../../breakwater/data/runs.js'
+import { provision } from '../../breakwater/loop/voyage.js'
 import { kin } from '../../breakwater/data/kin.js'
 import { icon } from './icons.js'
 import { enemies, weapons, isModel, limits, fits } from './review.js'
@@ -85,6 +86,11 @@ export function showPanel(box, v, apply) {
         const waves = runs[v.run].plan.map((name,i)=>[i+1,(i+1)+' · '+name])
         if (v.run===1) waves.push([4,'Hold the landing'])
         play.append(choice('round','Start',waves))
+        if (v.run>1) {
+          const prior=runs[v.run-1]
+          play.append(choice('legacy','From '+prior.name,[[0,'Standalone'],...prior.routes.map((r,i)=>[i+1,r.name])]))
+          if (v.legacy) play.append(element('p',provision(v.run,v.legacy),'panel-note'))
+        }
         if (v.round>1) play.append(choice('route','Route',runs[v.run].routes.map((r,i)=>[i+1,r.name])))
       } else play.append(integer('round', 'Start round'),check('power','Power on'),check('open','Open doors'))
       play.append(integer('seed','Seed'),

@@ -3,12 +3,15 @@
 //   node breakwater/tools/drive.cjs play [seconds] [skill]    a run from round 1; pictures as it goes
 //   node breakwater/tools/drive.cjs load [seconds]            crowd after warm-up, default 15 s, 1512 x 982 at scale 2
 //   node breakwater/tools/drive.cjs look                      pictures from set places, both views
+//   node breakwater/tools/drive.cjs campaign                  linked decisions, save, retry and records
 //   node breakwater/tools/drive.cjs graphics                  quality, idle draws, frame rate and resume
 //   node breakwater/tools/drive.cjs impact                    bound the ink pass in three aspect ratios
 //   node breakwater/tools/drive.cjs supply                    pin ammo by chart, keyboard and pad, buy rounds
 //   node breakwater/tools/drive.cjs wakes                     trace the keeper’s wake into the sea shader
 //   node breakwater/tools/drive.cjs controls                  guide, hot-plug, remap, station details and purchase
 //   node breakwater/tools/drive.cjs feel                      live controls, response and shutter pixel checks
+//   node breakwater/tools/drive.cjs hurdle                    jump over a knocked runner by pad and keyboard
+//   node breakwater/tools/drive.cjs footing                   rendered runner and Slip on the terrace
 //   node breakwater/tools/drive.cjs arrival                   count visible pixels on the first real vault
 //   node breakwater/tools/drive.cjs visibility                check body pixels before, during and after revival
 //   node breakwater/tools/drive.cjs modern                    choose, aim, fire and verify swapped weapons on the walls
@@ -60,6 +63,7 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
     if (what === 'endurance') await require('./endurance.cjs')({ page, tap, shot, rest, seconds:+secs, skill:+skill })
     if (what === 'oaths') await require('./oaths.cjs')({ page, tap, shot })
     if (what === 'relay') await require('./relay.cjs')({ page, tap, shot, rest })
+    if (what === 'campaign') await require('./campaign.cjs')({ page, tap, shot, rest })
     if (what === 'runs') await require('./runs.cjs')({ page, tap, shot, rest })
     if (what === 'graphics') await require('./graphics.cjs')({ page, tap, shot, rest })
     if (what === 'impact') await require('./impact.cjs')({ page, tap })
@@ -67,6 +71,8 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
     if (what === 'wakes') await require('./wakes.cjs')({ page, tap, shot, rest })
     if (what === 'controls') await require('./controls.cjs')({ page, tap, shot })
     if (what === 'feel') await require('./feel.cjs')({ page, tap, shot, rest })
+    if (what === 'hurdle') await require('./hurdle.cjs')({ page,tap,shot })
+    if (what === 'footing') await require('./footing.cjs')({ page, tap, shot })
     if (what === 'arrival') await require('./arrival.cjs')({ page, tap, shot })
     if (what === 'visibility') await require('./visibility.cjs')({ page, tap, shot })
     if (what === 'modern') await require('./modern.cjs')({ page, tap, shot, rest })

@@ -275,6 +275,7 @@ pub struct Mission {
     guide_z: f32
     distance: f32
     climb: u32
+    legacy: u32
 }
 
 @repr(C)
@@ -533,6 +534,7 @@ pub struct Deck {
     mods: [Fitting; 10]
     mode: u32
     posts: [Station; 8]
+    voyage: [u32; 3]
 }
 
 @repr(C)

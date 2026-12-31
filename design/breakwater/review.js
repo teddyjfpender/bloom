@@ -16,12 +16,12 @@ export const subjects = Object.keys(clips)
 export const names = { weapon: 'Weapons', zombie: 'Zombies', map: 'Island', play: 'Playtest' }
 export const defaults = {
   subject: 'weapon', gun: 20, enemy: 0, mods: 0, refit: false, grip: 'weapon', focus: 'weapon',
-  location: 'yard', night: false, power: true, open: false, round: 1, run: 0, route: 1,
+  location: 'yard', night: false, power: true, open: false, round: 1, run: 0, route: 1, legacy: 0,
   seed: 11, clip: 'idle', time: 0, playing: true, speed: 1,
   azimuth: 0, elevation: 8, zoom: 1, overlay: 'none', light: 'studio', intensity: 1
 }
 export const options = {
-  subject: subjects, run:runs.map((_,i)=>i), route:[1,2], gun: weapons, enemy: enemies, grip: ['weapon', 'held', 'first'],
+  subject: subjects, run:runs.map((_,i)=>i), route:[1,2], legacy:[0,1,2], gun: weapons, enemy: enemies, grip: ['weapon', 'held', 'first'],
   focus: ['weapon', 'grip', 'sights', 'muzzle'], overlay: ['none', 'skeleton', 'wireframe'],
   light: ['studio', 'daylight', 'dusk']
 }
@@ -38,7 +38,7 @@ export const startClip = subject => subject === 'zombie' ? 'run' : 'idle'
 export function update(view, patch, locations) {
   const v = { ...view }, changed = patch.subject !== undefined && patch.subject !== v.subject
   if (changed) Object.assign(v, cameraHome, { clip: startClip(patch.subject), overlay: 'none', playing: patch.subject !== 'play' })
-  if (changed || ['clip', 'gun', 'enemy', 'location', 'seed', 'round', 'run', 'route'].some(k => k in patch && patch[k] !== v[k])) v.time = 0
+  if (changed || ['clip', 'gun', 'enemy', 'location', 'seed', 'round', 'run', 'route', 'legacy'].some(k => k in patch && patch[k] !== v[k])) v.time = 0
   if (patch.location && patch.location !== v.location) Object.assign(v, cameraHome)
   for (const [key, value] of Object.entries(patch)) {
     if (!Object.hasOwn(defaults, key)) throw Error('Invalid studio setting ' + key)
@@ -51,6 +51,7 @@ export function update(view, patch, locations) {
     }
     v[key] = value
   }
+  if (v.run<2 || (v.run!==view.run && !('legacy' in patch))) v.legacy=0
   if (v.run && v.subject==='play') {
     if (v.run!==view.run && !('round' in patch)) v.round=1
     if (v.round>(v.run===1 ? 4 : 3)) throw Error('Invalid studio setting round for '+runs[v.run].name)

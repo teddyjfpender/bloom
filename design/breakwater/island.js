@@ -166,12 +166,22 @@ export async function createIsland({ frame }) {
     }
   }
   const signature = v => v.subject === 'play'
-    ? [v.subject, v.seed, v.run, v.route, v.round, v.gun, v.mods, v.refit, v.open, v.power].join('/')
+    ? [v.subject, v.seed, v.run, v.route, v.legacy, v.round, v.gun, v.mods, v.refit, v.open, v.power].join('/')
     : [v.subject, v.seed].join('/')
   function start(v) {
     release()
     const issue = v.subject === 'play' && guns[v.gun]?.rack ? +v.gun : 1
-    bw.begin(v.seed, undefined, issue, v.subject==='play' ? v.run : 0)
+    const mode=v.subject==='play' ? v.run : 0
+    // Only the most recent decision affects a chapter's rules. Supply
+    // the preceding route slots for Watch without touching the save.
+    let preview
+    if (mode>1 && v.legacy) {
+      const voyage=Array(mode-1).fill(1)
+      voyage[mode-2]=v.legacy
+      const { wind,kit }=bw.keep.settings
+      preview={ mode,weapon:issue,wind,kit,voyage,seed:v.seed }
+    }
+    bw.begin(v.seed, preview, issue, mode)
     bw.menu.setView(0)
     parts.impact.step(1, null, true)
     parts.flares.step(1)
@@ -329,7 +339,7 @@ export async function createIsland({ frame }) {
       if (subject !== 'play') return
       const bodies = submittedBodies(parts.horde.mesh)
       return {
-        ...(state.mission.mode ? { run:runs[state.mission.mode].name, route:state.mission.route, wave:w.round, post:state.mission.post } : {}),
+        ...(state.mission.mode ? { run:runs[state.mission.mode].name, route:state.mission.route, legacy:state.mission.legacy, wave:w.round, post:state.mission.post } : {}),
         tick:state.input.seq, player:position(state.me), yaw:controls.look.yaw, pitch:controls.look.pitch,
         foes:state.foes.flatMap((f, row) => f.on ? [{ row, name:kin[f.kind]?.name, seed:f.seed,
           state:f.state, position:position(f), hp:f.hp, submitted:bodies.has(row) }] : [])

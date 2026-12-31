@@ -5,13 +5,14 @@ namespace breakwater
 /// or lock straight. Bounding the solver's radius preserves both bone
 /// lengths, including when a foot lands out of reach.
 priv fn kin_limb(from: V3, to: V3, upper: f32, lower: f32, pole: V3) -> (V3, V3) {
+    kin_span(from,to,upper,lower,pole,v3(0.0,0.0,0.0))
+}
+/// With a planted claw, deck.xz is the deck gradient and deck.y is the
+/// remaining clearance beneath the lowest nail. Other limbs pass zero.
+priv fn kin_span(from: V3, to: V3, upper: f32, lower: f32, pole: V3, deck: V3) -> (V3, V3) {
     let way = to.sub(from)
     let d = way.length()
     let axis = if d > 0.0001 { way.mul(1.0/d) } else { v3(0.0,-1.0,0.0) }
-    let side = pole.sub(axis.mul(pole.dot(axis)))
-    if side.length() < 0.001 {
-        side = if std.f32.abs(axis.x) < 0.75 { axis.cross(v3(1.0,0.0,0.0)) } else { axis.cross(v3(0.0,0.0,1.0)) }
-    }
     let reach = upper+lower
     // About 8 to 144 degrees of flexion. Soften the last centimetres
     // of both the fold and the extension to avoid a hard stop at either.
@@ -20,6 +21,25 @@ priv fn kin_limb(from: V3, to: V3, upper: f32, lower: f32, pole: V3) -> (V3, V3)
     let radius = if fold < 0.12 { minimum+fold*fold/0.24 } else { std.f32.min(d,reach+0.06) }
     let h = MotionHinge { distance: radius, upper, lower, softness: 0.033, along: upper, height: 0.0, extent: radius, valid: 0.0 }
     solve_hinge(mut h)
+    // On a steep grade the wrist can approach the shoulder more closely
+    // than the elbow allows. Redirect excess reach along the deck,
+    // keeping both link lengths and the joint pole.
+    if h.extent > d && (deck.x != 0.0 || deck.z != 0.0 || deck.y != 0.0) {
+        let normal = v3(-deck.x,1.0,-deck.z)
+        let down = axis.dot(normal)
+        if down*(h.extent-d) < -deck.y {
+            let length = normal.length()
+            let n = normal.mul(1.0/length)
+            let across = axis.sub(n.mul(axis.dot(n)))
+            if across.length() < 0.001 { across = v3(1.0,0.0,0.0).sub(n.mul(n.x)) }
+            let load = (down*d-deck.y)/(length*h.extent)
+            axis = n.mul(load).add(across.unit().mul(std.f32.sqrt(std.f32.max(0.0,1.0-load*load))))
+        }
+    }
+    let side = pole.sub(axis.mul(pole.dot(axis)))
+    if side.length() < 0.001 {
+        side = if std.f32.abs(axis.x) < 0.75 { axis.cross(v3(1.0,0.0,0.0)) } else { axis.cross(v3(0.0,0.0,1.0)) }
+    }
     (from.add(axis.mul(h.along)).add(side.unit().mul(h.height)),from.add(axis.mul(h.extent)))
 }
 
@@ -35,14 +55,14 @@ priv fn kin_links(start: V3, joint: V3, end: V3, arm: bool) -> (KinFrame, KinFra
 
 /// The hinge travels with the reach. Elbows fold behind the body and
 /// open a little away from its ribs. Knees track the toe-out of each foot.
-priv fn kin_arm(start: V3, end: V3, upper: f32, lower: f32, frame: KinFrame, open: f32, beast: bool) -> (V3, V3) {
+priv fn kin_arm(start: V3, end: V3, upper: f32, lower: f32, frame: KinFrame, open: f32, beast: bool, deck: V3) -> (V3, V3) {
     // A wrist changing sides near shoulder height must pass in front
     // of the socket. Preserve overhead reaches and the rear backswing.
     let hand = kin_unway(frame,end.sub(start))
     let front = 0.16-3.9*hand.y*hand.y
     let target = if beast { end } else { end.add(frame.z.mul(std.f32.max(0.0,front-hand.z))) }
     let side = frame.x.cross(target.sub(start).unit()).add(frame.x.mul(open))
-    kin_limb(start,target,upper,lower,side)
+    kin_span(start,target,upper,lower,side,deck)
 }
 
 /// Slide the shoulder around the rib cage as the hand reaches. Move
@@ -67,17 +87,21 @@ priv fn kin_clear(f: KinFrame, up: f32, down: f32, r0: f32, ground: f32) -> KinF
 @inline priv fn blank_frame() -> KinFrame { KinFrame { x: v3(1.0,0.0,0.0), y: v3(0.0,1.0,0.0), z: v3(0.0,0.0,1.0), o: v3(0.0,0.0,0.0) } }
 /// A Slip stands on the longest two nails. Solve back from their contact
 /// point to the wrist, rolling the whole webbed hand as the heel rises.
-priv fn kin_hook(root: KinFrame, from: V3, tip: V3, pitch: f32, rest: f32) -> KinFrame {
+priv fn kin_hook(root: KinFrame, from: V3, tip: V3, pitch: f32, rest: f32, mut deck: V3) -> KinFrame {
     let a = rest+0.80*pitch
-    let up = kin_way(root,v3(0.0,std.f32.cos(a),std.f32.sin(a)))
+    let ramp = deck.x != 0.0 || deck.z != 0.0 || deck.y != 0.0
+    let normal = v3(-deck.x,1.0,-deck.z)
+    let lift = tip.y-deck.y
+    let base = if ramp { kin_stand(root.o,normal.lerp(root.y,kin_soft(lift,0.025,0.23)).unit(),root.z) } else { root }
+    let up = kin_way(base,v3(0.0,std.f32.cos(a),std.f32.sin(a)))
     let along = from.sub(tip).unit()
-    let y = up.lerp(along,0.48*kin_soft(tip.y,0.01,0.26)).unit()
+    let y = up.lerp(along,0.48*kin_soft(lift,0.01,0.26)).unit()
     let f = kin_stand(tip,y,root.z)
     f.o = kin_put(f,v3(0.0,0.226,-0.111))
-    if rest < -0.30 && tip.y < 0.14 {
+    if rest < -0.30 && lift < 0.14 {
         // A braking haunch can close too far over the heel. Curl the
         // hock back around the nails before the knee stops folding.
-        let fold = (1.0-kin_soft(from.distance(f.o),0.175,0.291))*(1.0-kin_soft(tip.y,0.012,0.14))
+        let fold = (1.0-kin_soft(from.distance(f.o),0.175,0.291))*(1.0-kin_soft(lift,0.012,0.14))
         if fold > 0.0 {
             f = kin_stand(tip,y.sub(root.z.mul(0.55*fold)).unit(),root.z)
             f.o = kin_put(f,v3(0.0,0.226,-0.111))
@@ -86,6 +110,15 @@ priv fn kin_hook(root: KinFrame, from: V3, tip: V3, pitch: f32, rest: f32) -> Ki
     // As a rear hock folds under load, the outside nail can sit below
     // the centre pair. Its tip is 10 mm up and 54 mm aft in bind space.
     let rim = 0.054*f.z.y-0.010*f.y.y+0.095*std.f32.abs(f.x.y)
+    if ramp {
+        // Support the two central tips, the outer nails and the web.
+        // Pass any clearance left over to the elbow or knee solve.
+        let x = std.f32.abs(f.x.dot(normal))
+        let y = f.y.dot(normal)
+        let z = f.z.dot(normal)
+        rim = std.f32.max(0.033*x,0.095*x+std.f32.max(0.018*z,0.054*z-0.010*y))-lift
+        deck.y = std.f32.max(0.0,-rim)
+    }
     f.o.y += std.f32.max(0.0,rim)
     f
 }
@@ -110,18 +143,20 @@ priv fn kin_solve(k: KinFoe, p: KinPose, l: KinLife, floor: f32, mut knot: [V3; 
     let sb = kin_put(chest,kin_socket(-sw,p.hb,free))
     let ta = kin_put(chest,p.ha).lerp(kin_way(root,p.ga),p.four)
     let tb = kin_put(chest,p.hb).lerp(kin_way(root,p.gb),p.four)
+    // Keep the sampled heights intact for a second solve during a hit.
+    let pad = if beast { l.pad } else { [v3(0.0,0.0,0.0); 4] }
     let ua = root
     let ub = root
     if beast {
-        ua = kin_hook(root,sa,ta,p.claw.x,-0.10)
-        ub = kin_hook(root,sb,tb,p.claw.y,-0.10)
+        ua = kin_hook(root,sa,ta,p.claw.x,-0.10,mut pad[2])
+        ub = kin_hook(root,sb,tb,p.claw.y,-0.10,mut pad[3])
         ta = ua.o
         tb = ub.o
     }
     let shoulder = if beast { root } else { chest }
     let open = if beast { 0.52f32 } else if k.build > 3.5 { 0.40 } else { 0.27 }
-    let arm_a = kin_arm(sa,ta,l1,l2,shoulder,open,beast)
-    let arm_b = kin_arm(sb,tb,l1,l2,shoulder,-open,beast)
+    let arm_a = kin_arm(sa,ta,l1,l2,shoulder,open,beast,pad[2])
+    let arm_b = kin_arm(sb,tb,l1,l2,shoulder,-open,beast,pad[3])
     let ja = kin_put(hips,v3(hw,-0.03,0.0))
     let jb = kin_put(hips,v3(-hw,-0.03,0.0))
     let fa = kin_way(root,p.fa)
@@ -131,8 +166,8 @@ priv fn kin_solve(k: KinFoe, p: KinPose, l: KinLife, floor: f32, mut knot: [V3; 
     let axis_a = root.x.sub(root.z.mul(0.24))
     let axis_b = root.x.add(root.z.mul(0.24))
     if beast {
-        ha = kin_hook(root,ja,fa,p.toe.x,-0.42)
-        hb = kin_hook(root,jb,fb,p.toe.y,-0.42)
+        ha = kin_hook(root,ja,fa,p.toe.x,-0.42,mut pad[0])
+        hb = kin_hook(root,jb,fb,p.toe.y,-0.42,mut pad[1])
         fa = ha.o
         fb = hb.o
     } else {
@@ -145,8 +180,8 @@ priv fn kin_solve(k: KinFoe, p: KinPose, l: KinLife, floor: f32, mut knot: [V3; 
         ha = kin_child(ha,root.o,v3(p.toe.x,0.0,l.foot[0].bank))
         hb = kin_child(hb,root.o,v3(p.toe.y,0.0,l.foot[1].bank))
     }
-    let leg_a = kin_limb(ja,fa,l3,l4,fa.sub(ja).cross(axis_a))
-    let leg_b = kin_limb(jb,fb,l3,l4,fb.sub(jb).cross(axis_b))
+    let leg_a = kin_span(ja,fa,l3,l4,fa.sub(ja).cross(axis_a),pad[0])
+    let leg_b = kin_span(jb,fb,l3,l4,fb.sub(jb).cross(axis_b),pad[1])
     let out = [root; 22]
     out[0] = hips
     out[1] = chest

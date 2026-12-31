@@ -28,7 +28,7 @@ export const runs = [
   {
     name: 'Dead Air', win: 5, style: 'Zone defence', length: '3 transmissions', icon: 'radio',
     pitch: 'Stay near each transmitter long enough to relay a distress call.',
-    brief: 'The wireless repeats half a name. Trace the call from the yard to the terrace. Leaving the signal circle pauses the transmission. Headshot kills inside save a second. Each third sends a pulse that stuns light enemies.',
+    brief: 'The wireless repeats half a name. Trace the call from the yard to the terrace. Leaving the signal circle pauses the transmission. Headshot kills inside save a second. Two pulses stun light enemies before the final signal refills both weapons.',
     plan: ['Tune the yard', 'Choose a relay', 'Send the message'],
     question: 'Whose call goes first?',
     voice: 'Tam', message: 'Two stations on the same frequency. I can only save one.',
@@ -135,8 +135,21 @@ const waves = {
   ]
 }
 
+// Only completed chapters travel with the deck. Check each index before
+// writing to the integer view so a missing, fractional or string route
+// cannot become a valid choice by conversion.
+function packVoyage(deck, voyage) {
+  deck.voyage.fill(0)
+  if (deck.mode <= LAST_BOAT || !Array.isArray(voyage) || voyage.length !== deck.mode - 1) return
+  for (let i = 0; i < voyage.length; i++) {
+    if (voyage[i] !== 1 && voyage[i] !== 2) return
+  }
+  deck.voyage.set(voyage)
+}
+
 export function packRun(deck,night) {
   const mode = deck.mode = night?.day ? LONG_CALL : validRun(night?.mode)
+  packVoyage(deck, night?.voyage)
   if (!mode) return
   posts.forEach((p,i) => {
     if (!p) return

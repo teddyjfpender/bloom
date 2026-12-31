@@ -75,10 +75,34 @@ module.exports = async function arrival({ page,tap,shot }) {
     await shot(name)
   }
   console.log('Actor pixels at the first breach',samples)
+  // Turn our back on the same attack. The red arrow should start
+  // during the windup, then give way to the real direction of damage.
+  const lead=await page.evaluate(()=>{
+    stopCounting()
+    const s=bw.state, f=s.foes[0]
+    const dx=f.x-s.me.x,dz=f.z-s.me.z
+    bw.controls.look.yaw=Math.atan2(dx,dz)
+    // This is the last tick before contact. Draw the turn without advancing the attack.
+    bw.draw(0)
+    return [s.me.hp,f.state,document.querySelectorAll('#where .strike:not([hidden])').length]
+  })
+  assert.deepEqual(lead,[100,2,1])
+  await shot('turn-away')
+  const landed=await page.evaluate(()=>{
+    const s=bw.state
+    for(let n=0;n<30 && s.me.hp>=100;n++) bw.draw(1/60)
+    const damage=document.querySelector('#where .hurt:not([hidden])')
+    const e=s.events.slice(0,s.event_count).find(x=>x.tag===50)
+    if(!e || !damage) return [s.me.hp,false]
+    const angle=Math.atan2(e.nx,-e.nz)+bw.controls.look.yaw
+    const seen=parseFloat(damage.style.transform.split('(')[1])
+    return [s.me.hp,Math.cos(seen-angle)>.9999]
+  })
+  assert.ok(landed[0]<100 && landed[1],JSON.stringify(landed))
+  await shot('direction')
   // Give the last distant crawler a quiet five seconds. Run the lead-in
   // without drawing, then check the real event and subtitle in the page.
   await page.evaluate(() => {
-    stopCounting()
     bw.begin(12)
     const s = bw.state
     Object.assign(s.world,{ phase:1, left:0, open:511, round:8 })
