@@ -394,6 +394,33 @@ test('a partial register leads to a missing district and its one-use landmark', 
   assert.equal(court.j.seals.length, 2)
 })
 
+test('the last target and its instruction retire before the doors appear in every trial', () => {
+  for (const trial of Object.keys(trials)) {
+    const p = night({ trial }), s = p.state
+    const room = s.journey.path[0]
+    for (const f of s.foes) f.out = true
+    if (trial === 'dash') {
+      // Killing the guard alone leaves both seals active.
+      tick(p)
+      assert.equal(s.goal.type, 'hold')
+      for (const { x, z } of s.journey.seals) {
+        Object.assign(s, { x, z })
+        tick(p, 92)
+      }
+    } else tick(p, 5)
+    assert.equal(s.tale.phase, 'rest')
+    assert.equal(s.goal.type, 'clear')
+    assert.equal(s.goal.line, room.done + '.')
+    assert.equal(s.goal.progress, 1)
+    assert.equal(s.journey.prompt, null)
+    tick(p, 76)
+    assert.equal(s.journey.prompt, 'route')
+    p.choose(0)
+    assert.equal(s.goal.line, s.journey.path[1].line)
+    assert.notEqual(s.goal.type, 'clear')
+  }
+})
+
 test('the trial summary counts only the equipped power before the first clear', () => {
   for (const [trial, event] of [['dash','undertow'],['blade','swordhit'],['gun','stormglass']]) {
     const { game, j, s, log } = chapel({ trial })
