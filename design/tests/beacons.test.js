@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { createBeacons } from '../beacons.js'
-import { fieldRules as rules, fronts } from '../fronts.js'
+import { fieldRules as rules, fronts, gunshipAt } from '../fronts.js'
 import { parting } from '../surface.js'
 
 function state(front = fronts.shoals) {
@@ -41,7 +41,7 @@ const stand = (s, at) => Object.assign(s, { x: at.x, z: at.z })
 test('each post fits its solid in all three regions and the moving lift stays overhead', t => {
   const b = scene(t), pos = new T.Vector3()
   const layout = b.root.children.map(c => c.geometry)
-  assert.ok(layout.length <= 8)
+  assert.ok(layout.length <= 9, 'five posts, cargo, lift, fleet tender and one signal batch')
   for (const [climate, front] of [fronts.shoals, fronts.caldera, fronts.pines].entries()) {
     const s = state(front)
     b.update(s)
@@ -213,4 +213,41 @@ test('fleet trails arrive in the final 400 ms, converge on the ring and shed spa
   s.clock = 0
   b.update(s)
   assert.equal(signals(b,'cinder').length,0)
+})
+
+test('the fleet tender stays aloft and the shot remembers the keel at launch', t => {
+  const rig = scene(t), s = state(), tender = rig.get('tender')
+  s.field.deployment = { ship: 'pines' }
+  const g = tender.geometry
+  assert.ok(g.index.count / 3 < 8000)
+  assert.ok(g.attributes.position.array.every(Number.isFinite))
+  for (let second=0; second<60; second++) {
+    s.clock = second
+    rig.update(s)
+    assert.equal(tender.visible, true)
+    const keel = gunshipAt(second)
+    assert.deepEqual(tender.position.toArray(), [keel.x, keel.y, keel.z])
+    assert.ok(tender.position.y > 15)
+    const drives = uniforms(tender.material).drive.value
+    assert.ok(drives.every(m => Math.abs(m.determinant() - 1) < .00001))
+    assert.equal(tender.geometry, g)
+  }
+  const from = gunshipAt(60)
+  const shot = { from, x: 4, z: 23, k: .05, life:.88, r:4.6 }
+  s.field.strikes.push(shot)
+  s.clock = 60 + .88 * shot.k
+  rig.update(s)
+  const trail = signals(rig,'cinder')
+  assert.equal(trail.length, 2)
+  near(trail[0].x, from.x)
+  near(trail[0].y, from.y)
+  near(trail[0].z, from.z)
+  assert.ok(Math.abs(tender.position.x - from.x) > .02)
+  s.clock = 60.88; shot.k = 1
+  rig.update(s)
+  for (const c of signals(rig, 'cinder')) {
+    near(c.x + c.dx, shot.x)
+    near(c.y + c.dy, .15)
+    near(c.z + c.dz, shot.z)
+  }
 })

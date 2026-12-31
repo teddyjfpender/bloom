@@ -442,14 +442,75 @@ function surface(uniforms) {
   return { material: parts(material), shadow }
 }
 
-const models = { relay, choir, hunt, convoy, forge, lift, cache }
+// A tender from the relief fleet. Its keel gun is the local origin.
+// The hull, stitched envelope, rigging and both screws share one draw.
+function tender(b) {
+  const { shaft, rod, box, gem, ring, sweep, jointed, pour } = b
+  const canvas = [7, 0xc09b71], keel = [1, 0x373038]
+  const bands = [[-11, .02], [-9.2, 1.48], [-7, 2.51], [-4, 3.12], [0, 3.33], [4, 3.19], [7, 2.77], [9.45, 1.87], [10.6, .96], [10.95, .015]]
+  function shell(profile, y, material, width = 1, sides = 24) {
+    const g = new T.LatheGeometry(profile.map(([x,r]) => new T.Vector2(r, x)), sides)
+    g.rotateZ(-half).scale(1, 1, width).translate(0, y, 0)
+    pour(g, material)
+  }
+  shell(bands, 8.65, canvas)
+  for (const [x,r] of bands.slice(1,-1)) {
+    ring(Math.abs(x) > 8 ? brass : iron, x, 8.65, 0, r, .084, half, 0, 24)
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = TAU * i / 12
+    const points = bands.map(([x,r]) => [x, 8.65 + (r + .02) * Math.sin(a), (r + .02) * Math.cos(a)])
+    for (let j = 1; j < points.length; j++) rod(i % 3 ? oak : copper, points[j - 1], points[j], i % 3 ? .031 : .066)
+  }
+  // Broad armour belt, folded prow, glazed stern cabin and belly cannon.
+  shell([[-8.5, .04],[-6, 1.08],[-3, 1.39],[3.5, 1.37],[6.7, 1.05],[9.35, .04]], 2.67, keel, 1.56, 12)
+  shaft(iron, 0, .20, 0, .43, 1.42, 12, .67)
+  for (const y of [.08, .52, 1.26]) shaft(brass, 0, y, 0, .52 + y * .16, .16, 12)
+  shaft(wick, 0, 0, 0, .38, .11)
+  box(oak, -4.6, 3.87, 0, 3.2, 1.2, 2.56)
+  box(copper, -4.6, 4.57, 0, 3.55, .23, 2.88)
+  rod(iron, [-10.9, 8.65, 0], [-13.68, 8.65, 0], .2)
+  rod(brass, [9, 2.72, 0], [11.9, 3.55, 0], .108)
+  gem(glass, 11.86, 3.57, 0, .18, .41)
+  for (const s of signs) {
+    // Fins and trim reach past the fabric at the narrow end.
+    box(oak, -10.75, 8.65 + 1.86*s, 0, 3.05, 3.5, .21, 0, 0, .33*s)
+    box(copper, -12.17, 8.65 + 1.40*s, 0, .21, 3.54, .25, 0, 0, .33*s)
+    box(oak, -10.82, 8.65, 1.77*s, 3.3, .15, 3.38, -.19*s)
+    for (const h of [2.31, 3.36]) {
+      sweep(brass, [[-7.5,h,.65*s],[-4.7,h,1.87*s],[3.7,h,2*s],[7.1,h,1.41*s],[9,h,.23*s]], .081)
+    }
+    for (let i = -4; i <= 4; i++) {
+      const x = i*1.02
+      box(brass, x, 2.83, 2.13*s, .65, .6, .15)
+      box(i % 3 ? glass : black, x, 2.83, 2.22*s, .38, .38, .10)
+    }
+    for (const x of [-5.5, -4.65, -3.8]) box(wick, x, 4.09, 1.29*s, .61, .48, .04)
+    for (const [x,r] of bands.slice(1,-1)) {
+      const end = [x*.73, 3.24, 1.66*s]
+      rod(black, [x, 8.65, r*s], end, .046)
+      if (Math.abs(x) === 4) rod(copper, [x, 8.65, r*s], [-x*.73, 3.24, 1.66*s], .04)
+    }
+    rod(iron, [-3.2, 3.1, s*1.76], [-4.4, 3.23, s*4.01], .245)
+    rod(copper, [-5.7, 3.23, s*4.01], [-3.67, 3.23, s*4.01], .47)
+    ring(brass, -5.5, 3.23, s*4.01, 1.83, .086, half, 0, 24)
+    jointed(s === 1 ? 1 : 2, () => {
+      for (const angle of [0,half]) box(black, -5.5, 3.23, s*4.01, .16, .34, 3.4, .08*s, angle)
+      gem(glass, -5.89, 3.23, s*4.01, .3)
+    })
+    standard(b, 5.73, 3.01, 1.94*s, 1.46, 2.47)
+  }
+  return 0
+}
+
+const models = { relay, choir, hunt, convoy, forge, lift, cache, tender }
 const cinder = new T.Color(0x8d372b), sky = new T.Color(0x346367), ember = new T.Color(0xbf5227)
 
 // Each machine keeps its own uniforms. The shader programs are shared
 // between the five posts and the lift, including their shadow pass.
 export function castBeacon(kind, count = 1) {
   const cast = foundry()
-  if (kind !== 'lift' && kind !== 'cache') pedestal(cast)
+  if (kind !== 'lift' && kind !== 'cache' && kind !== 'tender') pedestal(cast)
   const lantern = models[kind](cast), geometry = cast.finish()
   const drive = [new T.Matrix4(), new T.Matrix4(), new T.Matrix4()]
   const uniforms = {
@@ -478,7 +539,13 @@ export function castBeacon(kind, count = 1) {
     uniforms.lamp.value.copy(hue).multiplyScalar(energy)
     uniforms.banner.value.copy(cinder).lerp(ember, progress).lerp(sky, raised)
     uniforms.wind.value = t
-    if (kind === 'relay') {
+    if (kind === 'tender') {
+      for (const [i, sign] of [1, -1].entries()) {
+        const m = drive[i].makeRotationX(sign * t * 13.55), e = m.elements
+        const y = 3.23, z = sign * 4.01
+        m.setPosition(0, y - e[5]*y - e[9]*z, z - e[6]*y - e[10]*z)
+      }
+    } else if (kind === 'relay') {
       pivot(0, lantern, 0, t * .49 + .44 * progress, 0)
       pivot(1, lantern, -.36, 0, -t * .54)
     } else if (kind === 'choir') {

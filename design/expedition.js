@@ -3,7 +3,7 @@
 import { clear, outside } from './arena.js'
 import { rulesOf } from './campaign.js'
 import { kinds } from './foes.js'
-import { fieldRules as rules, siteIntel } from './fronts.js'
+import { fieldRules as rules, gunshipAt, siteIntel } from './fronts.js'
 import { relics, fusions, spellBoons, spellFusions, synergy } from './powers.js'
 import { boons, rankOf } from './run.js'
 import { controlGain, initialWar, planOperation } from './war.js'
@@ -436,16 +436,38 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
       let d = Math.max(1, distance + offset)
       while (d > 1 && !clear(map, s.x, s.z, s.x + d * dx, s.z + d * dz)) d -= .5
       const x = Math.max(-85, Math.min(85, s.x + d * dx)), z = Math.max(-85, Math.min(85, s.z + d * dz))
-      field.strikes.push({ x, z, r: 4.6, k: 0, life: .88 + i * .18, red: false })
+      field.strikes.push({ x, z, r: 4.6, k: 0, life: .88 + i * .18, from: gunshipAt(s.clock + i * .18), red: false })
     }
     tell('signal', { x: s.x, z: s.z })
     return true
+  }
+  function supportRound({ x, z, r }) {
+    const inside = f => !f.out && !f.bound && !f.gripped && Math.hypot(f.x - x, f.z - z) < r + kinds[f.kind].body
+    if (op.ship === 'shoals') {
+      if (!s.foes.some(inside)) return
+      s.dashes = Math.min(has('secondwind') ? 2 : 1, s.dashes + 1)
+      s.stale = 0
+      tell('defuse', { x: s.x, z: s.z, radius: 2.8, n: 1 })
+    } else if (op.ship === 'caldera') {
+      s.fires.push({ x, z, r: r * .88, age: 0 })
+    } else if (op.ship === 'pines') {
+      const caught = []
+      for (const f of s.foes) if (inside(f)) {
+        f.daze = Math.max(f.daze, 2)
+        f.move = null
+        f.mx = f.mz = 0
+        caught.push({ x: f.x, y: kinds[f.kind].tall * f.size, z: f.z })
+      }
+      tell('coldfront', { x, y: .35, z, radius: r, caught })
+    }
+    tell('salvo', { x, z, ship: op.ship })
   }
   function barrage(dt) {
     for (const shell of field.strikes) {
       shell.k += dt / shell.life
       if (shell.k < 1) { s.rings.push(shell); continue }
       blast(shell.x, shell.z, shell.r)
+      if (op.ship) supportRound(shell)
       ring(shell.x, shell.z, shell.r, 19, 'barrage', 14)
     }
     field.strikes = field.strikes.filter(o => o.k < 1)

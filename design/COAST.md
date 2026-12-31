@@ -16,6 +16,8 @@ Press **F** or **L2** at the war map. Choose a rescued ship to lock in its boon 
 
 From turn three, look for an orange exclamation mark on the map. An ignored raid costs up to 15% control. Win on the threatened front, clear all five sites elsewhere, finish a major order or defeat the Prior to stop it. A raid raises the local threat. In the field, attack the named command post to end flanking attacks by the Red Hunt, break the Iron Guard’s escort or silence the Tolling’s triple curse.
 
+The fleet tender flies a circuit above the field and fires from the gun under its keel. Equip a ship in Fleet to choose the ammunition. Kestrel restores one dash for each shell that hits. Red Saint leaves burning ground. Winter Rose freezes nearby foes for two seconds. Follow the fleet carries over the last victory’s boon and fires standard shells.
+
 ## Blood Moon
 
 Press **H** or **R2** on the war map to play either mission under a Blood Moon. Both deployments use the same setting. The board includes up to ten extra points of control in the victory forecast. Control still caps at 100%.

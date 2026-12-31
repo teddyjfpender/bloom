@@ -1,5 +1,5 @@
 import { readWar, controlGain, minsterGain, warKey, moonBonus } from '../war.js'
-import { frontOf, fieldRules, siteIntel } from '../fronts.js'
+import { frontOf, fieldRules, fleetRounds, siteIntel } from '../fronts.js'
 import { vigil } from '../../afterglow/themes.js'
 import { readPad } from '../../afterglow/input.js'
 import { buttonNames } from '../../afterglow/preferences.js'
@@ -307,7 +307,8 @@ function fillBook() {
     row.setAttribute('aria-pressed', String(active))
     const title = area ? area.ship : 'Follow the fleet'
     const where = area ? area.name : 'Last victory'
-    const blurb = bonus ? bonus.reward : 'Win a sortie to gain support on your next mission.'
+    const blurb = area ? area.reward.split(' · ')[0] + ' · ' + fleetRounds[area.id]
+      : bonus ? bonus.reward : 'Win a sortie to gain support on your next mission.'
     const status = row.disabled ? area.control + '% control' : active ? 'Equipped' : area ? '× ' + area.rescued : 'Auto'
     row.innerHTML = '<span><small>' + where + '</small><strong>' + title + '</strong></span><span>' + blurb + '</span><em>' + status + '</em>'
     row.onclick = () => {

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from '../schema.js'
 import { createPlay } from '../play.js'
 import { clear } from '../arena.js'
-import { fronts, fieldRules } from '../fronts.js'
+import { fronts, fieldRules, gunshipAt } from '../fronts.js'
 import { initialWar, planOperation, operationReport, settleWar } from '../war.js'
 import { survey, surveySize } from '../survey.js'
 import { playtest } from '../../tools/expedition.mjs'
@@ -12,8 +12,8 @@ import { playtest } from '../../tools/expedition.mjs'
 const wasm = path => new WebAssembly.Module(readFileSync(new URL(path, import.meta.url)))
 const code = wasm('../../afterglow/studio/studio.wasm')
 const doc = resolve(JSON.parse(readFileSync(new URL('../vigil.json', import.meta.url))), 'warden')
-function deploy(id = 'shoals', state = initialWar()) {
-  const map = fronts[id], deployment = planOperation(state, id, 8723)
+function deploy(id = 'shoals', state = initialWar(), ship = null) {
+  const map = fronts[id], deployment = planOperation(state, id, 8723, 'field', ship)
   const p = createPlay({ code, map, night: () => ({ deployment, class: 'warden' }) })
   const s = p.state, f = s.field
   function tick(count = 1, input = {}) {
@@ -360,6 +360,32 @@ test('each starter advertises a reachable spell pairing and clearing the named s
       assert.ok(s.offer.some(b => b.name === combo))
       assert.ok(p.redraw())
       assert.ok(s.offer.every(o => !draw.includes(o.id)))
+    }
+  }
+})
+
+test('an equipped ship modifies actual shell impacts. An empty Kestrel shot refunds nothing', () => {
+  const state = { ...initialWar(), turn: 4, victories: 3, ships:{ shoals:1, caldera:1, pines:1 } }
+  for (const ship of ['shoals','caldera','pines',null]) {
+    const { s, p, f, quiet, tick } = deploy('shoals', state, ship)
+    p.choose(1); quiet(); tick()
+    s.dashes = 0; s.ready = 7
+    assert.ok(p.signal())
+    const shell = f.strikes[0]
+    assert.deepEqual(shell.from, gunshipAt(s.clock))
+    const target = s.foes[0]
+    Object.assign(target, { x:shell.x, z:shell.z, hp:300, max:300, rise:0, daze:1.35, out:false, kind:'pilgrim', vx:0, vz:0 })
+    tick(63)
+    assert.ok(target.hp < 300)
+    assert.equal(s.dashes, Number(ship === 'shoals'))
+    assert.equal(s.fires.length, Number(ship === 'caldera'))
+    assert.equal(target.daze > 1.4, ship === 'pines')
+    assert.equal(s.events.filter(e => e.type === 'salvo').length, Number(!!ship))
+    if (ship === 'shoals') {
+      quiet(); s.dashes = 0; f.signals = 1
+      assert.ok(p.signal())
+      tick(63)
+      assert.equal(s.dashes, 0)
     }
   }
 })

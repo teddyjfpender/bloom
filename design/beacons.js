@@ -2,7 +2,7 @@
 // the expedition. Only the five marked stone posts occupy the walking plane.
 import * as T from 'three'
 import { castBeacon } from './beacon-art.js'
-import { fieldRules } from './fronts.js'
+import { fieldRules, gunshipAt } from './fronts.js'
 import { keepLit } from './flares.js'
 import { fast, grain, parting } from './surface.js'
 
@@ -194,7 +194,8 @@ export function createBeacons() {
   root.visible = false
   const posts = Object.fromEntries(postKinds.map(k => [k, castBeacon(k)]))
   const lift = castBeacon('lift'), cache = castBeacon('cache', 4)
-  const instruments = [...Object.values(posts), lift, cache]
+  const tender = castBeacon('tender')
+  const instruments = [...Object.values(posts), lift, cache, tender]
   for (const instrument of instruments) root.add(instrument.body)
   const light = lights(root), { add, rim } = light
   const cargo = new T.Object3D(), shots = new Map()
@@ -358,25 +359,45 @@ export function createBeacons() {
   // The bombardment always arrives on the simulator's impact beat. A shot
   // leaves the active list on impact, so keep its last point for the sparks.
   function fleet(strikes) {
+    const ship = field.deployment?.ship
+    const tint = ship === 'pines' ? frost : ship === 'shoals' ? sea : ship === 'caldera' ? amber : pale
+    if (field.deployment) {
+      const { x, y, z, yaw, bank, pitch } = gunshipAt(now)
+      const gun = strikes.some(o => Math.abs((1-o.k)*o.life - .88) < .065)
+      tender.body.visible = true
+      tender.body.position.set(x, y, z)
+      tender.body.rotation.set(bank, yaw, pitch, 'YXZ')
+      tender.pose(field.id, wind, tint, gun ? 2.2*dim : 1.06, ship === 'pines' ? 1 : ship === 'shoals' ? .68 : 0, .28, 0)
+      flare(x, y, z, tint, gun ? 3.4*dim : .78, gun ? 7.2 : 1.68)
+      if (gun) keepLit(x, y - .15, z, tint, 32*dim, 7)
+    }
     for (const o of strikes) {
       if (!shots.has(o)) shots.set(o, null)
       const left = (1 - o.k) * o.life
-      if (left > .4) continue
-      const dx = -21 + Math.sin(o.x) * 4, dz = -13 + Math.cos(o.z) * 5
-      const dy = 61 - 8 * left
-      const x = o.x + dx * left, z = o.z + dz * left, y = .15 + dy * left
-      const power = 1.45 * dim * smooth((.4 - left) * 10)
-      add(CINDER, x + dx * .187, y + dy * .187, z + dz * .187, amber, power, .24, 0, 0, 0, 0, -dx * .187, -dy * .187, -dz * .187)
-      add(CINDER, x + dx * .08, y + dy * .08, z + dz * .08, spark, power, .124, 0, 0, 0, 0, -dx * .08, -dy * .08, -dz * .08)
-      flare(x, y, z, amber, power * 1.48, 1.26)
-      if (left < .11) keepLit(x, y, z, amber, 12 * power, 6)
+      const flight = o.from ? .88 : .4
+      if (left > flight) continue
+      const from = o.from ?? gunshipAt(now + left - flight)
+      // Sample the same parabola for the nose and both streaks. The
+      // origin stays fixed while the tender flies on after the shot.
+      const dx = (from.x - o.x) / flight, dz = (from.z - o.z) / flight
+      const height = t => .15 + (from.y - .15) * t / flight + 4.905 * t * (flight - t)
+      const x = o.x + dx * left, z = o.z + dz * left, y = height(left)
+      const power = 1.45 * dim * smooth((flight - left) * 13)
+      const trail = (age, hue, size) => {
+        const t = Math.min(age, flight - left), h = height(left + t)
+        if (t > .001) add(CINDER, x + dx*t, h, z + dz*t, hue, power, size, 0, 0, 0, 0, -dx*t, y-h, -dz*t)
+      }
+      trail(.186, tint, .21)
+      trail(.109, spark, .106)
+      flare(x, y, z, tint, power * 1.48, 1.26)
+      if (left < .11) keepLit(x, y, z, tint, 12 * power, 6)
     }
     for (const [o, at] of shots) if (!strikes.includes(o)) {
       if (at === null) shots.set(o, now)
       const age = now - (at ?? now)
       if (age >= 1.25) { shots.delete(o); continue }
-      scatter(o.x, .29, o.z, age, amber, 22, 9.8)
-      flare(o.x, .52, o.z, amber, 1.8 * dim * clamp(1 - age * 3), o.r)
+      scatter(o.x, .29, o.z, age, tint, 22, 9.8)
+      flare(o.x, .52, o.z, tint, 1.8 * dim * clamp(1 - age * 3), o.r)
     }
   }
   function update(state, calm = false) {

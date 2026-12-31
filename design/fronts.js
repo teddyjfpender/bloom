@@ -3,6 +3,22 @@
 export const fieldRules = Object.freeze({
   approach: 15, pad: 2.6, cache: 2.2, extraction: 5, required: 3, hold: 9, bounty: 8
 })
+// The socket sits under the keel. Both simulation and view sample the
+// same flight path. A shell remembers the position at its own launch.
+export function gunshipAt(t) {
+  const a = t * .135 - .54
+  const x = 57 * Math.sin(a), z = -44 * Math.cos(a)
+  return {
+    x, z, y: 17.8 + .42 * Math.sin(.66 * t) + 1.34 * Math.cos(2 * a),
+    yaw: Math.atan2(-44 * Math.sin(a), 57 * Math.cos(a)),
+    bank: .075 + .027 * Math.cos(2 * a), pitch: .024 * Math.cos(t * .49)
+  }
+}
+export const fleetRounds = {
+  shoals: 'Fleet hits restore a dash.',
+  caldera: 'Salvos set the ground on fire.',
+  pines: 'Salvos freeze nearby foes.'
+}
 const captains = {
   shoals: { name: 'The Drowned Bell', kind: 'bearer', hp: 72, size: 1.26, escort: ['wick', 'wick'] },
   pines: { name: 'Rimefang', kind: 'vastling', hp: 55, size: 1.54, escort: ['vastling', 'vastling'] },
