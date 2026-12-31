@@ -238,6 +238,8 @@ export function settleWar(w, report) {
 
 function defaultStorage() {
   if (globalThis.vigilCampaign) return globalThis.vigilCampaign
+  const embedded = globalThis.frameElement?.vigilCampaign
+  if (embedded) return embedded
   try { return globalThis.localStorage } catch { return null }
 }
 let memory = initialWar()
@@ -248,6 +250,38 @@ function hosted(storage) {
   return typeof storage?.read === 'function' && typeof storage?.commit === 'function'
 }
 const transient = new WeakMap()
+
+// A same-origin frame keeps its adapter when the map, field or minster
+// replaces the document. Each mount belongs to just one frame.
+export function mountCampaign(frame, host, { mode = 'war', frontId = null, ship = null, moon = false } = {}) {
+  if (frame?.localName !== 'iframe' || !hosted(host)) throw new TypeError('Expected a Vigil iframe and a campaign host')
+  if (!['war', 'field', 'minster'].includes(mode) || typeof moon !== 'boolean' ||
+      ((mode !== 'war' || frontId !== null) && !ids.includes(frontId))) throw new RangeError('Invalid campaign destination')
+  const w = loadCampaign(host)
+  if (ship !== null && !unlocked(w, ship)) throw new RangeError('Ship has not sailed')
+  const params = new URLSearchParams()
+  if (frontId) params.set(mode === 'minster' ? 'minster' : 'front', frontId)
+  if (ship) params.set('ship', ship)
+  if (moon) params.set('moon', '1')
+  const slot = {
+    read: () => host.read(),
+    seedFor: options => host.seedFor?.(options),
+    commit: receipt => host.commit(receipt)
+  }
+  frame.vigilCampaign = slot
+  frame.src = (mode === 'war' ? '/vigil/war' : '/vigil') + (params.size ? '?' + params : '')
+  return {
+    refresh() {
+      if (frame.vigilCampaign === slot) frame.contentWindow?.dispatchEvent(new Event('vigil:war'))
+    },
+    close() {
+      if (frame.vigilCampaign !== slot) return
+      delete frame.vigilCampaign
+      frame.src = 'about:blank'
+    }
+  }
+}
+
 export function loadCampaign(storage = defaultStorage()) {
   if (hosted(storage)) {
     const state = storage.read()
@@ -284,10 +318,15 @@ export function finishOperation(report, storage = defaultStorage()) {
   const after = settleWar(before, report)
   const decline = view => ({ applied: false, saved: false, view })
   if (after === before) return decline(describeWar(before))
+  const frame = globalThis.frameElement
   function announce(saved) {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('vigil:report', { detail: report }))
       window.dispatchEvent(new CustomEvent('vigil:war', { detail: describeWar(after) }))
+    }
+    if (frame && frame.vigilCampaign === storage && hosted(storage)) {
+      frame.dispatchEvent(new CustomEvent('vigil:report', { detail: report }))
+      frame.dispatchEvent(new CustomEvent('vigil:war', { detail: describeWar(after) }))
     }
     return { applied: true, saved, view: describeWar(after) }
   }

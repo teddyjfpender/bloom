@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { initialWar, warKey, isCampaign, readWar, loadCampaign, describeWar, planOperation, settleWar, finishOperation, startOperation, controlGain, minsterGain, nextSortie } from '../war.js'
+import { initialWar, warKey, isCampaign, readWar, loadCampaign, describeWar, planOperation, settleWar, finishOperation, startOperation, controlGain, minsterGain, nextSortie, mountCampaign } from '../war.js'
 import { fronts } from '../fronts.js'
 
 function field(state, id, n = 3, caches = 0, outcome = 'extracted') {
@@ -365,4 +365,38 @@ test('the decision at dawn stays with the fleet until a field attempt resolves',
     assert.equal(settleWar(failed,{...r,key:r.key.slice(0,-fate.length-1)}),failed)
     for (const outcome of ['fallen','extracted']) assert.equal(settleWar(failed,{ ...r, outcome }).dawn, null)
   }
+})
+
+test('a parent can reuse a frame for different campaigns and invalidate the old mount', async t => {
+  const frame = Object.assign(new EventTarget(), { localName: 'iframe', contentWindow: new EventTarget() })
+  const original = globalThis.frameElement
+  globalThis.frameElement = frame
+  t.after(() => { if (original) globalThis.frameElement = original; else delete globalThis.frameElement })
+  let w = initialWar(), deliver
+  const seen = []
+  frame.addEventListener('vigil:report', e => seen.push(e.detail.key))
+  frame.contentWindow.addEventListener('vigil:war', () => seen.push('refresh'))
+  const host = { read: () => w, commit: () => new Promise(resolve => { deliver = resolve }) }
+  const first = mountCampaign(frame, host)
+  assert.equal(frame.src, '/vigil/war')
+  assert.throws(() => mountCampaign(frame, host, { mode: 'field' }))
+  assert.throws(() => mountCampaign(frame, host, { ship: 'pines' }))
+  assert.throws(() => mountCampaign(frame, host, { mode: 'minster', frontId: 'missing' }))
+  assert.throws(() => mountCampaign(frame, { ...host, read: () => ({}) }))
+  assert.throws(() => mountCampaign(frame, {}))
+  const inFlight = finishOperation(field(w, 'caldera'))
+  w = { ...initialWar(), turn: 10, victories: 6, ships: { shoals: 1, pines: 0, caldera: 0 } }
+  const second = mountCampaign(frame, host, { mode: 'minster', frontId: 'pines', ship: 'shoals', moon: true })
+  assert.equal(frame.src, '/vigil?minster=pines&ship=shoals&moon=1')
+  first.refresh()
+  first.close()
+  deliver(true)
+  await inFlight
+  assert.deepEqual(seen, [])
+  assert.equal(readWar().turn, 10)
+  second.refresh()
+  assert.deepEqual(seen, ['refresh'])
+  second.close()
+  assert.equal(frame.src, 'about:blank')
+  assert.equal(frame.vigilCampaign, undefined)
 })

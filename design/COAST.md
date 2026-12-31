@@ -109,7 +109,39 @@ function complete(play) {
 
 The default adapter uses the browser's local storage key `bloom.vigil.coast.v1`. A successful settlement dispatches `vigil:report` with the submitted report and then `vigil:war` with the updated board view. Use `event.detail` to read either payload. Replaying a turn against an advanced campaign returns the unchanged state.
 
-To attach a different host to the playable screens, install `window.vigilCampaign` before loading the board and game modules on **both** pages. The following example keeps the snapshot in the current tab. A parent game can supply its own snapshot and persist the accepted report through its normal save system.
+### Mount inside a parent game
+
+Serve the game and parent from the same origin. Mount a dedicated iframe once. The frame keeps the adapter across navigation, so the host can keep its own interface, timeline and save system alive above Vigil. This example holds one campaign in the parent’s memory.
+
+```html
+<iframe id="vigil" title="The Last Coast" allow="fullscreen; gamepad" style="width:100%;height:85vh;border:0"></iframe>
+<script type="module">
+  import { initialWar, mountCampaign } from '/design/war.js'
+  const frame = document.querySelector('#vigil')
+  let snapshot = initialWar()
+  const mission = mountCampaign(frame, {
+    read: () => snapshot,
+    commit({ expectedTurn, next }) {
+      if (snapshot.turn !== expectedTurn) return false
+      snapshot = next
+      return true
+    }
+  }, { frontId: 'shoals' })
+  frame.addEventListener('vigil:report', e => console.log(e.detail.outcome, e.detail.feats))
+  frame.addEventListener('vigil:war', e => console.log(e.detail.turn, e.detail.order))
+  frame.addEventListener('vigil:exit', e => {
+    e.preventDefault()
+    mission.close()
+    frame.hidden = true
+  })
+</script>
+```
+
+Pass `mode: 'field'` or `mode: 'minster'` with a `frontId` to open a briefing directly. The default `'war'` opens the map. Include `moon: true` or a rescued `ship` ID to carry that loadout into the briefing. After changing the snapshot elsewhere, call `mission.refresh()` to update a visible board. A mission in play keeps its issued turn and seed. Cancel `vigil:exit` to take over Back from the board. Closing the mount releases its adapter and clears the frame. Class preferences and the local register still use Vigil’s profile.
+
+### Host the pages directly
+
+Install `window.vigilCampaign` before loading the board and game modules on **both** pages. The following example keeps the snapshot in the current tab. A parent game can supply its own snapshot and persist the accepted report through its normal save system.
 
 ```js
 import { initialWar } from '/design/war.js'
@@ -130,7 +162,7 @@ window.vigilCampaign = {
 }
 ```
 
-Preload a valid snapshot before mounting a screen. Reads and seed selection are synchronous. The commit can return either a boolean or a promise for a boolean. The optional seed provider receives the turn, front ID, mode, selected ship and boolean `moon`. Blood Moon deployments include `/moon` in the key. A field operation with a dawn order includes a further `/road` or `/refuge` suffix. Pass a rescued ship’s home front as the fifth argument of `planOperation` to equip its boon. The ship is part of the deployment key. A report includes the optional captain bounty and a winning minster’s `fate`. Read `describeWar(snapshot).raid` for the next enemy move. Use the current control value for the map, since `last.delta` records the award before a newly launched escort leaves port.
+Preload a valid snapshot before mounting a screen. Reads and seed selection are synchronous. The commit can return either a boolean or a promise for a boolean. The optional seed provider receives the turn, front ID, mode, selected ship and boolean `moon`. Blood Moon deployments include `/moon` in the key. A field operation with a dawn order includes a further `/road` or `/refuge` suffix. Pass a rescued ship’s home front as the fifth argument of `planOperation` to equip its boon. The ship is part of the deployment key. A report includes the optional captain bounty, the `blockade` result for the final crossing and a winning minster’s `fate`. Read `describeWar(snapshot).raid` for the next enemy move. Use the current control value for the map, since `last.delta` records the award before a newly launched escort leaves port.
 
 Return `true` only after accepting the turn and making the next snapshot readable. On a conflict return `false`. Dispatch a `vigil:war` event on the board page to refresh an externally updated snapshot.
 
@@ -157,6 +189,7 @@ For a shared campaign, keep the authoritative record in the parent service. Chec
 The prebuilt survey module uses the pinned Bloodshot distance primitives to bake directional ground shading for each front. It samples the same rotated walls and stones as Blood collision. To rebuild, use the repository Blood toolchain, run `npm run build:studio` to fetch Bloodshot if needed, then `npm run build:survey`. `npm run build` copies the runtime and assets to the production site.
 
 * `npm run test:design` exercises the map geometry, bindings, effects, progression and receipts.
+* `node tools/coast-host.cjs` mounts an isolated parent and checks navigation, external refresh, result acknowledgement, exit and solo save isolation in Chromium.
 * `RAID=1 SWEEP=1 REDEPLOY=6 node tools/coast-pad.cjs 3` plays six missions in each of three tabs in succession, checking combat state and campaign turns. The debrief log includes renderer allocations, heap and listener counts. Use `REDEPLOY` and `PAIR` in separate runs.
 * `node tools/expedition.mjs 1` runs every front, suit and opening family with real fixed-step simulation.
 * `PAIR=1 RAID=1 MOON=alternate COUNTER=1 node tools/coast-pad.cjs 12` plays twelve pairs of missions on an established fleet. Each second mission receives the exact snapshot accepted from its first. Add `OUT=/tmp/vigil CUES=1` to capture the bounty and dawn decisions.

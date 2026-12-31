@@ -362,6 +362,15 @@ function back() {
   else if (survey.open) survey.close()
   else el('back').click()
 }
+// An enclosing game can take over the map's two links back to the lobby.
+for (const link of [el('back'), document.querySelector('a.rubric')]) {
+  link.addEventListener('click', event => {
+    const frame = window.frameElement
+    if (frame?.vigilCampaign && !frame.dispatchEvent(new CustomEvent('vigil:exit', { cancelable: true, detail: readWar() }))) {
+      event.preventDefault()
+    }
+  })
+}
 el('previous').onclick = () => cycle(-1)
 el('next').onclick = () => cycle(1)
 el('scout').onclick = toggleSurvey
