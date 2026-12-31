@@ -203,6 +203,19 @@ async function run() {
     assert.ok((await page.getAttribute('#minster', 'href')).endsWith('&ship=shoals'))
     await shot('fleet-equipped')
     await pad(7)
+    // The map shares its width with the briefing in landscape. A narrow
+    // theatre can also occur inside a wider parent game's side panel.
+    for (const [width, height] of [[390, 844], [568, 320], [960, 540], [1280, 720]]) {
+      await page.setViewportSize({ width, height })
+      await frames(2)
+      const fits = await page.evaluate(() => {
+        const rect = s => document.querySelector(s).getBoundingClientRect()
+        return rect('#scout').right <= rect('.theatre').right + 1 &&
+          rect('#fleet').top >= rect('#victories').bottom &&
+          rect('#priority').bottom <= rect('.arrows').top + 1
+      })
+      assert.ok(fits, 'Map shortcuts fit at ' + width + '×' + height)
+    }
     await navigate(0, '?front=caldera&ship=shoals&moon=1')
     await ready()
     await play()

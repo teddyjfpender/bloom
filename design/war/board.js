@@ -127,8 +127,10 @@ const body = document.body
 
 function refresh() {
   state = readWar()
-  if (!crew()) ship = null
-  say('company', 'Fleet' + (crew() ? ' · ' + crew().ship : '  ' + state.ships))
+  const equipped = crew()
+  if (!equipped) ship = null
+  say('company', equipped ? '· ' + equipped.ship : state.ships)
+  el('fleet').title = equipped ? 'Fleet support · ' + equipped.ship : 'Choose fleet support'
   for (const front of state.fronts) {
     const { id, name, control, threat, priority, secured } = front
     if (!buttons.has(id)) {
