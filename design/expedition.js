@@ -7,6 +7,7 @@ import { fieldRules as rules, gunshipAt, keelAt, siteIntel } from './fronts.js'
 import { relics, fusions, spellBoons, spellFusions, synergy } from './powers.js'
 import { boons, rankOf } from './run.js'
 import { controlGain, initialWar, planOperation } from './war.js'
+import { createRewards, rewardReach } from './rewards.js'
 
 const reach = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const nearest = (from, choices) => choices.reduce((best, p) => !best || reach(from, p) < reach(from, best) ? p : best, null)
@@ -53,7 +54,8 @@ const wave = {
 export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, blast, strikeBrand, intercept, options }) {
   const pools = map.pools.map(([x, z, w, d, a]) => ({ x, z, w, d, c: Math.cos(a), s: Math.sin(a) }))
   const hazard = point => pools.some(pool => inside(point, pool))
-  let field, journey, op, q, targets, elapsed, nextBrand, reinforcement, pending, draftSite, stop, patrol, pulse, captain
+  const rewards = createRewards(s, map, tell, p => map.id === 'caldera' && hazard(p))
+  let field, journey, op, q, targets, elapsed, nextBrand, reinforcement, pending, draftSite, patrol, pulse, captain
   const roll = () => (q = q * 16807 % 2147483647) / 2147483647
   const has = id => s.boons.includes(id)
   const at = () => field.active
@@ -90,13 +92,21 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
   function scout() {
     const spare = available()
     field.sites.forEach((site, index) => {
-      if (site.status !== 'open') return
+      const drop = s.rewards.find(o => o.siteId === site.id)
+      if (site.status !== 'open' && !drop) return
+      // A deferred reward keeps the promised card unless another pickup
+      // already supplied it. Update pairing hints as the build evolves.
+      if (drop && !has(site.prize.id)) {
+        drop.prize = site.prize = synergy(spare.find(b => b.id === site.prize.id), deck, has)
+        return
+      }
       const family = spare.filter(b => b.family === families[site.kind])
       const pool = family.length ? family : spare
       const seed = (op.seed + 5237 * (index + 1)) * 16807 % 2147483647
       const gift = pool.find(b => b.needs) || pool.find(b => synergy(b, deck, has).unlock)
         || pool[Math.floor(seed * pool.length / 2147483647)]
       site.prize = synergy(gift, deck, has)
+      if (drop) drop.prize = site.prize
     })
   }
   function draft(exclude = []) {
@@ -119,6 +129,16 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     if (!s.offer || journey.prompt !== 'reward' || !journey.redraws) return false
     journey.redraws--
     draft(s.offer.map(b => b.id))
+    return true
+  }
+  function collect() {
+    const drop = rewards.take()
+    if (!drop) return false
+    draftSite = field.sites.find(site => site.id === drop.siteId)
+    if (field.pin === drop.id) field.pin = null
+    journey.echo = drop.echo
+    journey.warning = drop.warning
+    draft()
     return true
   }
   function choose(i) {
@@ -146,7 +166,8 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     q = op.seed
     targets = []
     pending = []
-    draftSite = stop = captain = null
+    rewards.reset()
+    draftSite = captain = null
     pulse = elapsed = 0
     patrol = 6
     field = s.field = {
@@ -187,12 +208,13 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
   // A pin is a suggestion. Walking into a different encounter accepts it.
   function waypoints() {
     return [...field.sites.filter(site => site.status === 'open'),
-      ...field.caches.filter(c => !c.taken), ...field.exit.open ? [field.exit] : []]
+      ...field.caches.filter(c => !c.taken), ...field.exit.open ? [field.exit] : [], ...s.rewards]
   }
   // Follow the fleet's order without taking control away from an explicit
   // pin. Prefer a short detour for supplies to a second trip across the map.
   function suggested() {
     const { exit, sites, caches, waypoint } = field
+    if (!exit.hot && s.reward && reach(s, s.reward) < 16) return s.reward
     const open = sites.filter(a => a.status === 'open')
     const target = exit.open && !(op.chapter === 3 && open.length) ? exit : nearest(s, open)
     if (op.chapter !== 2 || !journey.cleared || exit.hot) return target
@@ -205,24 +227,25 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     return next && (cost(next) - reach(s, target) <= 20 || exit.open && !count) ? next : target
   }
   function navigate() {
-    if (at() || stop) return
+    if (at()) return
     const { exit, sites } = field
     const next = (field.pin && waypoints().find(p => p.id === field.pin)) || suggested()
     const distance = Math.round(reach(s, next))
     field.waypoint = next
     const extraction = next === exit
     const cache = !next.name
-    const line = !extraction && exit.open && reach(exit,s) <= rules.extraction ? 'Lift on standby. Mark Evacuation to leave.'
+    const line = next.siteId ? 'Collect the golden medallion or come back for it later.'
+      : !extraction && exit.open && reach(exit,s) <= rules.extraction ? 'Lift on standby. Mark Evacuation to leave.'
       : extraction ? exit.hot ? 'Return to the ring to finish extraction.' : journey.cleared < sites.length ? 'Enter the ring or press on for more boons.' : 'All sites secure. Hold the ring to leave.'
       : cache ? 'Recover armour, furnace fuel and a fleet signal.' : siteIntel[next.kind].tactic
     s.goal = {
       title: (cache ? 'Supply cache ' + next.label : next.name) + '  ·  ' + distance + ' m',
-      line, type: 'hold', x: next.x, z: next.z, r: extraction ? rules.extraction : cache ? rules.cache : rules.approach,
+      line, type: 'hold', x: next.x, z: next.z, r: next.siteId ? rewardReach : extraction ? rules.extraction : cache ? rules.cache : rules.approach,
       progress: extraction ? exit.progress : Math.min(1, journey.cleared / (op.chapter === 3 ? sites.length : rules.required))
     }
   }
   function pin(id) {
-    if (at() || s.offer || stop !== null || s.over || !waypoints().some(p => p.id === id)) return false
+    if (at() || s.offer || s.over || !waypoints().some(p => p.id === id)) return false
     field.pin = id
     navigate()
     return true
@@ -312,13 +335,11 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     s.tale.duet = false
     journey.brand = null
     field.exit.open = journey.cleared >= rules.required
-    draftSite = site
-    stop = .65
     if (site.kind === 'relay') field.signals += 2
     if (site.kind === 'convoy') journey.redraws++
     if (held('convoy')) mend(Math.round(s.full * .20))
     s.score += 350
-    s.grace = 2
+    s.grace = Math.max(s.grace, 3.25)
     s.goal.progress = 1
     journey.echo = site.name + '   ·   ' + siteIntel[site.kind].benefit
     journey.warning = journey.cleared === 3 ? 'Evacuation open. Take all five to draw out ' + map.captain.name + '.' :
@@ -329,6 +350,9 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
       journey.warning = n ? 'Extract to deliver ' + n + (n === 1 ? ' cache.' : ' caches.') : 'Evacuation open. Collect supplies for the fleet before leaving.'
     }
     tell('silence', { title: site.name + ' secure', x: site.x, z: site.z })
+    rewards.drop({ kind: 'boon', id: 'boon-' + site.id, siteId: site.id, name: 'Boon · ' + site.name,
+      prize: site.prize, echo: journey.echo, warning: journey.warning })
+    navigate()
     patrol = 6
   }
   function brand(dt, source) {
@@ -613,14 +637,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     if (s.offer || s.over) return
     s.stageClock += dt
     if (s.tale.say && s.clock >= s.tale.say.until) s.tale.say = null
-    if (stop !== null) {
-      stop -= dt
-      if (stop <= 0 && !s.staged && !s.victim) {
-        stop = null
-        draft()
-      }
-      return
-    }
+    rewards.step(dt)
     surface(dt)
     if (s.clip === 'death') return
     for (const cache of field.caches) if (!cache.taken && reach(s, cache) <= rules.cache) loot(cache)
@@ -670,7 +687,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     }
   }
   return {
-    begin, step, choose, redraw, signal, pin, cycle, rescue,
+    begin, step, choose, collect, redraw, signal, pin, cycle, rescue,
     mercy: () => s.health < s.full * .35 ? .85 : .34,
     left: () => at() ? pending.length + alive().length : 0,
     call: list => group(s, list, 10)

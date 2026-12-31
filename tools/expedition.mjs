@@ -2,6 +2,7 @@
 // attack cues as the player. Actions go through the normal play API. No state
 // edits, teleports or free kills. Run node tools/expedition.mjs [seeds] [start].
 import { readFileSync } from 'node:fs'
+import { rewardWalk } from './rewards.cjs'
 import { pathToFileURL } from 'node:url'
 import { bots, rig } from './duel.mjs'
 import { createPlay, suitRadius } from '../design/play.js'
@@ -29,6 +30,7 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
   const taken = [], count = {}, route = [], deaths = {}, fusions = {}
   let extraction, firstStrike, busy = 0
   for (; t < limit * 60 && !s.over; t++) {
+    const pickup = rewardWalk(p, around, map, 1.12 + girth, aim)
     if (s.offer) {
       const choices = s.offer
       const idx = choices.findIndex(b => b.needs || b.family === starter)
@@ -36,12 +38,12 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
       taken.push(choices[which].id)
       p.choose(which)
     }
-    if (!field.active && !field.pin && path.length > pathIndex) {
+    if (!pickup && !field.active && !field.pin && path.length > pathIndex) {
       const requested = path[pathIndex]
       if (p.pin(requested) || field.sites.find(a => a.id === requested)?.status === 'cleared' ||
           field.caches.find(c => c.id === requested)?.taken) pathIndex++
     }
-    if (sweep && !field.active && field.exit.open && field.waypoint === field.exit && s.journey.cleared < 5) {
+    if (!pickup && sweep && !field.active && field.exit.open && field.waypoint === field.exit && s.journey.cleared < 5) {
       const next = field.sites.filter(a => a.status === 'open').sort((a, b) => range(a,s) - range(b,s))[0]
       p.pin(next.id)
     }
@@ -90,10 +92,10 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
       a.charge = a.slash = a.burst = false
       a.parry = mortar.due - s.clock < .158
     }
-    if (signals && field.signals && t % 24 === 0 && n && (close > 3 || n.f.mark && n.d < 9)) p.signal()
+    if (!pickup && signals && field.signals && t % 24 === 0 && n && (close > 3 || n.f.mark && n.d < 9)) p.signal()
     if (n && n.d < 12) { lastCombat = s.clock; busy++ }
     longestGap = Math.max(longestGap, s.clock - lastCombat)
-    p.step(1/60, a, doc)
+    p.step(1/60, pickup ?? a, doc)
     if (!Number.isFinite(s.x + s.z + s.health + s.furnace + s.clock)) throw new Error('Nonfinite state')
     for (const e of s.events) {
       count[e.type] = (count[e.type] || 0) + 1
@@ -106,7 +108,7 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
       if (e.type === 'contact') route.push({ site: e.id, start: +s.clock.toFixed(1), hits: s.wounds })
       if (e.type === 'silence') Object.assign(route.at(-1), { end: +s.clock.toFixed(1), wounds: s.wounds - route.at(-1).hits })
     }
-    if (trace) trace(s, t, a)
+    if (trace) trace(s, t, pickup ?? a)
     s.events.length = 0
     closest = Math.min(closest, s.health/s.full)
   }
@@ -116,7 +118,7 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
     raid: deployment.raid?.site, support: deployment.support, bounty: field.exit.bounty, score: s.score, rank: s.rank,
     firstStrike, busy: Math.round(100 * busy / t), deaths, extraction, gap: Math.round(longestGap), by: s.last,
     rescues: count.sanctuary ?? 0, counters: count.moonbreak ?? 0, fusions, defuses: count.defuse ?? 0, casts: count.gravebind ?? 0, sun: count.sunblade ?? 0, fire: count.signal ?? 0, taken, route,
-    ...(s.over ? { report: operationReport(s) } : { stalled: { x: s.x, z: s.z, path: way, target: s.goal } })
+    ...(s.over ? { report: operationReport(s) } : { stalled: { x: s.x, z: s.z, path: way, target: s.reward ?? s.goal } })
   }
 }
 

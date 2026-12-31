@@ -155,6 +155,9 @@ test('both spells wait through held impact frames, and cannot leak into a new ro
   assert.equal(events('gravebind').length, 1)
   for (const f of s.foes) f.out = true
   tick(110)
+  assert.equal(s.offer, null)
+  Object.assign(s, { x: s.reward.x, z: s.reward.z })
+  assert.ok(play.collect())
   assert.equal(s.journey.prompt, 'route')
   const frozen = s.bindWait
   tick(30, { cast: true, special: true, slash: true, charge: true })

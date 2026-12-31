@@ -25,6 +25,7 @@ export const guide = keys => [
   ['move', 'Move'], ['look', 'Look around'], ['sprint', keys.pad ? 'Click to sprint' : 'Hold to sprint'], ['pause', 'Pause'],
   ['aim', 'Aim'], ['fire', 'Fire'], ['strike', 'Strike twice, then hold to cleave'], ['parry', 'Parry gold glints'],
   ['dash', 'Dash through rings and clear of red'], ['burst', 'Furnace blast when full'],
+  ['collect', 'Collect a boon or choose a path at the medallion'],
   ['dashStrike', 'Dash cut', 'Strike during a dash, or press both together.'],
   ['special', 'Sunblade', `Throw a returning blade. Aim with ${keys.pad ? 'the left stick' : 'movement keys'} or stand still to use the camera.`],
   ['cast', 'Gravebind', `Slow foes at your feet. The circle bursts after ${grave.life} seconds.`]
@@ -74,6 +75,17 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
 <div id="goal"><small></small><b></b><span></span><em></em><i class="fill"></i></div><div id="tally"><b></b><span></span></div>
 <div id="top"><div id="boss" hidden><b></b><i class="fill"></i><i class="fill poise"></i><span></span></div><div id="lesson" role="status"></div></div>
 <div id="banner" role="status"></div><div id="voice" role="status"><small></small><span></span></div><div id="hint" hidden><kbd></kbd><span></span></div><div id="aim"></div>
+<div id="pickup" hidden>
+  <svg class="seal" viewBox="-20 -20 40 40" aria-hidden="true">
+    <circle r="15" stroke="currentColor" fill="none"/>
+    <path d="M0-20 4-10 14-14 10-4 20 0 10 4 14 14 4 10 0 20-4 10-14 14-10 4-20 0-10-4-14-14-4-10Z" fill="currentColor"/>
+    <circle r="10.8" fill="var(--enamel)" stroke="#48200b"/>
+    <path class="star" d="M0-10 2.4-2.4 9 0 2.4 2.4 0 10-2.4 2.4-9 0-2.4-2.4Z" fill="#fff3ba"/>
+    <path class="needle" d="M5-9 2 2-5 9-2-2Z" fill="#fff3ba"/>
+  </svg>
+  <div role="status"><kbd></kbd><b></b></div>
+  <span><svg viewBox="-9 -9 18 18" aria-hidden="true"><path d="M0-9 7 7 0 4-7 7Z"/></svg><em></em></span>
+</div>
 <div id="bars"><div id="fusionCue" hidden><small>Fusion</small><b></b><em></em></div><div id="health"><span>Armour</span><i class="fill"></i></div><div id="heat"><span>Gun heat</span><i class="fill"></i></div><div id="furnace"><span>Furnace</span><i class="fill"></i></div></div>
 <div id="centre"><div id="prompt" hidden><kbd></kbd><span>Execute</span></div><div id="cut" hidden><kbd></kbd>Dash cut</div><div id="combo"><i></i><i></i><i></i></div><div id="arm" hidden><i></i><i></i><i></i><i></i><span></span></div></div><div id="moves" aria-label="Combat controls"></div>
 <div id="offer" role="dialog" aria-label="Choose an upgrade" hidden><h2>Choose an upgrade</h2><div class="cards">${Array.from({ length: 14 }, (_, i) => i + 1).map(n => `<button type="button"><small>${n}</small><b></b><span></span></button>`).join('')}</div><p></p></div>`
@@ -81,6 +93,31 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
   const get = q => parts[q] ??= el(q), text = (q, s) => { const o = get(q); if (o.textContent !== s) o.textContent = s }, fill = (q, k) => get(q).style.setProperty('--k', Math.max(0, Math.min(1, k || 0)).toFixed(3)), on = (q, name, yes) => get(q).classList.toggle(name, !!yes), show = (q, yes) => { get(q).hidden = !yes }
   const tutor = createTutor({ taught, onTaught }), called = {}; let timer, shown, chips = {}, offered = null, opened = 0, picked = 1, ghost = 1, then = 0, sayUntil = 0, stoked = 0, repairUntil = 0, repaired = 0, alerts = []
   const pilgrim = createPilgrimHud(root, cards, esc, redraw, changeTrial)
+  // The simulation checks both reach and line of sight before enabling
+  // the key. Show a compass bearing until then.
+  function pickup(p, aim, keys) {
+    const field = p.field, pin = field?.waypoint
+    // The nearest drop takes precedence when in reach. Otherwise honour
+    // an explicit pin even if the player crosses another cleared site.
+    const drop = !p.reward?.near && pin?.siteId && pin.id === field.pin ? pin : p.reward
+    const visible = drop?.ready && !p.offer && !p.over && !p.tale?.hint && !p.victim &&
+      !p.staged && p.clip !== 'death' && p.tale?.phase !== 'dawn' &&
+      (!field || drop.near || field.pin === drop.id || !field.pin && !field.active && Math.hypot(drop.x - p.x, drop.z - p.z) < 16)
+    if (get('#pickup').hidden === !!visible) show('#pickup', !!visible)
+    if (!visible) return
+    const fork = drop.kind === 'route'
+    on('#pickup', 'route', fork)
+    on('#pickup', 'close', drop.near)
+    show('#pickup kbd', drop.near)
+    show('#pickup span', !drop.near)
+    text('#pickup kbd', drop.near ? keys.collect : '')
+    text('#pickup b', fork ? 'Choose path' : 'Collect boon')
+    if (!drop.near) {
+      const dx = drop.x - p.x, dz = drop.z - p.z
+      text('#pickup em', Math.round(Math.hypot(dx, dz)) + ' m')
+      get('#pickup span svg').style.rotate = (Math.atan2(dx, -dz) + aim).toFixed(3) + 'rad'
+    }
+  }
   function combatKeys(keys) {
     const moves = get('#moves')
     moves.innerHTML = actions.map(([id, action]) => {
@@ -221,6 +258,7 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       pilgrim.room(p, keys)
       choices(p, keys, now, calm, shown !== keys)
       if (shown !== keys) { shown = keys; combatKeys(keys) }
+      pickup(p, aim, keys)
       if (pilgrim.active) return
       // A drawing is not written over: titles and prompts wait for a small one, and
       // everything steps aside for a great one.
@@ -254,16 +292,19 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       const g = p.goal, boss = p.boss && !p.boss.out ? p.boss : null; on('#goal', 'plain', !!boss); show('#goal', !!g && g.type !== 'dawn')
       if (g) {
         let stage = p.journey?.trial && p.stage === 1 ? 'Trial' : g.type === 'walk' ? `Next, stage ${p.stage + 1} of ${p.stages}` : `${p.journey ? 'Room' : 'Stage'} ${p.stage} of ${p.stages}`
+        let title = g.title
         if (p.field) {
           const { name, exit, deployment: op, caches } = p.field
           const sites = p.journey.cleared + (op.chapter === 3 ? '/5 sites' : exit.open ? ' secured' : '/3 sites')
           const cargo = op.chapter === 2 ? '  ·  ' + caches.filter(c => c.taken).length + ' aboard' : ''
           stage = name + '  ·  ' + sites + cargo + (exit.open ? '  ·  Exit open' : '')
-          const site = p.field.waypoint, b = site?.status === 'open' && site.prize
-          text('#goal em', b ? (b.needs ? 'Fusion  ·  ' : 'Boon  ·  ') + b.name + (b.unlock ? ' → ' + b.unlock : '') : '')
-        }
+          const site = p.field.waypoint, b = (site?.status === 'open' || site?.siteId) && site.prize
+          // The compass already carries the live distance.
+          if (site?.siteId && g.type === 'hold') title = site.name
+          text('#goal em', b ? (b.needs ? 'Fusion  ·  ' : site.siteId ? '' : 'Boon  ·  ') + b.name + (b.unlock ? ' → ' + b.unlock : '') : '')
+        } else text('#goal em', '')
         text('#goal small', stage + (g.type === 'slay' && left ? `  ·  ${left} left` : ''))
-        text('#goal b', g.title ?? ''); text('#goal span', g.line ?? ''); fill('#goal', g.progress)
+        text('#goal b', title ?? ''); text('#goal span', g.line ?? ''); fill('#goal', g.progress)
       }
       const said = p.tale?.say, tip = p.tale?.hint; on('#voice', 'on', said && !p.offer); if (said) { text('#voice small', speakers[said.who]); text('#voice span', said.text) } show('#hint', !!tip && !p.offer); if (tip) { text('#hint kbd', p.tale.risk ? `Hold ${keys.strike}` : keys.strike); text('#hint span', tip) }
       show('#boss', !!boss); if (boss) { text('#boss b', names[boss.kind] ?? boss.kind); text('#boss span', boss.reel > 0 ? 'He is open. Strike!' : p.journey?.seals.length ? g.line : 'Fill the lower bar, then strike.'); fill('#boss', boss.hp / boss.max); const poise = boss.reel > 0 ? 1 : (boss.poise ?? 0) / kinds[boss.kind].poise; get('#boss').style.setProperty('--p', Math.max(0, Math.min(1, poise)).toFixed(3)); on('#boss', 'open', boss.reel > 0) }
@@ -274,7 +315,8 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       const bearing = (x, z) => { const a = Math.atan2(p.x - x, p.z - z) - aim; return Math.atan2(Math.sin(a), Math.cos(a)) }, seen = innerWidth > innerHeight * 1.2 ? .72 : .4, lost = []
       p.foes.forEach((f, i) => { if (f.out) return; const a = bearing(f.x, f.z), d = Math.hypot(f.x - p.x, f.z - p.z), cue = p.cues?.find(c => c.i === i); if (Math.abs(a) > seen) lost.push({ a, d: cue ? -9 : d, tone: cue ? cue.red ? 'red' : 'gold' : f.mark ? 'goal' : p.threats?.some(t => t.i === i && t.k > .35) ? 'near' : '' }) })
       alerts = alerts.filter(o => o.until > now); for (const o of alerts) { const a = bearing(o.x, o.z); if (Math.abs(a) > seen) lost.push({ a, d: { red: -8, warn: -7, down: 3 }[o.tone], tone: o.tone }) }
-      const lead = ['hold', 'walk', 'lamp'].includes(g?.type) || g?.type === 'boss' && p.journey?.seals.length; if (lead && Math.hypot(g.x - p.x, g.z - p.z) > g.r) { const a = bearing(g.x, g.z); if (Math.abs(a) > seen) lost.push({ a, d: -5, tone: 'goal' }) }
+      const lead = !p.field?.waypoint?.siteId && (['hold', 'walk', 'lamp'].includes(g?.type) || g?.type === 'boss' && p.journey?.seals.length)
+      if (lead && Math.hypot(g.x - p.x, g.z - p.z) > g.r) { const a = bearing(g.x, g.z); if (Math.abs(a) > seen) lost.push({ a, d: -5, tone: 'goal' }) }
       lost.sort((a, b) => a.d - b.d); arrows.forEach((o, i) => { const f = lost[i]; o.className = f?.tone ?? ''; o.style.opacity = f ? f.d < 0 ? 1 : Math.max(.25, .9 - f.d / 18) : 0; if (f) { o.style.left = f.a > 0 ? '4.5%' : '95.5%'; o.style.top = 34 + 44 * (Math.abs(f.a) - seen) / (Math.PI - seen) + '%'; o.style.rotate = -f.a + 'rad' } })
       const pins = !project ? [] : [...(lead && Math.hypot(g.x - p.x, g.z - p.z) > g.r ? [[g.x, 1.6, g.z]] : []),
         ...p.foes.filter(f => !f.out && f.mark).map(f => [f.x, f.kind === 'prior' ? 4 : 2.6, f.z, f])]

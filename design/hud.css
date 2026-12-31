@@ -432,3 +432,54 @@ kbd{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 
 #hud #lesson.moon { position:relative; background:#2b060ee6; color:#ffe9dd; min-width:12em; overflow:hidden; padding-bottom:.58em }
 #lesson.moon::after { content:''; position:absolute; left:0; right:0; bottom:0; height:3px; transform:scaleX(var(--k)); background:#ff8969 }
 #hud #lesson.reversed { color:#d4f4ff; background:#032238e6 }
+
+/* Match the two enamel faces of the medallion in the world. Keep the
+   compass clear of the reticle and leave a separate row for dialogue. */
+#hud { --pickup-y:max(17cqh,112px) }
+#menu #guide [data-id=collect] { grid-column:1/-1 }
+#pickup {
+  --enamel:#6b201e; --rim:#ffcb70;
+  position:absolute; bottom:var(--pickup-y); left:50%; translate:-50%;
+  display:flex; align-items:center; gap:.66em;
+  min-height:2.6em; padding:.38em 1.08em .38em .6em;
+  color:var(--rim); font:500 clamp(15px,1.5cqw,19px)/1.16 Georgia,serif;
+  background:linear-gradient(100deg,#211315f5,#120e14e6);
+  border-block:1px solid #feca7d83;
+  clip-path:polygon(8px 0,calc(100% - 8px) 0,100% 50%,calc(100% - 8px) 100%,8px 100%,0 50%);
+  white-space:nowrap;
+}
+#pickup.route { --enamel:#145751; --rim:#ffdc93; background:linear-gradient(100deg,#122c2aed,#0b1316ef) }
+#pickup.close { border-color:var(--rim); box-shadow:inset 0 0 15px #ffc86a30 }
+#pickup .seal { width:1.82em; height:1.82em; filter:drop-shadow(0 0 5px #ffc25152) }
+#pickup.route .star, #pickup:not(.route) .needle { display:none }
+#pickup div, #pickup span { display:flex; align-items:center; gap:.55em }
+#pickup b { color:#fff0d3; font-weight:500 }
+#pickup kbd {
+  background:var(--rim); height:1.74em; min-width:1.74em; border-radius:4px; padding:0 .28em;
+  font:750 .88em/1 system-ui,sans-serif; box-shadow:inset 0 -2px #48250540;
+}
+#pickup span { gap:.32em; font:650 .78em/1 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+#pickup span svg { width:1.08em; height:1.08em; fill:currentColor }
+#pickup em { font-style:normal }
+#hud:has(#pickup:not([hidden])) #voice { bottom:max(24%,var(--pickup-y) + 57px) }
+#hud:is(.drawn,.still) #pickup { opacity:0 }
+@container (max-height:560px) {
+  #pickup { font-size:14px; min-height:2.25em; padding-block:.2em }
+  #hud:has(#pickup:not([hidden])) #voice { bottom:calc(var(--pickup-y) + 40px) }
+}
+@container (max-width:575px) and (min-height:500px) {
+  #pickup { bottom:max(26cqh,209px) }
+  #hud:has(#pickup:not([hidden])) #voice { bottom:max(26cqh + 49px,258px) }
+}
+@container (max-width:575px) and (max-height:499px) {
+  #hud:has(#pickup:not([hidden])) #centre { left:44%; bottom:6px; gap:4px }
+}
+@container (max-height:395px) {
+  #pickup { bottom:95px }
+  #hud:has(#pickup:not([hidden])) #voice { bottom:136px; font-size:12px }
+  #hud:has(#pickup:not([hidden])) #voice span { font-size:14px }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #pickup.close .seal { animation:takeBoon .25s ease-out }
+}
+@keyframes takeBoon { from { transform:scale(.65); opacity:.4 } }

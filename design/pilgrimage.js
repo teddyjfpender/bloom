@@ -224,7 +224,7 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
     return true
   }
   function cleared() {
-    const { roomId, risk, boon } = here()
+    const { roomId, boon } = here()
     j.cleared = s.stage
     if (here().captain && !j.bounty) {
       j.bounty = true
@@ -245,15 +245,15 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
       j.echo = person.name + '  ·  “' + person.line + '”'
       tell('found', { roomId, name: person.name })
     }
-    if (boon) {
-      const b = get(boon)
-      receive(b)
-      j.earned = b.name
+    if (boon) j.earned = get(boon).name
+  }
+  function draw() {
+    const { boon, risk } = here()
+    if (boon && !knows(boon)) {
+      receive(get(boon))
       if (risk) { s.furnace = 1; j.risks++ }
       else mend(20)
     }
-  }
-  function draw() {
     if (s.stage === 6) {
       const company = [...new Set(j.skipped.map(k => titles[k]))]
       j.warning = 'From the roads you passed over, the Prior calls ' + new Intl.ListFormat('en').format(company) + '.'

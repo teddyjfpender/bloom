@@ -37,7 +37,7 @@ for (let i = 1; i <= Number(seeds); i++) {
   track(s, !result.won)
   run.total++; run.time += s.clock; run.wounds += s.wounds; run.falls += Number(!result.won)
   const trace = s.journey.path.map(o => o.roomId + '/' + o.task + (o.risk ? '*' : '')).join(' ')
-  if (!s.over) console.log('Stuck', seed, s.stage, s.goal, [s.x, s.z], s.foes.filter(f => !f.out).map(f => [f.kind, f.x, f.z, f.hp]))
+  if (!s.over) console.log('Stuck', seed, s.stage, s.reward ?? s.goal, [s.x, s.z], s.foes.filter(f => !f.out).map(f => [f.kind, f.x, f.z, f.hp]))
   assert.ok(s.over, 'No ending for ' + trace)
   assert.ok(s.journey.path.every((r, n, a) => !n || r.roomId !== a[n - 1].roomId && r.task !== a[n - 1].task))
   assert.ok(new Set(s.boons).size === s.boons.length)

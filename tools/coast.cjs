@@ -1,6 +1,7 @@
 // Playwright release smoke test for the campaign board and both mission types.
 // The browser uses an isolated profile. Button presses go through the live pad
 // sampler. Skips between fights are confined to this intercepted test page.
+const { collectDrop } = require('./rewards.cjs')
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path')
@@ -113,6 +114,7 @@ async function run() {
     }
     await place(0)
     await place(1)
+    await collectDrop(page, 'boon', () => page.keyboard.press('KeyH'))
     await page.waitForSelector('#offer.reward')
     await page.waitForTimeout(520)
     await shot('boons')

@@ -210,6 +210,12 @@ export function createSound(bench) {
     slam(o, t) { v.tone(o, t, 74, 22, .8, 1.2); v.air(o, t, 500, 60, .5, .6, .9, 'lowpass'); v.air(o, t + .06, 2600, 700, .8, .4, .25) }, bolt(o, t) { v.tone(o, t, 900, 240, .34, .42, 'sawtooth'); v.air(o, t, 700, 2600, 2, .3, 1) }, boltHit(o, t) { v.air(o, t, 2200, 200, .7, .25, .5); thud(o, t, 60, .4, .2) },
     wounded(o, t, e) { v.tone(o, t, 110, 45, .28, .9, 'triangle'); clang(o, t, 196, .26, .4); v.air(o, t, 1100, 250, .7, .14, .5); if (e.n > 15) thud(o, t, 34, .8, .5) }, boot(o, t, e) { const n = Math.min(1.5, e.n ?? .7), low = e.side > 0 ? 1 : .92; v.tone(o, t, 78 * low, 28, .13 + .10 * n, .32 + .42 * n); v.air(o, t, 1500, 420, 1.2, .05 + .04 * n, .09 + .10 * n); v.metal(o, t + .012, 1150 * low, .010 + .008 * n, .07); if (n > .7) { v.tone(o, t, 46, 24, .30, .5 * (n - .5)); v.air(o, t + .03, 3200, 900, .8, .16, .05 * n) } },
     howl(o, t, e) { if (e.show) return calls[e.show](o, t); e.kind === 'prior' ? (growl(o, t, 62, 38, 1.7, .8), v.metal(o, t, 73, .4, 3, [1, 1.19, 1.5, 2.7])) : e.kind === 'vastling' ? (growl(o, t, 380, 880, .3, .3), growl(o, t + .28, 860, 230, .5, .34)) : growl(o, t, 130, 220, .6, .4) },
+    plant(o, t) {
+      thud(o, t, 48, .7, .25)
+      clang(o, t + .007, 251, .21, .53)
+      v.air(o, t + .03, 2500, 330, .8, .15, .24)
+    },
+    rewardReady(o, t) { v.metal(o, t, 1110, .075, .68, [1, 1.48, 2.15, 3.9]) },
     // A flare climbing, then the shell screaming down to meet it. The
     // impact itself comes from the blast event when the shell actually lands.
     signal(o, t) {

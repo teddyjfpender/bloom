@@ -26,7 +26,15 @@ function deploy(id = 'shoals', state = initialWar(), ship = null) {
   function quiet() {
     for (const a of s.foes) Object.assign(a, { out: true, idle: 6 })
   }
-  return { p, s, f, map, tick, visit, quiet }
+  function collect() {
+    assert.equal(s.offer, null)
+    assert.ok(s.reward)
+    visit(s.reward)
+    if (!s.reward.ready) tick(90)
+    assert.equal(s.offer, null)
+    assert.ok(p.collect())
+  }
+  return { p, s, f, map, tick, visit, quiet, collect }
 }
 
 test('the Bloodshot survey packs distinct, directional soft shadows on each field', () => {
@@ -119,7 +127,7 @@ test('supply recovery is once per cache, and Broadside consumes one signal for t
 })
 
 test('the convoy bonus changes subsequent sites and rerolls replace the whole offer', () => {
-  const { p, f, s, tick, visit, quiet } = deploy('pines')
+  const { p, f, s, tick, visit, quiet, collect } = deploy('pines')
   p.choose(1)
   tick()
   quiet()
@@ -139,6 +147,7 @@ test('the convoy bonus changes subsequent sites and rerolls replace the whole of
   const before = s.health
   quiet()
   tick(52)
+  collect()
   const hand = s.offer.map(c => c.id)
   assert.ok(p.redraw())
   assert.ok(s.offer.every(card => !hand.includes(card.id)))
@@ -151,6 +160,70 @@ test('the convoy bonus changes subsequent sites and rerolls replace the whole of
   assert.ok(s.health > before + 10)
   assert.equal(s.journey.cleared, 2)
   assert.equal(f.exit.open, false)
+})
+
+test('leaving a field reward behind keeps the site, card, chart pin and second pickup independent', () => {
+  const { p, f, s, visit, quiet, tick } = deploy()
+  p.choose(0)
+  const forge = f.sites.find(o => o.id === 'forge')
+  const hunt = f.sites.find(o => o.id === 'hunt')
+  function clearSite(site) {
+    quiet(); visit(site); quiet(); tick(4)
+    assert.equal(site.status, 'cleared')
+    assert.equal(p.collect(), false)
+    tick(170)
+    assert.equal(s.offer, null)
+    return s.rewards.find(o => o.siteId === site.id)
+  }
+  const smith = clearSite(forge)
+  assert.equal(smith.prize.name, 'High Noon')
+  const pack = clearSite(hunt)
+  assert.equal(s.rewards.length, 2)
+  assert.equal(s.journey.cleared, 2)
+  assert.ok(p.pin(smith.id))
+  assert.equal(f.waypoint, smith)
+  assert.equal(p.collect(), false)
+  visit(smith)
+  assert.ok(p.collect())
+  assert.equal(p.collect(), false)
+  assert.equal(s.offer[0].id, 'sundial')
+  assert.ok(p.choose(0))
+  assert.equal(p.pin(smith.id), false)
+  assert.ok(p.pin(pack.id))
+  assert.equal(s.rewards.length, 1)
+  visit(pack)
+  assert.ok(p.collect())
+  assert.equal(s.offer[0].id, pack.prize.id)
+  assert.ok(s.offer.some(card => card.id === 'solstice'))
+  p.choose(0)
+  assert.deepEqual(s.rewards, [])
+  assert.equal(s.reward, null)
+  assert.equal(s.journey.cleared, 2)
+})
+
+test('a liberated site has one weapon impact while idle and yields immediately to movement', () => {
+  for (const interrupt of [false, true]) {
+    const { p, s, f, quiet, tick, visit } = deploy()
+    p.choose(0)
+    quiet(); visit(f.sites.find(o => o.id === 'hunt')); quiet()
+    tick(14)
+    assert.ok(s.victory && s.victory.age < .5)
+    if (interrupt) {
+      const z = s.z
+      tick(12, { y: 1 })
+      assert.ok(s.z < z)
+      assert.equal(s.victory, null)
+    }
+    tick(135)
+    assert.equal(s.events.filter(e => e.type === 'plant').length, interrupt ? 0 : 1)
+    assert.equal(s.victory, null)
+    assert.equal(s.offer, null)
+    assert.equal(s.reward.ready, true)
+    p.reset()
+    assert.equal(s.reward, null)
+    assert.equal(s.victory, null)
+    assert.deepEqual(s.rewards, [])
+  }
 })
 
 test('a retreat keeps the original extraction clock while another site is active', () => {
@@ -212,7 +285,7 @@ test('a complete unassisted run can pay its receipt and send support into a mins
 test('the three raiding companies change the fight on the advertised front and can be disabled at source', () => {
   const first = turn => ({ ...initialWar(), turn, control: { pines: 37, caldera: 22, shoals: 63 } })
   for (const [turn, counter] of [[3,'hunt'], [4,'forge'], [5,'choir']]) {
-    const { p, s, f, quiet, tick, visit } = deploy('shoals', first(turn))
+    const { p, s, f, quiet, tick, visit, collect } = deploy('shoals', first(turn))
     assert.equal(f.deployment.raid.site, counter)
     p.choose(0)
     quiet()
@@ -231,6 +304,7 @@ test('the three raiding companies change the fight on the advertised front and c
     quiet()
     tick(50)
     assert.equal(s.journey.cleared, 1)
+    collect()
     p.choose(0)
     visit(f.sites[0])
     if (counter === 'hunt') assert.ok(!s.foes.some(a => !a.out && a.kind === 'vastling'))
@@ -382,7 +456,7 @@ test('the fleet order changes the suggested route after three sites', () => {
 test('each starter advertises a reachable spell pairing and clearing the named site delivers it', () => {
   for (const id of Object.keys(fronts)) {
     for (const [starter, kind, spell, combo] of [[0, 'forge', 'sundial', 'Solstice'], [1, 'forge', 'dawnfire', 'Cinder Choir'], [2, 'convoy', 'undertaker', 'Storm Cage']]) {
-      const { s, p, f, tick, quiet, visit } = deploy(id)
+      const { s, p, f, tick, quiet, visit, collect } = deploy(id)
       const site = f.sites.find(o => o.kind === kind)
       assert.ok(s.offer[starter].combo.includes(site.name))
       p.choose(starter)
@@ -391,13 +465,13 @@ test('each starter advertises a reachable spell pairing and clearing the named s
       assert.equal(site.prize.unlock, combo)
       assert.ok(p.pin(site.id))
       p.signal(); tick(30)
-      quiet(); visit(site); quiet(); tick(60)
+      quiet(); visit(site); quiet(); tick(60); collect()
       assert.equal(s.offer[0].id, spell)
       assert.equal(s.offer[0].unlock, combo)
       p.choose(0)
       const next = f.sites.find(o => o.kind === 'hunt')
       const promised = next.prize.id
-      quiet(); visit(next); quiet(); tick(60)
+      quiet(); visit(next); quiet(); tick(60); collect()
       const draw = s.offer.map(b => b.id)
       assert.equal(draw[0], promised)
       assert.equal(new Set(draw).size, 3)

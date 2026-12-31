@@ -24,7 +24,9 @@ function world(options = {}, { seed = 3, plan = map, slots = 20, gate } = {}) {
   const step = (seconds, each) => { for (let i = 0; i < seconds * 30 && !s.over && !s.offer; i++) { s.clock += 1 / 30; for (const f of s.foes) if (f.out) f.idle += 1 / 30; each?.(i); night.step(1 / 30) } }
   // Kill one body every so often, and go wherever the goal points.
   const slay = (every = 6) => i => { const g = s.goal; if (['hold', 'walk', 'lamp', 'dawn'].includes(g.type)) { s.x = g.x; s.z = g.z } if (i % every === 0) { const f = live().find(f => f.kind !== 'prior' && f.reel <= 0) ?? live()[0]; if (!f) return; if (f.kind === 'prior') { if (f.phase < 3) { f.phase++; return } } fell(f) } if (g.type === 'lamp' && i % 20 === 0) tell('swing', { clip: 'slash' }) }
-  night.begin(1); return { s, night, heard, sent, live, step, slay, fell, tell, healed, reeled, of: type => heard.filter(e => e.type === type), until(test, seconds = 200, each = slay()) { for (let i = 0; i < seconds * 30 && !test() && !s.over; i++) { if (s.offer) { night.choose(0); continue } step(1 / 30, () => each(i)) } assert.ok(test(), 'it never happened: ' + test) } }
+  night.begin(1); return { s, night, heard, sent, live, step, slay, fell, tell, healed, reeled, of: type => heard.filter(e => e.type === type), until(test, seconds = 200, each = slay()) { for (let i = 0; i < seconds * 30 && !test() && !s.over; i++) { if (s.offer) { night.choose(0); continue }
+      if (s.reward?.ready) { s.x = s.reward.x; s.z = s.reward.z; if (night.collect()) continue }
+      step(1 / 30, () => each(i)) } assert.ok(test(), 'it never happened: ' + test) } }
 }
 const whole = (options, more) => { const w = world(options, more); w.until(() => w.s.over, 900); return w }
 

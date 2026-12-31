@@ -9,9 +9,11 @@
 //   surge    most bodies arriving within one second
 //   maxwind  most wind-ups at once.  dullest  longest spell with none
 import { readFileSync } from 'node:fs'
+import { rewardWalk } from './rewards.cjs'
 const R = new URL('../', import.meta.url).href
 const { resolve, contactTime } = await import(R + 'design/schema.js'), { createPlay, suitRadius } = await import(R + 'design/play.js'), motion = await import(R + 'design/motion.js'), { maps } = await import(R + 'afterglow/maps.js')
-const code = new WebAssembly.Module(readFileSync(new URL('../afterglow/studio/studio.wasm', import.meta.url))), file = JSON.parse(readFileSync(new URL('../design/vigil.json', import.meta.url))), { createArena } = await import(R + 'design/arena.js'), solid = createArena({ map: maps.necropolis, seed: 1 }).state, map = { ...maps.necropolis, stones: solid.stones, walls: solid.walls }, hyp = Math.hypot, wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
+const code = new WebAssembly.Module(readFileSync(new URL('../afterglow/studio/studio.wasm', import.meta.url))), file = JSON.parse(readFileSync(new URL('../design/vigil.json', import.meta.url))), { createArena, createWays } = await import(R + 'design/arena.js'), solid = createArena({ map: maps.necropolis, seed: 1 }).state, map = { ...maps.necropolis, stones: solid.stones, walls: solid.walls }, hyp = Math.hypot, wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
+const around = createWays(map)
 const [half, near, end] = map.hall, doc = resolve(file, 'warden'), room = suitRadius(doc)
 export const styles = {
   corner: s => { const x = s.x > 0 ? half - .2 : .2 - half, z = s.z > 0 ? end - .2 : near + .2; return { to: [x, z], face: [0, s.z > 0 ? -8 : 8], fight: true } },
@@ -28,6 +30,7 @@ export function siege(style, { seed = 1, stage = 1, time = 45, see } = {}) {
   const m = { n: 0, stuck: 0, line: 0, lineN: 0, hits: 0, blind: 0, blindBy: {}, pairs: 0, triples: 0, surge: 0, dull: 0, dullest: 0, body: 0, clips: 0, wound: 0, walled: 0, maxWind: 0, lead: [], slow: 0, stalls: [], spawnTimes: [] }
   const track = new Map(), hitsAt = [], arrived = []; let aim = 0, quiet = 0
   for (let i = 0; i < time * 60; i++) {
+    const pickup = rewardWalk(p, around, s.arena, 1.12 + room, aim)
     const t = i / 60; if (s.offer) p.choose(0); if (s.over) break; const foes = s.foes.filter(f => !f.out), want = styles[style](s, t, foes); let n = null, nd = 99; for (const f of foes) { const d = hyp(f.x - s.x, f.z - s.z); if (d < nd) { nd = d; n = f } }
     const a = { x: 0, y: 0 }, dx = want.to[0] - s.x, dz = want.to[1] - s.z, d = hyp(dx, dz)
     // The camera follows the nearest foe if fighting, or the way of travel, at a human rate.
@@ -35,7 +38,7 @@ export function siege(style, { seed = 1, stage = 1, time = 45, see } = {}) {
     if (d > .4) { const w = Math.atan2(-dx, -dz) - aim; a.x = -Math.sin(w); a.y = Math.cos(w); a.sprint = !!want.run }
     if (want.fight && nd < 3.4) a.slash = i % 14 < 3
     const was = new Map(foes.map(f => [f, [f.x, f.z]])); s.health = s.full; if (s.clip === 'death') break
-    p.step(1 / 60, a, doc); s.furnace = 0; const now = s.clock
+    p.step(1 / 60, pickup ?? a, doc); s.furnace = 0; const now = s.clock
     for (const e of s.events.splice(0)) if (e.type === 'howl' && e.behind) for (const f of foes) if (hyp(f.x - e.x, f.z - e.z) < .3) (track.get(f) ?? {}).howl = now
     const live = s.foes.filter(f => !f.out && !(f.rise > 0)); let winding = 0, fight = false
     for (const f of live) {

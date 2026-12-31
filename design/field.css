@@ -127,3 +127,6 @@
   #fusionCue { animation:showFusion .19s ease-out both }
 }
 @keyframes showFusion { from { opacity:.2 } }
+.field-chart button.unclaimed strong { font-size:22px; color:#fff3ba; background:radial-gradient(ellipse,#822421 12%,transparent 72%) }
+.field-chart button.unclaimed small { color:#ffce7e }
+.field-chart button.unclaimed em { color:var(--bone); font-weight:500 }

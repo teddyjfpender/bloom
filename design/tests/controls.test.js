@@ -47,6 +47,22 @@ test('distinct attacks per face button and shoulder, one press per action, no at
   d.press(0, true); d.press(2, true)
   assert.deepEqual(attacks(d.step()), ['charge', 'slash'])
 })
+test('collect requires a fresh press, even when moving from the pause menu', t => {
+  const d = desk(t)
+  assert.equal(labels(false).collect, 'H')
+  assert.equal(labels(true, 'DualSense').collect, '↓')
+  let presses = 0
+  d.stage.play.collect = () => { presses++; return true }
+  d.plug(); d.live(false); d.step()
+  d.press(13, true); d.step(); d.live(true); d.controls.clear(); d.step()
+  assert.equal(presses, 0)
+  d.press(13, false); d.step()
+  d.press(13, true); d.step(); d.step()
+  assert.equal(presses, 1)
+  d.press(13, false); d.step()
+  d.down('KeyH'); d.step(); d.step(); d.up('KeyH')
+  assert.equal(presses, 2)
+})
 test('holding confirm from a card does not eat a fresh press of another button', t => {
   const d = desk(t); d.plug(); d.live(false); d.step()
   d.press(0, true); d.step(); d.live(true); d.controls.clear()

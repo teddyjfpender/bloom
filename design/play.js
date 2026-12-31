@@ -22,6 +22,7 @@ import { rooms } from './rooms.js'
 import { createDirector, heavy, kinds } from './foes.js'
 import { createRun, stages, summons } from './run.js'
 import { createExpedition } from './expedition.js'
+import { plantTime, victoryPoint } from './victory.js'
 import { hand, lineTo, sightOn } from './aim.js'
 import { createArms, ease, pinDrag, press as pin, splashOn, touches, trace } from './arsenal.js'
 import { rulesOf } from './campaign.js'
@@ -72,8 +73,11 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   const exposed = f => !map.field || clear(solid, s.x, s.z, f.x, f.z, .98)
   const shotLane = f => map.field ? exposed(f) : clear({ stones: [], walls: solid.walls }, s.x, s.z, f.x, f.z)
   const has = id => s.boons.includes(id), live = () => s.foes.filter(f => !f.out), far = f => Math.hypot(f.x - s.x, f.z - s.z), toward = f => Math.atan2(s.x - f.x, s.z - f.z), is = (...list) => list.includes(s.clip)
+  let celebrate = 0
   // Things that just happened, for sound, sparks and the camera. Drained by the view.
   const tell = (type, more = {}) => { s.events.push({ type, ...more }); if (s.events.length > 120) s.events.shift(); run.hear?.(type, more)
+    if (type === 'silence' && s.stage < 7) celebrate = 2
+    if (type === 'collected' || type === 'vesper') { celebrate = 0; s.victory = null }
     if (s.feats) {
       if (type === 'felled') s.feats.streak = Math.max(s.feats.streak, s.streak)
       if (type === 'moonbreak') s.feats.counters++
@@ -91,6 +95,28 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
       if (more.roomId) crossThreshold(more.formation)
     } if (type === 'daybreak') hear(arena.stage(8)) }
   const react = createReactions({ seed, tell })
+  // Let the last blow finish, then plant the weapon when the player settles.
+  // This is an overlay only. Combat and movement always respond immediately.
+  function salute(dt, input, moving) {
+    if (!celebrate && !s.victory) return
+    const busy = moving || input.hold || input.fire || input.slash || input.special || input.cast ||
+      input.parry || input.charge || input.burst || !is('idle') || s.staged || s.victim || s.speed > .5
+    if (celebrate) {
+      celebrate = Math.max(0, celebrate - dt)
+      if (busy) return
+      celebrate = 0
+      s.victory = { age: 0, duration: 1.35, weight: 1, yaw: s.yaw, x: s.x, z: s.z, kind: s.field ? 'site' : 'room' }
+    }
+    const v = s.victory
+    if (busy || v.weight < 1) v.weight = Math.max(0, v.weight - dt / .115)
+    const before = v.age
+    v.age += dt
+    if (before < plantTime && v.age >= plantTime && v.weight === 1) {
+      const { x, z } = victoryPoint(doc), c = Math.cos(v.yaw), d = Math.sin(v.yaw)
+      tell('plant', { x: v.x + x * c + z * d, z: v.z + z * c - x * d })
+    }
+    if (v.age >= v.duration || !v.weight) s.victory = null
+  }
   // A staged blow: impact(kind, size, [x, y, z], dir), as impact.js describes. The
   // fight stands still while it is drawn: nobody can be hurt, and whatever is
   // pressed waits for the release. Big ones are kept apart so that each one
@@ -228,6 +254,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     const dx = hit.dx ?? f.x - s.x, dz = hit.dz ?? f.z - s.z, d = Math.hypot(dx, dz) || 1, push = { cut: 3.4, execute: 3, shot: 3.2, charge: 9, stone: 2, burst: 9 }[by] ?? 6, across = edge && plane && clip !== 'cleave' && clip !== 'crush' && clip !== 'skewer' ? 2.4 * (clip === 'return' ? 1 : -1) : 0
     f.fell = { fate, blow: [dx / d * push - dz / d * across + f.vx * .5, by === 'burst' || by === 'wick' ? 4 : 1.8, dz / d * push + dx / d * across + f.vz * .5], ...(plane ? { plane } : {}) }
     f.out = true; f.idle = 0; f.move = null; f.gripped = false; f.reel = 0; if (s.prey === f) s.prey = null
+    if (s.victim === f) s.victim = null
     // Those who fall when a stage ends are nobody's kill.
     if (by === 'quelled') { tell('felled', { x: f.x, z: f.z, kind: f.kind, by, fate }); return }
     s.felled++; s.gone++; s.streak++; s.chain = 4; s.score += k.worth * Math.min(8, 1 + Math.floor(s.streak / 5)) * (by === 'execute' ? 2 : 1); s.best = Math.max(s.best, s.score); if (by !== 'burst') s.furnace = Math.min(1, s.furnace + k.stoke)
@@ -371,6 +398,8 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     down = {}; kept = {}; beat.clear(); s.staged = null
   }
   function resetBody() {
+    celebrate = 0
+    s.victory = null
     const deployment = night().deployment
     if (deployment) q = deployment.seed
     s.feats = deployment ? { streak: 0, counters: 0, salvos: 0, fusions: 0 } : null
@@ -517,6 +546,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     if (!is('death')) director.step(dt, is(...kills) || s.lull > 0); else for (const f of live()) { f.act = 'roam'; f.u = 0; f.glow = 0; f.mx *= .9; f.mz *= .9 }
     for (const f of s.foes) { if (f.out) { f.idle += real; continue } f.ox = f.x; f.oz = f.z; f.kx = f.vx * dt; f.kz = f.vz * dt; const slowed = pinDrag(f) * (f.snared ? heavy(f) ? .58 : .12 : 1); ease(f, dt); f.x += f.kx + f.mx * slowed * dt; f.z += f.kz + f.mz * slowed * dt; if (f.flung > 0) crash(f); const wane = Math.exp(-dt * (f.flung > 0 ? 4.5 : 8)); f.vx *= wane; f.vz *= wane }
     settle(dt, own, moving)
+    salute(own, input, moving)
     hear(arena.step(dt, view())); s.cues = s.cues.filter(c => s.foes[c.i].move); if (laid !== solid.turn) relay()
     lamps(); s.rings.push(...solid.rings); return s
   }
@@ -770,5 +800,5 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     const ease = 1 - Math.exp(-dt * 14); s.foes.forEach((f, i) => { if (f.out) return; f.x = bodies[i + 1].x; f.z = bodies[i + 1].z; if (dt < 1e-6) return
       const vx = (f.x - f.ox - f.kx) / dt, vz = (f.z - f.oz - f.kz) / dt, sn = Math.sin(f.yaw), cs = Math.cos(f.yaw), cap = v => Math.max(-12, Math.min(12, v)); f.fwd += (cap(vx * sn + vz * cs) - f.fwd) * ease; f.side += (cap(vx * cs - vz * sn) - f.side) * ease })
   }
-  reset(); return { state: s, step, reset, retry, impact, signal: run.signal, cycle: run.cycle, pin: run.pin, left: () => run.left(), redraw: run.redraw, choose: i => run.choose(i), begin: (n, again) => { for (const f of s.foes) Object.assign(f, { out: true, idle: 9 }); s.offer = s.over = null; run.begin(n, again) } }
+  reset(); return { state: s, step, reset, retry, impact, collect: run.collect, signal: run.signal, cycle: run.cycle, pin: run.pin, left: () => run.left(), redraw: run.redraw, choose: i => run.choose(i), begin: (n, again) => { for (const f of s.foes) Object.assign(f, { out: true, idle: 9 }); s.offer = s.over = null; run.begin(n, again) } }
 }

@@ -79,12 +79,13 @@ test('both doors change district and job, pay only after a clear and never offer
       s.health = 50; s.furnace = .05
       game.cleared()
       assert.equal(j.cleared, n)
+      if (room.boon) assert.ok(!s.boons.includes(room.boon), 'the room upgrade waits on the medallion')
+      game.draw()
       if (room.boon) {
         assert.ok(s.boons.includes(room.boon))
         assert.equal(s.health, room.risk ? 50 : 70)
         assert.equal(s.furnace, room.risk ? 1 : .05)
       }
-      game.draw()
       if (n === 3 || n === 6) {
         assert.equal(j.prompt, 'reward')
         assert.equal(new Set(s.offer.map(o => o.id)).size, 3)
@@ -135,6 +136,9 @@ test('returning to the room after a loss keeps the door, loadout and price, with
   p.choose(2)
   for (const f of s.foes) f.out = true
   tick(p, 100)
+  assert.equal(s.offer, null)
+  Object.assign(s, { x: s.reward.x, z: s.reward.z })
+  assert.ok(p.collect())
   assert.equal(s.journey.prompt, 'route')
   const o = s.offer[1]
   Object.assign(s, { bolts: [{}], marks: [], fires: [{}], heat: .8, ready: 1 })
@@ -413,7 +417,11 @@ test('the last target and its instruction retire before the doors appear in ever
     assert.equal(s.goal.line, room.done + '.')
     assert.equal(s.goal.progress, 1)
     assert.equal(s.journey.prompt, null)
-    tick(p, 76)
+    tick(p, 105)
+    assert.equal(s.goal.type, 'reward')
+    assert.equal(s.journey.prompt, null)
+    Object.assign(s, { x: s.reward.x, z: s.reward.z })
+    assert.ok(p.collect())
     assert.equal(s.journey.prompt, 'route')
     p.choose(0)
     assert.equal(s.goal.line, s.journey.path[1].line)

@@ -85,7 +85,7 @@ function minster({ war, seed, id, suit, ship, moon, style, spells, starter, save
     rooms, sites: s.journey.cleared, caches: Math.min(3, s.journey.risks), kills: s.felled, executions: s.executions, lowest: Math.round(100*lowest),
     health: s.health, busy: Math.round(100*close/ticks), firstStrike: first, risk, names: saved.names.length, legacy: saved.legacy,
     counters: events.moonbreak ?? 0, fusions, defuses: events.defuse ?? 0, taken: s.boons, casts: events.gravebind || 0, sun: events.sunblade || 0, seconds: Math.round(s.clock), wounds: s.wounds, by: s.last,
-    rank: s.rank, result: s.over || 'timeout', ...(s.over ? { report: operationReport(s) } : { stalled: { x:s.x, z:s.z, target:s.goal } }) }
+    rank: s.rank, result: s.over || 'timeout', ...(s.over ? { report: operationReport(s) } : { stalled: { x:s.x, z:s.z, target:s.reward ?? s.goal } }) }
 }
 for (let player = start; player < start + players; player++) {
   let war = initialWar(), q = 2023 + 5923*player

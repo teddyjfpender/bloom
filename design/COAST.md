@@ -2,6 +2,8 @@
 
 Open [the war map](http://127.0.0.1:47935/vigil/war) with `npm start`. The design server also serves it on port 47936. Choose a front to see its threat and current share of friendly control. The tactical chart shows the five targets, available supplies and lift.
 
+For a first outing, deploy to **Salt Reach** and take **Bellfall**. Visit **Anchor Foundry** for **High Noon**. When you collect your next boon, look for **Solstice**. Throw your Sunblade with **△** or **Z**, then dash before it returns. You can steer the second throw as you catch the first.
+
 | Front | Terrain | Support for the next sortie |
 | --- | --- | --- |
 | [Salt Reach](http://127.0.0.1:47935/vigil?front=shoals) | Cut across the shallows to cool an overheated gun. | Second Wind gives you a second dash. |
@@ -40,6 +42,10 @@ Press **H** or **R2** on the war map to play either mission under a Blood Moon. 
 Fallen enemies leave short-lived red circles. Lure a pursuer into a circle and dash clear, or execute a glowing enemy to restore a dash and disarm nearby circles. Cover blocks the shock. Each new death in a chain has its own warning. A crescent and shrinking ring mark each blast. Dash through a blast at impact to return double damage over a wider area and get your dash back.
 
 ## In the field
+
+When a site falls, a gold medallion rises a few steps away. Release the controls to watch your fighter plant their weapon. Moving or attacking interrupts the gesture. Finish off any stragglers, approach the medallion, then press **D-pad down** or **H** when the prompt appears. The cards wait for you. You can leave a field reward behind and mark its star on the chart to return before extraction.
+
+In a minster, a medallion opens the next choice of paths. The boon promised by a door joins your loadout when you collect that room’s medallion. Siege uses the same interaction after its lamps ring. The initial loadout and the last lamp keep their own prompts.
 
 Look for a green diamond and countdown when a keeper, pack mother, captain or the Prior staggers. Strike from close range, or aim a **dash cut** at the opening. Landing it before recovery flows straight into the finishing move. The prompt distinguishes breaking armour from a killing blow. The keeper can only die by execution.
 
@@ -80,6 +86,7 @@ Chain Reaction refreshes both spells on execution. Soul Harvest repairs armour f
 | L2 / R2 | Right / left mouse button | Aim / fire |
 | L3 | Shift | Toggle sprint on the pad, hold to sprint on keyboard |
 | D-pad up | B | Call a fleet strike along your sight line |
+| D-pad down | H | Collect a gold medallion or open the next choice of paths |
 | D-pad left / right | Shift + T / T | Cycle destinations between encounters |
 | Options | M | Field chart, routes and current boons |
 | Triangle | N | Open the next recommended briefing from the debrief |

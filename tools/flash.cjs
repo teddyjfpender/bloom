@@ -40,7 +40,7 @@ const inPage = calm => {
     stage.view.calm = calm; const s = stage.play.state, world = document.getElementById('world'), rows = [], reel = [], marks = [], shots = []; stage.play.begin(n); const step = stage.play.step; let events = []
     stage.play.step = (...a) => { const r = step(...a); for (const e of s.events) if (!e.seen) { e.seen = 1; events.push(e.type + (e.type === 'impact' ? ':' + e.size : '')) } return r }
     for (let i = 0; i < secs * 60; i++) {
-      if (s.offer || s.over) stage.play.begin(n); play(s, i); now += 1000 / 60; for (const f of queue.splice(0)) f(now); marks.push(events); events = []
+      if (s.reward || s.offer || s.over) stage.play.begin(n); play(s, i); now += 1000 / 60; for (const f of queue.splice(0)) f(now); marks.push(events); events = []
       const l = look(world); rows.push(l); if (calm) reel.push({ ...window.SHOT, x: s.x, z: s.z })
       const was = rows[i - 4]; if (was && i > 20 && shots.length < 12 && !(shots.at(-1)?.i > i - 12)) { let up = 0; for (let k = 0; k < l.length; k++) up += l[k] - was[k] >= .1; if (up > l.length * .2) shots.push({ i, share: +(up / l.length).toFixed(2), events: marks.slice(Math.max(0, i - 10), i + 1).flat().filter(e => !['boot', 'struck', 'windup'].includes(e)).join(), url: world.toDataURL('image/jpeg', .7) }) }
       if (i % 90 === 0) await new Promise(r => setTimeout(r))

@@ -47,7 +47,7 @@ async function drive({ id, starter, sweep, limit, risk, counter, paired, refuge 
   const start = performance.now()
   let last, offer, picked, way, steerAt = 0, parryAt = 0, slamAt = 0, dashing = 0, note = 0
   let minWidth = Infinity, launcher, lo = 1, maxAlive = 0, turn = 0
-  let lastPhase = '', choiceAt = 0
+  let lastPhase = '', choiceAt = 0, collectAt = 0, dropId
   const button = n => pad.buttons[n] = 1
   function frame(now) {
     const seconds = (now - start) / 1000
@@ -87,7 +87,7 @@ async function drive({ id, starter, sweep, limit, risk, counter, paired, refuge 
         choiceAt = now + 105
       }
       last = null
-    } else if (s.goal && stage.view.playing) {
+    } else if ((s.reward || s.goal) && stage.view.playing) {
       if (last) log.frames.push([Math.round((now - last) * 10) / 10, lastPhase])
       last = now
       lastPhase = !f ? s.stage === 7 ? 'exit' : s.tale.phase === 'fight' ? 'fight' : 'travel'
@@ -101,16 +101,20 @@ async function drive({ id, starter, sweep, limit, risk, counter, paired, refuge 
       const foe = foes.sort((a,b) => ranked(a) - ranked(b))[0]
       const seal = !f && s.journey.seals.filter(o => o.progress < 1).sort((a,b) => dist(a) - dist(b))[0]
       const finish = foe?.reel && (foe.vow || foe.kind === 'prior')
-      const lamp = s.goal.type === 'lamp'
-      const g = f || lamp ? s.goal : (finish ? foe : seal || foe || s)
+      const reward = s.reward, lamp = s.goal?.type === 'lamp'
+      const g = reward ?? (f || lamp ? s.goal : finish ? foe : seal || foe || s)
+      if (dropId !== reward?.id) {
+        dropId = reward?.id
+        way = null
+      }
       const d = foe ? dist(foe) : Infinity, near = dist(g)
       const t = s.clock
       if (t >= note) {
         note = t + 1
-        log.position.push([+t.toFixed(2), +s.x.toFixed(2), +s.z.toFixed(2), s.goal.title, s.clip, s.health, s.felled, foes.length])
+        log.position.push([+t.toFixed(2), +s.x.toFixed(2), +s.z.toFixed(2), reward?.kind ?? s.goal?.title, s.clip, s.health, s.felled, foes.length])
       }
       // Pin open sites by cycling the D-pad once evacuation becomes available.
-      if (sweep && f && !f.active && s.journey.cleared >= 3 && s.journey.cleared < 5 &&
+      if (!reward && sweep && f && !f.active && s.journey.cleared >= 3 && s.journey.cleared < 5 &&
           !f.sites.includes(f.waypoint) && now >= slamAt) {
         button(15)
         slamAt = now + 65
@@ -124,10 +128,21 @@ async function drive({ id, starter, sweep, limit, risk, counter, paired, refuge 
       const delta = wrap((d < 13 ? aim(foe) : lane) - heading)
       if (Math.abs(delta) > .025) pad.axes[2] = -Math.sign(delta) * Math.min(1, .18 + Math.sqrt(Math.abs(delta)) * 1.24)
       const walk = wrap(lane - heading)
-      if (near > (g === seal ? 1 : g.type === 'hold' ? Math.min(2.1, g.r * .72) : 1.95)) {
+      if (near > (reward ? 1.2 : g === seal ? 1 : g.type === 'hold' ? Math.min(2.1, g.r * .72) : 1.95)) {
         pad.axes[0] = -Math.sin(walk)
         pad.axes[1] = -Math.cos(walk)
         if (!stage.input.sprint && !f?.active && near > 11) button(10)
+      }
+      if (reward) {
+        // Let the item settle. Tap down once it is in reach, then release
+        // before the first card frame. Do not dash past it or cycle the map.
+        if (reward.near && now >= collectAt) {
+          button(13)
+          collectAt = now + 250
+        }
+        turn += Math.abs(delta)
+        requestAnimationFrame(frame)
+        return
       }
       const close = foes.filter(a => dist(a) < 5).length
       if (t > parryAt && s.cues.some(c => dist(s.foes[c.i]) < 4.5)) {

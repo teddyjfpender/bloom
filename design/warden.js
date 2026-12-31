@@ -132,6 +132,12 @@ export function createWarden(doc, foundry, level = 1) {
       const wrist = reach(j['upper' + side], j['lower' + side], start, goal.set(x, y, z), UPPER, LOWER, hint.set(s * 1.1, -.55, .40))
       j['hand' + side].position.copy(wrist); tool.position.copy(wrist); j['hand' + side].quaternion.copy(tool.quaternion)
     }
+    // The heavy wrist housing needs the overlapping shoulder plates to
+    // slide up and back as the arm comes through on the victory plant.
+    const brace = p.salute ?? 0
+    j.lames.position.y = SHOULDER.y + .05 + brace * .028
+    j.lames.position.z = brace * (doc.kit.weapon === 'fist' ? .072 : .035)
+    j.tower.position.z = brace * .035
     chest.setFromRotationMatrix(toRoot).invert(); shoulder('lames', j.upperR, .42); shoulder('tower', j.upperL, .42)
     for (const [side, s, x, y, z, pitch, toe] of [['L', -1, p.lx, p.ly, p.lz, p.lp, p.lyaw ?? 0], ['R', 1, p.rx, p.ry, p.rz, p.rp, p.ryaw ?? 0]]) {
       start.set(s * HIP.x, HIP.y, 0).applyMatrix4(j.pelvis.matrix)

@@ -13,6 +13,8 @@ import { createEdge, createFlow, createStride, firing } from './flow.js'
 import { kinds } from './foes.js'
 import { createPlay } from './play.js'
 import { createSeals } from './seals.js'
+import { createBoonDrops } from './boon-drop.js'
+import { victoryPose } from './victory.js'
 import { survey, surveySize } from './survey.js'
 import { heavy } from './foes.js'
 import { createCinders, glare } from './cinders.js'
@@ -64,12 +66,13 @@ export async function createStage(canvas, code, doc, foundry, { game = false, fr
   let worn, lens, warden, ghost, world, fx, skeleton, clock = 0, horde, selection = null, width = 1280, height = 720
   // The rig and its effects ride one carrier, so play can move them together.
   const seals = front ? signals.createBeacons() : createSeals()
-  const carrier = new T.Group(); scene.add(carrier, seals.root)
+  const drops = createBoonDrops()
+  const carrier = new T.Group(); scene.add(carrier, seals.root, drops.root)
   const spot = new V(), input = { x: 0, y: 0, aim: 0, hold: false, sprint: false, fire: false, slash: false, charge: false, special: false, cast: false, burst: false, parry: false }, eye = new V(), heard = []; let cinders, armfx, dazzle = 0, lastStep = 1 / 60, moved = 0, eyeSet = false
   const play = createPlay({ code, map, night: () => ({ class: doc.class, ...view.night }), timing: () => Object.fromEntries(clips.map(c => [c, sample(doc, c, 0).duration])), contact: clip => contactTime(doc, clip), moments: () => moments(doc), travel: (d, clip, t) => -sample(d, clip, t).rootZ * scale() })
   // A fresh run must not inherit the last one's dead.
   const impact = createImpact(code), renew = play.reset; let frame = null, ended = 0
-  const wipe = () => { eyeSet = false; horde?.kin.clear(); replayed.id = ''; ended = 0; frame = null; punch = 0; grip.x = grip.y = 0; armfx?.clear(); seals.clear?.(); impact.clear() }, again = play.retry
+  const wipe = () => { eyeSet = false; horde?.kin.clear(); replayed.id = ''; ended = 0; frame = null; punch = 0; grip.x = grip.y = 0; armfx?.clear(); seals.clear?.(); drops.clear(); impact.clear() }, again = play.retry
   play.reset = () => { renew(); flow.reset(); drawn.clear(); shown = null; wipe() }; play.retry = () => { const yes = again(); if (yes) wipe(); return yes }
   // Blows, shots and footfalls reach the camera through the same Bloodshot
   // carriage as the other worlds: sideways, lift, push (m), bank (degrees),
@@ -230,6 +233,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false, fr
       for (const [a, b] of [['pelvis', 'spine'], ['spine', 'head'], ['upperL', 'lowerL'], ['lowerL', 'handL'], ['upperR', 'lowerR'], ['lowerR', 'handR'], ['thighL', 'shinL'], ['shinL', 'footL'], ['thighR', 'shinR'], ['shinR', 'footR']]) skeleton.add(new T.Line(new T.BufferGeometry().setFromPoints([at(a), at(b)]), new T.LineBasicMaterial({ color: 0x69ffd0, depthTest: false, transparent: true })))
     }
     seals.update(playing ? play.state : null, view.calm)
+    drops.update(playing ? play.state : null, view.calm)
     armfx.root.visible = playing
     if (playing) { armfx.hear(heard); const { clink } = armfx.update(moved, { warden, p: play.state, arms: play.state.arms, clock, px, foes: play.state.foes, calm: view.calm }); if (clink > 1 && view.playing) onEvents?.([{ type: 'clink', power: clink }], doc); cinders.hear(heard, carrier.position); cinders.update(moved, clock, px, { rings: play.state.rings ?? [], goal: front || play.state.journey?.seals.length ? null : play.state.goal ?? null, bolts: play.state.bolts, boss: play.state.boss, calm: view.calm }); heard.length = 0; moved = 0 } else burn(lastStep, 0, 0)
     aimCamera()
@@ -268,6 +272,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false, fr
     p = attackPose(p, s, g, sample)
     const land = { slash: contactTime(doc), return: contactTime(doc), cleave: b.cleave, whirl: b.whirl?.[0], rend: b.rend?.[0], crush: b.crush?.[0], reap: b.reap?.[0], skewer: b.skewer?.[0] }[view.clip] ?? 0
     p = flow.blend(p, { clip: view.clip, time: view.time, dt, x: s.x, z: s.z, yaw: s.yaw, scale: scale(), doc, ...felt, land, foe: foe && !foe.out ? { x: foe.x, y: 1.05 * (kind?.tall ?? 1), z: foe.z, room: kind?.body ?? .4 } : null })
+    p = victoryPose(p, s, doc, warden.joints.blade)
     if (s.arms) p.spin = s.arms.turn // The arms lane's barrels turn at the speed the rules say.
     ghost.pose(p); ghost.root.position.z = 0; ghost.root.updateMatrixWorld(true); drawn.add(view.clip, view.time, ghost.tip, ghost.joints.blade, p.trail, s)
     shown = { clip: view.clip, time: view.time, pose: p }; Object.assign(felt, { landed: 0, shot: 0, boot: 0, wounded: null })

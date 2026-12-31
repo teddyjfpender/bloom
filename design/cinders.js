@@ -370,6 +370,13 @@ export function createCinders(ember, code, map = maps.necropolis) {
     howl(e, x, z) { if (e.show) return calls[e.show](x, z)
       mark(front, x, tall(e.kind) * 1.4, z, e.kind === 'prior' ? 3 : 1.2, .4, coal(e.kind)); spray(10, x, .15, z, looks.roll, allRound()); if (e.kind === 'prior') lamp(x, 2.4, z, hot, 26, 8, .9, .2) },
     chosen(e, x, z) { spray(50, x, .3, z, looks.wisp); mark(front, x, .12, z, 2.4, .5, gold, 1, 0, 0, 0, 0, 1); lamp(x, 1.2, z, gold, 22, 6, .9) },
+    plant(e, x, z) {
+      fracture(x, z, .52, 1.3, true)
+      spray(10, x, .06, z, looks.spark)
+      spray(6, x, .05, z, looks.scuff)
+      lamp(x, .21, z, gold, 5, 2.2, .18)
+    },
+    rewardReady(e, x, z) { spray(14, x, .7, z, looks.wisp); lamp(x, .85, z, gold, 8, 3.6, .56) },
     silence(e, x, z) { spray(40, x, .3, z, looks.wisp) }
   }
   const pale = rgb(1, .80, .52), heavy_ = kind => kind === 'prior' || kind === 'bearer'

@@ -29,7 +29,7 @@ const inPage = () => {
     const under = root => o => { for (; o; o = o.parent) if (o === root) return true; return false }
     const s = stage.play.state, rows = [], pulls = [], shots = []; stage.play.begin(n); let was = null
     for (let i = 0; i < secs * 60; i++) {
-      if (s.offer) stage.play.choose(0); if (s.over || s.stage !== n) { stage.play.begin(n); was = null } play(s, i); now += 1000 / 60; for (const f of queue.splice(0)) f(now)
+      if (s.offer) stage.play.choose(0); if (s.reward || s.over || s.stage !== n) { stage.play.begin(n); was = null } play(s, i); now += 1000 / 60; for (const f of queue.splice(0)) f(now)
       const c = G.camera.position, reach = Math.hypot(c.x - s.x, c.z - s.z); if (was !== null) pulls.push(Math.abs(reach - was) * 60); was = reach
       if (i > 60 && i % 8 === 0) {
         const suit = depths(under(G.warden.root)), inWorld = under(G.world.root), stone = depths(o => inWorld(o) && o.name !== 'floor' && o.name !== 'sky' && !o.material.transparent), v = new T.Vector3(s.x, 1.4, s.z).applyMatrix4(G.camera.matrixWorldInverse), line = -v.z - .8

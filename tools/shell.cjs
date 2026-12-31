@@ -2,6 +2,7 @@
 // builds no shader once the fight starts, a lost stage can be fought again, and
 // pulling the controller out pauses. Run node tools/shell.cjs. Add --pad to
 // skip the four-class shader pass. VIGIL_URL may point to a running server.
+const { collectDrop } = require('./rewards.cjs')
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright'), { spawn } = require('node:child_process'), path = require('node:path'), assert = require('node:assert/strict')
 const inPage = () => {
   const pad = window.PAD = { id: 'DualSense', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; window.press = (i, on) => { pad.buttons[i] = { pressed: on, value: +on } }; navigator.getGamepads = () => pad.connected ? [pad] : [null]
@@ -129,6 +130,7 @@ async function confirm(page, key, where) {
     await combatPad(page, 'Pilgrimage')
     // Skip the enemies, keeping completion, discovery and both doors live.
     await page.evaluate(() => { for (const f of stage.play.state.foes) f.out = true })
+    await collectDrop(page, 'route', () => tap(13))
     await page.waitForSelector('#offer.route .redraw')
     await page.waitForTimeout(550)
     const doors = () => page.evaluate(() => stage.play.state.offer.map(o => [o.roomId, o.boon]))

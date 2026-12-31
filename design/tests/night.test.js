@@ -9,7 +9,7 @@ const make = (night = {}, seed = 5) => createPlay({ code, contact: clip => conta
 const run = (p, seconds, input = {}, each) => { const told = []; for (let i = 0; i < seconds * 60; i++) { p.state.health = p.state.full; p.step(1 / 60, { ...still, ...input }, doc); told.push(...p.state.events.splice(0)); each?.(p.state) } return told }
 const slay = s => { for (const f of s.foes) if (!f.out) { f.vow = false; f.hp = .01 } }
 // Stand at the goal and let everything burn, until something is true.
-const until = (p, done, limit = 160) => { const told = []; for (let i = 0; i < limit * 4 && !done(p.state); i++) { if (p.state.offer) p.choose(0); told.push(...run(p, .25, { slash: i % 2 > 0 }, s => { const g = s.goal; if (['hold', 'walk'].includes(g.type)) { s.x = g.x; s.z = g.z } slay(s) })) } assert.ok(done(p.state), 'it never came: ' + done); return told }
+const until = (p, done, limit = 160) => { const told = []; for (let i = 0; i < limit * 4 && !done(p.state); i++) { if (p.state.reward?.near) p.collect(); if (p.state.offer) p.choose(0); told.push(...run(p, .25, { slash: i % 2 > 0 }, s => { const g = s.goal; if (['hold', 'walk', 'reward'].includes(g.type)) { s.x = g.x; s.z = g.z } slay(s) })) } assert.ok(done(p.state), 'it never came: ' + done); return told }
 test('a lamp catches when its stage is won, and the hall shows it before the walk is over', () => {
   const p = make(), s = p.state; assert.equal(s.arena.lit, 0); p.begin(3); run(p, .1); assert.equal(s.arena.lit, 2)
   const told = until(p, s => s.goal.type === 'walk'); assert.equal(s.arena.lit, 3); assert.equal(s.stage, 3); assert.ok(told.some(e => e.type === 'lamp' && e.n === 3)); assert.ok(told.some(e => e.type === 'doorshut')); assert.equal(told.filter(e => e.type === 'knock').length, 3)

@@ -5,6 +5,7 @@ import { fusionById } from './powers.js'
 const gold = '#ffcf7b', jade = '#88f7cd', red = '#ff735c', ivory = '#fff3ce'
 const minutes = t => Math.floor(t / 60) + ':' + String(Math.floor(t) % 60).padStart(2, '0')
 const radians = Math.PI * 2
+const rewardAt = (s, site) => s.rewards?.find(drop => drop.siteId === site.id)
 
 // Draw a north-up chart at rest and the same chart, heading up, in the field.
 // The terrain layer is static. No texture readback or per-frame map rebuild.
@@ -75,6 +76,20 @@ function surveyChart(front) {
       g.fillRect(-size, -size, size * 2, size * 2)
       g.restore()
     }
+    // A cleared site's medallion can lie outside the objective circle.
+    // Draw it at the pickup point even when looking at the whole front.
+    const medallion = (drop, radius) => {
+      arc(drop, radius, '#591819')
+      arc(drop, radius, gold, .65)
+      g.beginPath()
+      for (let i = 0; i < 8; i++) {
+        const a = i * radians / 8, d = radius * (i % 2 ? .26 : .93)
+        g.lineTo(drop.x + Math.cos(a) * d, drop.z + Math.sin(a) * d)
+      }
+      g.closePath()
+      g.fillStyle = ivory
+      g.fill()
+    }
     const pin = p.waypoint
     if (pin) {
       g.beginPath()
@@ -89,6 +104,7 @@ function surveyChart(front) {
     p.sites.forEach((site,i) => {
       const color = site.status === 'cleared' ? jade : site.status === 'active' ? '#ff922f' : gold
       arc(site, 6, color, .52)
+      if (rewardAt(s, site)) return
       if (wide) {
         g.textAlign = 'center'
         g.fillStyle = color
@@ -112,7 +128,8 @@ function surveyChart(front) {
       if (f.mark) arc(f, 2.3, ivory, .54)
       arc(f, f.mark ? 1.55 : 1.02, red)
     }
-    if (pin) arc(pin, wide ? 8 : 3.4, ivory, .6)
+    for (const drop of s.rewards ?? []) medallion(drop, wide ? 4.4 : 3.5)
+    if (pin) arc(pin, wide ? 8 : pin.siteId ? 5 : 3.4, ivory, .6)
     g.translate(s.x,s.z)
     g.rotate(-aim)
     const size = wide ? 1.45 : 1
@@ -137,7 +154,9 @@ function surveyChart(front) {
       g.fillText('N', x, z + 2)
       if (pin && Math.hypot(pin.x - s.x, pin.z - s.z) > 34) {
         const heading = Math.atan2(pin.z - s.z, pin.x - s.x) + aim
-        diamond({ x: 35 * Math.cos(heading), z: 35 * Math.sin(heading) }, pin === p.exit ? jade : gold, 2.1)
+        const edge = { x: 35 * Math.cos(heading), z: 35 * Math.sin(heading) }
+        if (pin.siteId) medallion(edge, 3.4)
+        else diamond(edge, pin === p.exit ? jade : gold, 2.1)
       }
     }
   }
@@ -222,34 +241,39 @@ export function createFieldHud(front, el, moon = false) {
     const s = play.state, field = s.field
     const atlas = el('atlas')
     atlas.innerHTML = '<div class="etch">Field chart</div><div class="field-chart"><canvas width="688" height="688" aria-label="Front map, north at top"></canvas><div></div></div><div class="keyline">◆ Site　 + Supplies　 ◉ Evacuation　 <em>● Enemy</em></div>'
+    if (s.rewards?.length) atlas.querySelector('.keyline').prepend('✦ Boon　 ')
     chart(atlas.querySelector('canvas'), s, s.aim, true)
     const list = atlas.querySelector('.field-chart div')
     for (const [i, site] of [...field.sites,field.exit].entries()) {
       const button = document.createElement('button'), exit = site === field.exit
-      const done = site.status === 'cleared', current = site === field.active || site === field.waypoint
+      const drop = rewardAt(s, site), target = drop ?? site
+      const done = site.status === 'cleared' && !drop, current = site === field.active || target.id === field.waypoint?.id
       button.type = 'button'
       button.disabled = done || (exit && !site.open) || !!field.active || !!s.offer
       button.setAttribute('aria-pressed', String(current))
-      button.innerHTML = '<strong>' + (exit ? '◉' : done ? '✓' : i+1) + '</strong><span>' + site.name +
-        '<small>' + (done ? 'Secure' : exit ? site.open ? 'Open' : 'Take 3 sites' : siteIntel[site.kind].benefit) + '</small></span>'
+      const action = drop ? 'Collect boon · ' + Math.round(Math.hypot(drop.x - s.x, drop.z - s.z)) + ' m'
+        : done ? 'Secure' : exit ? site.open ? 'Open' : 'Take 3 sites' : siteIntel[site.kind].benefit
+      button.innerHTML = '<strong>' + (exit ? '◉' : drop ? '✦' : done ? '✓' : i+1) + '</strong><span>' + site.name +
+        '<small>' + action + '</small></span>'
+      button.classList.toggle('unclaimed', !!drop)
       if (!exit) {
-        button.title = siteIntel[site.kind].benefit
-        if (!done && field.deployment.raid?.site === site.id) {
+        button.title = action
+        if (!done && !drop && field.deployment.raid?.site === site.id) {
           button.querySelector('small').textContent = 'Stop ' + field.deployment.raid.name
           button.classList.add('enemy')
         }
-        if (!done && site.prize) {
+        if (!done && target.prize) {
           const gift = document.createElement('em')
-          const b = site.prize
+          const b = target.prize
           gift.textContent = (b.needs ? 'Fusion · ' : '') + b.name + (b.unlock ? ' → ' + b.unlock : '')
-          button.title = b.name + ' · ' + b.line + ' ' + siteIntel[site.kind].benefit
+          button.title = b.name + ' · ' + b.line + ' ' + action
           button.querySelector('span').append(gift)
         }
       }
       button.onclick = () => {
-        if (!play.pin(site.id)) return
+        if (!play.pin(target.id)) return
         draw(play)
-        put('description', s.goal.line + (site.prize ? ' ' + site.prize.line : ''))
+        put('description', s.goal.line + (target.prize ? ' ' + target.prize.line : ''))
         el('start').focus()
       }
       list.append(button)
@@ -314,7 +338,9 @@ export function createFieldHud(front, el, moon = false) {
     put('description', intro ? brief() : pause ? s.offer ? 'Resume to choose a boon.' : s.goal.line :
       !result?.applied ? result?.error || 'This turn was already resolved.' :
       (last.delta >= 0 ? '+' : '') + last.delta + '% control at ' + front.name + '. ' + (last.dispatch || (won ? area.reward + '.' : 'The fleet is regrouping.')))
-    put('how', intro ? war.dawn ? war.dawn.name + ' · ' + war.dawn.line : '' : pause ? field.active ? 'Finish this objective to set your next course.' : 'Choose a route. Each site offers the boon shown in gold.' : war.order.line)
+    put('how', intro ? war.dawn ? war.dawn.name + ' · ' + war.dawn.line : '' : pause ?
+      field.active ? 'Finish this objective to set your next course.' : s.rewards?.length ?
+        'Select a starred site to return for its boon.' : 'Choose a route. Each site offers the boon shown in gold.' : war.order.line)
     put('boons', end ? s.journey.loadout.map(b => b.name).join('  ·  ') : '')
     put('news', end && result?.applied && !result.saved ? 'Browser storage unavailable. This result could not be saved.' : '')
     if (pause) draw(play)
