@@ -796,7 +796,11 @@ slot after entry, even off camera. A missing floor or a fall more than
 1.5 metres below it fails the check. Starting on round 39 with
 the Osprey and seed 13, an 84-second browser sample checked 101,190
 landed enemy positions and 40,565 visible submissions. None were off
-the island or missing from the draw lists. The pilot had continuous
+the island or missing from the draw lists. A 384-second repeat on the
+Dead Letters build, starting on round 53 with the same weapon and seed,
+checked 250,381 landed positions and 113,669 in-view submissions.
+It found no positions outside the island or missing submissions.
+All eight close probes contained body pixels. The pilot had continuous
 health and ammunition.
 
 The `arrival` browser check follows the first Hand from its entrance
@@ -838,6 +842,14 @@ with no shadow-only cases. The colour buffer contained tagged pixels
 in 279 of 292 close probes. Scenery and other actors can obscure a
 submitted body. This test replenishes health and ammunition and does
 not establish that every enemy is visible to a player.
+
+A separate two-hour run with the Meridian on seed 233 reached round
+65 from round 39. This used a pre-Dead Letters build with refills, a
+simulated controller and the same browser size. It recorded 2,369,734
+in-view checks, no missing or shadow-only submissions, and body pixels
+in 242 of 246 close probes. It averaged 59.4 FPS over 427,988 rendered
+frames. Other tests shared the GPU. The slowest reporting interval
+averaged 51.9 FPS, with a 95th percentile gap of 33.6 ms.
 
 In a contact test, damage from 360 stationary attacks landed within
 five centimetres of the striking part. In 32 of 696 moving attacks the
@@ -909,9 +921,60 @@ was an exception. Error rose from 2.38 to 2.95 as the hand moved
 across a nearly still gun. This test reads frames back from the GPU
 and stalls rendering. Use `load` for frame pacing.
 
+After letting the browser service the render queue between test frames,
+a repeat of all 54 poses gave 9.87 before and 5.38 after. A separate
+`RELOAD=1` pass sampled 94 poses across the six magazine changes and
+36 around an interruption. The keeper fires the last round on tick
+19, prompting a fresh reload. The test records the error on the
+current hands and gun, then separately on pixels the previous pose
+covered and the new pose left clear.
+
+| Samples | Count | Before | Tracking the grip |
+|---|---:|---:|---:|
+| Weapon and hands | 8,494,553 | 11.33 | 5.53 |
+| Newly exposed background | 643,894 | 6.09 | 6.04 |
+| Background during uninterrupted reloads | 324,591 | 5.70 | 5.56 |
+| Background around the interruption | 319,303 | 6.46 | 6.49 |
+
+The foreground improved for every gun in aggregate. On the exposed
+background, error rose for Kestrel (5.99 to 6.19), Vectorline (5.44 to
+5.59) and Barrage (5.00 to 5.02). This measures the area behind the
+whole first-person pose, including the wrists.
+
 ### Rendering and verification
 
-The table uses headless Chromium with Metal, 1512 × 982 CSS pixels,
+On an Apple M5 Max, six 90-second runs in headless Chromium on Metal
+used a 1512 × 982 viewport at device scale 2. The default Balanced setting
+adjusted scene resolution under load. Scale below is the scene width at
+the end of each run as a share of the 3024-pixel canvas width.
+
+| Gun | View | Live enemies | FPS | 95th percentile | Gaps over 34 ms | Final scale |
+|---|---|---:|---:|---:|---:|---:|
+| Kestrel | First | 9–28 | 59.9 | 18.2 ms | 1 | 51% |
+| Vectorline | First | 2–28 | 59.7 | 18.2 ms | 6 | 46% |
+| Meridian | First | 25–28 | 59.8 | 18.2 ms | 4 | 51% |
+| Osprey | First | 24–28 | 59.8 | 18.2 ms | 1 | 45% |
+| Bastion | Shoulder | 19–28 | 59.7 | 18.3 ms | 4 | 46% |
+| Barrage | Shoulder | 23–28 | 59.7 | 18.2 ms | 5 | 45% |
+
+The median frame gap was 16.7 ms. Of 32,303 frames, 21 exceeded the
+34 ms target. The largest gap rounded to 35 ms. Each run used seed 11
+and extended round 13 with continuing reinforcements through normal
+entrances. The simulated controller had health and reserve refills.
+Measurement started five seconds after reaching 24 enemies, with no
+screen captures. Counts sampled every 2.5 seconds include lulls after
+kills. Other programs could use the GPU.
+
+Two separate 45-second checks used **High refresh** with Chromium’s
+frame limiter and GPU vsync disabled. These are throughput tests.
+They cannot tell how fast the display presented frames. Both targeted
+120 Hz and finished at 37% scene scale. Meridian in first person
+averaged 128.3 FPS with 25–28 enemies and a 12.9 ms 95th percentile.
+Bastion in shoulder view averaged 119.6 FPS with 1–28 enemies and a
+13.2 ms 95th percentile. A 243 ms gap in the latter coincided with a
+238 ms browser task. Neither result guarantees a steady 120 FPS.
+
+The earlier table below uses the same browser, 1512 × 982 CSS pixels,
 device scale 2, automatic resolution and seed 11. The browser runs at
 60 Hz. Each crowd test starts round 13, waits for 24 live enemies,
 gives the renderer five seconds to settle and measures frame gaps
@@ -1098,6 +1161,7 @@ node breakwater/tools/drive.cjs campaign   # menu, carry-over, reload and ending
 node breakwater/tools/drive.cjs supply     # map pins, three sizes, shop and controls
 node breakwater/tools/drive.cjs graphics   # preferences and paused-frame drawing
 SCALE=1 SIZE=800x500 SET=23,24,26,25,22,21 QUERY='seed=11&share=.85' node breakwater/tools/drive.cjs focus
+RELOAD=1 SCALE=1 SIZE=800x500 SET=23,22,21,24,26,25 QUERY='seed=11&share=.85' node breakwater/tools/drive.cjs focus
 node breakwater/tools/drive.cjs impact     # compare ink coverage in three aspect ratios
 node breakwater/tools/drive.cjs wakes      # dry deck and a walk through the Reef
 node breakwater/tools/drive.cjs modern
