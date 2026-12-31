@@ -259,3 +259,42 @@ test('Blood Moon is opt-in and bound to the same quoted reward in both deploymen
   assert.equal(startOperation('pines', 2, 'minster', adapter, null, true).key, '1/pines/minster/72/moon')
   assert.equal(seeds[0].moon, true)
 })
+
+test('a delayed host receives a single request per key and pays only after acceptance', async () => {
+  let state = initialWar(), messages = 0, resolve
+  const host = { read: () => state, commit: ({ next }) => {
+    messages++
+    return new Promise(accept => { resolve = () => { state = next; accept(true) } })
+  } }
+  const report = field(state, 'shoals')
+  const saving = finishOperation(report, host)
+  assert.equal(finishOperation({ ...report }, host), saving)
+  assert.equal(readWar(host).turn, 1)
+  assert.equal(messages, 1)
+  resolve()
+  assert.equal((await saving).saved, true)
+  assert.equal(readWar(host).turn, 2)
+  assert.equal((await finishOperation(report, host)).applied, false)
+  assert.equal(messages, 1)
+})
+test('an asynchronous rejection can be retried and a concurrent conflict refreshes the map', async () => {
+  let state = initialWar(), attempts = 0
+  const host = { read: () => state, async commit({ next }) {
+    attempts++
+    if (attempts === 1) throw new Error('offline')
+    if (attempts === 2) { state = next; return true }
+    state = settleWar(state, field(state, 'caldera'))
+    return false
+  } }
+  const report = minster(state, 'pines', 2)
+  const retryable = await finishOperation(report, host)
+  assert.ok(retryable.error)
+  assert.equal(retryable.applied, false)
+  assert.equal(state.turn, 1)
+  assert.equal((await finishOperation(report, host)).saved, true)
+  const conflict = await finishOperation(field(state, 'shoals'), host)
+  assert.equal(conflict.applied, false)
+  assert.equal(conflict.error, undefined)
+  assert.equal(conflict.view.last.id, 'caldera')
+  assert.equal(conflict.view.turn, 3)
+})

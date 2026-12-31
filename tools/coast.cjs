@@ -203,8 +203,51 @@ async function run() {
     assert.ok(await page.evaluate(() => stage.play.state.boons.includes('secondwind')))
     assert.equal(await page.evaluate(() => stage.play.state.field.deployment.ship), 'shoals')
     assert.ok(await page.evaluate(() => stage.play.state.field.deployment.moon))
+
+    // Use an independently owned snapshot. Let a result reach the screen
+    // before acknowledging it, and fail the first delivery deliberately.
+    async function delayedHost(mode) {
+      await page.evaluate(() => {
+        const key = 'bloom.vigil.coast.v1'
+        let snapshot = JSON.parse(localStorage.getItem(key))
+        window.fleetMessages = []
+        window.vigilCampaign = {
+          read: () => snapshot,
+          async commit({ expectedTurn, report, next }) {
+            fleetMessages.push(report.key)
+            const accept = await new Promise(resolve => { window.answerFleet = resolve })
+            if (!accept) throw Error('lost connection')
+            if (snapshot.turn !== expectedTurn) return false
+            snapshot = next
+            return true
+          }
+        }
+        Object.assign(stage.play.state, { health: 0, clip: 'death', time: 2.5 })
+      })
+      await page.waitForFunction(() => document.body.dataset.view === 'end')
+      const panel = mode === 'field' ? '#description' : '#how'
+      assert.match(await page.textContent(panel), /Sending the mission/)
+      assert.equal(await page.isDisabled('#restart'), true)
+      assert.equal(await page.evaluate(() => reports.length), 0)
+      await page.evaluate(() => answerFleet(false))
+      await page.waitForFunction(() => document.getElementById('restart').textContent === 'Retry report')
+      assert.equal(await page.evaluate(() => reports.length), 0)
+      await pad(0)
+      await page.waitForFunction(() => fleetMessages.length === 2)
+      await page.evaluate(() => answerFleet(true))
+      await page.waitForFunction(() => reports.length === 1)
+      assert.equal(await page.textContent('#restart'), 'Deploy again')
+      assert.equal(await page.evaluate(() => reports[0].mode), mode)
+      assert.equal(await page.evaluate(() => fleetMessages[0] === fleetMessages[1]), true)
+      assert.equal(await page.evaluate(() => vigilCampaign.read().turn - JSON.parse(localStorage.getItem('bloom.vigil.coast.v1')).turn), 1)
+    }
+    await delayedHost('field')
+    await page.goto(base + '?minster=pines')
+    await ready()
+    await play()
+    await delayedHost('minster')
     assert.deepEqual(errors, [])
-    console.log('Passed board, field, controller, reward, extraction, transfer, minster, return, fleet support and Blood Moon.')
+    console.log('Passed board, field, controller, reward, extraction, transfer, minster, return, fleet support, Blood Moon and delayed host retries.')
   } finally {
     await browser.close()
     if (errors.length) console.error(errors.slice(0, 12))

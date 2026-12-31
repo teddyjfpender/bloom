@@ -108,9 +108,25 @@ window.vigilCampaign = {
 }
 ```
 
-The adapter is synchronous. Preload a valid snapshot before mounting a screen. The optional seed provider receives the turn, front ID, mode, selected ship and boolean `moon`. Blood Moon deployments include a trailing `/moon` in the key. Pass a rescued ship’s home front as the fifth argument of `planOperation` to equip its boon. The ship is part of the deployment key. A report also includes the optional captain bounty. Read `describeWar(snapshot).raid` for the next enemy move. Use the current control value for the map, since `last.delta` records the award before a newly launched escort leaves port.
+Preload a valid snapshot before mounting a screen. Reads and seed selection are synchronous. The commit can return either a boolean or a promise for a boolean. The optional seed provider receives the turn, front ID, mode, selected ship and boolean `moon`. Blood Moon deployments include a trailing `/moon` in the key. Pass a rescued ship’s home front as the fifth argument of `planOperation` to equip its boon. The ship is part of the deployment key. A report also includes the optional captain bounty. Read `describeWar(snapshot).raid` for the next enemy move. Use the current control value for the map, since `last.delta` records the award before a newly launched escort leaves port.
 
 Return `true` only after accepting the turn and making the next snapshot readable. On a conflict return `false`. Dispatch a `vigil:war` event on the board page to refresh an externally updated snapshot.
+
+For a parent game with asynchronous storage, the host can cache the initial snapshot. Here `parentGame` is the embedding game's API. Install the adapter before the Vigil page module starts.
+
+```js
+let snapshot = await parentGame.readCampaign()
+window.vigilCampaign = {
+  read: () => snapshot,
+  async commit({ expectedTurn, report }) {
+    const reply = await parentGame.recordMission({ expectedTurn, report })
+    snapshot = reply.campaign
+    return reply.accepted
+  }
+}
+```
+
+While delivery is pending, repeated attempts for the same key share one request. Reject the promise on a transport failure to enable **Retry report**. The debrief keeps the original receipt until the player leaves. Respond with `false` and refresh the snapshot when another deployment already resolved this turn. Only an accepted report raises the two acknowledgement events. Callers using `finishOperation()` directly can await it with either kind of host.
 
 For a shared campaign, keep the authoritative record in the parent service. Check the issued deployment, player and contribution before applying a report. Compare the expected turn and save the next snapshot atomically. Local settlement checks shape and progression. It cannot verify remote gameplay or coordinate concurrent clients. A shared service can aggregate many personal campaigns by consuming accepted reports instead of sharing a single turn slot among all players.
 

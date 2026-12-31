@@ -207,6 +207,34 @@ function selectCard(i) {
   }
   if (!p.offer) { choosing = false; controls.clear(); controls.grab() }
 }
+// A delayed parent result updates this end screen only. A new run owns
+// a different field or journey, even though the player state is reused.
+function submitReport(p) {
+  const mission = p.field ?? p.journey
+  if (mission.result?.pending) return
+  mission.report ??= operationReport(p)
+  const result = finishOperation(mission.report)
+  const render = receipt => {
+    mission.result = receipt
+    if (mode() === 'end' && mission === (p.field ?? p.journey)) setMode('end')
+  }
+  if (typeof result.then !== 'function') return render(result)
+  render({ pending: true, view: readWar(), error: 'Sending the mission report to the fleet…' })
+  result.then(render)
+}
+function reportButton(p) {
+  const result = (p.field ?? p.journey)?.result
+  const retry = !!result?.error && !result.pending
+  const button = el('restart')
+  button.disabled = !!result?.pending
+  button.textContent = result?.pending ? 'Sending report…' : retry ? 'Retry report' : 'Deploy again'
+  if (retry) button.focus({ preventScroll: true })
+}
+function restart() {
+  const p = stage?.play?.state
+  if (campaign && mode() === 'end' && (p.field ?? p.journey)?.result?.error) return submitReport(p)
+  begin(true)
+}
 function setMode(name) {
   body.dataset.view = name
   el('menu').hidden = name === 'play'
@@ -228,6 +256,7 @@ function setMode(name) {
       }
     }
     fieldHud.menu(name, stage?.play, ready, best, list('extras'))
+    if (end) reportButton(p)
     document.exitPointerLock?.()
     if (!choices().includes(document.activeElement)) el('start').focus({ preventScroll: true })
     return
@@ -241,7 +270,8 @@ function setMode(name) {
   }
   const first = won && route !== 'trial' && !recall('won')
   const close = endings[p.tale?.watch] ?? endings[1]
-  if (end) {
+  if (end && (!minster || !p.journey.counted)) {
+    if (minster) p.journey.counted = true
     best = Math.max(best, p.score); remember(recordKey('best'), best)
     if (won && p.clock < (Number(recall(recordKey('time'))) || Infinity)) remember(recordKey('time'), p.clock)
     if (route !== 'trial') {
@@ -325,6 +355,7 @@ function setMode(name) {
     el('restart').textContent = 'Deploy again'
     for (const b of el('vows').children) b.hidden = !['steady','slow'].includes(b.dataset.id)
     if (end) {
+      reportButton(p)
       const result = p.journey.result, last = result?.view.last
       put('how', !result?.applied ? result?.error || 'This turn was already resolved.' :
         minster.name + '   ·   ' + (last.delta >= 0 ? '+' : '') + last.delta + '% control. ' +
@@ -416,7 +447,7 @@ function frame(now) {
   if (front && playing()) fieldHud.show(p, keys, stage.input.aim)
   if (campaign && playing() && p.over) {
     const destination = p.field || p.journey
-    destination.result ??= finishOperation(operationReport(p))
+    if (!destination.result) submitReport(p)
   }
   // Let the last blow land and the dead settle before the result comes up.
   if (playing() && p.over && (over += dt) > (p.over === 'won' ? 3 : .8)) { stage.view.playing = false; setMode('end') }
@@ -426,7 +457,7 @@ for (const x of extras) { const b = document.createElement('button'); b.type = '
     if (mode() === 'intro') { el('description').textContent = invitation(); appearance() }
   }
   el('vows').append(b) }
-el('start').onclick = go; el('restart').onclick = () => begin(true); el('lobby').onclick = campaign ? board : lobby; el('help').onclick = () => helping(el('guide').hidden)
+el('start').onclick = go; el('restart').onclick = restart; el('lobby').onclick = campaign ? board : lobby; el('help').onclick = () => helping(el('guide').hidden)
 el('ease').onclick = () => { remember('extras', [...new Set([...list('extras'), 'steady'])].join()); stage.view.night = { ...stage.view.night, steady: true, falls: count('falls') }; begin('again') }
 // The browser can take the graphics away at any time. Stop the fight, say so, and
 // carry on when it comes back; if it does not, a reload is the only way.

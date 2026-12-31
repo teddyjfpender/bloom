@@ -242,34 +242,46 @@ export function startOperation(id, seed, mode = 'field', storage = defaultStorag
   const chosen = hosted(storage) ? storage.seedFor?.({ turn: before.turn, frontId: id, mode, ship, moon }) : null
   return planOperation(before, id, chosen ?? seed, mode, ship, moon)
 }
+// A host may confirm a report immediately or after a network round trip.
+// Coalesce repeated clicks while the parent is waiting for confirmation.
+// Cross-tab races are settled by the host against expectedTurn.
+const inflight = new WeakMap()
 export function finishOperation(report, storage = defaultStorage()) {
   const before = loadCampaign(storage)
   const after = settleWar(before, report)
-  const applied = after !== before
-  let saved = false
-  if (applied) {
-    if (hosted(storage)) {
-      let ok
-      try { ok = storage.commit({ expectedTurn: before.turn, report, next: after }) }
-      catch { return { applied: false, saved: false, error: 'The fleet could not record this mission.', view: describeWar(before) } }
-      if (ok !== true) return { applied: false, saved: false, view: readWar(storage) }
-      saved = true
-    } else {
-      memory = after
-      try {
-        if (storage) {
-          storage.setItem(warKey, JSON.stringify(after))
-          transient.delete(storage)
-          saved = true
-        }
-      } catch {
-        try { transient.set(storage, { base: storage.getItem(warKey), state: after }) } catch { /* No readable store. */ }
-      }
-    }
+  const decline = view => ({ applied: false, saved: false, view })
+  if (after === before) return decline(describeWar(before))
+  function announce(saved) {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('vigil:report', { detail: report }))
       window.dispatchEvent(new CustomEvent('vigil:war', { detail: describeWar(after) }))
     }
+    return { applied: true, saved, view: describeWar(after) }
   }
-  return { applied, saved, view: describeWar(after) }
+  if (hosted(storage)) {
+    const pending = inflight.get(storage) ?? new Map()
+    if (pending.has(report.key)) return pending.get(report.key)
+    const confirmed = ok => ok === true ? announce(true) : decline(readWar(storage))
+    const offline = () => ({ ...decline(describeWar(before)), error: 'The fleet could not record this mission. Retry the report before leaving.' })
+    try {
+      const answer = storage.commit({ expectedTurn: before.turn, report, next: after })
+      if (typeof answer?.then !== 'function') return confirmed(answer)
+      const saving = Promise.resolve(answer).then(confirmed).catch(offline).finally(() => pending.delete(report.key))
+      pending.set(report.key, saving)
+      inflight.set(storage, pending)
+      return saving
+    } catch { return offline() }
+  }
+  memory = after
+  let saved = false
+  try {
+    if (storage) {
+      storage.setItem(warKey, JSON.stringify(after))
+      transient.delete(storage)
+      saved = true
+    }
+  } catch {
+    try { transient.set(storage, { base: storage.getItem(warKey), state: after }) } catch { /* No readable store. */ }
+  }
+  return announce(saved)
 }
