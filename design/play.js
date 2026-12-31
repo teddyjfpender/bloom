@@ -34,6 +34,14 @@ export const places = 20
 // A dash is only safe while it is quickest. One that beats a blow comes back
 // almost at once; dashing over and over at nothing takes longer each time.
 export const charge = { time: .58, moving: .30, safe: .22, speed: 14, wait: .95, tire: .35, quick: .35 }, sprint = 1.34, burst = { opens: .45, radius: 6, damage: 10 }, heavyAfter = .25
+
+const resists = f => f.vow && f.hp > 1 || f.stout && f.hp > f.max * .3
+export const opening = f => f.reel > 0 && !f.gripped && !f.bound && !f.out &&
+  (f.vow || f.kind === 'prior' || f.mark && f.stout)
+export function strikeLabel(f) {
+  if (f.kind === 'prior') return f.phase === 3 && f.hp <= f.max * .085 + .5 ? 'Execute' : 'Wound the Prior'
+  return resists(f) ? 'Break armour' : 'Execute'
+}
 // The least time between one execution of a light enemy and the next, in seconds.
 export const spacing = 9
 const lights = ['slash', 'return', 'whirl'], strikes = [...lights, 'cleave']
@@ -108,7 +116,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   const way = (right, up, ahead) => { const sn = Math.sin(s.yaw), cs = Math.cos(s.yaw); return [right * cs - ahead * sn, up, -right * sn - ahead * cs] }
   const jar = freeze => { s.freeze = Math.max(s.freeze, freeze) }
   const mend = n => { s.health = Math.min(full, s.health + n) }
-  const start = clip => { s.clip = clip; s.time = 0; s.shots = 0; s.blendFrom = 1; s.cut = null; s.dashCut = false }
+  const start = clip => { s.clip = clip; s.time = 0; s.shots = 0; s.blendFrom = 1; s.cut = s.rushTarget = null; s.dashCut = false }
   // ---- The hall itself. arena.js says what fell on whom, and this is where it hurts.
   // The story lights the lamps and the hall shows them.
   const lamps = () => { solid.lit = s.tale.lamps; solid.snuffed = s.tale.snuffed }
@@ -322,7 +330,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     techniques.reset()
     s.dashCut = s.cutHeld = false
     s.cutStart = 0
-    s.cut = s.cutBlow = null
+    s.cut = s.cutBlow = s.rushTarget = null
     s.strikeAge = 1
   }
   // A threshold is a cut between places, not a fresh character. Keep
@@ -458,6 +466,9 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     const stride = strideFor(doc, s.speed), old = s.phase; s.phase += s.speed / stride * own; s.gait = { stride: stride / scale, cadence: Math.max(.2, s.speed / stride) }; s.course = s.speed > .1 ? Math.atan2(-s.vx, -s.vz) : s.yaw
     if (is('walk', 'run')) s.time = (s.phase % 1) / s.gait.cadence; if (s.speed > .5 && Math.floor(s.phase * 2) !== Math.floor(old * 2)) { const left = Math.floor(s.phase * 2) % 2 === 0 ? -1 : 1, out = .24 * scale * left; tell('boot', { x: s.x + Math.cos(s.yaw) * out - Math.sin(s.course) * .4 * scale, z: s.z - Math.sin(s.yaw) * out - Math.cos(s.course) * .4 * scale, side: left, n: s.speed / doc.gait.run * (.55 + .45 * doc.body.bulk) }) }
     const throwYaw = input.hold && s.point ? toward(s.point) : moving && !input.hold ? course : input.aim
+    // A ram, spell or blade hit can stagger the same foe again this step.
+    // Once the original opening lapses, it cannot be claimed by this dash.
+    if (s.rushTarget && !opening(s.rushTarget.foe)) s.rushTarget = null
     techniques.step(dt, { special, cast, hold: input.hold }, throwYaw, !is('burst', ...kills))
     if (is('idle') && s.sunblade && !s.sunblade.returning && s.sunblade.age < .18) {
       const facing = Math.atan2(-s.sunblade.dx, -s.sunblade.dz)
@@ -519,8 +530,31 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     s.tap = s.big = s.held = 0
     s.cut = new Set()
     s.cutBlow = arms.blow('slash', scale)
+    // Aimed dash cuts can take an existing opening on a campaign elite.
+    // A sideways escape or a guard broken by this same cut stays a sweep.
+    if (s.field?.deployment || s.journey?.deployment) {
+      let range = 7
+      for (const f of s.foes) if (opening(f)) {
+        const d = far(f)
+        if (d < range && Math.abs(wrap(toward(f) - s.dash)) < .48 && clear(solid, s.x, s.z, f.x, f.z, .85)) {
+          s.rushTarget = { foe: f, seed: f.seed }
+          range = d
+        }
+      }
+    }
     s.combo = 1; s.link = .78
     tell('dashcut', { x: s.x, y: 1.25 * scale, z: s.z, yaw: s.dash })
+  }
+  // A body check or actual blade contact is required. Keep the usual
+  // execution distance, wall test and damage gates at the moment of impact.
+  function closeIn(f) {
+    const target = s.rushTarget
+    if (target?.foe !== f || f.seed !== target.seed || !opening(f) || far(f) > 3.5 * scale ||
+        !clear(solid, s.x, s.z, f.x, f.z, .85)) return false
+    tell('cutHit', { x: f.x, y: kinds[f.kind].tall * f.size, z: f.z, yaw: s.dash })
+    tell('rushfinish', { x: f.x, z: f.z, kind: f.kind })
+    execute(f)
+    return true
   }
   function sweep(all, dt) {
     const t = s.time - s.cutStart
@@ -536,6 +570,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
       // A body rammed directly ahead meets the edge before the impulse
       // carries it out of reach. Each foe can only catch this cut once.
       if ((a + rim < from || a - rim > to) && !s.rammed.has(f)) continue
+      if (s.rushTarget && closeIn(f)) return
       if (!clear(solid, s.x, s.z, f.x, f.z, .85)) continue
       s.cut.add(f)
       const dx = f.x - s.x, dz = f.z - s.z, damage = arms.share(b, 0, f) * (s.stale ? 1.22 : 1.62)
@@ -562,6 +597,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     const v = charge.speed * (1 - .17 * s.stale) * doc.gait.run / 5.4 * Math.min(1, s.time / .05) * (1 - Math.max(0, s.time - .2) * 5); s.x -= Math.sin(s.dash) * v * own; s.z -= Math.cos(s.dash) * v * own; s.vx = -Math.sin(s.dash) * doc.gait.run * push; s.vz = -Math.cos(s.dash) * doc.gait.run * push
     if (has('cinderstep') && (s.trail -= v * own) <= 0) { s.trail = 1.1; s.fires.push({ x: s.x, z: s.z, r: 1.0, age: 0 }); tell('blast', { x: s.x, z: s.z, radius: .8 }) }
     for (const f of all) if (!f.out && !f.gripped && !s.rammed.has(f) && far(f) < girth + kinds[f.kind].body + .45) {
+      if (s.rushTarget && closeIn(f)) return
       s.rammed.add(f); relicEffects.ram(f); const dx = f.x - s.x - Math.sin(s.dash) * 1.4, dz = f.z - s.z - Math.cos(s.dash) * 1.4; tell('rammed', { x: f.x, z: f.z }); jar(.05)
       if (heavy(f)) { shove(f, dx, dz, s.stale ? 5 : 9); if (f.kind !== 'prior' && !s.stale) { if (f.move && !(f.move.run && f.t > f.move.wind)) { f.move = null } f.daze = Math.max(f.daze, .55); f.wait = Math.max(f.wait, .5) } hurt(f, 2, 'charge', { poise: (f.kind === 'prior' ? 14 : 36) / (1 + s.stale), dx, dz }) }
       // A tired dash still shoves, but nobody loses their swing to it.
@@ -623,7 +659,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     if (was < first && s.time >= first) { jar(.05); tell('struck', { x: f.x, z: f.z, kind: f.kind, by: 'execute', n: 1 }); f.blow[0] += dx * 4; f.blow[2] += dz * 4; f.hit = { push: [dx * 1.8, 0, dz * 1.8], high: .56, side: 0 } }
     if (was >= last || s.time < last) return
     const { x, z } = f, big = heavy(f), great = big || f.mark || live().length === 1; f.gripped = false; s.victim = null; jar(.09); if (!arms.identity.strike.ring) s.heat = 0; s.locked = false; if (has('stokehold')) s.furnace = Math.min(1, s.furnace + .34)
-    if (f.kind === 'prior') lay(f); else if (f.vow && f.hp > 1 || f.stout && f.hp > f.max * .3) { f.hp = Math.max(1, f.hp - f.max * .24); f.reel = 0; f.poise = 0; f.wait = .8; shove(f, dx, dz, 9); mend(.1 * full); tell('struck', { x, z, kind: f.kind, by: 'execute', n: 24 }) } else { f.reel = 0; hurt(f, 999, 'execute', { clip: s.clip, side: 1, dx, dz }); mend((big ? .14 : .06) * full) }
+    if (f.kind === 'prior') lay(f); else if (resists(f)) { f.hp = Math.max(1, f.hp - f.max * .24); f.reel = 0; f.poise = 0; f.wait = .8; shove(f, dx, dz, 9); mend(.1 * full); tell('struck', { x, z, kind: f.kind, by: 'execute', n: 24 }) } else { f.reel = 0; hurt(f, 999, 'execute', { clip: s.clip, side: 1, dx, dz }); mend((big ? .14 : .06) * full) }
     moon.execute()
     relicEffects.swords(f, true)
     impact(f.kind === 'prior' ? 'boss' : 'execute', f.kind === 'prior' && f.out ? 'final' : great ? 'big' : 'medium', [x, 1.3 * kinds[f.kind].tall, z], way(...drives[s.clip]))

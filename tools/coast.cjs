@@ -210,6 +210,26 @@ async function run() {
     assert.equal(await page.evaluate(() => stage.play.state.field.deployment.ship), 'shoals')
     assert.ok(await page.evaluate(() => stage.play.state.field.deployment.moon))
 
+    // Isolate a marked keeper in the starting lane, then use the actual
+    // dash and strike buttons. The ordinary execution should own the blow.
+    await page.evaluate(() => {
+      const s = stage.play.state
+      stage.view.azimuth = 180
+      const guard = window.keeper = s.foes.find(f => !f.out)
+      Object.assign(guard, { kind: 'bearer', mark: true, vow: true, rise: 0, x: s.x, z: s.z - 4.6,
+        reel: 4, hp: 1, max: 85, move: null, vx: 0, vz: 0, mx: 0, mz: 0 })
+    })
+    await page.waitForSelector('#marks i.open')
+    assert.match(await page.textContent('#marks i.open'), /×|✕|X|Cross/i)
+    await shot('opening')
+    await page.evaluate(() => { holdButton(0, true); holdButton(2, true) })
+    await frames(4)
+    await page.evaluate(() => { holdButton(0, false); holdButton(2, false) })
+    await page.waitForFunction(() => stage.play.state.victim === keeper, null, { timeout: 3500 })
+    await page.waitForFunction(() => keeper.out, null, { timeout: 3500 })
+    assert.equal(await page.evaluate(() => stage.play.state.executions), 1)
+    await frames(45)
+
     // Use an independently owned snapshot. Let a result reach the screen
     // before acknowledging it, and fail the first delivery deliberately.
     async function delayedHost(mode) {

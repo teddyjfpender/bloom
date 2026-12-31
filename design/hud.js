@@ -1,7 +1,7 @@
 // What the player needs to know in a fight, named for the device in their hands.
 // The studio and the game share it. The middle of the screen stays clear.
 import { kinds } from './foes.js'
-import { charge } from './play.js'
+import { charge, opening, strikeLabel } from './play.js'
 import { grave, sun } from './techniques.js'
 import { lessons, speakers } from './campaign.js'
 import { createPilgrimHud, movePrompt } from './pilgrim-hud.js'
@@ -55,6 +55,13 @@ export function createTutor({ taught = false, onTaught = () => {} } = {}) {
       else if (now.l.due) { held = now.l.due(p) ? 0 : held + dt; if (held > 2.5) { now = null; return '' } }
       if (!seen(now)) return ''
       if (p.journey && p.stage > 2 && !now.l.due) return ''
+      if (now.l.id === 'execute' && (p.field?.deployment || p.journey?.deployment)) {
+        const target = p.prey || p.foes.find(opening)
+        if (target && opening(target)) {
+          const action = strikeLabel(target)
+          return p.prey ? keys.strike + '  ' + action : 'Close in or dash cut to ' + action[0].toLowerCase() + action.slice(1)
+        }
+      }
       return p.journey && now.l.id === 'move' ? movePrompt(p, keys) : now.l.say(keys)
     },
     get left() { return core() }
@@ -250,6 +257,7 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       }
       const said = p.tale?.say, tip = p.tale?.hint; on('#voice', 'on', said && !p.offer); if (said) { text('#voice small', speakers[said.who]); text('#voice span', said.text) } show('#hint', !!tip && !p.offer); if (tip) { text('#hint kbd', p.tale.risk ? `Hold ${keys.strike}` : keys.strike); text('#hint span', tip) }
       show('#boss', !!boss); if (boss) { text('#boss b', names[boss.kind] ?? boss.kind); text('#boss span', boss.reel > 0 ? 'He is open. Strike!' : p.journey?.seals.length ? g.line : 'Fill the lower bar, then strike.'); fill('#boss', boss.hp / boss.max); const poise = boss.reel > 0 ? 1 : (boss.poise ?? 0) / kinds[boss.kind].poise; get('#boss').style.setProperty('--p', Math.max(0, Math.min(1, poise)).toFixed(3)); on('#boss', 'open', boss.reel > 0) }
+      if (p.prey) text('#prompt span', strikeLabel(p.prey))
       show('#prompt', !!p.prey && !p.offer); pips.forEach((o, i) => o.classList.toggle('on', i < (p.combo ?? 0))); on('#combo', 'full', p.combo === 2); on('#combo', 'heavy', p.keen > 1)
       // Point at whoever is out of view: the goal and an unseen blow first. The
       // arrows keep to the sides, lower the further round, clear of the fight.
@@ -258,8 +266,25 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       alerts = alerts.filter(o => o.until > now); for (const o of alerts) { const a = bearing(o.x, o.z); if (Math.abs(a) > seen) lost.push({ a, d: { red: -8, warn: -7, down: 3 }[o.tone], tone: o.tone }) }
       const lead = ['hold', 'walk', 'lamp'].includes(g?.type) || g?.type === 'boss' && p.journey?.seals.length; if (lead && Math.hypot(g.x - p.x, g.z - p.z) > g.r) { const a = bearing(g.x, g.z); if (Math.abs(a) > seen) lost.push({ a, d: -5, tone: 'goal' }) }
       lost.sort((a, b) => a.d - b.d); arrows.forEach((o, i) => { const f = lost[i]; o.className = f?.tone ?? ''; o.style.opacity = f ? f.d < 0 ? 1 : Math.max(.25, .9 - f.d / 18) : 0; if (f) { o.style.left = f.a > 0 ? '4.5%' : '95.5%'; o.style.top = 34 + 44 * (Math.abs(f.a) - seen) / (Math.PI - seen) + '%'; o.style.rotate = -f.a + 'rad' } })
-      const pins = !project ? [] : [...(lead && Math.hypot(g.x - p.x, g.z - p.z) > g.r ? [[g.x, 1.6, g.z, 1]] : []), ...p.foes.filter(f => !f.out && f.mark).map(f => [f.x, (f.kind === 'prior' ? 4 : 2.6), f.z, 0])]
-      marks.forEach((o, i) => { const m = pins[i], at = m && project(m[0], m[1], m[2]), ok = at?.ahead && at.x > .04 && at.x < .96 && at.y > .1 && at.y < .8; o.style.opacity = ok ? 1 : 0; if (ok) { o.style.left = at.x * 100 + '%'; o.style.top = at.y * 100 + '%'; const far = m[3] ? `${Math.round(Math.hypot(m[0] - p.x, m[2] - p.z))} m` : ''; if (o.firstChild.textContent !== far) o.firstChild.textContent = far } })
+      const pins = !project ? [] : [...(lead && Math.hypot(g.x - p.x, g.z - p.z) > g.r ? [[g.x, 1.6, g.z]] : []),
+        ...p.foes.filter(f => !f.out && f.mark).map(f => [f.x, f.kind === 'prior' ? 4 : 2.6, f.z, f])]
+      marks.forEach((o, i) => {
+        const m = pins[i], at = m && project(m[0], m[1], m[2])
+        const ok = at?.ahead && at.x > .04 && at.x < .96 && at.y > .1 && at.y < .8
+        o.style.opacity = ok ? 1 : 0
+        if (!ok) return
+        o.style.left = at.x * 100 + '%'
+        o.style.top = at.y * 100 + '%'
+        const foe = m[3], d = Math.hypot(m[0] - p.x, m[2] - p.z)
+        const ready = foe && (p.field?.deployment || p.journey?.deployment) && opening(foe)
+        o.classList.toggle('open', !!ready)
+        let label = foe ? '' : Math.round(d) + ' m'
+        if (ready) {
+          const move = p.prey === foe ? keys.strike : p.dashes && d < 6.1 ? keys.dashStrike : 'Close in'
+          label = move + '  ·  ' + Math.ceil(foe.reel * 10) / 10 + ' s'
+        }
+        if (o.firstChild.textContent !== label) o.firstChild.textContent = label
+      })
       // What the enemy has learnt outranks what the player has yet to learn.
       if (p.furnace < 1) stoked = now
       const trial = p.journey?.trial && p.stage === 1

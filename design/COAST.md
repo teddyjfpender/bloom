@@ -37,6 +37,8 @@ Fallen enemies leave short-lived red circles. Lure a pursuer into a circle and d
 
 ## In the field
 
+Look for a green diamond and countdown when a keeper, pack mother, captain or the Prior staggers. Strike from close range, or aim a **dash cut** at the opening. Landing it before recovery flows straight into the finishing move. The prompt distinguishes breaking armour from a killing blow. The keeper can only die by execution.
+
 Start with one power. The first patrol is on the road ahead. Walk into any site to start its encounter. If the fight turns against you, retreat beyond 34 metres and regroup. Survivors can follow you. Each site you take earns a choice of boons and changes the rest of the battle.
 
 Your first card names a site where you can find its companion spell. Open the chart with Options or M to see the guaranteed first card at each site in gold. The arrow names the fusion the card unlocks. The next site offers that fusion alongside its own reward. A redraw replaces the full hand, including the guaranteed card.

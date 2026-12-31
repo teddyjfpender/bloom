@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from '../schema.js'
-import { createPlay } from '../play.js'
+import { createPlay, strikeLabel } from '../play.js'
 import { clear } from '../arena.js'
 import { fronts, fieldRules, gunshipAt } from '../fronts.js'
 import { initialWar, planOperation, operationReport, settleWar } from '../war.js'
@@ -267,6 +267,36 @@ test('the captain is optional, uses the same clock and cannot pay twice or attac
     assert.equal(s.over, 'won')
     assert.equal(operationReport(s).bounty, true)
     assert.equal(s.score, score + 900)
+  }
+})
+
+test('a dash cut can seize an existing opening, with the same armour and contact rules as Strike', () => {
+  for (const trial of ['execute','armour','pier','side','late','plain','expired','out of reach']) {
+    const { p, s, map, tick, quiet } = deploy()
+    p.choose(1)
+    quiet()
+    const [x, z] = map.stones[0], lane = x + (trial === 'pier' ? 0 : 3.4)
+    Object.assign(s, { x: lane, z: z + 2.2 })
+    const foe = s.foes[0]
+    Object.assign(foe, { kind: 'bearer', vow: true, mark: true, hp: trial === 'armour' ? 80 : 1,
+      max: 80, out: false, idle: 0, rise: 0, bound: false, gripped: false, daze: 0, wait: 9,
+      x: lane, z: z - (trial === 'out of reach' ? 6.5 : 1.9), vx: 0, vz: 0, reel: trial === 'late' ? 0 : 4 })
+    assert.equal(strikeLabel(foe), trial === 'armour' ? 'Break armour' : 'Execute')
+    tick(1, { charge: true, slash: trial !== 'plain', x: trial === 'side' ? 1 : 0 })
+    if (trial === 'expired') foe.reel = 0
+    tick(26)
+    const taken = trial === 'execute' || trial === 'armour'
+    assert.equal(s.victim === foe, taken, trial)
+    assert.equal(s.events.filter(e => e.type === 'rushfinish').length, Number(taken), trial)
+    assert.equal(s.executions, Number(taken), trial)
+    if (taken) {
+      assert.equal(s.dashCut, false)
+      assert.equal(s.rushTarget, null)
+      assert.equal(s.dashes, 0)
+      tick(140)
+      assert.equal(foe.out, trial === 'execute')
+      if (!foe.out) assert.equal(foe.hp, 80 - 80 * .24)
+    }
   }
 })
 

@@ -396,7 +396,10 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
       done = !pending.length && !left.length && (!convoy || reach(s, site) < radius)
       progress = 1 - (pending.length + left.reduce((sum, f) => sum + Math.max(0, f.hp / f.max), 0)) / count
       if (convoy) progress *= .85
-      if (goal.reel > 0) line = 'Get close. Tap Strike to execute.'
+      if (goal.reel > 0 && goal.vow) line = goal.hp <= 1 ? 'Finish the keeper with Strike or a dash cut.'
+        : 'The keeper is open. Strike to break armour.'
+      else if (goal.reel > 0 && goal.stout && goal.hp > goal.max * .3) line = 'Strike up close to break armour.'
+      else if (goal.reel > 0) line = 'Get close. Tap Strike to execute.'
       else if (site.kind === 'forge' && goal.hp <= 1) line = 'Only an execution can finish the keeper. Strike up close.'
     }
     s.goal = { type: goal.kind && goal !== site ? 'slay' : 'hold', title: site.name, line, progress, x: goal.x, z: goal.z, r: radius }
