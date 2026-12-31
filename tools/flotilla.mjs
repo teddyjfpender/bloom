@@ -25,9 +25,11 @@ function minster({ war, seed, id, suit, ship, style, spells, starter, saved, ris
     return Math.max(0, s.offer.findIndex(b => b.needs || b.family === starter))
   }
   let lowest = 1, first = 0, ticks = 0, close = 0
-  const rooms = [], events = {}
+  const rooms = [], events = {}, fusions = {}
   const log = (event, s) => {
     events[event.type] = (events[event.type] || 0) + 1
+    const combo = event.type === 'sunblade' && event.echo ? 'solstice' : ['requiem', 'stormglass'].includes(event.type) && event.fusion
+    if (combo) fusions[combo] = (fusions[combo] || 0) + 1
     if (event.type === 'vesper') {
       const place = s.journey.path.at(-1)
       rooms.push({ room: place.roomId, task: place.task, risk: !!place.risk, start: Math.round(s.clock), wounds: s.wounds })
@@ -36,6 +38,7 @@ function minster({ war, seed, id, suit, ship, style, spells, starter, saved, ris
   }
   const agent = (rnd, name) => {
     const act = bots[style](rnd, name)
+    let here = null, detour = 0
     return (s, n, t, size) => {
       const a = act(s, n, t, size)
       lowest = Math.min(lowest, s.health/s.full)
@@ -48,6 +51,25 @@ function minster({ war, seed, id, suit, ship, style, spells, starter, saved, ris
         if (n.d < 12 && t % 41 === 0) a.special = true
         if (a.charge && t % 3) a.slash = true
       }
+      // Follow the same markers and finisher prompts shown by the HUD.
+      // No writes to the simulation or direct room advances.
+      const d = o => Math.hypot(o.x - s.x, o.z - s.z)
+      const seal = s.journey.seals.filter(o => o.progress < 1).sort((u, v) => d(u) - d(v))[0]
+      const finisher = s.foes.find(o => !o.out && !o.gripped && o.reel > 0 && (o.vow || o.kind === 'prior'))
+      if (finisher || seal) {
+        a.seek = finisher || seal
+        a.fire = a.parry = false
+        a.slash = !!s.prey && (!seal || !!finisher) && t % 9 < 3
+        a.sprint = true
+        a.charge = !finisher && d(seal) > 2.5 && d(seal) < 4 && s.dashes > 0
+      }
+      if (!here || d(here) > 1.25 || s.felled !== here.kills) here = { x:s.x, z:s.z, t, kills:s.felled }
+      if (t - here.t > 360 && !s.prey) { detour = 38; here = null }
+      if (detour > 0) {
+        --detour
+        delete a.seek
+        Object.assign(a, { x: t % 1200 < 600 ? 1 : -1, y:-.55, fire:false, slash:false, charge:false })
+      }
       return a
     }
   }
@@ -59,7 +81,7 @@ function minster({ war, seed, id, suit, ship, style, spells, starter, saved, ris
   return { id, seed, style, suit, spells, starter, threat: deployment.threat, raid: deployment.raid?.site, support: deployment.support,
     rooms, sites: s.journey.cleared, caches: Math.min(3, s.journey.risks), kills: s.felled, executions: s.executions, lowest: Math.round(100*lowest),
     health: s.health, busy: Math.round(100*close/ticks), firstStrike: first, risk, names: saved.names.length, legacy: saved.legacy,
-    taken: s.boons, casts: events.gravebind || 0, sun: events.sunblade || 0, seconds: Math.round(s.clock), wounds: s.wounds, by: s.last,
+    fusions, taken: s.boons, casts: events.gravebind || 0, sun: events.sunblade || 0, seconds: Math.round(s.clock), wounds: s.wounds, by: s.last,
     rank: s.rank, result: s.over || 'timeout', ...(s.over ? { report: operationReport(s) } : { stalled: { x:s.x, z:s.z, target:s.goal } }) }
 }
 for (let player = start; player < start + players; player++) {

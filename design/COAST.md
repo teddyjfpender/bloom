@@ -28,6 +28,20 @@ Start with one power. The first patrol is on the road ahead. Walk into any site 
 
 After three sites the lift opens. Stay in its ring for nine seconds to extract. Leaving the ring pauses the countdown. A full sweep earns extra control and shields the other fronts from the immediate counterattack. The regional captain will contest the lift. Slay the captain for 900 points, a full furnace and up to 8% additional control on extraction. You can also hold the ring and escape. Supplies refill armour, charge the furnace and give a fleet strike. During the second order, bring them home.
 
+## Building a spell loadout
+
+Field sites and campaign minsters share these upgrades. A card that completes the pair lists what it unlocks. Pick the fusion in a later hand to activate it.
+
+| Pair | Fusion | How to play |
+| --- | --- | --- |
+| Bellfall + High Noon | Solstice | Throw, dash sideways and steer the second throw when the blade comes back. A wall can interrupt the catch. |
+| Stormglass + Deep Roots | Storm Cage | Pull enemies together. When the circle collapses, lightning jumps between them. Forked Lightning adds more jumps. |
+| Requiem + Wildfire | Cinder Choir | Turn the blade inside a pack. Both blade and fire kills launch ghost swords. |
+
+Chain Reaction refreshes both spells on execution. Soul Harvest repairs armour for every enemy caught at collapse. In the field, Broadside spreads each fleet strike across three impact points.
+
+## Controls
+
 | PlayStation | Keyboard and mouse | Action |
 | --- | --- | --- |
 | × | Space | Dash |

@@ -98,6 +98,17 @@ Object.assign(bots, { plain: reader(look), light: reader({ ...look, light: true 
 // Bots say where they would walk if nothing stood in the way. This finds the way
 // round, holds fire at walls and steps off a red strip about to be hit.
 function steer(s, n, a, room) {
+  // An objective-aware pilot may explicitly commit to crossing a circle
+  // or closing for a finisher, even when its usual attack is ranged.
+  if (a.seek) {
+    const [x, z] = around(s.arena, s.x, s.z, a.seek.x, a.seek.z, 1.12 + room)
+    const w = Math.atan2(s.x - x, s.z - z) - a.aim
+    const go = Math.hypot(s.x - a.seek.x, s.z - a.seek.z) > (a.seek.r || 1) * .62
+    a.x = go ? -Math.sin(w) : 0
+    a.y = go ? Math.cos(w) : 0
+    delete a.seek
+    return
+  }
   if (a.charge) return; const g = s.goal, job = g.type === 'hold' && Math.hypot(s.x - g.x, s.z - g.z) > g.r * .75 || ['walk', 'lamp'].includes(g.type) && Math.hypot(s.x - g.x, s.z - g.z) > g.r * .6 || g.type === 'ringers' && (!n || n.d > 3.4), to = job ? g : n?.f, head = (x, z) => { const w = Math.atan2(s.x - x, s.z - z) - a.aim; a.x = -Math.sin(w); a.y = Math.cos(w) }
   if (n && !clear({ stones: [], walls: s.arena.walls }, s.x, s.z, n.f.x, n.f.z)) { a.fire = false; a.y = 1 }
   if (to && a.y > 0) head(...around(s.arena, s.x, s.z, to.x, to.z, 1.12 + room))

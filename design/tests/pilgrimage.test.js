@@ -455,3 +455,24 @@ test('only a timed dodge in Vesper repairs armour, even if two bolts meet it tog
     assert.equal(s.health, hp)
   }
 })
+
+test('campaign minsters advertise a spell pairing then offer its fusion before the next fork', () => {
+  for (const [index, spell, fusion] of [[0, 'sundial', 'Solstice'], [1, 'dawnfire', 'Cinder Choir'], [2, 'undertaker', 'Storm Cage']]) {
+    const { s, game, choose } = chapel({ deployment: { mode: 'minster', chapter: 2, threat: 2 } })
+    choose(index)
+    game.cleared(); game.draw()
+    assert.ok(s.offer[0].prize)
+    assert.match(s.offer[1].bonus, /supply on victory/)
+    choose(1)
+    game.cleared(); game.draw()
+    assert.equal(s.offer[0].boon, spell)
+    assert.equal(s.offer[0].unlock, fusion)
+    choose(0)
+    game.cleared(); game.draw()
+    assert.equal(s.offer[0].name, fusion)
+    assert.match(s.offer[0].combo, / \+ /)
+    assert.ok(s.offer[0].needs.every(o => s.boons.includes(o)))
+    choose(0)
+    assert.ok(s.offer.every(o => !s.boons.includes(o.boon)))
+  }
+})

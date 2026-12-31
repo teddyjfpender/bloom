@@ -2,7 +2,7 @@
 // earn it by clearing that room. Every debt is settled before the next fork.
 // Only the names in the register travel between runs.
 import { rooms } from './rooms.js'
-import { fusions, relics } from './powers.js'
+import { fusions, relics, spellBoons, spellFusions, synergy } from './powers.js'
 
 export const register = {
   yard: { name: 'Nera', trade: 'Gatekeeper', gift: 'secondwind', line: 'I let them in. The Prior struck us from the roll.' },
@@ -85,7 +85,9 @@ function shuffled(items, seed) {
 }
 export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, mend, stagger, strikeBrand }) {
   const trial = Object.hasOwn(trials, options.trial) ? trials[options.trial] : null
+  const contract = options.deployment?.mode === 'minster' ? options.deployment : null
   const deck = deckOf(boons), get = id => deck.find(b => b.id === id)
+  if (contract) deck.push(...spellBoons, ...spellFusions)
   const legacy = !trial && !options.dated && legacies.find(o => o.id === options.legacy)
   const entry = trial || legacy || firstLead(options.dated ? [] : knownNames(options.names))
   const j = s.journey = saved ?? {
@@ -94,7 +96,6 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
     names: trial ? [] : knownNames(options.names), loadout: [], trial: trial ? options.trial : '',
     prompt: null, echo: '', earned: '', seals: [], cleared: 0, risks: 0, redraws: 1
   }
-  const contract = options.deployment?.mode === 'minster' ? options.deployment : null
   if (contract) {
     j.deployment = contract
     j.suit = options.class
@@ -138,15 +139,15 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
         if (b) { picks.push(b); return }
       }
     }
+    const compatible = b => contract && spellBoons.includes(b) && spellFusions.some(o => o.needs.includes(b.id) && o.needs.some(knows))
+    const spell = b => contract && spellBoons.includes(b)
     take(b => b.needs, upgrade, familiar)
-    take(b => b.starter && [1, 3, 5].includes(s.stage), b => !familiar(b), upgrade)
-    take(b => b.family === 'aid' && s.health < s.full * .55, familiar, b => b.starter)
+    if (contract && [2, 4].includes(s.stage)) take(compatible, spell, b => !familiar(b))
+    else take(b => b.starter && [1, 3, 5].includes(s.stage), b => !familiar(b), upgrade)
+    take(b => b.family === 'aid' && s.health < s.full * .55, compatible, spell, familiar, b => b.starter)
     return picks.map(b => {
-      if (b.needs) return { ...b, combo: b.needs.map(id => get(id).name).join(' + ') }
-      if (b.starter) {
-        const pair = fusions.find(o => o.needs.includes(b.id) && o.needs.some(knows))
-        if (pair) return { ...b, unlock: pair.name, combo: 'Unlocks ' + pair.name }
-      }
+      const paired = synergy(b, deck, knows)
+      if (paired.combo) return paired
       const root = roots.find(r => r.family === b.family)
       return root ? { ...b, combo: 'Pairs with ' + root.name } : b
     })
@@ -169,7 +170,7 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
       const task = order[i]
       const line = task === 'seals' ? 'Break both seals. Slay their keeper.' : tasks[task].line
       return branch(roomId, task, { line, risk, family: b.family, boon: b.id, prize: b.name,
-        effect: b.line, combo: b.combo, unlock: b.unlock, fusion: !!b.needs, unfound: !trial && !j.names.includes(roomId), bonus: risk ? 'Fill furnace' : 'Repair 20 armour' })
+        effect: b.line, combo: b.combo, unlock: b.unlock, fusion: !!b.needs, unfound: !trial && !j.names.includes(roomId), bonus: !risk ? 'Repair 20 armour' : contract?.chapter === 2 && j.risks < 3 ? 'Fill furnace · +1 supply on victory' : 'Fill furnace' })
     })
   }
   function offer(prompt, cards) { j.prompt = prompt; s.offer = cards; tell('offer', { n: cards.length }) }

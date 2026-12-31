@@ -26,7 +26,7 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
   let q = seed, aim = 0, way = [0, 50], t = 0, oldTarget, closest = 1, lastCombat = 0, longestGap = 0, pathIndex = 0
   const rnd = () => (q = q * 48271 % 2147483647) / 2147483647
   const act = bots[style](rnd, suit), s = p.state, field = s.field
-  const taken = [], count = {}, route = [], deaths = {}
+  const taken = [], count = {}, route = [], deaths = {}, fusions = {}
   let extraction, firstStrike, busy = 0
   for (; t < limit * 60 && !s.over; t++) {
     if (s.offer) {
@@ -89,6 +89,8 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
     if (!Number.isFinite(s.x + s.z + s.health + s.furnace + s.clock)) throw new Error('Nonfinite state')
     for (const e of s.events) {
       count[e.type] = (count[e.type] || 0) + 1
+      const combo = e.type === 'sunblade' && e.echo ? 'solstice' : ['requiem', 'stormglass'].includes(e.type) && e.fusion
+      if (combo) fusions[combo] = (fusions[combo] || 0) + 1
       if (e.type === 'felled') {
         firstStrike ??= +s.clock.toFixed(1)
         deaths[e.by] = (deaths[e.by] ?? 0) + 1
@@ -106,7 +108,7 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
     sites: s.journey.cleared, caches: field.caches.filter(c => c.taken).length, kills: s.felled, wounds: s.wounds, health: s.health, lowest: Math.round(100 * closest), executions: s.executions,
     raid: deployment.raid?.site, support: deployment.support, bounty: field.exit.bounty, score: s.score, rank: s.rank,
     firstStrike, busy: Math.round(100 * busy / t), deaths, extraction, gap: Math.round(longestGap), by: s.last,
-    casts: count.gravebind ?? 0, sun: count.sunblade ?? 0, fire: count.signal ?? 0, taken, route,
+    fusions, casts: count.gravebind ?? 0, sun: count.sunblade ?? 0, fire: count.signal ?? 0, taken, route,
     ...(s.over ? { report: operationReport(s) } : { stalled: { x: s.x, z: s.z, path: way, target: s.goal } })
   }
 }

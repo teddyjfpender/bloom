@@ -214,3 +214,43 @@ test('missing repeated finishers never drives a vowed target below its one-point
   assert.equal(f.max, 1)
   assert.equal(f.hp, 1)
 })
+
+test('Solstice rewards a dash in flight once, retargets on catch and consumes a single cooldown', () => {
+  for (const enabled of [true, false]) {
+    const { s, tick, events } = match([[0, 8]])
+    s.boons = ['bellfall', 'sundial', ...(enabled ? ['solstice'] : [])]
+    s.dashes = 2
+    tick(1, { special: true })
+    tick(7)
+    tick(1, { charge: true })
+    tick(42, { aim: .64 })
+    if (enabled) {
+      assert.equal(s.sunblade?.echo, true)
+      assert.ok(Math.abs(s.sunblade.dx + Math.sin(.64)) < .001)
+      tick(1, { charge: true })
+    }
+    tick(70)
+    assert.equal(events('sunblade').length, enabled ? 2 : 1)
+    assert.equal(s.sunWait, 0)
+    assert.equal(s.sunblade, null)
+  }
+})
+test('Storm Cage discharges once per occupied circle, even with multiple captives', () => {
+  const { s, tick, events } = match([[0, 3], [1, 3], [2, 3]])
+  s.boons = ['stormglass', 'undertaker', 'stormcage']
+  tick(1, { cast: true }); tick(135)
+  assert.equal(events('gravebreak')[0].hits, 3)
+  assert.deepEqual(events('stormglass').map(e => e.fusion), ['stormcage'])
+  assert.ok(s.foes.some(f => f.hp < 80 - grave.damage))
+})
+test('Cinder Choir only turns kills into swords with both prerequisites', () => {
+  for (const source of ['fire', 'sunblade']) for (const paired of [false, true]) {
+    const { s, tick, events } = match([[0, 2, { hp: 1 }], [2, 5]])
+    s.boons = ['requiem', 'cinderchoir', ...(paired ? ['dawnfire'] : [])]
+    if (source === 'fire') s.fires.push({ x: s.x, z: s.z - 2, r: 1, age: 0 })
+    tick(1, { special: source === 'sunblade' }); tick(45)
+    assert.equal(events('felled')[0].by, source)
+    assert.deepEqual(events('requiem').map(e => e.fusion), paired ? ['cinderchoir'] : [])
+    assert.equal(s.foes[1].hp, paired ? 74 : 80)
+  }
+})

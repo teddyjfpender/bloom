@@ -401,7 +401,7 @@ export function createArmFx({ doc, code, map }) {
   // They share the existing card and spark batches, even during chain kills.
   const brassLight = new T.Color(1, .37, .048), gold = new T.Color(1, .75, .26)
   const ghost = new T.Color(.044, 1, .63), bolt = new T.Color(.25, .40, 1.27), ice = new T.Color(.14, .76, 1)
-  const swordTint = e => e.fusion === 'procession' ? gold : e.fusion === 'lastword' ? ice : ghost
+  const swordTint = e => e.fusion === 'cinderchoir' ? hot : e.fusion === 'procession' ? gold : e.fusion === 'lastword' ? ice : ghost
   // The trail follows the simulation path through turns, including a
   // returning throw when the hero has dashed away from the launch point.
   const amethyst = new T.Color(.49, .105, 1.09), lilac = new T.Color(.66, .39, 1.12)

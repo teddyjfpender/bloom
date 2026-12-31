@@ -4,7 +4,7 @@ import { clear, outside } from './arena.js'
 import { rulesOf } from './campaign.js'
 import { kinds } from './foes.js'
 import { fieldRules as rules, siteIntel } from './fronts.js'
-import { relics, fusions } from './powers.js'
+import { relics, fusions, spellBoons, spellFusions, synergy } from './powers.js'
 import { boons, rankOf } from './run.js'
 import { controlGain, initialWar, planOperation } from './war.js'
 
@@ -19,14 +19,10 @@ const mixes = {
 }
 export { siteIntel } from './fronts.js'
 export const fieldBoons = [
-  { id: 'undertaker', name: 'Deep Roots', family: 'bind', line: 'Gravebind pulls enemies in from beyond the circle.' },
-  { id: 'reliquary', name: 'Soul Harvest', family: 'bind', line: 'Each enemy caught when Gravebind bursts restores 4 armour.' },
-  { id: 'sundial', name: 'High Noon', family: 'sun', line: 'The returning Sunblade hits twice as hard and breaks shields.' },
-  { id: 'dawnfire', name: 'Wildfire', family: 'sun', line: 'The Sunblade ignites the ground where it turns back.' },
-  { id: 'cascade', name: 'Chain Reaction', family: 'aid', line: 'Executions instantly restore Sunblade and Gravebind.' },
+  ...spellBoons,
   { id: 'broadside', name: 'Broadside', family: 'aid', line: 'Each signal calls three cannon strikes along your line of fire.' }
 ]
-const deck = [...relics, ...fusions, ...fieldBoons, ...boons]
+const deck = [...relics, ...fusions, ...spellFusions, ...fieldBoons, ...boons]
 const starter = family => relics.find(b => b.starter && b.family === family)
 const first = relics.filter(b => b.starter)
 const families = { relay: 'dash', hunt: 'blade', choir: 'gun', convoy: 'bind', forge: 'sun' }
@@ -101,7 +97,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     pick(b => b.family === families[draftSite.kind])
     pick(b => b.needs, b => first.some(a => has(a.id) && b.family === a.family))
     pick(b => fieldBoons.includes(b), b => b.starter)
-    offer('reward', cards.map(b => ({ ...b, combo: b.needs ? 'Fusion' : b.starter ? 'New power' : '' })))
+    offer('reward', cards.map(b => synergy(b, deck, has)))
   }
   function redraw() {
     if (!s.offer || journey.prompt !== 'reward' || !journey.redraws) return false
@@ -568,16 +564,8 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
       patrol = 7 + roll() * 3
     }
   }
-  function hear(type, event) {
-    if (type === 'felled') {
-      if (event.by === 'execute' && has('cascade')) {
-        s.bindWait = s.sunWait = 0
-        tell('cascade', { x: event.x, z: event.z })
-      }
-    }
-  }
   return {
-    begin, step, hear, choose, redraw, signal, pin, cycle,
+    begin, step, choose, redraw, signal, pin, cycle,
     mercy: () => s.health < s.full * .35 ? .85 : .34,
     left: () => at() ? pending.length + alive().length : 0,
     call: list => group(s, list, 10)

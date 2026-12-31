@@ -20,7 +20,26 @@ export const fusions = [
   { id: 'thunderclap', name: 'Thunderclap', family: 'gun', starter: false, needs: ['bellfall', 'stormglass'], line: 'Lightning jumps from the first foe you ram each dash.' },
   { id: 'lastword', name: 'Last Word', family: 'blade', starter: false, needs: ['requiem', 'stormglass'], line: 'Gun and lightning kills launch a ghost sword.' }
 ]
-const needs = Object.fromEntries(fusions.map(b => [b.id, b.needs]))
+// Both campaign formats use these. A non-campaign pilgrimage keeps its
+// original draw order, including trials and seeded daily challenges.
+export const spellBoons = [
+  { id: 'undertaker', name: 'Deep Roots', family: 'bind', line: 'Gravebind pulls enemies in from beyond the circle.' },
+  { id: 'reliquary', name: 'Soul Harvest', family: 'bind', line: 'Each enemy caught when Gravebind bursts restores 4 armour.' },
+  { id: 'sundial', name: 'High Noon', family: 'sun', line: 'The returning Sunblade hits twice as hard and breaks shields.' },
+  { id: 'dawnfire', name: 'Wildfire', family: 'sun', line: 'The Sunblade ignites the ground where it turns back.' },
+  { id: 'cascade', name: 'Chain Reaction', family: 'aid', line: 'Executions instantly restore Sunblade and Gravebind.' }
+]
+export const spellFusions = [
+  { id: 'solstice', name: 'Solstice', family: 'sun', needs: ['bellfall', 'sundial'], line: 'Dash during Sunblade to throw it again for free on catch.' },
+  { id: 'stormcage', name: 'Storm Cage', family: 'bind', needs: ['stormglass', 'undertaker'], line: 'When Gravebind bursts, lightning jumps from the first captive.' },
+  { id: 'cinderchoir', name: 'Cinder Choir', family: 'blade', needs: ['requiem', 'dawnfire'], line: 'Sunblade and fire kills launch a ghost sword.' }
+]
+export function synergy(b, deck, knows) {
+  if (b.needs) return { ...b, combo: b.needs.map(id => deck.find(o => o.id === id).name).join(' + ') }
+  const pair = deck.find(o => o.needs?.includes(b.id) && o.needs.some(knows))
+  return pair ? { ...b, unlock: pair.name, combo: 'Unlocks ' + pair.name } : b
+}
+const needs = Object.fromEntries([...fusions, ...spellFusions].map(b => [b.id, b.needs]))
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const chest = f => ({ x: f.x, y: kinds[f.kind].tall * f.size * (f.down > .5 ? .4 : 1.05), z: f.z })
@@ -103,6 +122,9 @@ export function createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar }
   function swords(fallen, execution = false) {
     if (has('requiem')) volley(chest(fallen), execution ? 3 : 1, { fallen, execution })
   }
+  function burnKill(fallen) {
+    if (paired('cinderchoir')) volley(chest(fallen), 1, { fallen, fusion: 'cinderchoir' })
+  }
   function gunKill(fallen) {
     if (paired('lastword')) volley(chest(fallen), 1, { fallen, fusion: 'lastword' })
   }
@@ -170,5 +192,8 @@ export function createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar }
     }
     later(.045, () => arc(first.out || first.seed !== seed ? origin : chest(first), false))
   }
-  return { reset, step, dash, land, ram, fling, refund, swords, gunKill, shot }
+  function collapse(f) {
+    if (paired('stormcage')) shot(f, 7, 'stormcage')
+  }
+  return { reset, step, dash, land, ram, fling, refund, swords, gunKill, shot, burnKill, collapse }
 }

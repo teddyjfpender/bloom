@@ -9,8 +9,8 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const target = f => !f.out && !f.gripped && !f.bound && f.rise < .75
 const chest = f => ({ x: f.x, y: kinds[f.kind].tall * f.size, z: f.z, i: f.i })
 
-export function createTechniques({ s, solid, tell, hurt, shove, jar, mend, hall }) {
-  const has = id => s.field && s.boons.includes(id)
+export function createTechniques({ s, solid, tell, hurt, shove, jar, mend, collapse, hall }) {
+  const has = id => s.journey && s.boons.includes(id)
   const open = (a, b) => clear(solid, a.x, a.z, b.x, b.z, .92)
   const [half, near, end] = hall
   function clearField() {
@@ -23,7 +23,7 @@ export function createTechniques({ s, solid, tell, hurt, shove, jar, mend, hall 
   }
   // The stick sets a lane. Assist within a narrow cone so the player can
   // throw while keeping their right thumb on the face buttons.
-  function launch(yaw, precise) {
+  function launch(yaw, precise, echo = false) {
     let best = .32, aim = yaw
     if (!precise) for (const f of s.foes) {
       if (!target(f)) continue
@@ -34,9 +34,13 @@ export function createTechniques({ s, solid, tell, hurt, shove, jar, mend, hall 
       if (score < best && open(s, f)) { best = score; aim = angle }
     }
     const ray = { x: s.x, y: 1.32, z: s.z, dx: -Math.sin(aim), dz: -Math.cos(aim) }
-    s.sunblade = { ...ray, age: 0, returning: false, met: new Set() }
-    s.sunWait = sun.wait
-    tell('sunblade', ray)
+    s.sunblade = { ...ray, age: 0, returning: false, met: new Set(), echo }
+    if (!echo) s.sunWait = sun.wait
+    tell('sunblade', { ...ray, echo })
+  }
+  function dash() {
+    const b = s.sunblade
+    if (b && !b.echo && has('solstice') && has('bellfall') && has('sundial')) b.rethrow = true
   }
   function inscribe() {
     const field = { x: s.x, z: s.z, r: grave.radius }
@@ -63,7 +67,10 @@ export function createTechniques({ s, solid, tell, hurt, shove, jar, mend, hall 
       // A short pull towards the centre at collapse sets up the next cut.
       const dx = g.x - f.x, dz = g.z - f.z
       shove(f, dx, dz, 5)
-      if (hurt(f, grave.damage, 'gravebind', { dx, dz, poise: 25, reaction: 'blast' })) caught++
+      if (hurt(f, grave.damage, 'gravebind', { dx, dz, poise: 25, reaction: 'blast' })) {
+        if (!caught) collapse(f)
+        caught++
+      }
     }
     if (over) {
       if (caught && has('reliquary')) mend(caught * 4)
@@ -80,7 +87,7 @@ export function createTechniques({ s, solid, tell, hurt, shove, jar, mend, hall 
     b.returning = true
     b.met.clear()
   }
-  function fly(dt) {
+  function fly(dt, yaw, precise) {
     const b = s.sunblade
     const home = distance(s, b)
     // Aim the return at the *moving* player. A side dash after the throw
@@ -120,6 +127,7 @@ export function createTechniques({ s, solid, tell, hurt, shove, jar, mend, hall 
       // A wall that comes between the suit and the returning blade stops it.
       tell('catch', { x: b.x, y: b.y, z: b.z, blocked: wall })
       s.sunblade = null
+      if (!wall && travel >= home && b.rethrow) launch(yaw, precise, true)
     }
   }
   function step(dt, input, yaw, canAct) {
@@ -132,7 +140,7 @@ export function createTechniques({ s, solid, tell, hurt, shove, jar, mend, hall 
     if (canAct && input.cast && !s.bindWait) inscribe()
     if (canAct && input.special && !s.sunWait && !s.sunblade) launch(yaw, input.hold)
     if (s.gravebind) bind(dt)
-    if (s.sunblade) fly(dt)
+    if (s.sunblade) fly(dt, yaw, input.hold)
   }
-  return { reset, step }
+  return { reset, step, dash }
 }

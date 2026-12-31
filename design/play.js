@@ -65,7 +65,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   const shotLane = f => map.field ? exposed(f) : clear({ stones: [], walls: solid.walls }, s.x, s.z, f.x, f.z)
   const has = id => s.boons.includes(id), live = () => s.foes.filter(f => !f.out), far = f => Math.hypot(f.x - s.x, f.z - s.z), toward = f => Math.atan2(s.x - f.x, s.z - f.z), is = (...list) => list.includes(s.clip)
   // Things that just happened, for sound, sparks and the camera. Drained by the view.
-  const tell = (type, more = {}) => { s.events.push({ type, ...more }); if (s.events.length > 120) s.events.shift(); run.hear(type, more)
+  const tell = (type, more = {}) => { s.events.push({ type, ...more }); if (s.events.length > 120) s.events.shift(); run.hear?.(type, more)
     // The hall changes as each stage begins, and once more when the sun comes up.
     if (type === 'vesper') {
       hear(arena.stage(more.n, more.roomId))
@@ -214,6 +214,11 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     s.felled++; s.gone++; s.streak++; s.chain = 4; s.score += k.worth * Math.min(8, 1 + Math.floor(s.streak / 5)) * (by === 'execute' ? 2 : 1); s.best = Math.max(s.best, s.score); if (by !== 'burst') s.furnace = Math.min(1, s.furnace + k.stoke)
     tell('felled', { x: f.x, z: f.z, kind: f.kind, by, fate }); windfall(f, by)
     relicEffects.refund(f, hit.dashCut ? 'charge' : by)
+    if (by === 'sunblade' || by === 'fire') relicEffects.burnKill(f)
+    if (by === 'execute' && has('cascade')) {
+      s.bindWait = s.sunWait = 0
+      tell('cascade', { x: f.x, z: f.z })
+    }
     if (by === 'cut') { mend(big ? 6 : 2); if (has('lastrites') && s.health < full / 3) mend(5) }
   }
   const dodging = () => is('charge') && s.time < (s.stale ? .12 : charge.safe), untouchable = () => s.grace > 0 || dodging() || is('burst', 'death', ...kills)
@@ -277,7 +282,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   const makeRun = map.field ? createExpedition : createRun
   const run = makeRun({ s, rnd, tell, send, map, stagger, mend, strikeBrand, hurt, wound, blast, ring, gate: map.gates ? () => arena.gate(view()) : null, options: () => ({ class: doc?.class, ...night() }), quell: () => { for (const f of live()) { f.hp = 0; die(f, 'quelled', { dx: rnd() - .5, dz: rnd() - .5 }) } s.gone = 0; s.bolts = []; s.rings = [] } })
   const relicEffects = createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar })
-  const techniques = createTechniques({ s, solid, tell, hurt, shove, jar, mend, hall: map.hall })
+  const techniques = createTechniques({ s, solid, tell, hurt, shove, jar, mend, collapse: relicEffects.collapse, hall: map.hall })
   function resetAttacks() {
     relicEffects.reset()
     techniques.reset()
@@ -467,6 +472,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     s.stale = s.clock - s.dashed < 3 && !s.evaded ? Math.min(3, s.stale + 1) : 0; s.dashed = s.clock; if (s.stale) s.habits.early += .7
     // Defence answers at once: whatever strike was waiting is dropped and a blow's hitstop ends.
     start('charge'); s.dashAsk = s.tap = s.big = 0; s.freeze = Math.min(s.freeze, .017); s.dashes--; s.ready = (charge.wait + charge.tire * s.stale) * (has('secondwind') ? .8 : 1); s.yaw = s.dash = wrap(course); s.rammed = new Set(); s.evaded = false; s.trail = 0; tell('charge', { x: s.x, z: s.z }); if (left < charge.safe) evade()
+    techniques.dash()
     relicEffects.dash(charge.speed * .25 * (1 - .17 * s.stale) * doc.gait.run / 5.4)
   }
   // Lay a single right-to-left cut over the dash. Keep the dash clock,
