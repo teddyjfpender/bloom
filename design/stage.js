@@ -137,7 +137,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     line = []; if (view.subject === 'roster') buildLine()
     if (skeleton) scene.remove(skeleton); skeleton = new T.Group(); skeleton.renderOrder = 10; scene.add(skeleton)
     // The enemy looks the same whoever fights it, so it is sewn once.
-    if (!horde) { horde = createHorde(code, foundry, { half: maps.necropolis.hall[0], stones: maps.necropolis.stones, walls: maps.necropolis.walls }); scene.add(horde.root) }
+    if (!horde) { horde = createHorde(code, foundry, { half: maps.necropolis.hall[0], stones: maps.necropolis.stones, walls: maps.necropolis.walls }); scene.add(horde.root); horde.bare(); if (lens) lens.relic = horde.relic }
     const l = doc.light, dir = (az, el) => new V(Math.sin(az * rad) * Math.cos(el * rad), Math.sin(el * rad), -Math.cos(az * rad) * Math.cos(el * rad))
     key.color.set(l.key); key.intensity = l.keyPower; sunward.copy(dir(l.azimuth, l.elevation)); fill.color.set(l.fill); fill.intensity = l.fillPower * 1.6
     rim.color.set(l.rim); rim.intensity = l.rimPower; rim.position.copy(dir(l.azimuth + 165, 28)).multiplyScalar(20); renderer.toneMappingExposure = l.exposure
@@ -259,7 +259,7 @@ export async function createStage(canvas, code, doc, foundry, { game = false } =
     if (p.over) { ended += real; for (const f of p.foes) f.fwd = f.side = 0 }
     // The thrown fetch up against whatever stands now.
     if (p.arena.turn !== stood) { stood = p.arena.turn; horde.kin.lay(p.arena.stones, p.arena.walls) }
-    horde.step(Math.min(.05, h), p.foes); horde.press(Math.min(.05, h), p.tale.phase === 'fight' && !p.over); dazzle = frame?.amount ? 1 : Math.max(executions.includes(p.clip) ? .5 : 0, dazzle - real * 1.5)
+    horde.step(Math.min(.05, h), p.foes); if (frame?.blaze) horde.bare(frame.at); horde.press(Math.min(.05, h), p.tale.phase === 'fight' && !p.over); dazzle = frame?.amount ? 1 : Math.max(executions.includes(p.clip) ? .5 : 0, dazzle - real * 1.5)
     // An inked picture is a flash of its own, so the lights around it come back slowly instead of making a second one.
     glare.value = view.calm ? .16 : 1 - .72 * dazzle; punch = punch > 0 ? Math.max(0, punch - real * 5) : Math.min(0, punch + real * 4)
     attend(p, real)

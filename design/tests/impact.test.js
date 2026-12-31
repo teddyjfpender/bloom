@@ -42,8 +42,8 @@ function timed(kind, size, make = createImpact) {
 test('a great blow gathers, stands long enough to be seen, and lets go', () => {
   for (const kind of kinds) {
     const big = timed(kind, 'big'), medium = timed(kind, 'medium'), last = timed(kind, 'final'), small = createImpact(code)
-    assert.ok(big.gather >= 30 && big.gather <= 100 && big.ink >= 415 && big.ink <= 645 && big.still >= 300, `${kind} ${JSON.stringify(big)}`)
-    assert.ok(medium.ink >= 115 && medium.ink <= 185 && medium.still > 60, `${kind} ${JSON.stringify(medium)}`); assert.ok(last.ink >= 900 && last.ink < 1000)
+    assert.ok(big.gather >= 30 && big.gather <= 100 && big.ink >= 595 && big.ink <= 910 && big.still >= 500, `${kind} ${JSON.stringify(big)}`)
+    assert.ok(medium.ink >= 195 && medium.ink <= 270 && medium.still > 60, `${kind} ${JSON.stringify(medium)}`); assert.ok(last.ink >= 1350 && last.ink < 1450)
     small.hit({ kind, size: 'small' }); for (let f; f = small.step(1 / 60);) assert.ok(!f.amount && !f.still, 'a small one never stops the fight')
   }
 })
@@ -87,4 +87,8 @@ test('broken paving is a jagged web that stays near the blow', () => {
 })
 test('a small hit draws its strokes and ring but never the whole picture, and does not hold up a great one', () => {
   const impact = createImpact(code); impact.hit({ kind: 'execute', size: 'small' }); const a = impact.step(1 / 60); assert.equal(a.amount, 0); assert.ok(a.lines > 0); for (let i = 0; i < 10; i++) assert.equal(impact.step(1 / 60)?.amount ?? 0, 0); assert.equal(impact.hit({ size: 'big', kind: 'execute' }), true); let ink = 0; for (let f; f = impact.step(1 / 60);) ink += f.amount; assert.ok(ink > 20)
+})
+test('great blows burn or show bone, small ones and comfort mode never do', () => {
+  const seen = new Set(); for (let i = 0; i < 12; i++) { const p = createImpact(code); p.hit({ kind: 'cut', size: 'big', seed: i }); seen.add(p.step(1 / 60).blaze) } assert.deepEqual([...seen].sort(), [1, 2])
+  for (const [o, calm, want] of [[{ kind: 'boss', size: 'final' }, false, 2], [{ kind: 'cut', size: 'small' }, false, 0], [{ kind: 'boss', size: 'final' }, true, 0]]) { const p = createImpact(code); p.calm = calm; p.hit(o); assert.equal(p.step(1 / 60).blaze, want) }
 })

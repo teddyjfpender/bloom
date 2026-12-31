@@ -92,7 +92,7 @@ const grade = { uniforms: { tDiffuse: { value: null }, clock: { value: 0 }, hurt
 // suit first, so the walls never pass for one of them. As it lets go, the last
 // strokes fly off the picture's edges and a ring of bent light runs outward.
 const looks = { cut: 0, slam: 1, parry: 2, execute: 3, boss: 4, sweep: 5, burst: 6, ring: 7, thrust: 8 }, FOLK = 7
-const press = view + `uniform sampler2D tDiffuse,rays; uniform mat3 turn; uniform vec3 eye,hit,page,ink,hot; uniform vec4 ring,folk[${FOLK}]; uniform vec2 centre,way; uniform float amount,lines,zoom,night,slash,seed,boil,ground,out_,shear,sink,metre,look,crowd,reach_;
+const press = view + `uniform sampler2D tDiffuse,rays,relic; uniform vec3 self; uniform float blaze,tall; uniform mat3 turn; uniform vec3 eye,hit,page,ink,hot; uniform vec4 ring,folk[${FOLK}]; uniform vec2 centre,way; uniform float amount,lines,zoom,night,slash,seed,boil,ground,out_,shear,sink,metre,look,crowd,reach_;
 ${brush}  // Every stroke is a wedge between two radii, ragged down its sides and split
   // into bristles where the brush runs dry.
   float strokes(vec2 d){ float r=length(d)-out_,turnTo=atan(d.y,d.x)-atan(way.y,way.x)*(1.-ground),s=fract(turnTo/6.2831853+1.)*128.,home=floor(s),sum=0.;
@@ -103,6 +103,10 @@ ${brush}  // Every stroke is a wedge between two radii, ragged down its sides an
     return sum; }
   // x: how much of a fighter is here. y: whether it is the suit.
   vec2 whose(vec3 w){ float best=1.,rim=1.,you=0.; for(int i=0;i<${FOLK};i++){ if(float(i)>=crowd) break; vec4 f=folk[i]; float k=length(w.xz-f.xy)/(i==0&&w.y<.8?1.25:f.z); float claim=i==0?k*.7:k; if(w.y<f.w&&k<1.&&claim<best){ best=claim; rim=k; you=i==0?1.:0.; } } return vec2(smoothstep(1.,.93,rim)*smoothstep(.05,.13,w.y),you); }
+  // Fire: yellow at its heart, orange, then a burnt red at its edges.
+  vec3 fire(float heat){ return mix(mix(vec3(.50,.13,.025),vec3(.93,.36,.045),smoothstep(.12,.48,heat)),mix(vec3(1.,.66,.12),vec3(1.,.93,.55),smoothstep(.72,1.05,heat)),smoothstep(.40,.74,heat)); }
+  // Torn scraps carried out from the blow. x: how much is here, y: which one.
+  vec2 scraps(vec2 d,float many,float s){ float r=length(d),a=atan(d.y,d.x); vec2 g=vec2(a*many*.55,log(r+.02)*many*.42)+s,c=floor(g),f=fract(g)-.5; float k=h2(c+s),b=h2(c*1.7+s+4.); f-=(vec2(h2(c+9.),h2(c+17.))-.5)*.5; float t=k*6.28; f=mat2(cos(t),-sin(t),sin(t),cos(t))*f; f.x*=1.+2.4*b; f+=(n2(f*9.+c)-.5)*.22; return vec2(smoothstep(.16*b+.05,.16*b,length(f))*step(.52,k),b); }
   void main(){ vec2 asp=vec2(size.x/size.y,1.),p=centre+(at-centre)/zoom,d=(p-centre)*asp;
     // A cut picture slides apart along the blade's path.
     vec2 q=vec2(dot(d,way),dot(d,vec2(-way.y,way.x))); float bow=q.y+q.x*q.x*.10; if(shear>0.) p-=way/asp*sign(bow)*shear*.013;
@@ -142,7 +146,31 @@ ${brush}  // Every stroke is a wedge between two radii, ragged down its sides an
         float brush_=smoothstep(w+.02,w-.05,abs(off))*step(.02,w)*smoothstep(.24,.36,hair+along*.75),core=smoothstep(w*.20+.02,w*.20-.02,abs(off-w*.42))*step(.08,w); v=mix(v,0.,brush_*over); v=mix(v,1.,core*over); }
       if(look==8.){ float t=(q.x+.34)/1.5,w=.034*smoothstep(0.,.25,t)*(1.-t),on=step(0.,t)*step(t,1.)*(1.-figure*mine),x=abs(q.y)+(n2(vec2(q.x*24.,boil))-.5)*.008; v=mix(v,0.,smoothstep(w*2.1+.004,w*2.1-.004,x)*on); v=mix(v,1.,smoothstep(w+.003,w-.003,x)*on); }
       if(slash>0.){ float t=abs(q.x)/(.86*slash),w=.013*slash*(1.-t*t)*(1.+.5*(n2(vec2(q.x*26.,boil))-.5)),cut=t<1.?smoothstep(w+.002,w-.002,abs(bow)):0.,lip=t<1.?smoothstep(w*2.6+.004,w*2.6-.004,abs(bow+w*.5))*step(.35,n2(vec2(q.x*13.,bow*190.+boil))):0.; float past=1.-figure*mine; v=mix(v,0.,lip*past); v=mix(v,1.,cut*past); }
-      vec3 tone=mix(ink,page*(.93+.10*grain),clamp(v,0.,1.)); tone=mix(tone,hot,warm*figure*(1.-mark*.5)); c=mix(c,tone,amount);
+      vec3 tone=mix(ink,page*(.93+.10*grain),clamp(v,0.,1.)); tone=mix(tone,hot,warm*figure*(1.-mark*.5));
+      if(blaze>0.){
+        // The bones inside whoever is struck, wherever the suit does not stand in front.
+        vec4 rel=texture2D(relic,p); float there=rel.a*step(.02,rel.z)/max(rel.a,.001); float ahead=rel.a>.01?rel.z/rel.a:0.; float bone=smoothstep(.25,.75,rel.a)*(mine>.5&&figure>.5?step(z,ahead):step(-o.z-1.3,1./max(ahead,1e-4))),hollow=rel.a>.01?rel.g/rel.a:0.,glow=rel.a>.01?rel.r/rel.a:0.;
+        float foe=figure*(1.-mine),you=figure*mine,hush=(n2(at*asp*46.+seed)-.5);
+        // Power pours off the suit: tongues torn upward and away from it.
+        vec2 off=(p-self.xy)*asp; float ring_=atan(off.x,off.y),lean=ring_+length(off)/tall*.55*sin(ring_*3.+seed),wild=1.-abs(n2(vec2(lean*4.6,boil*.7+seed))*2.-1.),aura=0.; wild=wild*wild*.70+n2(vec2(lean*17.,boil+3.))*.30; vec2 back_=normalize(-off+vec2(0.,-.55)*tall+1e-5);
+        for(int i=1;i<=14;i++){ float t=(float(i)-.5+(h2(gl_FragCoord.xy)-.5)*.45)/14.; vec2 w2=whose(turn*seen(p+(back_*t*.40+vec2(sin(ring_*11.+boil)*.02*t,0.))*tall/asp)+eye); aura=max(aura,w2.x*w2.y*(1.-t)); } aura*=1.-figure; float tongue=smoothstep(.40,.45,aura+(wild-.42)*.80)*smoothstep(.02,.07,aura),heart=smoothstep(.70,.76,aura+(wild-.42)*.62)*smoothstep(.02,.07,aura);
+        if(blaze>1.5){
+          float swirl=n2(d*2.6/max(.35,r+.25)+seed),heat=.86-.50*smoothstep(0.,1.15,r)+(swirl-.5)*.62+(n2(d*8.+seed+swirl*3.)-.5)*.34+(n2(d*23.+seed)-.5)*.16; vec3 f=fire(heat);
+          // Stone stands dark in it; strokes of the blow stay white-hot.
+          f=mix(f,f*vec3(.60,.36,.26),clamp(shade*.55+line*.55,0.,.85)*(1.-figure)); f=mix(f,vec3(1.,.95,.70),mark*.75*(1.-figure));
+          vec2 s1=scraps(d,15.,seed),s2=scraps(d,27.,seed+31.),s3=scraps(d,44.,seed+77.); f=mix(f,vec3(.25,.05,.02),s1.x*.80); f=mix(f,vec3(.33,.08,.02),s2.x*step(.45,s2.y)*.85); f=mix(f,vec3(1.,.97,.78),s3.x*step(.5,s3.y));
+          // Flesh is a shadow being eaten; what is left is bone.
+          float flesh=foe*smoothstep(.36,.52,n2(at*asp*17.+seed)*.6+n2(at*asp*41.+seed)*.4+.10); vec3 burnt=mix(f,vec3(.46,.12,.03)*(.8+.6*heat),flesh*.62); f=mix(burnt,vec3(1.,.90,.46),halo*.55*(1.-mine));
+          vec3 rib=mix(vec3(.105,.024,.012),vec3(.62,.21,.05),smoothstep(.16,.62,glow+hush*.25)); rib=mix(rib,vec3(1.,.90,.60),smoothstep(.70,.84,glow+hush*.5)); rib=mix(rib,f*1.02,hollow); f=mix(f,rib,bone);
+          tone=mix(f,tone,you);
+          tone=mix(tone,vec3(.045,.010,.020),tongue*(1.-bone*.6)); tone=mix(tone,vec3(1.,.98,.90),heart);
+        } else {
+          vec3 rib=mix(ink,page,smoothstep(.10,.30,glow+hush*.12)); rib=mix(rib,ink,hollow); tone=mix(tone,ink,foe*.92); tone=mix(tone,rib,bone); tone=mix(tone,hot,tongue*(1.-bone*.6)); tone=mix(tone,page*1.12,heart);
+        }
+        // The suit in three flat tones, the way a hero is inked: black, one colour, a hard white edge.
+        float cel=lum*(look==6.?.84:1.)+line*.35; vec3 hero=mix(ink*.7,mix(hot,vec3(1.,.55,.14),step(1.5,blaze)),smoothstep(.36,.39,cel+hush*.04)); hero=mix(hero,vec3(1.,.96,.84),smoothstep(.70,.74,cel)); float edge_=0.; for(int i=0;i<6;i++){ float a=float(i)*1.0472; vec2 w3=whose(turn*seen(p+vec2(cos(a),sin(a))*.0042/asp)+eye); edge_=max(edge_,1.-w3.x*w3.y); } hero=mix(hero,vec3(1.,.98,.90),edge_); tone=mix(tone,hero,you*(1.-bone));
+      }
+      c=mix(c,tone,amount);
     } else { c=mix(c,vec3(dot(c,vec3(.3,.59,.11)))*.82,sink*.8*smoothstep(.10,.75,r)); c=mix(c,ink,mark*lines); }
     gl_FragColor=vec4(c,1.); }`
 
@@ -158,8 +186,8 @@ export function createLens(renderer, scene, camera) {
   const blend = quad(resolve, { ...eye, now: { value: settled.texture }, past: { value: null }, drift: { value: driftMap }, shake: { value: new T.Vector2() }, wide: { value: new T.Vector2() }, toWorld: { value: new T.Matrix4() }, wasSeen: { value: new T.Matrix4() }, steady: { value: new T.Matrix4() }, field: { value: new T.Vector4(0, 0, span, 0) }, keep: { value: 0 } })
   const down = quad(shrink, { from: { value: null }, px: { value: new T.Vector2() }, cut: { value: 0 } }), up = quad(spread, { from: { value: null }, px: { value: new T.Vector2() } }), film = quad(develop, { from: { value: null }, glowing: { value: glows[0].texture }, wide: blend.material.uniforms.wide, glow: { value: .5 }, exposure: { value: 1 }, crisp: { value: .5 }, air: { value: new T.Color() } }), last = quad(grade.fragmentShader, T.UniformsUtils.clone(grade.uniforms)), spot = new T.Vector3()
   up.material.blending = T.CustomBlending; up.material.blendSrc = up.material.blendDst = T.OneFactor; up.material.transparent = true
-  const strokes = new T.DataTexture(new Float32Array(512), 128, 1, T.RGBAFormat, T.FloatType), stamp = quad(press, { ...eye, tDiffuse: { value: null }, rays: { value: strokes }, hit: { value: new T.Vector3() }, page: { value: new T.Color() }, ink: { value: new T.Color() }, hot: { value: new T.Color() }, ring: { value: new T.Vector4(0, 0, 1, 1) }, centre: { value: new T.Vector2(.5, .5) }, way: { value: new T.Vector2(1, 0) }, folk: { value: Array.from({ length: FOLK }, () => new T.Vector4()) },
-    ...Object.fromEntries(['amount', 'lines', 'zoom', 'night', 'slash', 'seed', 'boil', 'ground', 'out_', 'shear', 'sink', 'metre', 'look', 'crowd', 'reach_'].map(k => [k, { value: k === 'zoom' ? 1 : 0 }])) })
+  const strokes = new T.DataTexture(new Float32Array(512), 128, 1, T.RGBAFormat, T.FloatType), stamp = quad(press, { ...eye, tDiffuse: { value: null }, rays: { value: strokes }, hit: { value: new T.Vector3() }, page: { value: new T.Color() }, ink: { value: new T.Color() }, hot: { value: new T.Color() }, ring: { value: new T.Vector4(0, 0, 1, 1) }, centre: { value: new T.Vector2(.5, .5) }, way: { value: new T.Vector2(1, 0) }, relic: { value: null }, self: { value: new T.Vector3() }, folk: { value: Array.from({ length: FOLK }, () => new T.Vector4()) },
+    ...Object.fromEntries(['amount', 'lines', 'zoom', 'night', 'slash', 'seed', 'boil', 'ground', 'out_', 'shear', 'sink', 'metre', 'look', 'crowd', 'reach_', 'blaze', 'tall'].map(k => [k, { value: k === 'zoom' ? 1 : 0 }])) })
   strokes.needsUpdate = true
   // Find the blow on the glass: its centre, which way it runs and how big a metre is there.
   const ahead = new T.Vector3(); function aim(punch) {
@@ -177,6 +205,8 @@ export function createLens(renderer, scene, camera) {
   function cast_(punch, bodies) {
     const u = stamp.material.uniforms, [x, , z] = punch.at, you = bodies.find(b => b.id === 'you'), near = bodies.filter(b => b !== you).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)), list = [...(you ? [you] : []), ...near].slice(0, FOLK)
     list.forEach((b, i) => u.folk.value[i].set(b.x, b.z, b === you ? b.room ?? 1.7 : b.r + .55, (b.h ?? 2.5) * (b === you ? 1.5 : 1.35))); u.crowd.value = list.length
+    // Where the suit is on the glass, and how tall it stands there.
+    u.blaze.value = you && lens.relic ? punch.blaze ?? 0 : 0; if (you) { spot.set(you.x, 1.15, you.z); const far = Math.max(1, -spot.clone().applyMatrix4(camera.matrixWorldInverse).z); u.tall.value = 2.4 * camera.projectionMatrix.elements[5] / (2 * far); spot.project(camera); u.self.value.set(spot.x * .5 + .5, spot.y * .5 + .5, 0); }
   }
   const paint = (pass, to) => { renderer.setRenderTarget(to); pass.render(renderer) }, straight = new T.Matrix4(), seenFrom = new T.Matrix4(), from = new T.Vector3(), facing = new T.Quaternion(); let turnOf = 0, tick = 0, held = 0
   // Lay every body's last step on the plan. Only the cells touched are cleared.
@@ -187,6 +217,10 @@ export function createLens(renderer, scene, camera) {
     if (mark || drawn.length) driftMap.needsUpdate = true
   }
   const bare = new T.Color()
+  // The bones of the struck, apart from the scene. Drawn from the moment a great
+  // blow lands, so the first drawing never waits for them.
+  const relics = make({ depthBuffer: true, samples: 4 }); stamp.material.uniforms.relic.value = relics.texture
+  function unearth() { if (!lens.relic) return; const was = renderer.getClearColor(bare).clone(), alpha = renderer.getClearAlpha(); renderer.setClearColor(0, 0); renderer.setRenderTarget(relics); renderer.clear(); renderer.render(lens.relic, camera); renderer.setClearColor(was, alpha) }
   // you: whoever the picture is of. Smoke between them and the camera is kept thin.
   function fume(veil, you) {
     const on = !!lens.soft?.children.some(o => o.visible); eye.smoky.value = on ? 1 : 0; if (!on) return
@@ -211,15 +245,17 @@ export function createLens(renderer, scene, camera) {
       try { return renderer.compileAsync(soft, camera).then(() => { if (soft !== lens.soft) return; const m = soft.children[0], was = m.visible; m.visible = true; fume(null, null); m.visible = was; renderer.setRenderTarget(null) }) } finally { renderer.setRenderTarget(null) }
     })()]),
     // The scene alone, for nobody to see: a shader costs most the first time it is drawn with.
-    rehearse() { renderer.setRenderTarget(target); try { renderer.render(scene, camera) } finally { renderer.setRenderTarget(null) } },
+    rehearse() { unearth(); renderer.setRenderTarget(target); try { renderer.render(scene, camera) } finally { renderer.setRenderTarget(null) } },
     // The scene is drawn at one ratio and rebuilt from several frames at another.
     resize(w, h, ratio, inner = ratio) {
-      const x = Math.max(1, Math.round(w * inner)), y = Math.max(1, Math.round(h * inner)), X = Math.max(1, Math.round(w * ratio)), Y = Math.max(1, Math.round(h * ratio)); for (const t of [target, settled]) t.setSize(x, y); for (const t of [hints, fumes]) t.setSize(Math.ceil(x / 2), Math.ceil(y / 2)); air.setSize(Math.ceil(x / 4), Math.ceil(y / 4)); for (const t of [...history, ...print]) t.setSize(X, Y); glows.forEach((t, i) => t.setSize(Math.max(1, X >> i + 1), Math.max(1, Y >> i + 1)))
+      const x = Math.max(1, Math.round(w * inner)), y = Math.max(1, Math.round(h * inner)), X = Math.max(1, Math.round(w * ratio)), Y = Math.max(1, Math.round(h * ratio)); for (const t of [target, settled]) t.setSize(x, y); for (const t of [hints, fumes]) t.setSize(Math.ceil(x / 2), Math.ceil(y / 2)); air.setSize(Math.ceil(x / 4), Math.ceil(y / 4)); for (const t of [...history, ...print, relics]) t.setSize(X, Y); glows.forEach((t, i) => t.setSize(Math.max(1, X >> i + 1), Math.max(1, Y >> i + 1)))
       eye.size.value.set(x, y); blend.material.uniforms.wide.value.set(X, Y); held = 0; lens.held = false; lens.sharper = x / X
     },
     sharper: 1,
     // A scene of smoke, drawn after everything solid. It hides itself when there is none.
     soft: null,
+    // A scene of bones, laid into the greatest impact frames (relic.js).
+    relic: null,
     // punch is an impact frame from impact.js, or null. bodies: { id, x, z, r } of all that walks.
     render(strength, veil, hurt = 0, punch = null, { bodies = [], keyDir = null, clock = 0, cast = null, pale = 0, fallen = [] } = {}) {
       tick++; const u = blend.material.uniforms, size = eye.size.value, cut = from.distanceToSquared(camera.position) > 4 || facing.angleTo(camera.quaternion) > .6; if (cut) held = 0; from.copy(camera.position); facing.copy(camera.quaternion)
@@ -236,7 +272,7 @@ export function createLens(renderer, scene, camera) {
       trace(bodies); u.keep.value = held; u.past.value = history[turnOf].texture; u.wasSeen.value.copy(seenFrom); u.toWorld.value.copy(camera.matrixWorld); turnOf ^= 1; paint(blend, history[turnOf]); held = 1; seenFrom.copy(straight)
       const clear = renderer.autoClear; renderer.autoClear = false; let source = history[turnOf]; glows.forEach((t, i) => { const d = down.material.uniforms; d.from.value = source.texture; d.px.value.set(.5 / source.width, .5 / source.height); d.cut.value = i ? 0 : 1.1; paint(down, t); source = t }); for (let i = glows.length - 1; i > 0; i--) { up.material.uniforms.from.value = glows[i].texture; up.material.uniforms.px.value.set(.5 / glows[i].width, .5 / glows[i].height); paint(up, glows[i - 1]) } renderer.autoClear = clear
       const f = film.material.uniforms; f.from.value = history[turnOf].texture; f.glow.value = strength * .28; f.exposure.value = renderer.toneMappingExposure; f.crisp.value = lens.sharper < .95 ? .85 : .35; paint(film, print[0]); let done = print[0]
-      if (punch) { aim(punch); cast_(punch, [...bodies, ...fallen]); stamp.material.uniforms.tDiffuse.value = done.texture; paint(stamp, print[1]); done = print[1] }
+      if (punch) { aim(punch); cast_(punch, [...bodies, ...fallen]); if (punch.blaze) unearth(); stamp.material.uniforms.tDiffuse.value = done.texture; paint(stamp, print[1]); done = print[1] }
       last.material.uniforms.tDiffuse.value = done.texture; if (cast) last.material.uniforms.tinge.value.fromArray(cast); last.material.uniforms.pale.value = pale; last.material.uniforms.clock.value = performance.now() / 1000; last.material.uniforms.hurt.value = hurt * (1 - (punch?.amount ?? 0)); paint(last, null)
       camera.updateProjectionMatrix(); lens.held = !!punch
     },

@@ -4,6 +4,7 @@
 // bone, so a body really does part where it was cut.
 import * as T from 'three'
 import { forms, layers } from './forge.js'
+import { createRelic } from './relic.js'
 import { jog, noise, surface } from './surface.js'
 export const builds = ['pilgrim', 'wick', 'warder', 'cantor', 'bearer', 'prior', 'vastling']
 export const acts = ['roam', 'claw', 'pounce', 'slam', 'rush', 'throw', 'reel', 'sweep', 'roar', 'gripped', 'bash'], fates = ['alive', 'fall', 'part', 'burst', 'behead']
@@ -272,8 +273,11 @@ export function createHorde(code, foundry, { half = 6, ember = 0xff5a1c, stones 
     fragmentShader: `varying vec4 c; uniform vec3 hot; void main(){ vec2 p=gl_PointCoord*2.-1.; float r=length(p); if(r>1.) discard; vec3 v;
       if(c.y>.5){ float a=c.w; vec2 q=mat2(cos(a),-sin(a),sin(a),cos(a))*p; float s=max(0.,1.-r)*(.012/(abs(q.x*q.y)+.012))*c.z; v=(c.y>1.5?vec3(1.,.12,.05):vec3(1.,.74,.26))*s*3.; }
       else { float core=smoothstep(.34,.12,r); v=(c.w>.5?vec3(.35,.75,1.):hot)*(pow(1.-r,2.)*1.6*c.z)+vec3(1.,.9,.7)*core*2.2*c.z; } gl_FragColor=vec4(v,1.); }` })); motes.frustumCulled = false; motes.renderOrder = 4; root.add(motes)
+  const relic = createRelic(bones, ROWS)
   return {
-    root, kin, bodies,
+    root, kin, bodies, relic: relic.scene,
+    // Set the bones inside every body as it stands now, lit from the blow at [x, y, z].
+    bare(at) { relic.pose(builds.map((_, b) => [kin.first(b), kin.many(b)]), at) },
     step(dt, foes) { kin.step(dt, foes); bones.needsUpdate = true; bodies.forEach(({ levels, base }, b) => { base.value = kin.first(b); const n = kin.many(b); for (const { mesh } of levels) { mesh.geometry.instanceCount = n; mesh.visible = n > 0 } }); kindle(foes) },
     // The crowd outside the walls, on or going home.
     press,
@@ -293,6 +297,6 @@ export function createHorde(code, foundry, { half = 6, ember = 0xff5a1c, stones 
       for (const c of cues) { const [x, y, z] = kin.head(c.i); put(x, y, z, 1.5 * Math.sin(Math.PI * Math.min(1, c.k)) + .1, c.red ? 2 : 1, 1, c.k * 1.4) }
       at.needsUpdate = look.needsUpdate = true; g.setDrawRange(0, n)
     },
-    dispose() { crowd.geometry.dispose(); crowd.material.dispose(); mobBones.dispose(); for (const { mesh, g } of shades) { g.dispose(); mesh.material.dispose() } for (const { levels } of bodies) for (const { mesh, m, d } of levels) { mesh.geometry.dispose(); m.dispose(); d.dispose() }; pools.geometry.dispose(); pools.material.dispose(); bones.dispose(); g.dispose(); motes.material.dispose() }
+    dispose() { relic.dispose(); crowd.geometry.dispose(); crowd.material.dispose(); mobBones.dispose(); for (const { mesh, g } of shades) { g.dispose(); mesh.material.dispose() } for (const { levels } of bodies) for (const { mesh, m, d } of levels) { mesh.geometry.dispose(); m.dispose(); d.dispose() }; pools.geometry.dispose(); pools.material.dispose(); bones.dispose(); g.dispose(); motes.material.dispose() }
   }
 }

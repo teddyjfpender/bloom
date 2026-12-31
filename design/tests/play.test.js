@@ -72,7 +72,7 @@ test('striking a glowing enemy executes it, untouchable, and mends armour', () =
   const told = run(p, .02, { slash: true }); assert.ok(told.some(e => e.type === 'execute')); assert.ok(executions.includes(s.clip)); told.push(...run(p, 1.2, {})); assert.ok(s.foes[0].out); assert.ok(s.health > was); assert.ok(!told.some(e => e.type === 'wounded')); assert.equal(told.filter(e => e.type === 'impact').length, 1)
 })
 test('the same execution never comes twice running, and great ones get a heavy one', () => {
-  let last = ''; const seen = new Set(), p = only('pilgrim', 0, -2.6, { reel: 3 }), s = p.state; for (let i = 0; i < 14; i++) { const f = i % 4 === 3 ? 'bearer' : 'pilgrim', turn = i * .9; place(p, 0, f, s.x - Math.sin(s.yaw + turn) * 2.5, s.z - Math.cos(s.yaw + turn) * 2.5, { reel: 3 }); run(p, .02, {}); run(p, .02, { slash: true }); assert.ok(executions.includes(s.clip), s.clip); if (f === 'bearer') assert.ok(['rend', 'crush'].includes(s.clip)); else assert.notEqual(s.clip, last); last = s.clip; seen.add(last); run(p, 1.6, {}) }
+  let last = ''; const seen = new Set(), p = only('pilgrim', 0, -2.6, { reel: 3 }), s = p.state; for (let i = 0; i < 14; i++) { const f = i % 4 === 3 ? 'bearer' : 'pilgrim', turn = i * .9; place(p, 0, f, s.x - Math.sin(s.yaw + turn) * 2.5, s.z - Math.cos(s.yaw + turn) * 2.5, { reel: 3 }); run(p, .02, {}); run(p, .02, { slash: true }); assert.ok(executions.includes(s.clip), s.clip); if (f === 'bearer') assert.ok(['rend', 'crush'].includes(s.clip)); else assert.notEqual(s.clip, last); last = s.clip; seen.add(last); run(p, 2.8, {}) }
   assert.ok(seen.size >= 3, [...seen].join())
 })
 test('dash and parry answer on the next tick out of anything but a dash, an empty parry, the furnace and a kill', () => {

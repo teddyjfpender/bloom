@@ -5,8 +5,8 @@
 //
 // To ask for one, from inside the rules: impact(kind, size, [x, y, z], dir).
 //   kind  one of `kinds`, which picks the drawing.
-//   size  'small' (strokes only), 'medium' (.12 to .18 s of ink), 'big' (.42 to .63 s)
-//         or 'final' (.95 s, for the end of the night).
+//   size  'small' (strokes only), 'medium' (.20 to .26 s of ink), 'big' (.60 to .90 s)
+//         or 'final' (1.4 s, for the end of the night).
 //   dir   the way the blow travels: a yaw in radians, or [x, y, z].
 // Asking too often is safe: whatever comes too soon is drawn a size smaller.
 const HEAD = 24, OUT = HEAD, RAYS = OUT + 8, SPAN = RAYS + 512, WEB = SPAN + 4, SLAB = WEB + 5760, WORDS = SLAB + 84
@@ -46,14 +46,15 @@ export function createBeat(code) {
 }
 export function createImpact(code, { calm = false } = {}) {
   const { f, run } = open(code), at = [0, 0, 0], dir = [1, 0, 0], shock = { radius: 0, strength: 0, flat: 1 }; let small = false; run(3)
-  const frame = { at, dir, kind: 'cut', size: 'small', stage: '', mode: 0, amount: 0, zoom: 1, lines: 0, slash: 0, seed: 0, boil: 0, out: 0, shear: 0, sink: 0, drawn: 0, still: false, rays: f.subarray(RAYS, RAYS + 512), shock }
+  const frame = { at, dir, blaze: 0, kind: 'cut', size: 'small', stage: '', mode: 0, amount: 0, zoom: 1, lines: 0, slash: 0, seed: 0, boil: 0, out: 0, shear: 0, sink: 0, drawn: 0, still: false, rays: f.subarray(RAYS, RAYS + 512), shock }
   return {
     // Comfort mode: the same pause, with strokes and a faint ring only, never the whole picture.
     calm,
     hit({ x = 0, y = 1.2, z = 0, kind = 'cut', size = 'medium', dir: way = 0, seed } = {}) {
       if (busy(f)) return false
       const old = f[9]; f[9] = seed === undefined ? (old + 1) % 9973 : Math.abs(Math.floor(seed)) % 9973; const flying = f[3] && f[11]; land(f, run, kind, size, this.calm); if (flying && size === 'small') { f[9] = old; return false }
-      small = !f[11]; frame.size = size; at[0] = f[4] = x; at[1] = f[5] = y; at[2] = f[6] = z
+      // How it is drawn: 1 shows bone through black bodies, 2 burns them away in fire.
+      small = !f[11]; frame.size = size; frame.blaze = this.calm || small ? 0 : size === 'final' || kind === 'burst' ? 2 : size === 'medium' ? 1 : (f[9] * 7 + 3) % 5 < 3 ? 2 : 1; at[0] = f[4] = x; at[1] = f[5] = y; at[2] = f[6] = z
       if (typeof way === 'number') { dir[0] = Math.sin(way); dir[1] = 0; dir[2] = Math.cos(way) } else { dir[0] = way?.[0] ?? way?.x ?? 1; dir[1] = way?.[1] ?? way?.y ?? 0; dir[2] = way?.[2] ?? way?.z ?? 0 }
       return true
     },

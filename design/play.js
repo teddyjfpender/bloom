@@ -65,14 +65,26 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
   // pressed waits for the release. Big ones are kept apart so that each one
   // counts. What comes too soon goes a size down, so a crowd cannot ask for one
   // after another. Returns the size it was given, or null.
-  const impact = (kind, size, [x, y, z], dir = 0) => {
+  // When one comes is never quite the same: the wait after a big one is drawn anew
+  // each time, a lesser one now and then grows, and any kill may be the one.
+  let toss = seed * 7 + 11, lull = 6; const dice = () => (toss = toss * 48271 % 2147483647) / 2147483647
+  const windfall = (f, by) => {
+    // A dash that kills, or throws a body to its death, always earns one.
+    if (f.kind !== 'prior' && (by === 'charge' || (by === 'stone' || by === 'thrown') && s.clock - s.dashed < 1.2)) { impact('thrust', s.clock - vowed > 2.5 ? 'big' : 'medium', [f.x, 1.3 * kinds[f.kind].tall, f.z], s.dash, true); return }
+    if (by === 'execute' || by === 'burst' || by === 'quelled' || f.kind === 'prior' || beat.busy || s.clock - vowed < lull || dice() > .12) return
+    const a = Math.atan2(f.x - s.x, f.z - s.z); impact(by === 'cut' ? ['cut', 'thrust', 'execute', 'cut'][Math.floor(dice() * 4)] : 'thrust', 'big', [f.x, 1.3 * kinds[f.kind].tall, f.z], a)
+  }
+  const impact = (kind, size, [x, y, z], dir = 0, sure = false) => {
     if (beat.busy) return null
-    const inked = s.clock - sworn, grand = s.clock - vowed, own = kind === 'boss' || kind === 'burst', often = kind === 'parry' || kind === 'slam' // What the Prior and the furnace do is rare enough as it is.
-    if (size === 'big' && grand < (own ? .5 : often ? 9 : 6)) size = 'medium'
-    if (size !== 'small' && inked < (own ? size === 'medium' ? 1.1 : .5 : size === 'medium' ? often ? 5 : 2 : 1.1)) size = 'small'
+    if (kind === 'slam' && dice() < .4) kind = 'ring'
+    if (kind === 'burst' && s.clock - vowed < lull && dice() < .5) size = 'medium'
+    if (size === 'medium' && kind !== 'boss' && s.clock - vowed > lull && dice() < .4) size = 'big'
+    const inked = s.clock - sworn, grand = s.clock - vowed, own = sure || kind === 'boss' || kind === 'burst', often = kind === 'parry' || kind === 'slam' || kind === 'ring' // What the Prior and the furnace do is rare enough as it is.
+    if (size === 'big' && grand < (own ? .5 : often ? lull * 1.4 : lull)) size = 'medium'
+    if (size !== 'small' && inked < (own ? size === 'medium' || sure ? 1.1 : .5 : size === 'medium' ? often ? 5 : 2 : 1.1)) size = 'small'
     if (size !== 'small' && !beat.hit(kind, size)) size = 'small'
     if (size === 'small') { if (s.clock - hinted < .7 || inked < .5) return null; hinted = s.clock } else {
-      sworn = s.clock; if (size !== 'medium') vowed = s.clock; s.staged = { kind, size, stage: 'gather', x, y, z, dir }; s.grace = Math.max(s.grace, .1)
+      sworn = s.clock; if (size !== 'medium') { vowed = s.clock; lull = 2.5 + 8.5 * dice() } s.staged = { kind, size, stage: 'gather', x, y, z, dir }; s.grace = Math.max(s.grace, .1)
       // The dead leave harder than any light blow would send them.
       if (size !== 'medium') for (const f of s.foes) if (f.out && f.fell && !f.idle && !f.fell.sped) { f.fell.sped = true; f.fell.blow = f.fell.blow.map((v, i) => v * (i === 1 ? 1.35 : 1.8)) }
     }
@@ -191,7 +203,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     // Those who fall when a stage ends are nobody's kill.
     if (by === 'quelled') { tell('felled', { x: f.x, z: f.z, kind: f.kind, by, fate }); return }
     s.felled++; s.gone++; s.streak++; s.chain = 4; s.score += k.worth * Math.min(8, 1 + Math.floor(s.streak / 5)) * (by === 'execute' ? 2 : 1); s.best = Math.max(s.best, s.score); if (by !== 'burst') s.furnace = Math.min(1, s.furnace + k.stoke)
-    tell('felled', { x: f.x, z: f.z, kind: f.kind, by, fate })
+    tell('felled', { x: f.x, z: f.z, kind: f.kind, by, fate }); windfall(f, by)
     if (by === 'cut') { mend(big ? 6 : 2); if (has('lastrites') && s.health < full / 3) mend(5) }
   }
   const dodging = () => is('charge') && s.time < (s.stale ? .12 : charge.safe), untouchable = () => s.grace > 0 || dodging() || is('burst', 'death', ...kills)
