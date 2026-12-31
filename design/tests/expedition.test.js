@@ -226,6 +226,30 @@ test('a liberated site has one weapon impact while idle and yields immediately t
   }
 })
 
+test('the victory plant waits through the idle frame between an execution and a buffered move', () => {
+  for (const next of ['slash', 'cleave', 'charge', 'parry']) {
+    const { p, s, f, quiet, tick, visit } = deploy()
+    p.choose(0)
+    quiet(); visit(f.sites.find(o => o.id === 'hunt')); quiet()
+    // Hold for a cleave or tap late in the execution's follow-through.
+    Object.assign(s, { clip: 'crush', time: s.beats.crush[1], takes: 1.25 })
+    if (next === 'cleave') tick(18, { slash: true })
+    else {
+      tick(15)
+      tick(1, { [next]: true })
+    }
+    for (let i = 0; s.clip === 'crush' && i < 15; i++) tick()
+    assert.equal(s.clip, 'idle')
+    assert.equal(s.victory, null, next)
+    tick()
+    assert.equal(s.clip, next)
+    tick(190)
+    assert.equal(s.events.filter(e => e.type === 'plant').length, 1, next)
+    assert.equal(s.reward.ready, true)
+    assert.equal(s.offer, null)
+  }
+})
+
 test('a retreat keeps the original extraction clock while another site is active', () => {
   const { p, s, f, visit, tick, quiet } = deploy()
   p.choose(1)

@@ -103,7 +103,9 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
       input.parry || input.charge || input.burst || !is('idle') || s.staged || s.victim || s.speed > .5
     if (celebrate) {
       celebrate = Math.max(0, celebrate - dt)
-      if (busy) return
+      // An execution returns to idle one tick before its buffered move starts.
+      // Keep the celebration pending across that gap.
+      if (busy || s.tap > 0 || s.big > 0 || s.dashAsk > 0 || s.parryAsk > 0) return
       celebrate = 0
       s.victory = { age: 0, duration: 1.35, weight: 1, yaw: s.yaw, x: s.x, z: s.z, kind: s.field ? 'site' : 'room' }
     }
