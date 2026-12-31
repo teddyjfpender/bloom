@@ -28,10 +28,10 @@ test('a strike button held all the way through is not a new press', () => {
   const p = make(), s = p.state; tick(p, { slash: true }); const swings = []; p.impact('slam', 'big', [0, 1, -2]); const { told } = through(p, () => ({ slash: true })); swings.push(...told.filter(e => e.type === 'swing')); for (let i = 0; i < 3; i++) swings.push(...tick(p, { slash: true }).filter(e => e.type === 'swing')); assert.equal(swings.length, 0)
 })
 test('asked for on every tick, big ones stay apart and the rest shrink', () => {
-  const p = make(), s = p.state, at = { big: [], medium: [], small: [] }; for (let i = 0; i < 60 * 40; i++) { const size = p.impact('cut', 'big', [0, 1, -2]); if (size) at[size].push(s.clock); tick(p) }
-  for (let i = 1; i < at.big.length; i++) assert.ok(at.big[i] - at.big[i - 1] >= 2.5); const inked = [...at.big, ...at.medium].sort((a, b) => a - b); for (let i = 1; i < inked.length; i++) assert.ok(inked[i] - inked[i - 1] >= 1.1); assert.ok(at.big.length > 3 && at.small.length > 3)
+  const p = make(), s = p.state, at = { big: [], medium: [], small: [] }; for (let i = 0; i < 60 * 180; i++) { const size = p.impact('cut', 'big', [0, 1, -2]); if (size) at[size].push(s.clock); tick(p) }
+  for (let i = 1; i < at.big.length; i++) assert.ok(at.big[i] - at.big[i - 1] >= 14); const inked = [...at.big, ...at.medium].sort((a, b) => a - b); for (let i = 1; i < inked.length; i++) assert.ok(inked[i] - inked[i - 1] >= 1.1); assert.ok(at.big.length > 3 && at.small.length > 3); assert.equal(at.medium.length, 0)
 })
-test('a dash that kills is always drawn, and big when the last big one is a while back', () => {
+test('a dash that kills is drawn when the last great blow is a while back', () => {
   const p = make(0, -2.6, { kind: 'pilgrim', hp: 1, max: 10 }), s = p.state;
   const told = []; for (let i = 0; i < 40; i++) told.push(...tick(p, { charge: i < 3, y: 1 })); assert.ok(s.foes[0].out, 'the dash kills'); const e = told.find(e => e.type === 'impact' && e.size !== 'small'); assert.equal(e?.kind, 'thrust'); assert.equal(e.size, 'big')
 })
