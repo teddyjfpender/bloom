@@ -66,3 +66,49 @@ test('a short landing rests on the jacket and separates smoothly even directly a
     assert.notEqual(f.state,7)
   }
 })
+
+test('a low hook drops a Hand on the striking tick from a crouch or a slide',()=>{
+  for(const running of [false,true]) {
+    const r=contest(), m=r.me
+    if(running) r.run(6,['sprint'],[0,1])
+    const f=r.foe(m.x,m.z-(running?3.8:1.2),{hp:1050,hp_max:1050})
+    for(let t=0;t<=12;t++) {
+      const events=r.tick(t?[]:['slide','gaff'],running?[0,1]:[0,0])
+      const hits=events.filter(e=>e.tag===30)
+      assert.equal(hits.length,t===12?1:0)
+      if(t<12) assert.notEqual(f.state,7)
+      else {
+        assert.equal(m.stance,running?2:1)
+        assert.deepEqual([hits[0].a,hits[0].kind,f.hp,f.state],[2,2,920,7])
+        assert.ok(Math.hypot(f.vx,f.vz)<3,'no extra shove from the sweep')
+      }
+    }
+    assert.ok(jumpHint(r.s,{jump:'Space'},0))
+    r.run(18)
+    r.tick(['jump','sprint'],[0,1])
+    r.run(42,['sprint'],[0,1])
+    assert.ok(f.z-m.z>2 && m.hp===m.hp_max)
+  }
+})
+
+test('the low sweep checks the direction at impact and cannot trip a heavy or reset a fall',()=>{
+  // Turn into or out of the arc over the twelve ticks before contact.
+  for(const enter of [false,true]) {
+    const r=contest(), f=r.foe(4,8.8,{hp:1050,hp_max:1050})
+    for(let t=0;t<=12;t++) {
+      r.input.yaw=enter?1.35-.08*t:.4+.08*t
+      r.tick(t?[]:['slide','gaff'])
+    }
+    assert.equal(f.state===7,enter)
+    assert.equal(f.hp,enter?920:1050)
+  }
+  for(const other of [{kind:3,plate:1},{kind:4},{lost:4,state:6},
+    {state:7,k:.35,nz:1},{state:7,k:1.55,nz:1}]) {
+    const r=contest(), f=r.foe(4,8.8,{hp:1050,hp_max:1050,...other})
+    r.tick(['slide','gaff'])
+    r.run(12)
+    assert.equal(f.hp,920)
+    if(other.state===7) assert.ok(f.k>other.k,'a second hit restarted the fall')
+    else assert.notEqual(f.state,7)
+  }
+})

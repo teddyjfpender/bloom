@@ -20,8 +20,8 @@ function radio() {
   const add=(i,dx,dz,kind=0)=>Object.assign(r.s.foes[i],{
     on:1,state:1,size:1,kind,x:r.me.x+dx,y:0,z:r.me.z+dz,hp:500,hp_max:500,seed:i+1
   })
-  const swing=()=>{
-    const events=r.tick(['gaff'])
+  const swing=(keys=['gaff'])=>{
+    const events=r.tick(keys)
     for(let i=1;i<23;i++) events.push(...r.tick())
     return events.filter(e=>e.tag===102 && e.kind===7)
   }
@@ -43,6 +43,18 @@ test('a charged boathook drops an extra runner without bonus damage or a second 
   r.s.mission.progress=719
   r.tick()
   assert.equal(r.s.mission.charge,1)
+})
+
+test('a low sweep saves the charge until another Hand is within the signal',()=>{
+  for(const extra of [false,true]) {
+    const {r,add,swing}=radio()
+    const front=add(0,0,-1.3), side=extra && add(1,1.9,.35)
+    const pulses=swing(['slide','gaff'])
+    assert.deepEqual([front.state,front.hp],[7,370])
+    assert.deepEqual(pulses.map(e=>e.value),extra?[1]:[])
+    assert.equal(r.s.mission.charge,extra?0:1)
+    if(extra) assert.deepEqual([side.state,side.hp],[7,500])
+  }
 })
 
 test('a missed swing, a lone target and a hit outside the circle keep the charge',()=>{

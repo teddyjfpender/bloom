@@ -66,7 +66,7 @@ Tam's lines change by round and by what you have found. Samples, to keep the ton
 | 11 to 14 | Runners. The crowd learns your loop. 13 is **The Hush** | Change direction, change ground |
 | 15 | Blackout again, two lures, one of them kind to you | Raise the bell |
 | 16 to 19 | Everything at once, 18 is Big Water | Leave, finish, or push |
-| 20 | The Diver, two hoses | |
+| 20 | The Diver, reinforced hose | |
 | 21 on | Tides 11 to 20 repeat. Every fifth round choose an oath from three. At four active oaths, renew or replace the oldest. The daily oath stays in force. | How far |
 
 **The table** (`data/tally.js`; at once and health *checked* against section 10). Turns is how many may strike together. Cutters is the share of the crowd sent ahead of you instead of after you.
@@ -92,7 +92,7 @@ Tam's lines change by round and by what you have found. Samples, to keep the ton
 | 17 | flood | 75 | 24 | 521 | 0 / 1 | 4 | .35 | |
 | 18 | surge | 81 | 24 | 547 | 0 / 1 | 4 | .35 | **Big Water**, Criers |
 | 19 | half | 88 | 24 | 574 | 0 / 1 | 4 | .4 | |
-| 20 | ebb | 95 | 24 | 603 | 0 / 1 | 4 | .35 | **The Diver**, two hoses |
+| 20 | ebb | 95 | 24 | 603 | 0 / 1 | 4 | .35 | **The Diver**, reinforced hose |
 
 At once counts ordinary dead. Up to four specials and the boss come on top, so 28 bodies fight at the worst; there are 32 slots. Health stops growing fast at round 12 (5% a round), because pressure should come from numbers, mixes and ground, not from sponges. The gap between arrivals falls from 2.4 s to 0.7 s.
 
@@ -293,11 +293,11 @@ All in work clothes gone to rags, swollen, barnacled, kelp-haired, eyes like wet
 | **Lantern** (6) | A long stooped thing with one light on a stalk, dressed like a man with a lamp | In a Blackout hangs a light like a pick-up or a friend. Three Hands wait round it in the dark | The light swings against the wind and lights nothing behind it | Any light on it freezes it; shoot the bulb and it is yours |
 | **The Diver** (7) | 3.0 m in a copper helmet and lead boots, a hose trailing to the sea | Boss, below | | |
 
-**The Diver (Edda).** 5,200 health at round 10, 12,000 at 20, on a bar. She cannot be killed while she breathes: the **hose** (900 health) is the real target, and it is 30 m long, on the ground, among the crowd.
+**The Diver (Edda).** 5,200 health at round 10, 12,000 at 20, on a bar. Her suit admits 6% damage while she breathes. The **hose** has 900 health through round 15 and 1,500 after that. Find its striped couplings on the ground among the crowd.
 1. *Walking the floor.* She comes from the sea side, slow (1.7). Hammer fist 0.9 s, boot stamp ring 1.1 s, hose sweep at shin height 1.0 s (jump).
 2. *Short of breath.* Hose cut: she gasps 7 s, helmet open, everything hurts her. Then she sinks into the nearest water and comes up at another shore with a fresh hose.
 3. *The bell.* Below 35% she drags the crowd in with her knocking and uses the ground: throws a mooring block, breaks one block of cover. Every blow of hers has a smaller cousin in rounds 1 to 9.
-At round 20 there are two hoses. In the quest's last pulse she climbs the tower and is not killed, but stopped.
+Each time she climbs back onto the island she brings one fresh hose. At round 20 it is reinforced. In the quest's last pulse she climbs the tower and is not killed, but stopped.
 
 **The crowd, so that leading it is a skill.**
 - **Three jobs.** *Chasers* follow the shortest way. *Cutters* are sent where you will be in 3 to 5 s, by the flow field from your predicted place. *Keepers*, at most four, stand in the door you use most.
@@ -487,7 +487,7 @@ Spots marked `shutter` are windows with five boards. `rings` are white rescue-li
 | Torch | D-pad left | L |
 | Pause | Options | Esc |
 
-One job a button. The shared action is △ held, which only does anything in slack water and only after the weapon has visibly not swapped. Up is up on every device; inversion is an option and starts off. Presses are remembered 0.12 s. The gaff, firing and swapping cut a reload short and keep the rounds already in; sprint, slide and jump do not. Aim help on a pad only: the stick slows 35% over a body and drifts at most 12° a second, never through walls, with a setting from 0 to 100. The pad inherits the profile layout until the first local edit. Breakwater saves keyboard, mouse and pad bindings in its own logbook. Dead zone and sensitivity remain profile settings. Menus are grids moved by D-pad, stick or arrows, with the focus always visible.
+One job a button. The shared action is △ held, which only does anything in slack water and only after the weapon has visibly not swapped. Up is up on every device; inversion is an option and starts off. Presses are remembered 0.12 s. The gaff, firing and swapping cut a reload short and keep the rounds already in; sprint, slide and jump do not. At the default pad assistance of 50, a direct hit slows the stick by up to 34% and can follow a moving body at up to 12° per second. Strength scales with the setting from zero to twice this amount. Turning hard releases the assist. Aiming at the Diver’s hose slows the stick without following the suit. The pad inherits the profile layout until the first local edit. Breakwater saves keyboard, mouse and pad bindings in its own logbook. Dead zone and sensitivity remain profile settings. Menus are grids moved by D-pad, stick or arrows, with the focus always visible.
 
 **First minute.** You start at the west of the yard looking east: the mast, the dark lighthouse beyond it, and one Hand climbing the rocks 17 m ahead between you and it. Four prompts, each shown until done once: move, gaff, aim and fire, use. Nothing else is ever explained by a panel.
 
@@ -759,7 +759,8 @@ SeaPack (67087 words)
 
 **Codes.**
 - `held`, `pressed` bits: 0 fire, 1 aim, 2 jump, 3 slide, 4 sprint, 5 reload, 6 swap, 7 use, 8 gaff, 9 belt, 10 change belt, 11 call the tide, 12 torch. `view`: 0 first, 1 third. `flags`: 1 pad, 2 comfort.
-- `Me.stance` 0 stand, 1 crouch, 2 slide, 3 mantle, 4 on the line, 5 down. `act` 0 none, 1 fire, 2 reload, 3 swap, 4 gaff, 5 belt, 6 use, 7 ink, 8 crank, 9 grabbed. `target` 0 none, 1 place, 2 body, 3 head or weak spot. `belt` 0 none, 1 line, 2 tins. `parts` bits by machine id minus 5.
+- `Me.mantle` is normalized progress for a vault, a ledge descent or a rescue swing. The traversal duration lives in `LegsMind.mantle_len`. Starting a reload or drawing a weapon can change `Me.act_len` without moving the player along the cable.
+- `Me.stance` 0 stand, 1 crouch, 2 slide, 3 mantle, 4 on the line, 5 down. `act` 0 none, 1 fire, 2 reload, 3 swap, 4 gaff, 5 belt, 6 use, 7 ink, 8 crank, 9 grabbed. `target` 0 none, 1 place, 2 body, 3 head or weak spot, 4 Diver’s hose. `belt` 0 none, 1 line, 2 tins. `parts` bits by machine id minus 5.
 - `Foe.kind` 0 to 7 as in section 4. `state` 0 entering, 1 moving, 2 winding up, 3 recovering, 4 reeling, 5 held, 6 crawling, 7 down but whole, 8 dead. `act` 0 roam, 1 swipe, 2 lunge, 3 grab, 4 leap, 5 call, 6 charge, 7 net, 8 burst, 9 lure, 10 fist, 11 stamp, 12 sweep, 13 throw, 14 gasp, 15 climb, 16 batter. `u` runs 0 to 1 up to the blow, 1 to 2 after. `role` 0 chaser, 1 cutter, 2 keeper. `lost` bits 1 right arm, 2 left arm, 4 right leg, 8 left leg, 16 head, 32 plate. `fate` 0 alive, 1 fall, 2 part, 3 burst, 4 behead, 5 taken by the sea, 6 shattered.
 - `Foe.look` carries the Buoy's height. For standing bipeds other than the Diver it controls the point-blank brace, from 0 at 1.38 m to 1 at 0.74 m. The movement pass measures the gap after resolving contact. Both head targets and the animated spine use this weight.
 - `Arm.charge` 0 to 1 is what a machine runs on (light, lightning, breath, leads, pins, pieces); `state` 0 idle, 1 working, 2 held, 3 full. `a` to `d` by machine: Capstan cable out, loop closed 0 to 1, bodies in it, anchor thing; Lodestone pieces, pull; Lamplighter width, target foe; Storm Jar stakes out, span is good; Foghorn hold 0 to 1; Fathom fuse. Unused ones are 0.
@@ -769,13 +770,25 @@ SeaPack (67087 words)
 - `Spot.kind` uses 1 for a climb, 3 for a shutter and 5 for a tidal inlet. Types 2 and 4 are reserved. Other spots use 10 power, 11 board, 12 tank, 13 hut, 14 boat; 20 gun, 21 bench, 22 ink, 23 line, 24 tins, 25 haul, 26 trap, 27 ring.
 - `DeadPack.rows`: 72 rows (32 living, 40 fallen) of 368 words: 22 bones of 16 (three rows of a matrix, then a cutting plane), then 16 of state (kind, look seed, fade, wet, burn, shock, light 0 to 1, detail level, and 8 spare). `HandsPack.bones`: 60 bones of 16: 0 to 23 the arms and fingers, 24 to 45 the body, 46 to 59 weapon parts.
 
+### Last moments
+
+At 60 Hz, Watch event 50 identifies the attacker by slot. The page
+distinguishes occupants of a reused slot by the entrance event and the
+appearance seed. Source types 0–7 correspond to `Foe.kind`. Types 32–42
+are the mooring block, explosion, live water, wave, lightning, deep
+water, burning glass, stator, cradle, freeze and hook. The chart never
+assigns one of these to a nearby enemy. It stores at most 192 recent
+poses, including one every third tick and one on each tick with damage.
+The fatal hit freezes the chart. Rescue clears the pose history, and
+starting another run clears the tracked entrances too.
+
 **Events** (`tag`; `who` is a foe slot or 255). Drained by the page after each tick; nobody but the owner emits a tag.
 
 | Tags | Owner | |
 |---|---|---|
 | 1 shot (kind gun, muzzle at x y z, end at n), 2 dry, 3 reload_part (kind step), 4 swap, 5 swing, 6 cable_out, 7 cable_cut (value bodies, a closed 0..1), 8 pulled, 9 thrown, 10 beam, 11 stake, 12 arc, 13 horn (kind tap, note, echo), 14 ball_open, 15 ball_shut (value bodies), 16 tin, 17 gas_lit, 18 line_out, 19 line_home, 20 jar_full | arms | |
 | 30 hit (who, kind part, value damage, at, n), 31 felled (kind how, value fate), 32 severed (value limb), 33 windup (who, kind act), 34 call, 35 leap, 36 charge_wall, 37 net, 38 burst, 39 lured, 40 enter (kind way in), 41 batter, 42 board_off, 43 hose_cut, 44 boss_phase, 45 learned (kind loop), 46 distant last enemy (who, kind, at) | dead | |
-| 50 hurt_me (value, from n), 51 down, 52 up, 53 step (kind ground), 54 jump, 55 land, 56 slide, 57 splash, 58 hit_place (kind material, at, n) | core | |
+| 50 hurt_me (value damage, n toward source, a source type, b range, who attacker slot or 255), 51 down, 52 up, 53 step (kind ground), 54 jump, 55 land, 56 slide, 57 splash, 58 hit_place (kind material, at, n) | core | |
 | 60 tide (kind), 61 wave_warn, 62 wave, 63 lightning (at), 64 trap_on, 65 trap_off, 66 power, 67 break (kind which piece of the map) | place | |
 | 80 round (value), 81 cleared, 82 turn, 83 special, 84 paid (value, kind how), 85 poor, 86 bought (kind spot kind, value id), 87 door, 88 bulkhead, 89 inked, 90 haul, 91 built, 92 refitted, 93 page, 94 quest (value step), 95 line (value index in `lines.js`), 96 boat, 97 over, 98 deed, 99 fitted (kind mod bit, value gun id), 100 selected (kind mod bit) | loop | |
 

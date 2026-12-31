@@ -1,21 +1,20 @@
-// The keeper's log: time stops while it is open. Four pages on L1 and R1: the
-// map, with what is worth walking to; her pages and the Long Call; the deeds;
-// and what is on you.
+// The keeper's log. Time stops while it is open.
 import { blocks, floors, map, spots } from '../data/map.js'
-import { acceptsMod, capacity, EXTENDED, RAPID, guns, modernNight, replacement, modRows, modPrices, reserveCapacity } from '../data/guns.js'
+import { acceptsMod, capacity, EXTENDED, RAPID, guns, modern, modernNight, replacement, modRows, modPrices, reserveCapacity } from '../data/guns.js'
 import { uses, ways, READY, DONE, signLine } from '../data/uses.js'
 import { inks } from '../data/ink.js'
 import { machines, modEffect, mods, oaths, refits, refitEffects } from '../data/shop.js'
-import { deeds, pages, steps } from '../data/lines.js'
+import { crewOf, duration } from '../data/runs.js'
+import { deeds, pages, steps, lines, names, fourthTap } from '../data/lines.js'
 import { journal, orderOf, supplyOrder } from './orders.js'
 import { runIcon } from './run-art.js'
 import { inkMarks } from './signs.js'
 const stations = uses.filter(u => u.kind === 28)
-const tabs = ['Map', 'Her log', 'On you', 'Deeds']
-export function createLog(root, { keep, sound, chartAmmo } = {}) {
+const tabs = ['Map', 'Her log', 'On you', 'Deeds', 'Radio']
+export function createLog(root, { keep, sound, chartAmmo, radio=()=>[] } = {}) {
   let at = 0, state, words = {}, open = false
-  const sheets = [chart, story, body, done]
-  function draw() { root.innerHTML = `<nav>${tabs.map((t, i) => `<button class="${i === at ? 'on' : ''}" data-i="${i}">${i===1 && state.mission.mode ? 'Orders' : t}</button>`).join('')}<span><kbd>${words.belt ?? 'Q'}</kbd><kbd>${words.use ?? 'F'}</kbd></span></nav><section class="${['map', 'story', 'body', 'deeds'][at]}">${sheets[at]()}</section><footer><kbd>${words.log ?? 'Tab'}</kbd> Close</footer>`; root.hidden = false; open = true }
+  const sheets = [chart, story, body, done, wireless]
+  function draw() { root.innerHTML = `<nav>${tabs.map((t, i) => `<button class="${i === at ? 'on' : ''}" data-i="${i}">${i===1 && state.mission.mode ? 'Orders' : t}</button>`).join('')}<span><kbd>${words.belt ?? 'Q'}</kbd><kbd>${words.use ?? 'F'}</kbd></span></nav><section class="${['map', 'story', 'body', 'deeds', 'radio'][at]}">${sheets[at]()}</section><footer><kbd>${words.log ?? 'Tab'}</kbd> Close</footer>`; root.hidden = false; open = true }
   function pin() {
     if (at || !chartAmmo || !supplyOrder(state)) return
     chartAmmo(1)
@@ -95,6 +94,34 @@ export function createLog(root, { keep, sound, chartAmmo } = {}) {
       <div class="catalogue">${arms.length ? fittings(arms[0]) : ''}</div></div>
       <div>${inventory[1] ? '<h2>On your back</h2>' + inventory[1] : ''}
 ${Object.entries(machines).filter(([id]) => m.parts & 1 << id - 5).map(([id, k]) => `<article class="part"><h3>${k.part}</h3><p>For ${k.name}. Bench in the ${k.room}</p></article>`).join('')}<h2>On your skin</h2>${[...m.ink].filter(Boolean).map(i => `<article class="tat">${inkMarks[i - 1]}<h3>${inks[i - 1].name}</h3><p>${inks[i - 1].line}</p></article>`).join('') || '<p>Nothing yet. Seven to choose from, four places to put them.</p>'}</div>${sworn.length ? `<div><h2>Sworn</h2>${sworn.map(k => `<article><h3>${k.name}</h3><p>${k.line}</p></article>`).join('')}</div>` : ''}`
+  }
+  function wireless() {
+    const recent=radio().slice().reverse(), saved=keep.said ?? {}
+    const heard=fourthTap.filter(({i}) => saved[i]>0)
+    const tags=modern.filter((_,n) => keep.tags & 1<<n)
+    const heading=(icon,title,n) =>
+      `<h2>${runIcon(icon)}${title}<small>${n}</small></h2>`
+    const message=(i,time) => {
+      const {who,say}=lines[i]
+      return `<article><h3 data-speaker="${who}">${names[who]}<small>${time}</small></h3><p>${say}</p></article>`
+    }
+    const messages=recent.map(({i,elapsed,round})=>{
+      const stamp=round ? (state.mission.mode ? 'Wave ' : 'Round ')+round : 'Before the bell'
+      return message(i,stamp+' · '+duration(elapsed))
+    }).join('')
+    const roster=tags.map(id=>{
+      const {name,trade,line}=crewOf(id)
+      return `<article><h3>${name}<small>${guns[id].name}</small></h3><p>${trade} · ${line}</p></article>`
+    }).join('')
+    const thread=heard.map(({i,round})=>message(i,'Round '+round)).join('')
+    const missing=fourthTap.find(({i})=>!saved[i])
+    const hint=missing ? `<p class="hint">The Long Call · ${lines[missing.i].on.startsWith('cleared:') ? 'Clear' : 'Reach'} round ${missing.round} to hear the next call.</p>` : ''
+    const tonight=`<div class="calls">${heading('radio','This watch',recent.length ? 'Latest first' : 'Standing by')}
+      ${messages || '<p>When the crew speak, their last 24 calls appear here. You can read them even with subtitles off.</p>'}</div>`
+    const story=`<div>${heading('radio','The fourth tap',heard.length+' / '+fourthTap.length)}${thread}${hint}</div>`
+    const roll=`<div>${heading('tags','Six Names',tags.length+' / '+modern.length)}
+      ${roster || '<p>Fill a weapon tally in Six Names. Its owner’s tag stays here between watches.</p>'}</div>`
+    return tonight+'<div class="saved">'+(state.mission.mode || !heard.length ? roll+story : story+roll)+'</div>'
   }
   function done() { return deeds.map((d, i) => `<article class="${keep.deeds >>> i & 1 ? 'done' : ''}"><h3>${d.name}</h3><p>${d.how}</p></article>`).join('') }
   const api = {

@@ -454,10 +454,8 @@ priv fn line_throw(mut w: Watch) {
     w.legs.to_z = rz
     w.legs.to_y = std.f32.max(floor_at(w,rx,rz),low_block(w,rx,rz))
     w.legs.leap = std.f32.min(ry-1.5,std.f32.max(me.y,w.legs.to_y)+2.6)
-    w.s.me.mantle = 0.001
-    w.s.me.stance = 3
+    mantle_begin(mut w,std.f32.clamp(d/19.0,0.5,0.9))
     w.s.me.air = 0
-    w.s.me.act_len = std.f32.clamp(d/19.0,0.5,0.9)
     w.s.me.act = 0
     w.s.me.line_cool = 6.0
     w.s.cables[0] = Cable { on: 1, kind: 2, count: 2, state: 1, tension: 1.0, length: d, spin: 0.0, spare: 0.0, node: w.s.cables[0].node }

@@ -107,3 +107,38 @@ test('a sustained trigger preserves the cyclic rate across the tick boundary', (
     assert.equal(count,guns[id].rate,guns[id].name)
   }
 })
+
+test('a quick slide press can precede the run, landing or recovery by up to seven ticks', () => {
+  const advance = (r, slide = false) => r.tick(slide ? ['sprint','slide'] : sprint, forward)
+  const slides = events => events.filter(e => e.tag === 56).length
+  for (const delayed of [0, 1, 2]) {
+    const r = start()
+    let count = 0
+    for (let t = 0; t < 8; t++) {
+      const n = slides(advance(r, t === delayed))
+      if (n) assert.equal(t, 2, 'still needs the usual take-off speed')
+      count += n
+    }
+    assert.equal(count, 1)
+  }
+  for (const jump of [true, false]) for (const early of [0, 1, 7, 8]) {
+    // Stay on the clear path to the east of the mast.
+    const r = yard(23, { x: 3.2, z: 14 })
+    r.run(8, sprint, forward)
+    r.tick(['sprint', jump ? 'jump' : 'slide'], forward)
+    const ready = jump ? 39 : 57
+    let count = 0
+    for (let t = 0; t < ready + 5; t++) {
+      const events = advance(r, t === ready - early)
+      if (slides(events)) assert.equal(t, ready, 'must land and finish the cooldown')
+      count += slides(events)
+    }
+    assert.equal(count, early > 7 ? 0 : 1)
+  }
+  const r = start()
+  r.tick(['slide'])
+  assert.equal(r.me.stance, 1, 'crouch immediately from a standstill')
+  r.tick()
+  r.tick(['slide'])
+  assert.equal(r.me.stance, 0)
+})

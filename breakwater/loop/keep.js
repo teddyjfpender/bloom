@@ -64,7 +64,7 @@ export function createKeep(storage) {
     },
     // One reason to stand up again, the nearest first.
     next(round, step) {
-      const near = [[2, 'The first flood comes at round 3.'], [4, 'Round 5 puts out every lamp.'], [7, 'Round 8 is Big Water.'], [9, 'She walks ashore at round 10.'], [12, 'Nobody can see in round 13.'], [14, 'The wreck lies bare at round 15.'], [19, 'Round 20. Two hoses.']].find(r => round <= r[0] && round >= r[0] - 2)
+      const near = [[2, 'The first flood comes at round 3.'], [4, 'Round 5 puts out every lamp.'], [7, 'Round 8 is Big Water.'], [9, 'She walks ashore at round 10.'], [12, 'Nobody can see in round 13.'], [14, 'The wreck lies bare at round 15.'], [19, 'Round 20. Cut through the reinforced hose.']].find(r => round <= r[0] && round >= r[0] - 2)
       return near?.[1] ?? (step < 7 ? `The log: ${steps[step].title.toLowerCase()}.` : 'The horn sounds again tomorrow.')
     }
   }; return k

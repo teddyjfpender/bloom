@@ -642,8 +642,18 @@ export function createSkin(bones, light, motion) {
         float end=fallen?.49:reach?.064:.017;
         float start=end>.02?.012:.003;
         if(comfort){
-          end=fallen?1.:reach?.23:.0784;
-          start=fallen?.16:reach?.04:.0144;
+          // A killing blow changes rows immediately. Ease the wider
+          // clearance over the first few frames using the actual time
+          // since the fall, so the face does not vanish on impact.
+          end=reach?.23:.0784;
+          start=reach?.04:.0144;
+          if(fallen) {
+            float age=texel(90).z;
+            float keep=smoothstep(.16,1.,eyeDist);
+            if(age<.12) keep=mix(smoothstep(start,end,eyeDist),keep,smoothstep(0.,.12,age));
+            if(keep<order4()) discard;
+            end=0.;
+          }
         }
         if(eyeDist<end && smoothstep(start,end,eyeDist)<order4()) discard;
       }\n`

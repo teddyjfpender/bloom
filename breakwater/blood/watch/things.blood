@@ -246,7 +246,7 @@ pub fn blast(mut w: Watch, at: V3, r: f32, damage: f32, throws: f32, mine: f32) 
         if !dead_hurt(mut w,i,Blow { how: 6, part: 0, damage: damage*k, at: v3(f.x-dx/d*0.2,f.y+0.9,f.z-dz/d*0.2), dir: v3(dx/d,0.4,dz/d), push: 5.0*k, plane: v3(0.0,1.0,0.0), height: 1.0, cut: 0 }) { arms_fling(mut w,i,dx/d,dz/d,throws*k) }
     }
     let d = hyp2(w.s.me.x-at.x,w.s.me.z-at.z)
-    if mine > 0.0 && d < r*0.75 && std.f32.abs(w.s.me.y-at.y) < 2.0 { hurt_me(mut w,mine*(1.0-d/r),at,0) }
+    if mine > 0.0 && d < r*0.75 && std.f32.abs(w.s.me.y-at.y) < 2.0 { hurt_me(mut w,mine*(1.0-d/r),at,0,HURT_BLAST) }
 }
 
 /// The Fathom. mag is leads.
@@ -512,7 +512,7 @@ priv fn jar_step(mut w: Watch) {
             if f.kind != 3 && f.kind != 7 { arms_hold(mut w,i,0.2) }
             let _ = arms_smite(mut w,i,force*(if f.kind == 1 { 2.0f32 } else { 1.0 }),v3(0.0,0.3,0.0),0.0)
         }
-        if w.s.me.wade > 0.06 && w.s.me.air == 0 && hyp2(w.s.me.x-t.x,w.s.me.z-t.z) < 8.0 { hurt_me(mut w,9.0,v3(t.x,t.y,t.z),3) }
+        if w.s.me.wade > 0.06 && w.s.me.air == 0 && hyp2(w.s.me.x-t.x,w.s.me.z-t.z) < 8.0 { hurt_me(mut w,9.0,v3(t.x,t.y,t.z),3,HURT_WIRE) }
         emit(mut w,said(12,NOBODY,1,8.0,t.x,w.s.world.water,t.z))
         arm.charge = std.f32.max(0.0,arm.charge-0.012)
     }

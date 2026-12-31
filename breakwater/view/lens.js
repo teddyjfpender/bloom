@@ -149,7 +149,7 @@ export function createLens(renderer, scene, camera) {
   const down = quad(shrink, { from: { value: null }, px: { value: new T.Vector2() }, cut: { value: 0 } }), up = quad(spread, { from: { value: null }, px: { value: new T.Vector2() } }), film = quad(develop, { shutter: { value: 0 }, from: { value: null }, glowing: { value: glows[0].texture }, wide: blend.material.uniforms.wide, glow: { value: .5 }, exposure: { value: 1 }, crisp: { value: .5 }, air: { value: new T.Color() } }), last = quad(grade.fragmentShader, { ...T.UniformsUtils.clone(grade.uniforms), depth:eye.depth, unproject:eye.unproject })
   up.material.blending = T.CustomBlending; up.material.blendSrc = up.material.blendDst = T.OneFactor; up.material.transparent = true
   const paint = (pass, to) => { renderer.setRenderTarget(to); pass.render(renderer) }, straight = new T.Matrix4(), seenFrom = new T.Matrix4(), from = new T.Vector3(), facing = new T.Quaternion(); let turnOf = 0, tick = 0, held = 0
-  let lastAim = 0
+  let lastAim = 0, firstDraw = true
   let frame = { calls: 0, triangles: 0 }; renderer.info.autoReset = false
   const lens = {
     get frame() { return frame },
@@ -165,7 +165,15 @@ export function createLens(renderer, scene, camera) {
       scene.traverse(o => { if (Array.isArray(o.material)) o.material.forEach(preserveMotion); else if (o.material) preserveMotion(o.material) })
       renderer.setRenderTarget(target); try { return renderer.compileAsync(scene, camera) } finally { renderer.setRenderTarget(null) } },
     // The same for the glass's own passes, on a card without normals so that three builds each only once.
-    glaze() { const card = new T.PlaneGeometry(2, 2).deleteAttribute('normal'), cards = new T.Scene(); for (const q of [first, hazy, second, blend, down, up, film, last]) cards.add(new T.Mesh(card, q.material)); renderer.setRenderTarget(print[0]); try { return renderer.compileAsync(cards, camera) } finally { renderer.setRenderTarget(null) } },
+    glaze() {
+      const card = new T.PlaneGeometry(2, 2).deleteAttribute('normal')
+      const cards = new T.Scene()
+      for (const q of [first,hazy,second,blend,down,up,film,last]) cards.add(new T.Mesh(card,q.material))
+      for (const pass of lens.after) if (pass.quad) cards.add(new T.Mesh(card,pass.quad.material))
+      renderer.setRenderTarget(print[0])
+      try { return renderer.compileAsync(cards,camera) }
+      finally { renderer.setRenderTarget(null) }
+    },
     // The scene is drawn at one ratio and rebuilt from several frames at another.
     resize(w, h, ratio, inner = ratio) {
       const x = Math.max(1, Math.round(w * inner)), y = Math.max(1, Math.round(h * inner)), X = Math.max(1, Math.round(w * ratio)), Y = Math.max(1, Math.round(h * ratio))
@@ -193,7 +201,14 @@ export function createLens(renderer, scene, camera) {
       u.keep.value = held; u.past.value = history[turnOf].texture; u.wasSeen.value.copy(seenFrom); u.toWorld.value.copy(camera.matrixWorld); turnOf ^= 1; paint(blend, history[turnOf]); held = 1; seenFrom.copy(straight)
       const clear = renderer.autoClear; renderer.autoClear = false; let source = history[turnOf]; glows.forEach((t, i) => { const d = down.material.uniforms; d.from.value = source.texture; d.px.value.set(.5 / source.width, .5 / source.height); d.cut.value = i ? 0 : 1.1; paint(down, t); source = t }); for (let i = glows.length - 1; i > 0; i--) { up.material.uniforms.from.value = glows[i].texture; up.material.uniforms.px.value.set(.5 / glows[i].width, .5 / glows[i].height); paint(up, glows[i - 1]) } renderer.autoClear = clear
       const f = film.material.uniforms; f.from.value = history[turnOf].texture; f.glow.value = glow * (calm ? .10 : .28); f.exposure.value = renderer.toneMappingExposure; f.crisp.value = lens.sharper < .95 ? .85 : .35; paint(film, print[0]); let done = 0
-      for (const pass of lens.after) if (pass.active()) { pass.render(print[done], print[done ^= 1], camera) }
+      // Exercise the real target and vertex layout once behind the menu.
+      // Only active effects supply the final image. This never requests
+      // an impact, changes the clock or consumes the player's flash budget.
+      for (const pass of lens.after) {
+        if (pass.active()) pass.render(print[done],print[done^=1],camera)
+        else if (firstDraw && pass.quad) pass.render(print[done],print[done^1],camera)
+      }
+      firstDraw=false
       const g = last.material.uniforms; g.tDiffuse.value = print[done].texture; if (cast) g.tinge.value.fromArray(cast); g.pale.value = pale; g.clock.value = clock; g.hurt.value = calm ? 0 : hurt; g.comfort.value = calm; paint(last, null)
       camera.updateProjectionMatrix()
     }

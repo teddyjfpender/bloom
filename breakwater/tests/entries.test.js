@@ -77,6 +77,25 @@ test('a Slip caught on the flooded reef swims to the wreck ramp without vanishin
   assert.ok(ramp && Math.hypot(f.x-25,f.z-29)<4)
 })
 
+test('a Slip can swim out of a flooded reef corner, but a dry one avoids the deep shortcut', () => {
+  for (const [x,z,water] of [[-10.34,18.34,-.8],[-31.66,22.66,-.4],[-17,26.4,-.4]]) {
+    const r = yard(1,{x:-24,z:6})
+    Object.assign(r.world,{ open:511, round:44, water, water_to:water })
+    r.run(20)
+    const f = r.foe(x,z,{kind:1,seed:63300})
+    const dry = water-heightAt(x,z) <= .85
+    const near = () => Math.hypot(f.x+24,f.z-6) < 4
+    for (let t=1;t<1080 && !near();t++) {
+      const a = f.x, b = f.z
+      assert.ok(!r.tick().some(e => e.tag === 40))
+      assert.ok(f.on && f.seed === 63300 && Math.hypot(f.x-a,f.z-b) < .16)
+      if (dry) assert.ok(water-heightAt(f.x,f.z) <= .85)
+      if (t === 60) assert.ok(Math.hypot(f.x-x,f.z-z) > .75)
+    }
+    assert.ok(near())
+  }
+})
+
 function announced(r, event) {
   const { value: index, kind, who, x, y, z } = event
   const entry = map.spawns[index], p = spots[index], f = r.s.foes[who]

@@ -369,7 +369,9 @@ pub fn dead_hurt(mut w: Watch, i: u32, blow: Blow) -> bool {
     emit(mut w,e)
     let mass = w.deck.kin[f.kind].mass/80.0
     let entering = f.state == 0
-    let trips = b.part == 2 && b.how == 1 && f.kind == 0 && f.lost&12 == 0 && f.state != 7 && hyp2(f.vx,f.vz) > 4.0
+    // A rescue line can already be taut during a climb. Its pull is
+    // not a running stride and must not pitch a survivor off the wall.
+    let trips = !entering && b.part == 2 && b.how == 1 && f.kind == 0 && f.lost&12 == 0 && f.state != 7 && hyp2(f.vx,f.vz) > 4.0
     // Let the rifle's weight and the sum of the pellets in a blast matter.
     // Keep damage, armour and the original head/limb rules independent.
     let impulse = b.push
@@ -431,9 +433,13 @@ pub fn dead_hurt(mut w: Watch, i: u32, blow: Blow) -> bool {
         w.s.foes[i] = f
         plate_off(mut w,i)
         f = w.s.foes[i]
-        f.state = 4
-        f.act = 0
-        f.u = 0.0
+        // The armour breaks immediately, even with both boots outside
+        // the map. Finish the crossing before yielding to ground physics.
+        if !entering {
+            f.state = 4
+            f.act = 0
+            f.u = 0.0
+        }
         f.reel = 1.2
     }
     // An arm goes the same way: hit out at the shoulder often enough, or blown off.
@@ -466,7 +472,11 @@ pub fn dead_hurt(mut w: Watch, i: u32, blow: Blow) -> bool {
     }
     // Hard enough, and it loses its footing and its turn; harder, and it goes over.
     let heavy = f.kind == 3 || f.kind == 4 || f.kind == 7
-    if trips {
+    // A low hook takes a standing Hand off its feet even at a standstill.
+    // Keep the lighter impulse. A crawler or a body already on its back
+    // cannot lose its footing again, or restart the climb to its feet.
+    let sweep = b.how == 2 && b.part == 2 && f.kind == 0 && f.state > 0 && f.state < 6 && f.lost&12 == 0
+    if trips || sweep {
         // The knee buckles, but the rest of the runner still moves forward.
         let speed = std.f32.max(0.01,hyp2(f.vx,f.vz))
         f.state = 7
@@ -628,6 +638,10 @@ priv fn dead_in(mut w: Watch, i: u32) {
         return
     }
     f.nh = if f.way == 1 || f.way == 3 { s.top } else { s.to_y }
+    // Count the stagger from impact. Only the unspent time remains
+    // when the Plater reaches the floor.
+    let stripped = f.kind == 3 && f.lost&32 != 0
+    if stripped { f.reel = std.f32.max(0.0,f.reel-DT) }
     s.entry_t += DT
     let t = s.entry_t
     f.u = clamp01(t/s.len)
@@ -650,6 +664,7 @@ priv fn dead_in(mut w: Watch, i: u32) {
     } else { f.y = mix(s.from_y,s.to_y,ease(f.u)) }
     if f.u >= 1.0 {
         f.state = if f.lost&12 != 0 { 6 } else { 1 }
+        if stripped && f.reel > 0.0 { f.state = 4 }
         f.act = if f.kind == 6 && w.s.world.special == 1 { 9 } else { 0 }
         f.u = 0.0
         f.y = s.to_y
@@ -855,7 +870,7 @@ priv fn dead_think(mut w: Watch, i: u32) {
             && clear_line(w,v3(f.x,f.y+1.1,f.z),v3(me.x,me.y+0.9,me.z))
         if held && std.f32.floor(was/0.8) != std.f32.floor(f.u/0.8) {
             w.s.foes[i] = f
-            hurt_me(mut w,12.0,v3(f.x,f.y+1.2,f.z),3)
+            hurt_me(mut w,12.0,v3(f.x,f.y+1.2,f.z),3,i)
         }
         dead_drive(mut f,mut s,body.mass,if d > 0.8 { dx/d*2.0 } else { 0.0 },if d > 0.8 { dz/d*2.0 } else { 0.0 },face,body.turn,16.0)
         if f.u > 1.7 || !held {
@@ -954,12 +969,12 @@ priv fn dead_think(mut w: Watch, i: u32) {
                     }
                     w.s.foes[i] = f
                     w.dead.soul[i] = s
-                    hurt_me(mut w,8.0,v3(f.x,f.y+1.2,f.z),3)
+                    hurt_me(mut w,8.0,v3(f.x,f.y+1.2,f.z),3,i)
                     return
                 }
                 w.s.foes[i] = f
                 w.dead.soul[i] = s
-                hurt_me(mut w,oath_harm(w,body.harm)*(if crawls || f.lost&3 == 3 { 0.6f32 } else { 1.0 }),v3(f.x,f.y+1.2,f.z),0)
+                hurt_me(mut w,oath_harm(w,body.harm)*(if crawls || f.lost&3 == 3 { 0.6f32 } else { 1.0 }),v3(f.x,f.y+1.2,f.z),0,i)
             }
         }
     } else { if f.state == 3 {

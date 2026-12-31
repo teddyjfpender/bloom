@@ -446,29 +446,43 @@ kits[24].hardware = kits[24].hardware.map(part => part[1] === 69
 // One draw in every configuration. Keep the common index prefix immutable
 // and copy just the fitted pieces into its tail when the loadout changes.
 const mount = [EXTENDED, RAPID, BRAKE, STOCK, RELOAD]
-export function fittings(g, solid) {
+export function fittings(g, solid, prefix) {
   const spans = []
-  let offset = 0, base = g.index.count
+  let offset = 0, full = g.index.count, available = 0
   for (const { mesh, bone } of solid) {
     const bit = mount[bone - 69], end = offset + mesh.index.length
     if (bit) {
-      base = Math.min(base, offset)
+      available |= bit
+      full = Math.min(full, offset)
       spans.push({ bit, indices: g.index.array.slice(offset, end) })
     }
     offset = end
   }
-  let last
-  return mods => {
-    if (last === mods) return
+  // In a shared kit the refit sits between the stock prefix and the
+  // fittings. With no fittings it never moves, only the draw count changes.
+  const base = prefix ?? full
+  const extra = spans.length && base < full ? g.index.array.slice(base, full) : null
+  let last, upgraded, covered = false
+  return (mods, refit = false) => {
+    mods &= available
+    refit = base < full && refit
+    if (last === mods && upgraded === refit) return
     last = mods
-    let n = base
+    upgraded = refit
+    let n = refit ? full : base
+    // Stock hardware can overwrite the following refit indices.
+    const restore = refit && covered
+    if (restore) g.index.array.set(extra, base)
     for (const { bit, indices } of spans) if (mods & bit) {
       g.index.array.set(indices, n)
       n += indices.length
     }
-    if (n > base) {
+    if (mods || restore) {
+      covered = !refit && !!extra
+      // Include any restoration pending across skipped presentations.
+      const from = !refit || restore || g.index.updateRanges.length ? base : full
       g.index.clearUpdateRanges()
-      g.index.addUpdateRange(base, n - base)
+      g.index.addUpdateRange(from, n - from)
       g.index.needsUpdate = true
     }
     g.setDrawRange(0, n)

@@ -5,6 +5,27 @@ import { refits, refitEffects } from '../data/shop.js'
 import { provision } from './voyage.js'
 import { runIcon } from './run-art.js'
 
+// A new hose is visible on the way in, before Watch accepts a shot.
+// The exposed pose spans 1.6 units over seven seconds (nine with help).
+export function diverOrder(state) {
+  const f = state.foes[state.world.boss-1]
+  if (!f || f.state===8) return null
+  const hose=state.cables[1]
+  if (f.act===14 && (f.state===2 || f.state===3)) {
+    const progress=Math.max(0,1-f.k/1.6)
+    const seconds=Math.ceil(progress*(state.mission.mode===BELL_HUNT && state.mission.legacy===1 ? 9 : 7))
+    return { action:'Aim for the helmet', detail:'Armour down · '+seconds+' s', progress, cue:'Aim for the helmet · '+seconds+' s' }
+  }
+  if (f.state===0 || !hose.on || hose.state!==0) {
+    return { action:'Wait for her to land', detail:'Hose protected', cue:'Wait for her to land' }
+  }
+  const pct=Math.ceil(hose.tension*100)
+  const detail=state.world.round>15 ? 'Reinforced hose' : 'Air hose'
+  const action='Shoot or hook the hose'
+  const cue=(state.world.round>15 ? 'Shoot or hook the reinforced hose' : action)+' · '+pct+'%'
+  return { action, detail:detail+' · '+pct+'%', progress:hose.tension, cue }
+}
+
 // The chart, the corner of the screen and the journal describe the same
 // objective. Distance and the next visible waypoint come from Watch.
 export function orderOf(state, swap='Switch', hook='Boathook') {
@@ -56,14 +77,11 @@ export function orderOf(state, swap='Switch', hook='Boathook') {
     }
     progress=m.progress/(total*2)
   } else if (m.mode === BELL_HUNT) {
-    const boss = w.boss && state.foes[w.boss-1], exposed = boss && boss.act===14
-    if (boss) {
-      action = exposed ? 'Aim for the helmet' : 'Shoot or hook the hose'
-      const cable = state.cables[1]
-      detail = exposed ? 'Armour down' : 'Air hose'
-      // Watch advances the 1.6-second pose over the full opening.
-      // Foe.k is the clock. Foe.u backs the whole simulation buffer.
-      progress = exposed ? 1-boss.k/1.6 : cable.tension
+    const target=diverOrder(state)
+    if (target) {
+      action=target.action
+      detail=target.detail
+      progress=target.progress
     } else if (m.stage===2) action = m.route===2 ? 'Stop the swimmers' : 'Break the Platers'
     else if (m.stage===3) action = 'Clear the escort'
   }

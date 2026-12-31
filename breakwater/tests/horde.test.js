@@ -163,6 +163,59 @@ test('all eight suits retain visible instances through turns, zoom, LOD blends a
   assert.ok(h.mesh.children.every(m => !m.visible))
 })
 
+test('unchanged wardrobe draws retain their upload through turns, row swaps and LOD fades', async () => {
+  const { h, s, step, camera } = fixture()
+  await h.ready
+  camera.position.y = 1.2
+  const spawn = row => Object.assign(s.foes[row], { on: 1, state: 1, seed: 27523, z: -5, size: 1, fwd: 4 })
+  spawn(0)
+  spawn(31)
+  let changes = 0, blended = false
+  const uploaded = new Map()
+  function draw() {
+    step()
+    const rows = new Set()
+    for (const m of h.mesh.children) {
+      if (!m.visible) continue
+      if (m.castShadow) m.onBeforeShadow()
+      const { attributes: { pick }, instanceCount } = m.geometry
+      // Emulate a renderer retaining its buffer until the version changes.
+      if (uploaded.get(pick)?.version !== pick.version) {
+        uploaded.set(pick, { version: pick.version, values: pick.array.slice() })
+        changes++
+      }
+      const { values } = uploaded.get(pick)
+      for (let i = 0; i < instanceCount; i++) {
+        assert.equal(values[i * 2], pick.getX(i))
+        assert.equal(values[i * 2 + 1], pick.getY(i))
+        if (values[i * 2 + 1]) blended = true
+        if (!m.castShadow) rows.add(values[i * 2])
+      }
+      if (m.castShadow) m.onBeforeRender()
+    }
+    return [...rows].sort((a, b) => a - b)
+  }
+  assert.deepEqual(draw(), [0, 31])
+  const first = changes
+  assert.ok(first > 0)
+  for (let i = 0; i < 15; i++) assert.deepEqual(draw(), [0, 31])
+  assert.equal(changes, first)
+  camera.rotation.y = Math.PI
+  assert.deepEqual(draw(), [])
+  s.foes[0].on = 0
+  spawn(12)
+  camera.rotation.y = 0
+  assert.deepEqual(draw(), [12, 31])
+  for (let i = 0; i < 120; i++) {
+    camera.position.z = -3 + i * .06
+    assert.deepEqual(draw(), [12, 31])
+  }
+  assert.ok(blended)
+  h.reset()
+  s.foes[12].on = 0
+  assert.deepEqual(draw(), [31])
+})
+
 test('a new falling body keeps the right motion history through a change of row', async () => {
   const { h, s, step } = fixture()
   await h.ready

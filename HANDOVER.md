@@ -47,9 +47,11 @@ older than the source: rebuild, and recast the models, before judging anything.
 
 Build and test from `codex/bloom-afterglow`. [Breakwater's notes](breakwater/README.md)
 cover the five run types, the linked campaign and its sixteen paths,
-the six modern weapons, their refits, ten gunsmith
-choices, marked entrances, the health display, weapon handling, animation, lighting, model
-recovery and verification. Use the following snapshots only for historical
+six modern weapons, their refits and ten gunsmith options. They also
+cover the Diver’s hose, the charged hook, the keeper’s radio log,
+controller setup, marked entrances and the eight-second Last moments
+replay. For movement, visibility and flashing-light checks, see the
+measurements and reproduction commands there. Use the following snapshots only for historical
 reference. The table records where each stopped.
 
 | Branch | Piece | Where it stopped |

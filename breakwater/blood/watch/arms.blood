@@ -782,7 +782,10 @@ pub fn arms_step(mut w: Watch) {
     let wall = ray_past(w,from,dir,far)
     let h = dead_ray(w,from,dir,wall.t,0)
     w.s.me.muzzle_blocked = if blocked { 1 } else { 0 }
-    w.s.me.target = if h.foe == NONE { if wall.what > 0 { 1 } else { 0 } } else { if h.part == 1 { 3 } else { 2 } }
+    // The hose belongs to the Diver, but a coil on the ground does not
+    // move with the suit. Preserve the actual contact for the sight.
+    w.s.me.target = if h.foe == NONE { if wall.what > 0 { 1 } else { 0 } }
+        else if h.part == 4 { 4 } else if h.part == 1 { 3 } else { 2 }
     w.s.me.target_far = std.f32.min(h.t,wall.t)
     w.s.me.target_foe = if h.foe == NONE { NOBODY } else { h.foe }
 }

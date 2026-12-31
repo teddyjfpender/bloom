@@ -9,7 +9,7 @@ import { doorNames, iconPath, useFor, useOf } from '../data/uses.js'
 import { left as leavings, machines, modEffect, mods, oaths, prices, mastery, refits, traps } from '../data/shop.js'
 import { deeds, steps } from '../data/lines.js'
 import { hasDetails } from './bindings.js'
-import { createOrders } from './orders.js'
+import { createOrders, diverOrder } from './orders.js'
 import { runs, crewOf, SIX_NAMES } from '../data/runs.js'
 import { boat, inkMarks, leftMarks, tideMark, tideNames } from './signs.js'
 const el = (id, html = '') => { const d = document.createElement('div'); d.id = id; d.innerHTML = html; return d }
@@ -134,7 +134,7 @@ export function lastHeardArea(x, z) {
   return area
 }
 export function createHud(root, { keep } = {}) {
-  root.innerHTML = ''; const need = { cross: reticle, block: '⊘', tick: '<i></i><i></i><i></i><i></i>', round: '', health, tides: '', left: '', cash: '', gain: '', gun: '', other: '', belt: '', inks: '', luck: '', use: '', say: '', lesson: '', where: '', sense: '', chief: '<b></b><u><i></i><em></em></u>', task: '<b></b><u><i></i></u>', down: '<b></b><u><i></i></u>', streak: '', goal: '', words: '', deed: '', carry: '', arrival: '', proc:'', fps: '' }, o = {}
+  root.innerHTML = ''; const need = { cross: reticle, block: '⊘', tick: '<i></i><i></i><i></i><i></i>', round: '', health, tides: '', left: '', cash: '', gain: '', gun: '', other: '', belt: '', inks: '', luck: '', use: '', say: '', lesson: '', where: '', sense: '', chief: '<b></b><u><i></i><em></em></u><small hidden></small>', task: '<b></b><u><i></i></u>', down: '<b></b><u><i></i></u>', streak: '', goal: '', words: '', deed: '', carry: '', arrival: '', proc:'', fps: '' }, o = {}
   for (const k in need) root.append(o[k] = el(k, need[k]))
   const orders = createOrders(root)
   let activeUntil=0, lastSkill=0
@@ -263,7 +263,7 @@ export function createHud(root, { keep } = {}) {
       if (was.hpBar !== health.value) bar.lastChild.style.transform = `scaleX(${was.hpBar = health.value})`
       const radius = Math.round(Math.tan(now.spread) * innerHeight / (2 * Math.tan(camera.fov * Math.PI / 360)))
       if (was.radius !== radius) o.cross.style.setProperty('--radius', (was.radius = radius) + 'px')
-      const cls = (now.target === 3 ? 'head on' : now.target === 2 ? 'on' : '') +
+      const cls = (now.target === 4 ? 'line on' : now.target === 3 ? 'head on' : now.target === 2 ? 'on' : '') +
         (me.aim > .6 && !view.body ? ' aim' : '') + (radius >= 17 ? ' wide' : '')
       if (o.cross.className !== cls) o.cross.className = cls
       const stopped = view.third > .5 && now.muzzle_blocked
@@ -327,8 +327,24 @@ export function createHud(root, { keep } = {}) {
         wide(o.use.lastChild, now.use_k)
       }
       // The three bars: her, the job in hand, the last seconds.
-      const boss = w.boss ? state.foes[w.boss - 1] : null; show('chief', boss); if (boss) { const k = boss.hp / boss.hp_max; lag = Math.max(k, lag - dt * .25); set('goal', ''); o.chief.firstChild.textContent = w.phase === 3 ? 'Edda' : 'The Diver'; wide(o.chief.querySelector('i'), k); wide(o.chief.querySelector('em'), lag) } else lag = 1
+      const boss = w.boss ? state.foes[w.boss - 1] : null
+      show('chief', boss)
+      if (boss) {
+        const k=boss.hp/boss.hp_max, title=w.phase===3?'Edda':'The Diver'
+        lag=Math.max(k,lag-dt*.25)
+        set('goal','')
+        if (o.chief.firstChild.textContent!==title) o.chief.firstChild.textContent=title
+        wide(o.chief.querySelector('i'), k)
+        wide(o.chief.querySelector('em'), lag)
+      } else lag=1
       const job = w.phase === 3 && w.quest_bits & 1 << 17 ? null : w.spare[5] === 1 ? ['Turbines', w.quest_t] : w.spare[5] === 2 ? [me.z > 17 && me.z < 28 ? 'The bell' : 'Get back to the reef', w.quest_t] : w.spare[5] === 3 ? [Math.hypot(me.x - 27, me.z - 3) < 17 ? 'The lamp' : 'Back to the light', w.quest_t / 180] : w.boat === 2 && !mission.mode ? [Math.hypot(me.x + 33, me.z - 28.5) < 20 ? 'The boat' : 'Back to the landing', 1 - w.boat_t / 75] : w.haul_at && w.haul_t > 0 && !w.haul_a ? ['The net', 1 - w.haul_t / 6] : null
+      if (boss) {
+        // Bell Hunt already has this information on the objective card.
+        const line=o.chief.lastElementChild
+        const weak=mission.mode || job ? null : diverOrder(state)
+        if (line.hidden===!!weak) line.hidden=!weak
+        if (weak && line.textContent!==weak.cue) line.textContent=weak.cue
+      }
       show('task', job); if (job) { if (was.job !== job[0]) o.task.firstChild.textContent = was.job = job[0]; wide(o.task.querySelector('i'), job[1]) } show('down', now.down > 0 && !w.over); if (now.down > 0) { o.down.firstChild.textContent = 'Shoot one to stand up'; wide(o.down.querySelector('i'), now.down / 12) }
       call -= dt; o.say.style.opacity = call > 0 ? 1 : 0; speech -= dt; o.words.style.opacity = speech > 0 ? 1 : 0; praise -= dt; if (praise < -.4 && queue.length) { const d = queue.shift(); o.deed.innerHTML = `<b>${d.name}</b>${d.how}`; praise = 4 } o.deed.className = praise > 0 ? 'on' : ''
       const bonus = !mission.mode || !slack || !w.round || w.phase_t < 6 ? '' :

@@ -116,7 +116,7 @@ pub fn buoy_burst(mut w: Watch, i: u32) {
     let y = f.y+f.look+1.0
     emit(mut w,said(38,i,0,3.2,f.x,y,f.z))
     let d = std.f32.sqrt((f.x-w.s.me.x)*(f.x-w.s.me.x)+(f.z-w.s.me.z)*(f.z-w.s.me.z)+0.25*(y-w.s.me.y-1.0)*(y-w.s.me.y-1.0))
-    if d < 3.2 && clear_line(w,v3(f.x,y,f.z),v3(w.s.me.x,w.s.me.y+1.2,w.s.me.z)) { hurt_me(mut w,40.0*clamp01(1.5-d/3.2),v3(f.x,y,f.z),1) }
+    if d < 3.2 && clear_line(w,v3(f.x,y,f.z),v3(w.s.me.x,w.s.me.y+1.2,w.s.me.z)) { hurt_me(mut w,40.0*clamp01(1.5-d/3.2),v3(f.x,y,f.z),1,i) }
     for k in 0..FOES {
         let o = w.s.foes[k]
         if k == i || !living(o) { continue }
@@ -201,7 +201,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                     s.landed = 0
                     w.s.foes[i] = f
                     w.dead.soul[i] = s
-                    hurt_me(mut w,oath_harm(w,body.harm),v3(f.x,f.y+1.0,f.z),0)
+                    hurt_me(mut w,oath_harm(w,body.harm),v3(f.x,f.y+1.0,f.z),0,i)
                 }
                 if f.u > 1.45 { dead_drive(mut f,mut s,body.mass,0.0,0.0,f.yaw,0.0,20.0) }
                 if f.u >= 2.0 {
@@ -310,7 +310,7 @@ pub fn dead_kind(mut w: Watch, i: u32) -> bool {
                     w.dead.soul[i] = s
                     w.legs.push_x += sx*5.0
                     w.legs.push_z += sz*5.0
-                    hurt_me(mut w,oath_harm(w,body.harm),v3(f.x,f.y+1.2,f.z),0)
+                    hurt_me(mut w,oath_harm(w,body.harm),v3(f.x,f.y+1.2,f.z),0,i)
                     return true
                 }
                 if f.u >= 2.0 || (s.landed == 0 && f.u > 1.8) {
@@ -541,7 +541,7 @@ pub fn missile_step(mut w: Watch) {
                     emit(mut w,said(37,o.owner,1,1.6,me.x,me.y+1.0,me.z))
                 } else { landed = true }
             } else {
-                hurt_me(mut w,45.0,v3(nx-o.vx,ny,nz-o.vz),0)
+                hurt_me(mut w,45.0,v3(nx-o.vx,ny,nz-o.vz),0,HURT_BLOCK)
                 landed = true
             }
         }

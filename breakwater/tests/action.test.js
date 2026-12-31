@@ -7,6 +7,7 @@ import { unpack } from '../../design/casts.js'
 import { load, rooms } from '../abi.js'
 import { createHands, probeClearance } from '../arms/hands.js'
 import { createGear } from '../arms/gear.js'
+import { assemble, kits } from '../arms/weapons.js'
 import { room } from '../arms/skin.js'
 import { capacity, guns, modern, QUICKDRAW } from '../data/guns.js'
 import { yard } from './yard.js'
@@ -168,7 +169,7 @@ test('the Diver never takes the supporting hand or adds a cable to the muzzle', 
   }
 })
 
-test('a rescue goes to the left hand, yields to aim, and never fires the gun', async t => {
+async function held(t) {
   const casts = new Map(['arms', 'hands'].flatMap(name => [...unpack(gunzipSync(read('casts/' + name + '.bin'))).casts]))
   const foundry = { pack: async () => casts.size, get: (form, layer) => casts.get([form, layer, 0, 0, 0].join(':')) }
   const e = await load(code), [pack] = rooms(e, ['HandsPack'])
@@ -178,6 +179,50 @@ test('a rescue goes to the left hand, yields to aim, and never fires the gun', a
   room.inkMap.value = new T.Texture()
   t.after(() => { room.inkMap.value = atlas })
   const hands = createHands({ scene, camera, foundry, hands: { pack, run: () => e.hands(pack.ptr) } })
+  return { scene, camera, pack, hands, foundry }
+}
+
+test('shared refits restore the exact triangle sequence after bare and fitted weapon swaps', async t => {
+  const { hands, foundry } = await held(t)
+  await hands.rest
+  const r = yard(2), args = { state: r.s, me: r.me, dt: 1 / 60, clock: 0, view: {}, events: [], water: -3, look: { yaw: 0, pitch: 0 } }
+  assert.equal(hands.sets.get('1:0').all[0].geometry.index.array.BYTES_PER_ELEMENT, 2)
+  for (let id = 2; id <= 10; id++) {
+    const kit = hands.sets.get(id + ':0')
+    assert.ok(kit === hands.sets.get(id + ':1'))
+    const g = kit.all[0].geometry, index = g.index, original = index.array.slice(), uploaded = original.slice()
+    const count = refit => assemble(kits[id], foundry.get, refit).solid.reduce((n, part) => n + part.mesh.index.length, 0)
+    const prefix = count(false), full = count(true), tail = original.length - full
+    function frame(refit, mods, draw = true) {
+      r.hold(id, refit)
+      r.s.arms[0].mods = mods
+      args.clock += args.dt
+      hands.step(args)
+      if (!draw) return
+      assert.ok(kit.all.every(m => m.visible))
+      for (const { start, count } of index.updateRanges) uploaded.set(index.array.subarray(start, start + count), start)
+      index.clearUpdateRanges()
+      const first = refit ? full : prefix
+      assert.equal(g.drawRange.count, first + (mods ? tail : 0))
+      assert.deepEqual(uploaded.subarray(0, first), original.subarray(0, first))
+      if (mods) assert.deepEqual(uploaded.subarray(first, first + tail), original.subarray(full))
+    }
+    frame(0, 1023)
+    const version = index.version
+    frame(0, 1023 ^ QUICKDRAW)
+    assert.equal(index.version, version, 'handling changes leave mounted hardware intact')
+    frame(0, 0)
+    frame(1, 0, false)
+    frame(1, 1023)
+    frame(0, 1023, false)
+    frame(1, 0)
+    frame(0, 0)
+    if (!tail) assert.equal(index.version, 0, 'a static refit only changes draw count')
+  }
+})
+
+test('a rescue goes to the left hand, yields to aim, and never fires the gun', async t => {
+  const { scene, camera, pack, hands, foundry } = await held(t)
   const gear = createGear({ scene, foundry })
   await Promise.all([hands.rest, gear.ready])
   const r = yard(23, { x: 8, z: 14 })

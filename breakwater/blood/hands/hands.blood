@@ -1162,7 +1162,7 @@ pub fn hands(mut p: HandsPack) {
         g.rx -= 0.65*away
         g.rz += 0.5*away
     }
-    let climb = if me.stance == 3 { std.f32.sin(clamp01(me.mantle/std.f32.max(0.2,me.act_len))*std.f32.PI) } else { 0.0f32 }
+    let climb = if me.stance == 3 { std.f32.sin(clamp01(me.mantle)*std.f32.PI) } else { 0.0f32 }
     g.y -= 0.16*climb
     g.rx += 0.35*climb
     if look > 0.0 {

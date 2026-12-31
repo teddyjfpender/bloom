@@ -58,7 +58,10 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
   const stub = () => { const g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(9).fill(-90), 3)); g.setAttribute('normal', new T.BufferAttribute(new Int8Array(12), 4, true)); g.setAttribute('wear', new T.BufferAttribute(new Uint8Array(6), 2, true)); g.setAttribute('made', new T.BufferAttribute(new Uint8Array(12), 4)); g.setIndex([0, 1, 2]); return g }
   const kinds = names.map(name => groups[name].map(({ on, pieces }) => ({ on, pieces, levels: Array.from({ length: 4 }, (_, level) => {
     const g = stub(), pick = new T.InstancedBufferAttribute(new Float32Array(ROWS * 2), 2); pick.setUsage(T.DynamicDrawUsage); g.setAttribute('pick', pick); g.instanceCount = 0
-    const mesh = new T.Mesh(g, m), part = { mesh, pick, n: 0 }; mesh.userData.body = on === null; mesh.name = name + (on ?? '') + level; mesh.customDepthMaterial = d; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.raycast = () => {}; mesh.visible = false
+    // Poses live in the bone sheet. These local transforms stay at identity.
+    const mesh = new T.Mesh(g, m), part = { mesh, pick, n: 0, dirty: true }
+    mesh.matrixAutoUpdate = false
+    mesh.userData.body = on === null; mesh.name = name + (on ?? '') + level; mesh.customDepthMaterial = d; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.raycast = () => {}; mesh.visible = false
     // The last is only for shadows: the camera is told there are none of it.
     if (level === 3) { mesh.castShadow = true; mesh.onBeforeShadow = () => { g.instanceCount = part.n }; mesh.onBeforeRender = () => { g.instanceCount = 0 } } root.add(mesh); return part
   }) })))
@@ -103,6 +106,21 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
   let near = nearest, mid = middle
   const offs = [], visibleRows = new Uint8Array(ROWS), distance = new Float32Array(ROWS)
   const suits = wears.map(name => kinds[names.indexOf(name)])
+  // The bones move every frame, but the rows and LOD blends in each
+  // draw often stay the same. Compare the float32 pairs WebGL sees.
+  // A shorter list can reuse the prefix by changing instanceCount.
+  function put(suit, level, row, fade) {
+    const q = row * stride + ROW, lo = sheet[q], hi = sheet[q + 1]
+    fade = Math.fround(fade)
+    for (const { on, levels } of suit) {
+      if (on !== null && !((on < 24 ? lo >> on : hi >> (on - 24)) & 1)) continue
+      const part = levels[level], a = part.pick.array, i = part.n++ * 2
+      if (a[i] === row && a[i + 1] === fade) continue
+      a[i] = row
+      a[i + 1] = fade
+      part.dirty = true
+    }
+  }
   const held = new Uint8Array(32)
   // Only send finite poses to the GPU. A bad distance at either detail
   // cutoff would otherwise keep the entire crowd invisible on later frames.
@@ -170,7 +188,6 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
       if (sun) { light.moonDir.value.copy(sun.position).sub(sun.target.position).normalize().transformDirection(camera.matrixWorldInverse); light.moonTone.value.copy(sun.color).multiplyScalar(sun.intensity) } light.airTop.value.copy(hall.skyLow.value).multiplyScalar(3.4); light.airLow.value.copy(hall.skyLow.value).multiplyScalar(.9)
       eye.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); const zoom = 1.84 / camera.projectionMatrix.elements[5]; for (const k of kinds) for (const { levels } of k) for (const l of levels) l.n = 0
       for (const list of wounds.values()) for (const w of list) w.age += dt
-      const wearing = (b, lo, hi) => b === null || (b < 24 ? lo >> b : hi >> b - 24) & 1, put = (suit, level, row, fade) => { const q = row * stride + ROW; for (const { on, levels } of suit) if (wearing(on, sheet[q], sheet[q + 1])) { const l = levels[level]; l.pick.array[l.n * 2] = row; l.pick.array[l.n++ * 2 + 1] = fade } }
       // Size the crowd from this frame. Turning into a crowd should never
       // draw a full wardrobe on every body while the distance limits catch up.
       const entering = !offs.length
@@ -214,7 +231,15 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
         if (a > 1 / 32 && c <= 31 / 32) put(suit, 1, i, a < 1 ? -a : Math.max(0, c))
         if (c > 1 / 32) put(suit, 2, i, c < 1 ? -c : 0)
       }
-      for (const k of kinds) for (const { levels } of k) for (const { mesh, pick, n } of levels) { mesh.geometry.instanceCount = n; mesh.visible = n > 0 && mesh.geometry.index.count > 0; if (mesh.visible) pick.needsUpdate = true }
+      for (const k of kinds) for (const { levels } of k) for (const part of levels) {
+        const { mesh, pick, n } = part
+        mesh.geometry.instanceCount = n
+        mesh.visible = n > 0 && mesh.geometry.index.count > 0
+        if (mesh.visible && part.dirty) {
+          pick.needsUpdate = true
+          part.dirty = false
+        }
+      }
       bones.needsUpdate = true; if (looks.size > 400) looks.clear(); if (wounds.size > 160) for (const k of [...wounds.keys()].slice(0, 80)) wounds.delete(k); tackle.step({ dt, state, hits: events })
     },
     gore: () => pack.gore.slice(0, pack.gore_n)

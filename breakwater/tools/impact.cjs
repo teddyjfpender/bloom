@@ -10,6 +10,7 @@ module.exports = async function impact({page,tap}) {
     bw.hold(true)
     const { renderer:r, camera, flash, parts }=bw, hit=parts.impact
     const gl=r.getContext(), saved=r.getRenderTarget(), results=[]
+    const count=r.info.programs.length
     const at=new Vector3(0,0,-4).applyMatrix4(camera.matrixWorld)
     for(const [width,height] of [[640,360],[400,400],[270,540]]) {
       const from=new WebGLRenderTarget(width,height), to=new WebGLRenderTarget(width,height)
@@ -47,12 +48,13 @@ module.exports = async function impact({page,tap}) {
       from.dispose()
       to.dispose()
     }
-    return results
+    return {results,early:count,late:r.info.programs.length}
   })
-  for(const f of frames){
+  assert.equal(frames.late,frames.early,'first impact must not link another shader during play')
+  for(const f of frames.results){
     assert.ok(f.area>.01 && f.area<.18,JSON.stringify(f))
     assert.equal(f.outside+f.error,0)
     assert.equal(f.active,false)
   }
-  console.log('Six impact frames, largest changed area',Math.max(...frames.map(f=>f.area)))
+  console.log('Six impact frames, largest changed area',Math.max(...frames.results.map(f=>f.area)))
 }

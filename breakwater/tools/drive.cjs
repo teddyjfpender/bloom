@@ -2,6 +2,7 @@
 // from keeper.js, and measures it. Starts its own server and browser, and stops them.
 //   node breakwater/tools/drive.cjs play [seconds] [skill]    a run from round 1; pictures as it goes
 //   node breakwater/tools/drive.cjs load [seconds]            crowd after warm-up, default 15 s, 1512 x 982 at scale 2
+//   CROWD=1 node breakwater/tools/drive.cjs load 60          keep reinforcements and reserve ammo coming
 //   node breakwater/tools/drive.cjs look                      pictures from set places, both views
 //   node breakwater/tools/drive.cjs campaign                  linked decisions, save, retry and records
 //   node breakwater/tools/drive.cjs graphics                  quality, idle draws, frame rate and resume
@@ -10,6 +11,9 @@
 //   node breakwater/tools/drive.cjs wakes                     trace the keeper’s wake into the sea shader
 //   node breakwater/tools/drive.cjs controls                  guide, hot-plug, remap, station details and purchase
 //   node breakwater/tools/drive.cjs feel                      live controls, response and shutter pixel checks
+//   node breakwater/tools/drive.cjs diver                     waiting, shooting, severing and the exposed helmet
+//   node breakwater/tools/drive.cjs radio                     live calls, tag archive and both inputs
+//   node breakwater/tools/drive.cjs moments                   chart a real defeat, rewind and retry
 //   node breakwater/tools/drive.cjs signal                    first pulse and charged boathook on pad and keyboard
 //   node breakwater/tools/drive.cjs hurdle                    jump over a knocked runner by pad and keyboard
 //   node breakwater/tools/drive.cjs footing                   rendered runner and Slip on the terrace
@@ -72,6 +76,9 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
     if (what === 'wakes') await require('./wakes.cjs')({ page, tap, shot, rest })
     if (what === 'controls') await require('./controls.cjs')({ page, tap, shot })
     if (what === 'feel') await require('./feel.cjs')({ page, tap, shot, rest })
+    if (what === 'diver') await require('./diver.cjs')({ page,tap,shot })
+    if (what === 'radio') await require('./radio.cjs')({ page,tap,shot,rest })
+    if (what === 'moments') await require('./moments.cjs')({ page,tap,shot,rest })
     if (what === 'signal') await require('./signal.cjs')({ page,tap,shot })
     if (what === 'hurdle') await require('./hurdle.cjs')({ page,tap,shot })
     if (what === 'footing') await require('./footing.cjs')({ page, tap, shot })
@@ -104,10 +111,41 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
       if (!samples.length) errors.push('No play samples')
       else console.log(secs > 5 ? 'After 5 s warmup' : 'From start', sum(samples), '| load', os.loadavg()[0].toFixed(0))
     }
-    if (what === 'load') { await tap(0); await page.evaluate(a => { bw.deck.tally[12].alive = 28; bw.state.u.fill(0); bw.watch.boot(bw.state.ptr, bw.deck.ptr); bw.state.world.open = 0b11111; bw.state.me.x = -2; bw.state.me.z = 3; bw.ask(3, 13); return drive(a) }, { skill: .3, god: true, buys: false }); await page.waitForFunction(() => note.live >= 24, null, { timeout: 60000 }); console.log('dead up and walking', await page.evaluate(() => note.live)); await rest(5000)
+    if (what === 'load') {
+      await tap(0)
+      const crowd = process.env.CROWD==='1'
+      await page.evaluate(crowd=>{
+        const {state:s}=bw
+        bw.deck.tally[12].alive = 28
+        s.u.fill(0)
+        bw.watch.boot(s.ptr, bw.deck.ptr)
+        s.world.open = 0b11111
+        s.me.x = -2
+        s.me.z = 3
+        bw.ask(3,13)
+        if (crowd) {
+          // Only extend the queue. Watch still uses normal entry points,
+          // warnings, pressure limits, reloading, combat and movement.
+          const reserve=s.arms[0].reserve
+          const sustain=()=>{
+            if(!window.driving) return
+            s.world.left=Math.max(s.world.left,40)
+            s.arms[0].reserve=reserve
+            requestAnimationFrame(sustain)
+          }
+          return drive({ skill:.3, god:true, buys:false }).then(sustain)
+        } else return drive({ skill:.3, god:true, buys:false })
+      },crowd)
+      await page.waitForFunction(()=>note.live>=24,null,{timeout:60000})
+      console.log('dead up and walking',await page.evaluate(()=>note.live))
+      await rest(5000)
       // Keep the whole measurement even when a long crowd run outlasts
       // the game's 1,800-frame timing buffer. Read it out after the run.
-      await page.evaluate(() => { bw.times.length = 0; window.loadFrames = [] })
+      const warm=await page.evaluate(() => {
+        bw.times.length=0
+        window.loadFrames=[]
+        return {time:performance.now(), programs:bw.renderer.info.programs.length}
+      })
       const n = []
       for (let t = 0; t < secs; t += 2.5) {
         await rest(1000 * Math.min(2.5, secs - t))
@@ -120,10 +158,27 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
       }
       console.log('equipped',await page.evaluate(() => bw.state.arms[bw.state.me.slot].id))
       console.log('dead at each look', n.join(' '), '| drawn', JSON.stringify(await page.evaluate(() => ({ ...bw.lens.frame, share: +bw.share().toFixed(2) }))), '| load', os.loadavg()[0].toFixed(0))
-      console.log(sum(await page.evaluate(() => loadFrames)))
+      const table=await page.evaluate(()=>({
+        frames:loadFrames, programs:bw.renderer.info.programs.length, until:performance.now()
+      }))
+      console.log(sum(table.frames))
+      const late=await page.evaluate(([start,end])=>long.filter(([at])=>at>=start && at<end),[warm.time,table.until])
+      console.log('during measurement',JSON.stringify({crowd,programs:[warm.programs,table.programs],longTasks:late}))
       // Other programs share the graphics card, so also ask how long one frame takes from start to pixels, and how short that ever is.
       console.log(await page.evaluate(async () => { window.driving = false; bw.hold(true); const gl = bw.renderer.getContext(), s = bw.state, px = new Uint8Array(4), one = () => { const t = performance.now(); bw.draw(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - t }; pad.axes = [0, 0, 0, 0]; for (let i = 0; i < 12; i++) press(i, false)
-        const all = []; for (const f of [0, 1]) { const m = s.foes.filter(o => o.on && o.state === 2), a = m.reduce((n, o) => [n[0] + o.x / m.length, n[1] + o.z / m.length], [0, 0]); bw.controls.look.yaw = Math.atan2(-(a[0] - s.me.x), -(a[1] - s.me.z)); bw.controls.look.pitch = -.05; for (let i = 0; i < 45; i++) { s.me.hp = 100; all.push(one()); await new Promise(r => setTimeout(r, 12)) } } bw.hold(false); all.sort((a, b) => a - b); return `one frame, start to pixels, at share ${bw.share().toFixed(2)}: shortest ${all[0].toFixed(1)}, quarter ${all[22].toFixed(1)}, median ${all[45].toFixed(1)}, p95 ${all[85].toFixed(1)} ms` })); await shot('load-end') }
+        const all = []
+        for (let pass=0; pass<2; pass++) {
+          // A lull may leave nobody winding up. Face a live target
+          // group, or retain the last real heading in an empty yard.
+          const active=s.foes.filter(o=>o.on && o.state), winding=active.filter(o=>o.state===2)
+          const group=winding.length ? winding : active
+          if (group.length) {
+            let dx=0,dz=0
+            for (const o of group) { dx+=o.x-s.me.x; dz+=o.z-s.me.z }
+            if (Math.abs(dx)+Math.abs(dz)>.01) bw.controls.look.yaw=Math.atan2(-dx,-dz)
+          }
+          bw.controls.look.pitch=-.05
+          for (let i = 0; i < 45; i++) { s.me.hp = 100; all.push(one()); await new Promise(r => setTimeout(r, 12)) } } bw.hold(false); all.sort((a, b) => a - b); return `one frame, start to pixels, at share ${bw.share().toFixed(2)}: shortest ${all[0].toFixed(1)}, quarter ${all[22].toFixed(1)}, median ${all[45].toFixed(1)}, p95 ${all[85].toFixed(1)} ms` })); await shot('load-end') }
     if (what === 'look') { await tap(0); await page.evaluate(() => { bw.state.world.open = 0x1ff }); const spots = [['start', -9, 6, -1.57, 0], ['yard', 9, 14, .9, 0], ['mast', -8, 14, -1, .1], ['boathouse', -16, 2, 1.2, 0], ['mess', -16, -10.5, 1, 0], ['hall', 0, -8, 0, 0], ['terrace', 16, -12, -2.2, 0], ['court', 17, 8, -.8, .1], ['cellar', 16, 21, -1, 0], ['mole', 6, 28, 1.2, 0], ['reef', -12, 20, 1.5, 0]]
       for (const [name, x, z, yaw, pitch] of spots) for (const v of [0, 1]) { await page.evaluate(([x, z, yaw, pitch, v]) => { const m = bw.state.me; m.x = x; m.z = z; m.hp = 100; bw.controls.look.yaw = yaw; bw.controls.look.pitch = pitch; bw.menu.setView(v); bw.state.world.phase_t = 9 }, [x, z, yaw, pitch, v]); await rest(700); await page.evaluate(([x, z]) => { const m = bw.state.me; m.x = x; m.z = z }, [x, z]); await rest(300); await shot(`${name}${v ? '-third' : ''}`) } }
     if (what === 'shell') { const say = []; const is = async (name, ok) => { if (!ok) errors.push(name); say.push((ok ? 'ok   ' : 'WRONG ') + name); }; await is('menu up', await body() === 'intro'); await tap(13); const a = await page.evaluate(() => document.activeElement.id); await tap(13); const b = await page.evaluate(() => document.activeElement.id); await is(`d-pad walks the grid: ${a}, ${b}`, a && b && a !== b); await tap(12); await tap(12); await tap(12); await tap(0); await is('cross starts', await body() === 'play'); await tap(9); await is('options pauses', await body() === 'pause'); const c0 = await page.evaluate(() => bw.state.world.clock); await rest(500); await is('time stands still', c0 === await page.evaluate(() => bw.state.world.clock)); await tap(0); await is('cross resumes', await body() === 'play'); await tap(13); await is('d-pad down opens the map', await body() === 'log'); await shot('map'); await tap(13); await is('and shuts it', await body() === 'play'); await tap(12); await is('d-pad up changes the view', await page.evaluate(v => bw.menu.view === 1 - v, view)); await rest(400); await shot('third')

@@ -126,7 +126,7 @@ priv fn wave_step(mut w: Watch) {
     if w.tide.hit == 0 && std.f32.abs(me.z-z) < 0.7 && me.z > 26.4 && me.y < 1.4 {
         w.tide.hit = 1
         if !wave_cover(w,me.x,me.y,me.z) {
-            hurt_me(mut w,30.0,v3(me.x,me.y,me.z-way*3.0),2)
+            hurt_me(mut w,30.0,v3(me.x,me.y,me.z-way*3.0),2,HURT_WAVE)
             w.legs.push_z += way*9.0
         }
     }
@@ -151,7 +151,7 @@ priv fn bolt_step(mut w: Watch) {
             let far = std.f32.max(d,0.2)
             let _ = dead_hurt(mut w,i,Blow { how: 5, part: 0, damage: 520.0*(1.0-0.16*d), at: v3(f.x,f.y+1.2,f.z), dir: v3((f.x-x)/far,0.3,(f.z-z)/far), push: 4.5, plane: v3(0.0,1.0,0.0), height: 1.2, cut: 0 })
         }
-        if hyp2(w.s.me.x-x,w.s.me.z-z) < 2.0 && std.f32.abs(w.s.me.y-y) < 2.0 { hurt_me(mut w,38.0,v3(x,y,z),2) }
+        if hyp2(w.s.me.x-x,w.s.me.z-z) < 2.0 && std.f32.abs(w.s.me.y-y) < 2.0 { hurt_me(mut w,38.0,v3(x,y,z),2,HURT_BOLT) }
         return
     }
     w.tide.bolt = w.tide.bolt-DT
@@ -212,7 +212,7 @@ pub fn tide_step(mut w: Watch) {
             w.s.me.y = floor_at(w,w.s.me.x,w.s.me.z)
             w.s.me.vx = 0.0
             w.s.me.vz = 0.0
-            hurt_me(mut w,20.0,v3(w.s.me.x+1.0,w.s.me.y,w.s.me.z),2)
+            hurt_me(mut w,20.0,v3(w.s.me.x+1.0,w.s.me.y,w.s.me.z),2,HURT_DEEP)
         }
     }
 }

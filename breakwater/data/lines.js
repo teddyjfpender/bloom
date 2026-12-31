@@ -36,7 +36,7 @@ round:16 2 tam You're good at this. I'm sorry you're good at this.
 round:17 2 tam I can hear every one of them. I know some names.
 round:18 3 tam That's the whole sea stood up. Hold on to something!
 round:19 2 tam If I stop talking, keep going. I shan't stop talking.
-round:20 3 tam She's back. Two hoses. She always wore two of everything.
+round:20 3 tam She's spliced wire into the hose. Keep cutting.
 cleared:20 2 joss Twenty. My crew don't believe me. Flare, any time.
 round:21 2 tam Nobody's ever sat this late with me.
 round:25 2 tam I've stopped counting. You haven't. That's nice.
@@ -157,10 +157,35 @@ cross:4:end:11 3 edda Keep your coat. They won't come for you until tomorrow.
 cross:4:end:12 3 edda Read the book, keeper. Just one name left.
 cross:4:end:21 3 joss Stay on the line. Hear yourself bringing them home?
 cross:4:end:22 3 tam Edda's on watch. Who did you say you were?
+tag:21 2 tam Reyes signs off with three taps. His daughter sends the fourth.
+tag:22 2 joss Will Pike. Always laid an extra plate. Yours, I suppose.
+tag:23 2 tam Tom Ariki could tie that splice with his eyes shut.
+tag:24 2 joss Eli drew this island on a matchbox. Left the lighthouse out.
+tag:25 2 joss Found Finn's note under the engine cover. One crossing left.
+tag:26 2 edda Owen scratched two names in here. His brother never sailed.
+cleared:30 2 joss There's mail in my net. All addressed to the Relief.
+round:33 2 joss Saved a child's drawing. Yellow boat on a black sea.
+cleared:35 2 joss On the back, four dots. Know what they mean?
+round:38 2 tam Ivo Reyes used three to sign off. His little girl answered.
+cleared:40 2 joss The lining's coming loose. There's a slip of paper inside.
+round:43 2 joss 'Please give the keeper the last tap.' That's all.
+cleared:44 3 tam Joss, send three short. Leave the key open after.
+round:47 2 joss Sent them. The whole island answered. Did you hear?
+cleared:50 2 joss Another boat came alongside. She's painted yellow.
+round:54 2 tam Did the lad with the wireless make it? Ivo Reyes?
+cleared:57 2 joss He's aboard. Won't let go of the paper.
+cleared:60 3 joss There's your fourth, Relief. He made it home.
 `
 const people = { tam: 0, edda: 1, joss: 2 }
 export const names = ['Tam', 'Edda', 'Joss']
 export const lines = all.trim().split('\n').map(row => { const [, on, w, who, say] = /^(\S+) (\d) (\w+) (.+)$/.exec(row); return { on, w: +w, who: people[who], say } })
+
+// Append new calls at the end of the table. The keeper’s existing log
+// remembers how often each row was heard by its original row number.
+const opening = lines.findIndex(l=>l.on==='cleared:30')
+const ending = lines.findIndex(l=>l.on==='cleared:60')
+export const fourthTap = lines.slice(opening, ending+1).map((l,n) =>
+  ({ i:opening+n, round:Number(l.on.split(':')[1]) }))
 
 // The six pages, in the keeper's hand, and where each is to be found.
 export const pages = [

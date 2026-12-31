@@ -51,7 +51,7 @@ priv fn glass(mut w: Watch, fresh: bool) {
         if !trap_foe(f) || f.y > 1.5 || hyp2(f.x-w.traps.x,f.z-w.traps.z) > 1.5 { continue }
         let _ = dead_hurt(mut w,i,trap_blow(95.0+0.10*f.hp_max,f,0.0,0.0,0.2))
     }
-    if w.s.me.y < 1.2 && hyp2(w.s.me.x-w.traps.x,w.s.me.z-w.traps.z) < 1.3 { hurt_me(mut w,9.0,v3(w.traps.x,1.0,w.traps.z),2) }
+    if w.s.me.y < 1.2 && hyp2(w.s.me.x-w.traps.x,w.s.me.z-w.traps.z) < 1.3 { hurt_me(mut w,9.0,v3(w.traps.x,1.0,w.traps.z),2,HURT_GLASS) }
 }
 /// Arcs across the aisle between the two engines, three a second.
 priv fn stator(mut w: Watch) {
@@ -63,7 +63,7 @@ priv fn stator(mut w: Watch) {
         if !trap_foe(f) || std.f32.abs(f.x) > 2.1 || f.z < -17.6 || f.z > -10.4 { continue }
         let _ = dead_hurt(mut w,i,trap_blow(130.0+0.16*f.hp_max,f,if f.x > 0.0 { -1.0 } else { 1.0 },0.0,0.6))
     }
-    if std.f32.abs(w.s.me.x) < 2.1 && w.s.me.z > -17.6 && w.s.me.z < -10.4 { hurt_me(mut w,16.0,v3(0.0,1.0,w.s.me.z),2) }
+    if std.f32.abs(w.s.me.x) < 2.1 && w.s.me.z > -17.6 && w.s.me.z < -10.4 { hurt_me(mut w,16.0,v3(0.0,1.0,w.s.me.z),2,HURT_STATOR) }
 }
 /// Where the lifeboat is on its run, in z. Three runs of ten seconds: down in
 /// 2.4, held, and hauled back. place/world.js uses the same sum.
@@ -88,7 +88,7 @@ priv fn cradle(mut w: Watch) {
     }
     if w.traps.struck[1] == 0 && std.f32.abs(w.s.me.x+22.0) < 1.7 && std.f32.abs(w.s.me.z-z) < 3.3 && u > 0.3 {
         w.traps.struck[1] = 1
-        hurt_me(mut w,45.0,v3(-22.0,0.0,z-2.0),2)
+        hurt_me(mut w,45.0,v3(-22.0,0.0,z-2.0),2,HURT_CRADLE)
         w.legs.push_x += if w.s.me.x > -22.0 { 7.0 } else { -7.0 }
     }
 }
@@ -108,7 +108,7 @@ priv fn freeze(mut w: Watch) {
         let _ = dead_hurt(mut w,i,trap_blow(if brittle { f.hp+1.0 } else { 0.07*f.hp_max+14.0 },f,0.0,0.0,0.0))
     }
     let me = w.s.me
-    if bite && me.x > 14.0 && me.x < 30.0 && me.z > 13.5 && me.z < 22.5 { hurt_me(mut w,3.0,v3(me.x+1.0,me.y,me.z),2) }
+    if bite && me.x > 14.0 && me.x < 30.0 && me.z > 13.5 && me.z < 22.5 { hurt_me(mut w,3.0,v3(me.x+1.0,me.y,me.z),2,HURT_FREEZE) }
 }
 /// Four tonnes on a wire. How far out it hangs, for a time still to run.
 pub fn hook_out(t: f32) -> f32 { 5.9+2.7*std.f32.sin(t*1.05) }
@@ -130,7 +130,7 @@ priv fn hook(mut w: Watch) {
     }
     if w.traps.beat[4] <= 0.0 && w.s.me.z > 26.0 && w.s.me.stance != 2 && hyp2(w.s.me.x-x,w.s.me.z-z) < 1.1 {
         w.traps.beat[4] = 1.0
-        hurt_me(mut w,48.0,v3(x,1.0,z),2)
+        hurt_me(mut w,48.0,v3(x,1.0,z),2,HURT_HOOK)
         w.legs.push_x += dx*8.0
         w.legs.push_z += dz*8.0
     }

@@ -19,10 +19,10 @@ function stick(x, y, dead) {
 export function takeControls(canvas, { live, settings, layout, onPage, onLost, onRead }) {
   const down = new Map(), look = { yaw: 0, pitch: 0 }
   let latched = 0, slot = null, was = 0, suppress = 0, onPad = false, id = '', mine = null
-  let running = false, device = null, lock = false, gripped = 0, words = null
+  let running = false, earlyRun = 0, device = null, lock = false, gripped = 0, words = null
   const keys = () => layout?.keys ?? initial, padMap = () => layout?.pad ?? settings().pad
   const say = (pad, name = '') => { if (onPad !== pad || id !== name) words = null; onPad = pad; id = name }
-  const clear = () => { down.clear(); slot = null; latched = 0; running = false; suppress = was; gripped = 0; words = null }
+  const clear = () => { down.clear(); slot = null; latched = 0; running = false; earlyRun = 0; suppress = was; gripped = 0; words = null }
   const turn = (x, y) => { look.yaw -= x; look.pitch = Math.max(-1.45, Math.min(1.45, look.pitch + (settings().invert ? y : -y))) }
   const action = code => {
     const map = keys(), key = physicalKey(code)
@@ -97,7 +97,7 @@ export function takeControls(canvas, { live, settings, layout, onPage, onLost, o
       if (lost) { say(false); clear(); if (live()) onLost() }
       return null
     }
-    if (mine !== pick.index) { mine = pick.index; was = suppress = 0; running = false; gripped = 0 }
+    if (mine !== pick.index) { mine = pick.index; was = suppress = 0; running = false; earlyRun = 0; gripped = 0 }
     device = pick; if (active) say(true,pick.id)
     return raw
   }
@@ -122,13 +122,16 @@ export function takeControls(canvas, { live, settings, layout, onPage, onLost, o
           // Menus use the standard physical buttons. In play only the
           // buttons still held from the menu are suppressed, one by one.
           const map = padMap()
+          earlyRun = Math.max(0, earlyRun - dt)
           for (let i = 0; i < pads.length; i++) {
             const mask = 1 << (map[i] ?? i), name = pads[i]
             if (!(now & mask) || !name || name === 'swap' && target.slack) continue
             if (held[name]) { bits |= held[name]; if (edge & mask) latched |= held[name] }
             else if (edge & mask) {
-              if (name === 'run') running = !running
-              else { onPage(name); if (!live()) break }
+              if (name === 'run') {
+                earlyRun = running || earlyRun > 0 ? 0 : .12
+                running = false
+              } else { onPage(name); if (!live()) break }
             }
           }
           // A slack-water grip is either a tap or a hold, never both.
@@ -137,15 +140,34 @@ export function takeControls(canvas, { live, settings, layout, onPage, onLost, o
             if (gripped || edge & triangle) gripped += dt
             if (gripped >= .18) bits |= held.tide
           } else { if (target.slack && gripped > 0 && gripped < .18) latched |= held.swap; gripped = 0 }
-          if (m < .4 || my > .15) running = false
+          // The thumb can click before the stick has travelled far enough.
+          // Give it the same short buffer as a jump. Once moving, a return
+          // to centre or a step backwards still ends the sprint immediately.
+          if (m < .4) running = false
+          else {
+            running = my <= .15 && (running || earlyRun > 0)
+            earlyRun = 0
+          }
           if (running) bits |= held.sprint
           x = mx*m; y = -my*m
           // Keep low-speed tracking precise. The last quarter of travel
           // lets go of aim assist for a quick reversal in a crowd.
           const rim = Math.min(1, Math.max(0,(l-.72)/.26)), assist = target.on ? help * (1-rim) : 0
           const gain = l * (.22 + .78*l*l) * (s.stickSpeed/100) * (bits & held.aim ? s.ads/100 : 1) * (1-.34*assist)
-          turn(lx*gain*(4.6+2*rim)*dt,ly*gain*(2.9+.75*rim)*dt)
-          if (assist && (l || m)) look.yaw += Math.max(-.21, Math.min(.21,(target.slip || 0)*.55)) * assist * dt
+          const across = lx*gain*(4.6+2*rim)
+          turn(across*dt,ly*gain*(2.9+.75*rim)*dt)
+          if (assist && (l || m)) {
+            let follow = Math.max(-.21, Math.min(.21,(target.slip || 0)*.55)) * assist
+            // turn subtracts across. When the player steers away, keep
+            // at least half the slowed turn. Ease in near the vertical
+            // axis so stick noise while looking up cannot cut tracking.
+            if (across * follow > 0) {
+              const k = Math.min(1, Math.abs(lx) * 8)
+              const cap = Math.sign(follow) * Math.min(Math.abs(follow), Math.abs(across) * .5)
+              follow += (cap - follow) * k*k*(3 - 2*k)
+            }
+            look.yaw += follow * dt
+          }
         }
       }
       if (!live()) return { edge: playing ? 0 : edge, raw, bits: 0, x: 0, y: 0 }

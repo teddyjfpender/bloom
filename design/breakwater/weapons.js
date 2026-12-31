@@ -210,7 +210,8 @@ export async function createWeapons({ scene, camera, renderer, foundry }) {
   const [watch, hands] = await Promise.all([wasm('watch'), wasm('hands')])
   const [pack] = rooms(hands, ['HandsPack'])
   const player = new T.PerspectiveCamera()
-  const actor = createHands({ scene, camera: player, foundry, hands: { pack, run: () => hands.hands(pack.ptr) } })
+  // Picking spans, wireframes and joint guides use each variant's exact vertex order.
+  const actor = createHands({ scene, camera: player, foundry, separateRefits: true, hands: { pack, run: () => hands.hands(pack.ptr) } })
   await actor.rest
   const forms = new Map(), parts = new WeakMap(), joints = new Map(), overlay = guides(scene)
   const get = (form, layer) => {

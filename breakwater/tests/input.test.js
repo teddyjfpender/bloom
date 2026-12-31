@@ -59,3 +59,69 @@ test('button hints follow physical remapping and a short tide hold never swaps t
   press(8,1); assert.ok(run(1).all & held.inspect); press(8,0); run(1)
   s.pad[4]=4; s.pad[5]=5; c.clear()
 })
+
+test('a sprint click survives the stick ramp for 120 ms, at display rates above and below the tick rate', () => {
+  for (const hz of [30, 60, 90, 120, 144, 240]) {
+    const sample = (forward, click = false) => {
+      pad.axes[1] = -forward
+      press(10, click)
+      return !!(c.sample(1 / hz).bits & held.sprint)
+    }
+    c.clear()
+    sample(0)
+    // Press as the thumb starts pushing, then ramp to full over 100 ms.
+    const dead = s.deadzone / 100 + .04
+    for (let i = 0; i <= Math.ceil(.1 * hz); i++) {
+      const forward = Math.min(1, i / (.1 * hz))
+      assert.equal(sample(forward, !i), forward >= dead + .4 * (.96 - dead), hz + ' Hz')
+    }
+    assert.ok(sample(1))
+    assert.ok(!sample(1, true), 'a second click toggles sprint off')
+    sample(0)
+    sample(0, true)
+    for (let i = 0; i < Math.ceil(.12 * hz); i++) sample(0)
+    assert.ok(!sample(1), 'an old click expired')
+    sample(0, true)
+    sample(-1)
+    assert.ok(!sample(1), 'backing up cancels the request')
+    sample(0, true)
+    c.clear()
+    assert.ok(!sample(1), 'a menu clears the request')
+    sample(0)
+  }
+})
+
+test('a horizontal turn can always leave a crossing target without losing follow in the other direction', () => {
+  c.clear()
+  press(6, 1)
+  const turn = (x, slip, help, hz, y = 0, move = 1) => {
+    pad.axes = [move, 0, x, y]
+    c.look.yaw = c.look.pitch = 0
+    c.sample(1 / hz, { on: true, slip }, help)
+    return -c.look.yaw * hz
+  }
+  for (const hz of [30, 60, 90, 120, 144, 240]) for (const side of [-1, 1]) {
+    for (const help of [0, .5, 1, 1.5, 2]) {
+      const slip = side * .6, x = side * .3
+      const slowed = turn(x, 0, help, hz)
+      assert.ok(Math.abs(slowed - turn(x, 0, 0, hz) * (1 - .34 * help)) < 1e-8)
+      assert.ok(Math.abs(turn(0, slip, help, hz) + side * .21 * help) < 1e-8)
+      assert.ok(Math.abs(turn(-x, slip, help, hz) + slowed + side * .21 * help) < 1e-8)
+      assert.ok(Math.abs(turn(.1, slip, help, hz, 0, 0)) < 1e-8)
+      let last = 0
+      for (let i = 15; i <= 96; i++) {
+        const rate = side * turn(side * i / 100, slip, help, hz)
+        assert.ok(rate > last, 'reversed or stalled at ' + i + '%')
+        last = rate
+      }
+      // Tiny horizontal stick noise while looking up must not switch
+      // the full follow speed on and off.
+      const noise = turn(.005, slip, help, hz, -.6) - turn(-.005, slip, help, hz, -.6)
+      assert.ok(Math.abs(noise) < .02)
+    }
+  }
+  press(6, 0)
+  pad.axes.fill(0)
+  c.look.yaw = c.look.pitch = 0
+  run(1)
+})

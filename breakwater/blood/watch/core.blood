@@ -45,7 +45,7 @@ pub struct LegsMind {
     slide_z: f32, puff: f32, tired: u32, walked: f32
     crouch: u32, quiet: f32, mercy: f32, kick_vx: f32, kick_vy: f32
     push_x: f32, push_z: f32
-    shoulder_offset: V3
+    shoulder_offset: V3, mantle_len: f32
 }
 
 /// Everything the rules remember. The page only reads the first part.
@@ -101,7 +101,21 @@ pub fn said(tag: u32, who: u32, kind: u32, value: f32, x: f32, y: f32, z: f32) -
 }
 
 /// kind: 0 a blow, 1 brine, 2 the sea, 3 a trap. from is where it came from.
-pub fn hurt_me(mut w: Watch, amount: f32, from: V3, kind: u32) {
+// A hit carries its source separately from its damage rule. Slots
+// 0..31 are live foes. Hazards and missiles can outlive their owners.
+pub const HURT_BLOCK: u32 = 32
+pub const HURT_BLAST: u32 = 33
+pub const HURT_WIRE: u32 = 34
+pub const HURT_WAVE: u32 = 35
+pub const HURT_BOLT: u32 = 36
+pub const HURT_DEEP: u32 = 37
+pub const HURT_GLASS: u32 = 38
+pub const HURT_STATOR: u32 = 39
+pub const HURT_CRADLE: u32 = 40
+pub const HURT_FREEZE: u32 = 41
+pub const HURT_HOOK: u32 = 42
+
+pub fn hurt_me(mut w: Watch, amount: f32, from: V3, kind: u32, source: u32) {
     if w.s.world.over > 0 || w.s.me.hp <= 0.0 { return }
     if arms_guard(mut w,from,kind) { return }
     // One blow at a time: whoever swings in the same half second only brushes past.
@@ -127,10 +141,16 @@ pub fn hurt_me(mut w: Watch, amount: f32, from: V3, kind: u32) {
     let e = said(50,NOBODY,kind,amount,w.s.me.x,w.s.me.y+1.2,w.s.me.z)
     e.nx = dx/far
     e.nz = dz/far
+    if source < FOES {
+        e.who = source
+        e.a = w.s.foes[source].kind.to_f32()
+    } else { e.a = source.to_f32() }
+    e.b = far
     emit(mut w,e)
     if w.s.me.hp > 0.0 { return }
     w.s.me.hp = 0.0
     w.s.me.stance = 5
+    w.s.me.mantle = 0.0
     if w.s.me.lifelines > 0 {
         w.s.me.down = 12.0
         emit(mut w,said(51,NOBODY,0,12.0,w.s.me.x,w.s.me.y,w.s.me.z))
@@ -161,6 +181,16 @@ pub fn over(mut w: Watch, how: u32) {
 
 /// Is anything in the way of standing at x, z? Gives the place pushed clear of it.
 priv fn me_clear(w: Watch, x: f32, z: f32, y: f32) -> (f32,f32) { place_push(w,x,z,y,ME_R,STEP_UP) }
+
+/// A vault or swing can overlap a reload, swap or hook. Keep the
+/// traversal clock separate from the weapon's act_len. The hands read
+/// the same 0..1 progress that moves the player.
+pub fn mantle_begin(mut w: Watch, duration: f32) {
+    w.legs.mantle_len = duration
+    w.s.me.mantle = 0.001/duration
+    w.s.me.stance = 3
+    w.s.me.slide = 0.0
+}
 
 /// Look for an edge to pull up on, or go over, straight ahead.
 priv fn try_mantle(mut w: Watch, dx: f32, dz: f32) -> bool {
@@ -198,9 +228,7 @@ priv fn try_mantle(mut w: Watch, dx: f32, dz: f32) -> bool {
         w.legs.to_y = ty
         w.legs.to_z = tz
         w.legs.leap = b.top+0.12
-        w.s.me.mantle = 0.001
-        w.s.me.stance = 3
-        w.s.me.act_len = if hyp2(me.vx,me.vz) > 5.0 { 0.34 } else { 0.46 }
+        mantle_begin(mut w,if hyp2(me.vx,me.vz) > 5.0 { 0.34f32 } else { 0.46 })
         emit(mut w,said(54,NOBODY,1,up,me.x,me.y,me.z))
         return true
     }
@@ -220,9 +248,7 @@ priv fn try_mantle(mut w: Watch, dx: f32, dz: f32) -> bool {
         w.legs.to_z = l.bz
         w.legs.to_y = floor_at(w,l.bx,l.bz)
         w.legs.leap = me.y+1.25
-        w.s.me.mantle = 0.001
-        w.s.me.stance = 3
-        w.s.me.act_len = 0.85
+        mantle_begin(mut w,0.85)
         emit(mut w,said(54,NOBODY,2,1.0,me.x,me.y,me.z))
         return true
     }
@@ -269,12 +295,21 @@ priv fn body_move(mut w: Watch) {
         if w.s.me.down <= 0.0 { over(mut w,1) }
     }
 
+    // A shove dies away even while the player is on a line or a ledge.
+    // Do not carry the full impact to the far side of the crossing.
+    let px = w.legs.push_x
+    let pz = w.legs.push_z
+    w.legs.push_x = px*0.84
+    w.legs.push_z = pz*0.84
+
     // Going up, over or down: the hands have it, the legs wait.
     if w.s.me.stance == 3 {
-        w.s.me.mantle = w.s.me.mantle+DT
-        let t = clamp01(w.s.me.mantle/w.s.me.act_len)
+        let quick = inked(w,3) && hyp2(w.s.me.vx,w.s.me.vz) > 4.0
+        let t = clamp01(w.s.me.mantle+DT*(if quick { 1.5f32 } else { 1.0 })/w.legs.mantle_len)
+        w.s.me.mantle = t
         let k = ease(t)
-        let up = std.f32.sin(clamp01(t*1.25)*std.f32.PI*0.5)
+        // Both halves meet at the apex with zero vertical velocity.
+        let up = std.f32.sin(clamp01(t/0.6)*std.f32.PI*0.5)
         let y = if t < 0.6 { mix(w.legs.from_y,w.legs.leap,up) } else { mix(w.legs.leap,w.legs.to_y,ease((t-0.6)/0.4)) }
         w.s.me.x = mix(w.legs.from_x,w.legs.to_x,k)
         w.s.me.z = mix(w.legs.from_z,w.legs.to_z,k)
@@ -283,6 +318,7 @@ priv fn body_move(mut w: Watch) {
             w.s.me.stance = 0
             w.s.me.mantle = 0.0
             w.s.me.y = w.legs.to_y
+            w.s.me.air = 0
             w.s.me.vy = 0.0
             // Carry the run through, so going over a thing never costs the chase.
             let v = std.f32.max(3.2,hyp2(w.s.me.vx,w.s.me.vz))*push
@@ -317,9 +353,14 @@ priv fn body_move(mut w: Watch) {
             w.legs.slide_z = w.s.me.vz/speed
             w.legs.puff = 0.95
             w.legs.crouch = 0
+            w.legs.late_slide = 0.0
             emit(mut w,said(56,NOBODY,0,speed,w.s.me.x,w.s.me.y,w.s.me.z))
-        } else { if grounded && speed <= 4.4 { w.legs.crouch = 1-w.legs.crouch } }
-        w.legs.late_slide = 0.0
+        } else if grounded && speed <= 4.4 && !sprinting && hit_now(w,SLIDE) {
+            // Only a fresh press can crouch. A slide requested just before
+            // take-off speed, touchdown or recovery keeps its 120 ms window.
+            w.legs.crouch = 1-w.legs.crouch
+            w.legs.late_slide = 0.0
+        }
     }
     w.legs.puff = std.f32.max(0.0,w.legs.puff-DT)
 
@@ -396,11 +437,6 @@ priv fn body_move(mut w: Watch) {
         }
     }
 
-    // A shove from a blow or a wave dies away in a fifth of a second.
-    let px = w.legs.push_x
-    let pz = w.legs.push_z
-    w.legs.push_x = px*0.84
-    w.legs.push_z = pz*0.84
     let ox = w.s.me.x
     let oz = w.s.me.z
     let nx = ox+(w.s.me.vx+px)*DT

@@ -115,6 +115,20 @@ each compatible gun. The Gambler starts with Extended Mags in place of
 the Boat Rifle. A gun with an unfinished tally gets a spare magazine if
 you run completely dry. You still need to reload.
 
+### Catch up on the radio
+
+Open **Keeper’s log → Radio**. From the map, press left or the left
+bumper once. The log pauses play. The latest 24 calls appear in reverse
+order with the time in the current watch, even with subtitles off.
+When you start again, the calls clear. Recovered tags and episodes of
+**The fourth tap** stay in this browser. An interrupted call that
+never reached you stays undiscovered.
+
+In Six Names a completed tally prompts a memory of the person who
+carried that gun. In The Long Call, clear round 30 to begin a second
+story in twelve calls between the island and the boat. The archive
+shows the first missing call and how to hear it.
+
 ### Survival and daily challenges
 
 From round 20 of **The Long Call**, choose an oath every five waves.
@@ -160,11 +174,46 @@ It expires after 1.25 seconds.
 - If a Netter catches you, press **V** or **R3** to cut the net with
   the boathook. A rescue line to a ring or the Netter also breaks the
   hold. For a Hand, turn to face it before you strike.
+- You can reload or switch weapons during a vault or on a rescue
+  line. The movement and the weapon keep their own timing. A normal
+  vault takes 28 ticks, a running vault 21 and a running vault with
+  Swallow 14. A stock Bastion reload still takes 161 ticks.
 - After knocking a Hand flat, sprint and jump over it with **Space**,
   **×** on PlayStation or **A** on Xbox. Take the gap before it starts
   sitting up. Standing enemies and heavier bodies still block the way.
 - A pack can learn two complete circuits of the same loop. Cut across it,
   reverse course or take one of them down to break the pattern.
+
+### Find out what hit you
+
+When you fall, replaying the run is still the first option. Open
+**Last moments** to see up to eight seconds on a map of the real
+passages. Teal marks your heading and track. The ring and dashed
+line follow the attacker for the selected hit. The diamond marks its entrance, which
+may predate the clip. Other enemies entering the island appear as
+hollow dots. The reported direction is relative to where you were
+looking when you took the hit.
+
+Choose **Play**, drag the time bar or step half a second with the
+left and right arrows or D-pad. Use the shoulder buttons or the
+previous and next hit buttons to jump to damage. Esc, B or ○ takes
+you back to the results. The map stays in memory for that screen.
+No video is recorded.
+
+### Fight the Diver
+
+Wait for the Diver to land. The light bands on her air hose turn
+teal when you can hurt it. The reticle gains a matching dashed ring
+over a clear shot. Fire at any visible section, or reach it with
+the boathook at your feet. The suit absorbs 94% of incoming damage
+until you sever the hose.
+
+Before the last cut, line up a view of the helmet and reload or
+have a full second gun ready. You have about seven seconds to do
+damage, nine with the engineer. The deckhand can refill your gun
+at the cut. Survival shows the hose and opening under her health
+bar. Bell Hunt uses the objective card. She returns with one new
+hose each time. From round 20 that hose is reinforced.
 
 ## Choose a weapon
 
@@ -514,6 +563,19 @@ Partially loaded rounds stay loaded. Weapon weight changes sight and
 recovery time. The Lookout has a 2.15× sight and the Osprey has a 2.6×
 sight. Each weapon keeps its own cooldown when the player changes slots.
 
+A controller sprint click can precede a forward stick movement by
+up to 120 ms. With a 100 ms stick ramp, 24 of 24 presses started the
+sprint at simulated sampling rates from 30 to 240 Hz, up from 8.
+A slide pressed just before landing or recovery uses the same short
+buffer. A fresh low-speed press still crouches.
+
+When following a crossing target, turning the right stick horizontally
+against aim assist now retains at least half the slowed turn. In 168
+crossing trials, wrong-way turns fell from 114 to zero. Another 72
+comparisons kept the same aim when tracking in the same direction,
+strafing with the stick neutral or making a full turn. Input near the
+vertical axis eases into this limit to ignore small lateral movements.
+
 ### Graphics
 
 **Balanced** is the default. **High refresh** starts at a lower resolution
@@ -559,6 +621,27 @@ These are favourable starts. With `--regular`, the keeper's ordinary
 aim and trigger timing, it died in all 72 attempts. The pin cannot help
 a player who gets boxed in before needing ammunition.
 
+### Taking the helmet shot
+
+`pairs.mjs --regular --escape` adds a movement pilot that looks for
+space, sprints, slides and jumps. Adding `--hose` lets it recognise
+a visible hose after 200 ms and try to line up the shot. These two
+tests use the same starting kits, four inks and open doors. They
+stop on death, empty ammunition, a clear or four minutes. The trials
+alternate following or ignoring a single refill pin.
+
+| Round | Seeds | Clears without targeting the hose | Clears targeting the hose |
+|---|---|---:|---:|
+| 10 | 1–3 | 36/36 | 36/36 |
+| 20 | 1–3 | 7/36 | 35/36 |
+| 60 | 1–6 | 1/72 | 31/72 |
+
+In round 60, ammunition stops fell from 55 to 27. In the runs that
+cleared, the median number of exposed helmet hits was 14. The runs
+that went dry had a median of one. The pilot can start a cut with
+an empty second gun and no clear shot at the helmet. Its results
+depend on those decisions, gear and timing.
+
 ### Campaign playthroughs
 
 `voyages.mjs` uses ordinary inputs and reloads the saved checkpoint
@@ -568,21 +651,62 @@ shopping and had one retry per chapter and five minutes per attempt.
 
 | Starter | Starts | Finished without a fall | Finished including retries |
 |---|---:|---:|---:|
-| Kestrel | 32 | 15 | 31 |
-| Vectorline | 32 | 11 | 27 |
-| Meridian | 32 | 18 | 29 |
-| Osprey | 32 | 13 | 26 |
-| Bastion | 32 | 15 | 29 |
-| Barrage | 32 | 12 | 26 |
+| Kestrel | 32 | 12 | 30 |
+| Vectorline | 32 | 9 | 27 |
+| Meridian | 32 | 16 | 31 |
+| Osprey | 32 | 12 | 26 |
+| Bastion | 32 | 9 | 29 |
+| Barrage | 32 | 16 | 26 |
 
-Of 192 campaigns, 84 finished without a fall and 168 with retries.
-All 863 chapter attempts ended in victory or death. The novice pilot
-on Calm completed 91 of 96 campaigns on seeds 1–16. The skilled pilot
-on Gale completed 87 of 96. These figures describe three different
+Of 192 campaigns, 74 finished without a fall and 169 with retries.
+All 870 chapter attempts ended in victory or death. The novice pilot
+on Calm completed 88 of 96 campaigns on seeds 1–16. The skilled pilot
+on Gale completed 85 of 96. These figures describe three different
 players in a simulation. The browser test skips combat to check menus,
 choices and saving.
 
+### Movement near the oil tank and reef
+
+The dry corner at the oil tank needs enough space for the **body**
+to pass. The four submerged reef corners need an exit for enemies
+already in deep water. Neither fix creates a new arrival. In 72
+submerged cases across the four corners, three target positions,
+three enemy types and two tides, all moved 75 cm within 44 ticks.
+Before the change none moved that far in 30 seconds. Dry enemies
+still avoid the deep shortcut.
+
+In a separate set of 222 round-44 trials, the pilot kept a refitted
+Vectorline, replenished health and used the same two sets of oaths.
+Two long stalls at the oil tank disappeared. With the oil tank fix
+alone, a Slip stayed pinned on the reef for the rest of the test.
+After both changes that seed cleared at 402 seconds. In total, 214
+finished within 460 seconds, seven stopped early under attack and
+the remaining run cleared in 480 seconds on an extended test.
+This checks the two locations. It gives no estimate of player win rates.
+
 ### Zombie visibility
+
+A Plater shot while climbing used to break its plate, switch to
+ground movement and fall below the island. An incoming Hand could
+leave the climb early after a pull on the rescue line and a shot
+to the leg. Both now finish crossing at the usual speed. Shots still
+deal damage immediately. A surviving Plater spends the rest of the
+stagger on the ground. A kill still interrupts a climb.
+
+In 60 timed plate breaks at Signal Yard, the number of live Platers
+grounded outside the wall fell from 21 to zero. All 60 lost their
+plates and landed on tick 119. The rescue-line check went from
+107 early releases to zero. In twelve Bell Hunt runs with the Osprey
+on Squall, aiming at the entering Plater, four runs reached the
+240-second limit. With the fix all four finished in 102.3–125.5 seconds.
+
+The browser endurance check now also tests the position of every live
+slot after entry, even off camera. A missing floor or a fall more than
+1.5 metres below it fails the check. Starting on round 39 with
+the Osprey and seed 13, an 84-second browser sample checked 101,190
+landed enemy positions and 40,565 visible submissions. None were off
+the island or missing from the draw lists. The pilot had continuous
+health and ammunition.
 
 The `arrival` browser check follows the first Hand from its entrance
 warning through a full sprint to the last frame before its first hit.
@@ -650,6 +774,10 @@ of 18.2 ms (4–26 enemies). The Osprey held 60 FPS in the same test,
 with 21–28 enemies, a 95th percentile of 18 ms and a 19 ms maximum.
 The 34 ms worst-frame target remains open.
 
+- The first ink impact used to take the number of linked programs
+  from 50 to 51. The loading pass now prepares the shader. The count
+  stays unchanged across six impact frames at three aspect ratios.
+  This check does not attribute individual hitches to the shader.
 - A separate CPU comparison replayed crowded round 39, 49 and 60
   inputs in Node. Filtering distant walls and cells that cannot shorten a
   route reduced simulation CPU time by 28–40% on the sampled intervals.
@@ -659,6 +787,21 @@ The 34 ms worst-frame target remains open.
   texture. Measured water CPU time fell by 30–47% in paired Node runs
   at 60 and 120 updates per second. All public values and texture
   channels matched in 4,800 updates. These timings exclude GPU cost.
+- In play, weapons 2–10 share geometry across their stock and refitted
+  states. The starting revolver keeps its 16-bit indices. The Studio
+  keeps separate meshes for inspection. CPU arrays across the full set
+  went from 52,652,527 to 43,645,093 bytes. This includes index backups.
+  A replay covering 1,770 loadouts matched, including fittings and
+  material values. Loading all the base weapons without refitting any
+  of them transfers 1.54 MB more. Cycling through all their upgrades
+  and refits reduced total buffer transfers from 63.15 to 46.97 MB in
+  an instrumented test.
+- The horde reuses the instance list for each clothing and body mesh
+  until its row or distance blend changes. In 3,900 paired frames the
+  replay captured 25,721 writes to these lists, down from 110,808.
+  All 352,463 submitted instances matched, including 31,833 blends.
+  This counts buffer changes in Three with a test sink, excluding GPU
+  timings. Each frame still updates the pose texture.
 - The third-person camera checks nearby wall segments at each step along
   the shoulder and boom. Its decisions matched the full wall list in
   518,112 sampled queries, including door edges and shoreline clearances.
@@ -729,6 +872,17 @@ The 34 ms worst-frame target remains open.
   Comfort recorded zero large changes over 22,273 frames. Standard
   recorded 14 over 22,242 frames and peaked at one in a rolling second.
   Neither mode had a saturated-red change.
+- Repeating the six runs after the next changes turned up one 28%
+  change in 21,836 Comfort frames. A close kill now eases into the
+  wider clearance for a fallen body over 120 ms. In paired 65-second
+  sequences at 60, 40 and 30 fps the largest affected areas fell
+  from 13%, 15% and 15% to 12%, 14% and 14%. Neither set of controlled
+  sequences reproduced the original change.
+- After the 120 ms adjustment, a fresh run with all six refits on
+  seed 52 recorded zero large changes in 22,240 Comfort frames
+  (largest area 17%). Standard recorded 18 in 22,282 frames and
+  peaked at one in a rolling second. Both had zero saturated-red
+  changes.
 
 ## Reproduce the checks
 
@@ -765,6 +919,10 @@ node breakwater/tools/voyages.mjs --count=32 --gun=21,22,23,24,25,26
 node breakwater/tools/voyages.mjs --count=16 --gun=21,22,23,24,25,26 --wind=0 --profile=novice
 node breakwater/tools/voyages.mjs --count=16 --gun=21,22,23,24,25,26 --wind=2 --profile=skilled
 node breakwater/tools/mastery.mjs          # paired refit trials
+node breakwater/tools/drive.cjs radio      # live calls, saved tags, controls and narrow screens
+node breakwater/tools/drive.cjs moments
+node breakwater/tools/drive.cjs diver
+node breakwater/tools/pairs.mjs --regular --escape --hose --round=60 --seed=3 --json
 node breakwater/tools/pairs.mjs            # 36 late waves with and without a supply run
 GUN=23 QUERY=seed=71 node breakwater/tools/drive.cjs endurance 2700 .91
 ROUND=39 GUN=23 QUERY=seed=233 node breakwater/tools/drive.cjs endurance 7200 .91
@@ -781,6 +939,8 @@ QUERY=seed=11 node breakwater/tools/drive.cjs load 15
 VIEW=1 QUERY=seed=11 node breakwater/tools/drive.cjs load 15
 GUN=25 QUERY=seed=11 node breakwater/tools/drive.cjs load 30
 GUN=23 QUERY=seed=11 node breakwater/tools/drive.cjs load 45
+# Keep extending the round with real entrance rules and refill reserves.
+CROWD=1 GUN=23 QUERY=seed=11 node breakwater/tools/drive.cjs load 90
 GUN=24 VIEW=1 QUERY=seed=11 node breakwater/tools/drive.cjs load 15
 QUERY=seed=11 node breakwater/tools/drive.cjs load 90
 QUERY=seed=11 node breakwater/tools/drive.cjs play 60 .8

@@ -10,6 +10,7 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
   await tap(0)
   await page.evaluate(async ([skill,round])=>{
     const { Frustum,Matrix4,Vector3 }=await import('three')
+    const { heightAt }=await import('/breakwater/data/map.js')
     const { guns, capacity,reserveCapacity }=await import('/breakwater/data/guns.js')
     const { state:s,camera,renderer,parts,lens }=bw
     await Promise.all([parts.world.rest,parts.hands.rest])
@@ -17,7 +18,7 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
     const weapon=s.arms[0].id
     bw.keep.taught=9
     const meta=window.check={frames:0,visible:0,shadowOnly:0,peak:0,missed:0,arrivals:0,recoveries:0,rallies:0,
-      ingress:0,buoys:0,invalid:0,close:0,closePixels:0,dropped:0,unsubmitted:0,passes:0,overflows:0,checks:0,enemyPixels:0,pixelFrames:0,lost:0,errors:[],guns:[],oaths:0}
+      ingress:0,landed:0,outside:0,buoys:0,invalid:0,close:0,closePixels:0,dropped:0,unsubmitted:0,passes:0,overflows:0,checks:0,enemyPixels:0,pixelFrames:0,lost:0,errors:[],guns:[],oaths:0}
     renderer.domElement.addEventListener('webglcontextlost',()=>meta.lost++)
     const frustum=new Frustum(), view=new Matrix4(), pt=new Vector3()
     const rows=horde.poses, target=new Vector3()
@@ -67,6 +68,19 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
       let rising=0
       for (let i=0;i<s.foes.length;i++) {
         const actor=f.shown.foes[i], actual=s.foes[i]
+        // A broken climb can leave a live slot below the world, invisible
+        // to a frustum test. Check the actual positions before any camera
+        // culling. An incoming climber can still be outside the floor.
+        if (actual.on && actual.state!==8) {
+          const {x,y,z,kind,state,seed}=actual
+          const landed=state!==0
+          if (landed) meta.landed++
+          const floor=landed ? heightAt(x,z) : 0
+          if (!Number.isFinite(x+y+z+floor) || y < (landed ? floor-1.5 : -20)) {
+            meta.outside++
+            if (meta.errors.length<4) meta.errors.push({clock:w.clock,i,state,kind,seed,x,y,z,floor})
+          }
+        }
         if(actual.on && actual.state!==8 && (!actor.on || actor.state===8 || actor.seed!==actual.seed)){
           meta.dropped++
           if(meta.errors.length<4) meta.errors.push({clock:w.clock,i,state:actual.state,seed:actual.seed,shown:actor.seed})
@@ -166,7 +180,7 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
     bw.times.length=0
   },[skill,round])
   const began=Date.now(), gaps=[], logic=[]
-  let prev=0,next=0,seq=-1,last
+  let prev=0,next=0,seq=-1,last,change=0,noted=false
   const q=(a,f)=>Number(a[Math.min(a.length-1,Math.floor(f*a.length))].toFixed(2))
   while(prev<seconds) {
     await rest(Math.min(10000,(seconds-prev)*1000))
@@ -180,19 +194,35 @@ module.exports = async function endurance({page,tap,shot,rest,seconds,skill}) {
     for(const t of report.times) { gaps.push(t.gap); logic.push(t.think) }
     delete report.times
     prev=(Date.now()-began)/1000
+    if (last?.round!==report.round || last.kills!==report.kills) { change=prev; noted=false }
+    // A steady frame rate can mask a stalled wave. Keep one still and a
+    // few positions for every minute without a kill, including the boss.
+    const quiet=prev-change>=59
     if (prev>=next || prev>=seconds || report.errors.length || report.seq===seq) {
       gaps.sort((a,b)=>a-b)
       logic.sort((a,b)=>a-b)
       assert.ok(gaps.length,'no new frames')
+      if (quiet) {
+        report.lull=await page.evaluate(()=>{
+          const { world:w,me:m,arms,foes,cables }=bw.state
+          const at=f=>[+f.x.toFixed(1),+f.y.toFixed(1),+f.z.toFixed(1)]
+          return { phase:w.phase, left:w.left, open:w.open & ~w.shut, keeper:at(m),
+            weapon:arms[m.slot].id, mag:arms[m.slot].mag, aim:m.target, stance:m.stance,
+            hose:cables[1].on ? +cables[1].tension.toFixed(2) : null,
+            live:foes.filter(f=>f.on && f.state!==8).map(f=>[f.kind,f.state,Math.ceil(f.hp),...at(f)]) }
+        })
+        report.lull.duration=Math.round(prev-change)
+      }
       console.log(JSON.stringify({...report,elapsed:Math.round(prev),fps:+(1000*gaps.length/gaps.reduce((a,b)=>a+b)).toFixed(1),p95:q(gaps,.95),p99:q(gaps,.99),think95:q(logic,.95)}))
-      if(report.seq===seq || report.errors.length || next===0 || prev>=seconds) await shot('endurance-'+Math.round(prev))
+      if(report.seq===seq || report.errors.length || next===0 || prev>=seconds || quiet && !noted) await shot('endurance-'+Math.round(prev))
+      if (quiet) noted=true
       gaps.length=logic.length=0
       next+=60
     }
-    assert.equal(report.lost+report.missed+report.overflows+report.invalid+report.dropped+report.unsubmitted,0,JSON.stringify(report.errors))
+    assert.equal(report.outside+report.lost+report.missed+report.overflows+report.invalid+report.dropped+report.unsubmitted,0,JSON.stringify(report.errors))
     assert.ok(report.seq>seq,'simulation stalled')
     seq=report.seq
     last=report
   }
-  assert.ok(last.visible>0 && last.passes>0 && last.pixelFrames>0)
+  assert.ok(last.landed>0 && last.visible>0 && last.passes>0 && last.pixelFrames>0)
 }

@@ -18,7 +18,7 @@ pub struct NavMind {
     /// Which floor a square is on, counting from 1; 0 is no floor.
     area: [u32; 16704]
     high: [f32; 16704]
-    /// How far the middle of a square is from anything solid.
+    /// Clearance at each centre, or at a shared edge in a tight passage.
     free: [f32; 16704]
     /// Metres to the player, and to where the player is going.
     near: [f32; 16704]
@@ -40,6 +40,18 @@ pub struct NavMind {
 }
 @inline pub fn cell_x(c: u32) -> f32 { WEST+((c%COLS).to_f32()+0.5)*CELL }
 @inline pub fn cell_z(c: u32) -> f32 { NORTH+((c/COLS).to_f32()+0.5)*CELL }
+
+/// A metre-wide passage can fall exactly between two rows. Neither
+/// centre fits a Hand, but the shared edge fits even a Plater. Count
+/// the pair as tight clearance only where that edge is physically open.
+priv fn nav_seam(mut w: Watch, a: u32, b: u32) {
+    if w.nav.free[b] <= 0.0 || w.nav.free[b] >= 0.30 || w.nav.area[a] != w.nav.area[b] || w.nav.high[a] != w.nav.high[b] { return }
+    let x = (cell_x(a)+cell_x(b))*0.5
+    let z = (cell_z(a)+cell_z(b))*0.5
+    if solid(w,v3(x,w.nav.high[a]+0.8,z),0.49) { return }
+    w.nav.free[a] = 0.30
+    w.nav.free[b] = 0.30
+}
 
 /// Work out the ground once. Doors and water are looked up as they change.
 pub fn nav_boot(mut w: Watch) {
@@ -71,6 +83,10 @@ pub fn nav_boot(mut w: Watch) {
         w.nav.area[c] = i+1
         w.nav.high[c] = if low > h { low } else { h }
         w.nav.free[c] = std.f32.max(0.0,d)
+        if d > 0.0 && d < 0.30 {
+            if c >= COLS { nav_seam(mut w,c,c-COLS) }
+            if c%COLS > 0 { nav_seam(mut w,c,c-1) }
+        }
     }
     w.nav.spare = NONE
     // The first field is grown at once, so the first of the dead know the way.
@@ -291,7 +307,9 @@ priv fn nav_corner(w: Watch, c: u32, a: u32, b: u32, to: u32) -> bool {
     let room = w.nav.area[c]
     if room == 0 || w.nav.area[a] != room || w.nav.area[b] != room || w.nav.area[to] != room { return false }
     if w.nav.free[c] >= 0.30 || w.nav.free[c] <= 0.0 || w.nav.free[a] <= 0.0 || w.nav.free[b] <= 0.0 { return false }
-    if !nav_walk(w,to) || w.nav.free[a] >= 0.30 || w.nav.free[b] >= 0.30 { return false }
+    // Someone already in deep water can take the first step to shore.
+    // nav_down still requires a route and rejects dry-to-deep steps.
+    if !nav_open(w,to) || w.nav.free[a] >= 0.30 || w.nav.free[b] >= 0.30 { return false }
     let h = w.nav.high[c]
     std.f32.abs(w.nav.high[to]-h) < 0.1 && std.f32.abs(w.nav.high[a]-h) < 0.1 && std.f32.abs(w.nav.high[b]-h) < 0.1
 }

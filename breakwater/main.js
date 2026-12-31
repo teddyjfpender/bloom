@@ -25,6 +25,7 @@ import { createImpact } from './arms/impact.js'
 import { takeControls } from './loop/input.js'
 import { createHud } from './loop/hud.js'
 import { stationCard } from './loop/station.js'
+import { createTrace } from './loop/trace.js'
 import { createMenu } from './loop/menu.js'
 import { createLog } from './loop/log.js'
 import { createSound } from './loop/sound.js'
@@ -40,9 +41,10 @@ import { profiles } from '../afterglow/preferences.js'
 const TICK = 1 / 60, canvas = document.getElementById('world'), ask = new URLSearchParams(location.search); let storage; try { storage = localStorage } catch { }
 const book = profiles(storage, matchMedia('(prefers-reduced-motion: reduce)').matches), cfg = () => book.active.settings, mode = () => document.body.dataset.view, live = () => mode() === 'play', calm = () => cfg().steady
 const keep = createKeep(storage), night = createNight(keep), sound = createSound(), hud = createHud(document.getElementById('hud'), { keep }), log = createLog(document.getElementById('log'), {
-  keep, sound,
+  keep, sound, radio:()=>parts?.voice.messages ?? [],
   chartAmmo(choice) { state.input.choice=choice; watch.ask(state.ptr,6) }
 })
+const trace = createTrace()
 const menu = createMenu(document.getElementById('menu'), { book, keep, sound, onStart: go, onVoyage: (reset,weapon)=>go(beginChapter(keep,reset,undefined,weapon)),
   onRestart: () => { begin(undefined, night.set.day || night.set.voyage ? night.set : undefined); go() }, onLobby: () => location.assign('/'), onChange: id => { listen(); if (id === 'weapon' || id === 'mode') begin(seed); backdrop.invalidate()
   if (id === 'quality') { speed.reset(keep.settings.quality); resizeLens() }
@@ -60,7 +62,7 @@ let state, watch, deck, recall, eye, lens, parts, ready = false, seed = 1, carry
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap; renderer.toneMapping = T.NoToneMapping; renderer.toneMappingExposure = 1; renderer.info.autoReset = false; scene.background = null
 
 // A new night: the same place, another seed, set as the player likes. day: the day's own.
-function begin(n = (Math.random() * 2 ** 31 | 0) + 1, day, weapon, run) { backdrop.invalidate(); seed = day?.seed ?? n; state.u.fill(0); packDeck(deck, seed, night.start(day, weapon, run)); watch.boot(state.ptr, deck.ptr); recall.keep(); before = taps = carry = gone = 0; lens?.reset(); target = { slot: 0 }; torch = false; fresh = true; slow.left = 0; controls.look.yaw = state.me.yaw; controls.look.pitch = 0; controls.clear(); parts?.hands.reset?.(); parts?.horde.reset(); parts?.gore.clear(); parts?.voice.reset(Array.isArray(night.set.voyage)); parts?.tale.reset(); hud.reset() }
+function begin(n = (Math.random() * 2 ** 31 | 0) + 1, day, weapon, run) { trace.reset(); backdrop.invalidate(); seed = day?.seed ?? n; state.u.fill(0); packDeck(deck, seed, night.start(day, weapon, run)); watch.boot(state.ptr, deck.ptr); recall.keep(); before = taps = carry = gone = 0; lens?.reset(); target = { slot: 0 }; torch = false; fresh = true; slow.left = 0; controls.look.yaw = state.me.yaw; controls.look.pitch = 0; controls.clear(); parts?.hands.reset?.(); parts?.horde.reset(); parts?.gore.clear(); parts?.voice.reset(Array.isArray(night.set.voyage)); parts?.tale.reset(); hud.reset() }
 const shut = () => { log.close(); if (reader === 'menu') return menu.again(); document.body.dataset.view = 'play'; controls.clear(); controls.grab() }, read = by => { reader = by; log.open(state, controls.logLabels()); document.body.dataset.view = 'log'; if (by === 'play') document.exitPointerLock?.() }
 // The studio can drive a held game manually, including closing a station card.
 function go(day) {
@@ -77,7 +79,7 @@ function go(day) {
   last = performance.now()
 }
 function pause() { if (!live() || state.world.over) return; controls.clear(); menu.show('pause', { title: 'Paused', line: state.mission.mode ? runs[state.mission.mode].name+' · Wave '+Math.min(3,state.mission.stage) : state.world.round ? `Round ${state.world.round}` : '', words: controls.labels() }); document.exitPointerLock?.() }
-function finish() { menu.show('end', { ...night.end(state, parts.tale.over(state.world.over).title), words: controls.labels() }); document.exitPointerLock?.() }
+function finish() { menu.show('end', { ...night.end(state, parts.tale.over(state.world.over).title), tape: state.world.over === 1 ? trace.read() : null, words: controls.labels() }); document.exitPointerLock?.() }
 // Stop the clock while the player reads either reply.
 function choose() {
   if (state.world.spare[1] === 3) {
@@ -130,7 +132,7 @@ function advance(dt, input) {
     if (i.view) eye.step(0, state.me, controls.look, { open: state.world.open & ~state.world.shut })
     i.cam_x = camera.position.x; i.cam_y = camera.position.y; i.cam_z = camera.position.z; i.seq++
     if (i.pressed & held.torch) torch = !torch
-    watch.tick(state.ptr); for (let k = 0; k < state.event_count; k++) { const e = state.events[k]; events.push({ tag: e.tag, who: e.who, kind: e.kind, value: e.value, x: e.x, y: e.y, z: e.z, nx: e.nx, ny: e.ny, nz: e.nz, a: e.a, b: e.b }) }
+    watch.tick(state.ptr); trace.step(state); for (let k = 0; k < state.event_count; k++) { const e = state.events[k]; events.push({ tag: e.tag, who: e.who, kind: e.kind, value: e.value, x: e.x, y: e.y, z: e.z, nx: e.nx, ny: e.ny, nz: e.nz, a: e.a, b: e.b }) }
   }
   if (n === 3) carry = Math.min(carry, TICK); return events
 }
@@ -162,8 +164,10 @@ function draw(raw, manual = true) {
   const events = on ? advance(dt, input) : [], shown = recall.blend(on ? Math.min(1, carry / TICK) : 1, on), me = shown.me, w = state.world, step = on ? dt : 0; clock += step; flash.step(dt)
   eye.step(dt || .001, me, controls.look, { over: w.over === 1, asked: menu.view === 1 && !w.over, open: w.open & ~w.shut, lean: keep.settings.shake / 100, surge: keep.settings.surge / 100, fov: 2 * Math.atan(Math.tan(cfg().fov * Math.PI / 360) * 1.54) * 180 / Math.PI, zoom: 1 + zoomFor(state.arms[me.slot].id) * me.aim, calm: calm() }); if (w.over > 1) parts.tale.camera(camera, w.over, w, clock, state.mission.route)
   const foes = shown.foes.filter(f => f.on && f.state !== 8), hits = events.filter(e => e.tag >= 30 && e.tag <= 32), f = { dt: step, real: dt, clock, state, shown, me, foes, events, look: controls.look, camera, view: eye, water: w.water, torch, calm: calm(), bob: calm() ? 0 : keep.settings.bob / 100, height: renderer.domElement.height * share(), words: controls.labels(), slow: (rate, time) => { slow = { rate, left: time } } }
-  // The view goes with a body only as fast as it crosses the picture.
-  const t = state.me.target_foe < 32 && state.me.target > 1 ? state.foes[state.me.target_foe] : null, d = t ? Math.max(1, state.me.target_far) : 1; target = { slot: state.me.slot, slack: w.phase === 0 && w.round > 0, on: !!t, slip: t ? -((t.vx - me.vx) * Math.cos(f.look.yaw) - (t.vz - me.vz) * Math.sin(f.look.yaw)) / d : 0 }
+  // Slow the stick over the hose too. Tracking the suit's velocity at
+  // a nearby coil's distance would pull the sight off a stationary line.
+  const t = state.me.target_foe < 32 && state.me.target > 1 ? state.foes[state.me.target_foe] : null, d = t ? Math.max(1, state.me.target_far) : 1
+  target = { slot: state.me.slot, slack: w.phase === 0 && w.round > 0, on: !!t, slip: t && state.me.target !== 4 ? -((t.vx - me.vx) * Math.cos(f.look.yaw) - (t.vz - me.vz) * Math.sin(f.look.yaw)) / d : 0 }
   const p = parts, marks = performance.now(); if (step || frames < 4) { p.horde.step({ ...f, foes: { u: shown.u.subarray(shown.at.foes, shown.at.things) }, hits }) }
   p.hands.step({ ...f, dt: step || .001, ...w.over > 1 && { view: { body: true, third: 1 } } }); p.sparks.step({ ...f, muzzle: p.hands.muzzle, lineHook: p.hands.lineHook, port: p.hands.port, ports: p.hands.ports, impact: p.impact }); if (step) p.gore.step({ ...f, gore: p.horde.gore() }); if (on) p.tale.step(f); p.world.step(f); p.water.step(f); p.weather.step(f); p.light.hear(events); p.light.step(f); if (w.over > 1) p.tale.dawn(w.over); p.flares.step(dt)
   const thought = performance.now(); const hurt = Math.min(1, Math.max(0, 1 - state.me.hp / state.me.hp_max) * .75 + (w.over === 1 ? .5 : 0))

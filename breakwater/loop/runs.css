@@ -120,6 +120,32 @@
 
 /* A map pin for the weapon in hand. It keeps its own colour over a
    flooded floor or an orange rack. The route stays off the reticle. */
+#log .radio{display:grid;grid-template-columns:minmax(0,1.28fr) minmax(0,1fr);align-items:start;gap:clamp(24px,4vw,64px);padding:2vh 2vw 5vh 0;scrollbar-width:thin;scrollbar-color:#7aada6 transparent}
+#log .radio h2,#log .radio h3{display:flex;gap:.4em;align-items:center;flex-wrap:wrap}
+#log .radio h2{border-bottom:1px solid #83dccb54;padding-bottom:.5em}
+#log .radio svg{width:1.14em;height:1.14em}
+#log .radio small{margin-left:auto;color:var(--dim);font:500 max(13px,calc(14px * var(--k))) var(--text);font-variant-numeric:tabular-nums}
+#log .radio h2 small{color:var(--sea)}
+#log .radio article{padding:.65em 1em;margin-bottom:5px;background:#15272a}
+#log .radio p{font:500 max(15px,calc(17px * var(--k)))/1.44 var(--slab);color:var(--bone)}
+#log .radio h3{color:#ecdbc4}
+#log .radio [data-speaker="0"]{color:#ffc477}
+#log .radio [data-speaker="1"]{color:#a9dcff}
+#log .radio [data-speaker="2"]{color:#9eedd6}
+#log .radio .calls article:first-of-type{background:#213b3b;box-shadow:inset 3px 0 var(--sea)}
+#log .radio .saved div+div{margin-top:1.65em}
+#log .radio .saved p{color:#cfd9ce}
+#log .radio .saved .hint{margin-top:.75em}
+@media(max-width:840px){
+  #log nav button{min-width:0;flex:1;padding-inline:6px}
+  #log nav span{margin-left:0}
+}
+@media(max-width:650px){
+  #log .radio{grid-template-columns:100%;padding-top:0}
+}
+@media(max-width:365px){
+  #log nav button{font-size:13px;letter-spacing:-.02em;padding-inline:1px}
+}
 #log .supply{stroke:#a8ffdf;stroke-width:.27;fill:#8affcb22}
 #log .legend:has(.resupply){grid-template-rows:auto;grid-auto-rows:auto;min-width:13em}
 #log .resupply:before{display:none}
@@ -136,8 +162,8 @@
   #log .legend:has(.resupply) li{margin-block:1px}
 }
 @media(max-width:720px){
-  #log nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
-  #log nav button{grid-column:auto;min-width:0;min-height:38px;padding:5px;font-size:14px}
+  #log nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+  #log nav button{grid-column:auto;min-width:0;min-height:38px;padding:5px 1px;font-size:clamp(12px,3.8vw,14px)}
   #log nav span{display:none}
   #log .map{display:block;overflow-y:auto}
   #log .map svg[role=img]{height:auto;width:100%}

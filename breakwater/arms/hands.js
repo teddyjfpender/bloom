@@ -122,15 +122,19 @@ export function probeClearance(parts, me, world, yaw, pitch, foes) {
 // Accumulate barrel heat per shot. A sustained belt or shotgun burst
 // heats the muzzle visibly, while a single shot stays below the threshold.
 const heatPerShot = { 4: .035, 11: .02, 17: .05, 20: .05, 22: .03, 23: .055, 25: .047, 26: .092 }
-export function createHands({ scene, camera, hands, foundry, blood = () => 'full' }) {
+export function createHands({ scene, camera, hands, foundry, blood = () => 'full', separateRefits = false }) {
   const { pack, run } = hands, raw = new Float32Array(3 * 80 * 4), joints = new T.DataTexture(raw, 3, 80, T.RGBAFormat, T.FloatType), about = createRoom(scene), near = new T.Group(), visible = [], sets = new Map(), muzzle = new T.Vector3(), port = new T.Vector3(), ports = Array.from({ length: 6 }, () => new T.Vector3())
   joints.needsUpdate = true; scene.add(near); near.matrixAutoUpdate = false
   let since = 9, snapped = 9, thrown = 9, yaw = 0, pitch = 0, arms, body, lastId, lastClock, hot = 0, bloody = 0, messy = 0, wash = 0
   const mesh = (list, skin) => { const m = new T.Mesh(build(list), skin.face); m.frustumCulled = false; m.matrixAutoUpdate = false; m.customDepthMaterial = skin.shade; m.receiveShadow = true; m.visible = false; m.skin = skin; near.add(m); return m }
   const get = (form, layer) => foundry.get(form, layer)
-  function make(id, refit) {
-    const kit = kits[id], { table, solid, glass } = assemble(kit, get, refit, true), o = { all: [] }
+  function make(id, refit, share = false) {
+    const kit = kits[id], stock = share && kit.more ? assemble(kit, get, false) : null
+    const { table, solid, glass } = assemble(kit, get, refit || !!stock, true), o = { all: [] }
     if (!solid.length) return null
+    // Share one opaque draw across variants. A different optic would need
+    // an independent glass draw, so keep such kits separate.
+    if (stock && stock.glass.length !== glass.length) return make(id, false)
     const add = (list, clear) => {
       if (!list.length) return
       const skin = createSkin({ joints, table, glass: clear }), m = mesh(list, skin)
@@ -139,19 +143,24 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
       o.all.push(m)
     }
     add(solid, false); add(glass, true)
-    if (kit.hardware) o.fit = fittings(o.all[0].geometry, solid)
+    if (stock) {
+      const prefix = stock.solid.reduce((n, part) => n + part.mesh.index.length, 0)
+      o.fit = fittings(o.all[0].geometry, solid, prefix)
+      o.shared = true
+    } else if (kit.hardware) o.fit = fittings(o.all[0].geometry, solid)
     return o
   }
   // The revolver, the gaff and the hands come first; the rest follows without holding up the start.
   const ready = ensurePack(foundry, 'hands', castings).then(() => { const { table, arms: a, body: b } = keeper(get), skin = createSkin({ joints, table }); arms = mesh(a, skin); body = mesh(b, skin); for (const id of [1, 'gaff']) sets.set(id + ':0', make(id, false)) })
   const rest = ready.then(() => ensurePack(foundry, 'arms', castings)).then(async () => {
-    // Prepare all base kits before their refits. Yield between meshes so the
-    // first room can open while the rest of the arsenal is being assembled.
+    // Share the background kits only. The already playable revolver keeps
+    // its 16-bit base mesh. Yield between builds while the first room opens.
     for (const r of [0, 1]) for (const id of Object.keys(kits)) {
       const k = id + ':' + r
       if (!kits[id].parts || sets.has(k) || r && !kits[id].more) continue
-      const o = make(id, !!r)
+      const o = make(id, !!r, !r && !separateRefits)
       if (o) sets.set(k, o)
+      if (o?.shared) sets.set(id + ':1', o)
       await new Promise(ok => setTimeout(ok, 12))
     }
   })
@@ -220,7 +229,7 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
       // One set of meshes: on the camera in first person, on his feet in third.
       if (third) { near.matrix.makeRotationY(look.yaw + me.kick_x).setPosition(me.x, me.y, me.z) } else near.matrix.copy(camera.matrixWorld); near.matrixWorldNeedsUpdate = true
       if (!hidden && arms) { reveal(arms); if (third) reveal(body); const o = show(id, gun.refit), glow = id === 7 ? .25 + gun.charge * .9 + clampPour(gun.b) * 5 : id === 8 ? gun.charge * 2.2 * (.7 + .3 * Math.sin(clock * 31) * Math.sin(clock * 17)) : id === 6 ? .3 + gun.mag / 8 : id === 9 ? gun.a * 2 : id === 10 ? .6 + .3 * Math.sin(clock * 1.3) : gun.mag ? .8 : .15
-        o?.fit?.(gun.mods)
+        o?.fit?.(gun.mods, !!gun.refit)
         arms.skin.own.fitted.value = gun.mods
         if (o) for (const g of o.all) {
           const w = g.skin.own

@@ -37,14 +37,48 @@ export function createTackle({ scene }) {
   const rings = (NODES - 1) * STEPS + 1, hg = new T.BufferGeometry(), hp = new Float32Array(rings * ROUND * 3), hn = new Float32Array(rings * ROUND * 3), hu = new Float32Array(rings * ROUND * 2), hi = []
   for (let i = 0; i < rings; i++) for (let k = 0; k < ROUND; k++) { hu.set([i / (rings - 1), k / (ROUND - 1)], (i * ROUND + k) * 2); if (i && k) { const a = i * ROUND + k; hi.push(a, a - 1, a - ROUND, a - 1, a - ROUND - 1, a - ROUND) } }
   hg.setAttribute('position', new T.BufferAttribute(hp, 3).setUsage(T.DynamicDrawUsage)); hg.setAttribute('normal', new T.BufferAttribute(hn, 3).setUsage(T.DynamicDrawUsage)); hg.setAttribute('uv', new T.BufferAttribute(hu, 2)); hg.setIndex(hi)
-  const worn = { worn: { value: 0 }, clock: { value: 0 } }, hose = add(hg, wet(new T.MeshStandardMaterial({ color: 0xa8542a, roughness: .42 }), `{ float along=vAt.x*29.14,rib=.5+.5*sin(along*110.); float far_=smoothstep(.2,1.2,fwidth(along*17.5)); rib=mix(rib,.5,far_); diffuseColor.rgb*=.35+.75*rib; float slime=smoothstep(.45,.7,soft(vec3(along*3.,vAt.y*4.,2.))); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.05,.065,.03),slime*.7); roughnessFactor=mix(.5,.2,slime); float cloth=step(.86,fract(along*.5)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.36,.24)*(.5+.6*soft(vec3(along*40.,vAt.y*30.,1.))),cloth); float hurt=smoothstep(1.-worn,1.05-worn,soft(vec3(along*1.7,vAt.y*2.,9.))); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.75,.80,.78),hurt*.6*(.5+.5*sin(along*30.-clock*22.))); }`.replaceAll('worn', 'worn'), worn)); hose.name = 'hose'; far(hose)
-  { const m = hose.material, was = m.onBeforeCompile; m.onBeforeCompile = s => { was(s); s.fragmentShader = 'uniform float worn,clock;\n' + s.fragmentShader } }
+  // Reflective sleeves identify the section the sight can catch. Keep the
+  // weave on the same mesh, behind scenery and unlit while she climbs in.
+  const worn = { wear: { value:0 }, liveHose: { value:0 } }
+  const rubber = wet(new T.MeshStandardMaterial({color:0xa8542a,roughness:.42}), `{
+    float along=vAt.x*29.14;
+    float rib=mix(.5+.5*sin(along*110.),.5,smoothstep(.2,1.2,fwidth(along*17.5)));
+    diffuseColor.rgb*=.35+.75*rib;
+    float slime=smoothstep(.45,.7,soft(vec3(along*3.,vAt.y*4.,2.)));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.05,.065,.03),slime*.7);
+    roughnessFactor=mix(.5,.2,slime);
+    float hurt=smoothstep(1.-wear,1.05-wear,soft(vec3(along*1.7,vAt.y*2.,9.)));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.75,.80,.78),hurt*.46);
+    float seam=abs(fract(along*.5)-.5),width=clamp(fwidth(along*.5),.003,.19);
+    float wrap=1.-smoothstep(.115-width,.115+width,seam);
+    float cord=soft(vec3(along*40.,vAt.y*30.,1.));
+    vec3 band=mix(vec3(.42,.36,.24),vec3(.24,.79,.62),liveHose);
+    diffuseColor.rgb=mix(diffuseColor.rgb,band*(.58+.55*cord),wrap);
+    totalEmissiveRadiance+=vec3(.11,.46,.32)*wrap*liveHose*(.74+.26*cord);
+  }`,worn)
+  const compile = rubber.onBeforeCompile
+  rubber.onBeforeCompile = s => { compile(s); s.fragmentShader='uniform float wear,liveHose;\n'+s.fragmentShader }
+  const hose=add(hg,rubber)
+  hose.name='hose'
+  far(hose)
+  const cosine = Float64Array.from({length:ROUND}, (_,k) => Math.cos(k/(ROUND-1)*Math.PI*2))
+  const sine = Float64Array.from({length:ROUND}, (_,k) => Math.sin(k/(ROUND-1)*Math.PI*2))
+  const p = [0,0,0], d = [0,0,0]
   function lay(c) {
-    const at = (i, k) => c.node[Math.max(0, Math.min(NODES - 1, i)) * 3 + k], p = [0, 0, 0], d = [0, 0, 0]; let sx = 1, sy = 0, sz = 0
+    const at = (i, k) => c.node[Math.max(0, Math.min(NODES - 1, i)) * 3 + k]; let sx = 1, sy = 0, sz = 0
     for (let i = 0; i < rings; i++) { const n = Math.min(NODES - 2, i / STEPS | 0), t = i / STEPS - n
       for (let k = 0; k < 3; k++) { const a = at(n - 1, k), b = at(n, k), e = at(n + 1, k), f = at(n + 2, k); p[k] = .5 * (2 * b + (e - a) * t + (2 * a - 5 * b + 4 * e - f) * t * t + (3 * b - a - 3 * e + f) * t * t * t); d[k] = .5 * (e - a + 2 * (2 * a - 5 * b + 4 * e - f) * t + 3 * (3 * b - a - 3 * e + f) * t * t) }
       const l = Math.hypot(...d) || 1, x = d[0] / l, y = d[1] / l, z = d[2] / l; let j = sx * x + sy * y + sz * z; sx -= j * x; sy -= j * y; sz -= j * z; let q = Math.hypot(sx, sy, sz); if (q < .01) { sx = z; sy = 0; sz = -x; q = Math.hypot(sx, sz) || 1 } sx /= q; sy /= q; sz /= q; const ox = y * sz - z * sy, oy = z * sx - x * sz, oz = x * sy - y * sx
-      for (let k = 0; k < ROUND; k++) { const a = k / (ROUND - 1) * Math.PI * 2, u = Math.cos(a), v = Math.sin(a), o = (i * ROUND + k) * 3; for (const [m, s, r] of [[0, sx, ox], [1, sy, oy], [2, sz, oz]]) { hn[o + m] = s * u + r * v; hp[o + m] = p[m] + hn[o + m] * .058 } } }
+      for (let k=0; k<ROUND; k++) {
+        const u=cosine[k], v=sine[k], o=(i*ROUND+k)*3
+        hn[o]=sx*u+ox*v
+        hn[o+1]=sy*u+oy*v
+        hn[o+2]=sz*u+oz*v
+        hp[o]=p[0]+hn[o]*.058
+        hp[o+1]=p[1]+hn[o+1]*.058
+        hp[o+2]=p[2]+hn[o+2]*.058
+      }
+    }
     hg.attributes.position.needsUpdate = hg.attributes.normal.needsUpdate = true
   }
   // Brine: drops that are thrown out, fall, and are gone.
@@ -61,11 +95,19 @@ export function createTackle({ scene }) {
       drop.visible = warming
     },
     step({ dt, state, hits = [] }) {
-      if (!state) return; let n = 0, b = 0; worn.clock.value = (worn.clock.value + dt) % 100
+      if (!state) return; let n = 0, b = 0
       for (let i = 88; i < 96; i++) { const t = state.things[i]; if (!t.on) continue; if (t.kind === 8 && n < NETS) { const net = nets[n++]; if (net.link !== i || net.state !== t.state) { net.age = 0; net.link = i; net.state = t.state } drape(net, t, state.me, dt) } else if (t.kind === 12 && b < 3) { const o = blocks[b++]; o.visible = true; if (t.state) o.position.set(t.x, t.y + .22, t.z); else { o.position.set(t.x, t.y, t.z); o.rotation.set(t.a * 6, t.a * 2.3, t.a * 3.1) } } }
       for (; n < NETS; n++) { far(nets[n].o); nets[n].link = null }
       for (; b < 3; b++) far(blocks[b])
-      const c = state.cables[1]; if (c.on && c.kind === 2) { hose.visible = true; hose.position.y = 0; worn.worn.value = c.state ? .1 : 1 - c.tension; lay(c) } else far(hose)
+      const c = state.cables[1]
+      if (c.on && c.kind===2) {
+        hose.visible=true
+        hose.position.y=0
+        worn.wear.value=c.state ? .1 : 1-c.tension
+        const wearer=state.foes[state.world.boss-1]
+        worn.liveHose.value=+(!c.state && !!wearer?.on && wearer.state!==0)
+        lay(c)
+      } else far(hose)
       for (const e of hits) { if (e.tag === 38) splash(e.x, e.y, e.z, 150, 6.5); if (e.tag === 43) splash(e.x, e.y, e.z, 50, 3.5); if (e.tag === 30 && e.kind === 4) splash(e.x, e.y, e.z, 5, 2.2) }
       if (alive > 0) { alive -= dt; let k = 0; for (const f of fly) { if (f.t <= 0) continue; f.t -= dt; f.vy -= 9.8 * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; const v = Math.hypot(f.vx, f.vy, f.vz) || 1, r = f.r * Math.min(1, f.t * 5); Q.setFromUnitVectors(Y, V.set(f.vx / v, f.vy / v, f.vz / v)); drop.setMatrixAt(k++, M.compose(V.set(f.x, f.y, f.z), Q, S.set(r, r * (1 + v * .28), r))) } drop.count = k; if (k) drop.instanceMatrix.needsUpdate = true }
       drop.visible = warming || alive > 0 && drop.count > 0
