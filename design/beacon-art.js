@@ -503,14 +503,55 @@ function tender(b) {
   return 0
 }
 
-const models = { relay, choir, hunt, convoy, forge, lift, cache, tender }
+// The blockade ship carries twin gas cells and a ram above its ventral
+// mortar. The return round aims at the muzzle, the origin of the model.
+function keel({ box, rod, shaft, ring, gem, jointed, pour }) {
+  const skin = [7, 0x783536], armour = [1, 0x342f33]
+  function hull(mat, profile, y, z, breadth, sides) {
+    const g = new T.LatheGeometry(profile.map(([x,r]) => new T.Vector2(r,x)), sides)
+    g.rotateZ(-half).scale(1,1,breadth).translate(0,y,z)
+    pour(g, mat)
+  }
+  hull(armour, [[-9,.3],[-7,.94],[-4,1.34],[4,1.24],[7,.81],[12,.055]], 2.15, 0, 1.27, 10)
+  box(black, -1, 3.12, 0, 12.7, .23, 2.5)
+  shaft(black, 0, 0, 0, .63, 1.56, 12, .85)
+  shaft(wick, 0, -.04, 0, .43, .12, 12)
+  for (const y of [.05,.33,.76]) shaft(copper, 0, y, 0, .7 + y * .15, .11, 12)
+  const cells = [[-11,.03],[-10,.84],[-8,1.56],[-4,1.99],[1,2.06],[5,1.78],[8,1.06],[10,.04]]
+  for (const side of signs) {
+    const z = 2.6 * side
+    hull(skin, cells, 5.47, z, 1, 14)
+    for (const [x,r] of cells.slice(1,-1)) {
+      ring(iron, x, 5.47, z, r, .09, half, 0, 14)
+      rod(brass, [x,5.47-r,z], [x*.74,2.5,side], .067)
+      rod(black, [x,5.47,z + r*side], [x*.74,2.32,1.18*side], .054)
+    }
+    for (let i = -5; i <= 5; i++) {
+      gem(copper, i, 2.56, side * 1.39, .6, .63, .44)
+      box(glass, i, 2.5, side * 1.73, .28, .18, .18)
+      if (i % 2 === 0) rod(iron, [i,2.24,side*1.27], [i+.42,1.55,side*3.32], .22, true)
+    }
+    box(iron, -6.8, 2.9, side*2.9, 2.4, .22, 5.8)
+    rod(brass, [-6.9,2.9,5.2*side], [-3.6,1.66,side], .12)
+    ring(iron, -7.21, 2.85, side*5.2, 1.42, .095, half, 0, 18)
+    jointed(side === 1 ? 1 : 2, () => {
+      box(black, -7.21, 2.85, side*5.2, .12, 2.76, .24)
+      box(black, -7.21, 2.85, side*5.2, .12, .24, 2.76)
+      gem(wick, -7.21, 2.85, side*5.2, .35)
+    })
+    rod(copper, [6,2.1,side], [12.6,2.16,0], .23, true)
+  }
+  return 0
+}
+
+const models = { relay, choir, hunt, convoy, forge, lift, cache, tender, keel }
 const cinder = new T.Color(0x8d372b), sky = new T.Color(0x346367), ember = new T.Color(0xbf5227)
 
 // Each machine keeps its own uniforms. The shader programs are shared
 // between the five posts and the lift, including their shadow pass.
 export function castBeacon(kind, count = 1) {
   const cast = foundry()
-  if (kind !== 'lift' && kind !== 'cache' && kind !== 'tender') pedestal(cast)
+  if (!['lift', 'cache', 'tender', 'keel'].includes(kind)) pedestal(cast)
   const lantern = models[kind](cast), geometry = cast.finish()
   const drive = [new T.Matrix4(), new T.Matrix4(), new T.Matrix4()]
   const uniforms = {
@@ -539,10 +580,10 @@ export function castBeacon(kind, count = 1) {
     uniforms.lamp.value.copy(hue).multiplyScalar(energy)
     uniforms.banner.value.copy(cinder).lerp(ember, progress).lerp(sky, raised)
     uniforms.wind.value = t
-    if (kind === 'tender') {
+    if (kind === 'tender' || kind === 'keel') {
       for (const [i, sign] of [1, -1].entries()) {
         const m = drive[i].makeRotationX(sign * t * 13.55), e = m.elements
-        const y = 3.23, z = sign * 4.01
+        const y = kind === 'keel' ? 2.85 : 3.23, z = sign * (kind === 'keel' ? 5.2 : 4.01)
         m.setPosition(0, y - e[5]*y - e[9]*z, z - e[6]*y - e[10]*z)
       }
     } else if (kind === 'relay') {

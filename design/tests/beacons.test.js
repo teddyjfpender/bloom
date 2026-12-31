@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { createBeacons } from '../beacons.js'
-import { fieldRules as rules, fronts, gunshipAt } from '../fronts.js'
+import { fieldRules as rules, fronts, gunshipAt, keelAt } from '../fronts.js'
 import { parting } from '../surface.js'
 
 function state(front = fronts.shoals) {
@@ -41,10 +41,12 @@ const stand = (s, at) => Object.assign(s, { x: at.x, z: at.z })
 test('each post fits its solid in all three regions and the moving lift stays overhead', t => {
   const b = scene(t), pos = new T.Vector3()
   const layout = b.root.children.map(c => c.geometry)
-  assert.ok(layout.length <= 9, 'five posts, cargo, lift, fleet tender and one signal batch')
+  assert.ok(layout.length <= 10, 'five posts, cargo, lift, two ships and one signal batch')
   for (const [climate, front] of [fronts.shoals, fronts.caldera, fronts.pines].entries()) {
     const s = state(front)
     b.update(s)
+    assert.ok(!b.get('keel').visible)
+    assert.ok(b.root.children.filter(o => o.visible).length <= 9)
     let faces = 0
     for (const site of [...s.field.sites, { kind: 'lift' }, { kind: 'cache' }]) {
       const body = b.get(site.kind), g = body.geometry, values = uniforms(body.material)
@@ -250,4 +252,38 @@ test('the fleet tender stays aloft and the shot remembers the keel at launch', t
     near(c.y + c.dy, .15)
     near(c.z + c.dz, shot.z)
   }
+})
+
+test('Black Keel fires at the ground lock and a returned shell intercepts the moving ship', t => {
+  const b = scene(t), s = state(), hull = b.get('keel')
+  const battle = s.field.blockade = { ...s.field.exit, start: 1, bearing: 0 }
+  const from = keelAt(battle, 1)
+  const shot = battle.shot = { ...s.field.exit, from, y: .2, start: 1, due: 2.5, r: 3.8 }
+  b.update(s)
+  assert.equal(hull.visible, true)
+  assert.deepEqual(hull.position.toArray(), [from.x, from.y, from.z])
+  assert.ok(hull.geometry.index.count / 3 < 7500)
+  assert.ok(hull.geometry.attributes.position.array.every(Number.isFinite))
+  near(signals(b, 'rim', shot)[0].radius, 3.8)
+  s.clock = 2.5
+  b.update(s)
+  const at = signals(b, 'glint', shot).find(v => Math.abs(v.y - shot.y) < .01)
+  assert.ok(at)
+  battle.shot = null
+  const to = keelAt(battle, 3.19)
+  battle.returning = { start: 2.5, due: 3.19, from: shot, to }
+  s.clock = 3.19
+  b.update(s)
+  assert.ok(signals(b, 'glint').some(v => Math.hypot(v.x - to.x, v.y - to.y, v.z - to.z) < .001 && v.energy > 1.5))
+  battle.returning = null
+  battle.hitAt = s.clock
+  s.clock += .7
+  b.update(s)
+  assert.ok(signals(b, 'smoke').some(v => v.y > 8))
+  assert.ok(hull.rotation.x > .25)
+  s.clock += 6
+  b.update(s)
+  assert.equal(hull.visible, false)
+  b.update(state())
+  assert.equal(hull.visible, false)
 })

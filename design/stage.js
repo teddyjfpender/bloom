@@ -411,7 +411,9 @@ export async function createStage(canvas, code, doc, foundry, { game = false, fr
       }
       if (near < 1) camera.position.copy(c).addScaledVector(back, near)
     }
-    camera.fov += ((playing ? p.clip === 'charge' ? 62 : 54 + Math.max(0, p.speed - doc.gait.run) * 3 - 12 * p.aiming * (1 - shot.close) - (shot.rise ? 0 : 5) * shot.close + 16 * tight - (view.calm ? 0 : 5 * punch) : 34) - camera.fov) * (playing && !snap ? 1 - Math.exp(-lastStep * 9) : 1); camera.aspect = width / height; camera.updateProjectionMatrix(); camera.lookAt(gaze)
+    // Open up the lift and skyline for Black Keel without moving the reticle.
+    const wider = playing && p.field?.blockade && !view.calm ? 11 * (1 - p.aiming) * (1 - shot.close) : 0
+    camera.fov += ((playing ? p.clip === 'charge' ? Math.max(62, 54 + wider) : 54 + wider + Math.max(0, p.speed - doc.gait.run) * 3 - 12 * p.aiming * (1 - shot.close) - (shot.rise ? 0 : 5) * shot.close + 16 * tight - (view.calm ? 0 : 5 * punch) : 34) - camera.fov) * (playing && !snap ? 1 - Math.exp(-lastStep * 9) : 1); camera.aspect = width / height; camera.updateProjectionMatrix(); camera.lookAt(gaze)
     if (playing) {
       const k = mount.step({ sprint: Math.min(1, Math.max(0, p.speed / doc.gait.run - 1) * 3), dash: p.clip === 'charge' ? Math.min(1, p.time / .3) : 0, vx: p.vx, vz: p.vz, crouch: 0, slide: 0 }, { aim: false, side: 1, yaw: input.aim }, lastStep, view.calm ? 0 : 1)
       camera.translateX(k[0] - still[0]); camera.translateY(k[1] - still[1]); camera.translateZ(k[3] - still[3]); camera.rotateZ(k[4] * rad)

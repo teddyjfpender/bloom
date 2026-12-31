@@ -199,6 +199,7 @@ function choose(id, announce = true) {
   say('description', front.raid ? front.raid.tactic : front.description)
   const need = fieldRules.required, total = map.sites.length
   say('mission', moon ? 'Up to +' + moonBonus + '% included. Dead foes explode. Execute to defuse and regain a dash.'
+    : state.chapter === 3 ? 'After all five sites, parry Black Keel’s shell at the lift to double aid to both other ports.'
     : front.raid ? 'Win here or clear all five sites elsewhere to prevent a ' + front.raid.loss + '% loss.'
     : front.control + controlGain(front, total) >= 100
     ? 'Reach 100% to send ' + front.ship + ' to safety. Its boon joins your fleet.'

@@ -455,3 +455,66 @@ test('dawn orders give extra supplies or one chance to survive a real lethal hit
     assert.equal(s.clip,'death')
   }
 })
+
+test('only a full final crossing comes under fire and only a timely guard returns the round', () => {
+  for (const trial of ['normal', 'short', 'deflect', 'late', 'early', 'leave', 'dodge']) {
+    const w = { ...initialWar(), turn: 8, chapter: trial === 'normal' ? 2 : 3 }
+    const { p, s, f, tick, quiet, visit } = deploy('shoals', w)
+    p.choose(1)
+    quiet()
+    const sites = f.sites.slice(0, trial === 'short' ? 3 : 5)
+    for (const site of sites) site.status = 'cleared'
+    s.journey.path.push(...sites)
+    s.journey.cleared = sites.length
+    f.exit.open = true
+    p.pin('exit')
+    visit(f.exit)
+    const run = (n, press = {}) => { for (let i = 0; i < n; i++) { quiet(); tick(1, press) } }
+    run(65)
+    if (trial === 'normal' || trial === 'short') {
+      assert.equal(f.blockade, null)
+      continue
+    }
+    const b = f.blockade
+    assert.ok(b.shot)
+    if (trial === 'leave') s.x += 8
+    if (trial === 'early') run(1, { parry: true })
+    for (let i = 0; i < 130 && b.shot.due - s.clock > .145; i++) run(1)
+    assert.ok(b.shot)
+    const armour = s.health
+    run(1, { parry: trial === 'deflect', charge: trial === 'dodge' })
+    run(20)
+    assert.equal(b.shot, null)
+    if (trial === 'deflect') {
+      assert.ok(b.returning)
+      assert.equal(s.parries, 1)
+      assert.equal(s.health, armour)
+      const points = s.score
+      run(75)
+      assert.ok(b.hitAt > 0)
+      assert.equal(s.score, points + 1200)
+      assert.equal(s.furnace, 1)
+      run(520)
+      assert.equal(b.fired, 1)
+      assert.equal(s.events.filter(e => e.type === 'blockade').length, 1)
+      assert.equal(s.over, 'won')
+      assert.equal(operationReport(s).blockade, true)
+      assert.equal(settleWar(w, operationReport(s)).last.blockade, true)
+      p.reset()
+      assert.equal(s.field.blockade, null)
+    } else {
+      assert.equal(b.returning, null)
+      assert.equal(s.health < armour, trial === 'early' || trial === 'late', trial)
+      if (trial === 'leave') {
+        const held = f.exit.progress
+        run(160)
+        assert.equal(held, f.exit.progress)
+        s.x = f.exit.x
+      }
+      run(530)
+      assert.equal(b.fired, 2)
+      assert.equal(s.over, 'won')
+      assert.equal(operationReport(s).blockade, false)
+    }
+  }
+})

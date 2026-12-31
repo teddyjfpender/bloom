@@ -14,6 +14,18 @@ export function gunshipAt(t) {
     bank: .075 + .027 * Math.cos(2 * a), pitch: .024 * Math.cos(t * .49)
   }
 }
+// Black Keel flies low beneath the relief tender. Its broadside tracks
+// the lift, then the crippled craft banks away trailing smoke.
+export function keelAt(battle, now) {
+  const t = now - battle.start, dive = Math.max(0, now - (battle.hitAt ?? Infinity))
+  const yaw = battle.bearing - .23 - t * .079
+  const r = 43 + dive * 4.6 + 4 * Math.max(0, dive - 1.5) ** 2
+  return {
+    x: battle.x - Math.sin(yaw) * r, z: battle.z - Math.cos(yaw) * r,
+    y: 8.15 + .38 * Math.sin(t * 1.5) - Math.min(2.65, dive * dive * .47), yaw,
+    bank: .08 + Math.min(.82, dive * .51), pitch: -.028 - Math.min(.32, dive * .16)
+  }
+}
 export const fleetRounds = {
   shoals: 'Fleet hits restore a dash.',
   caldera: 'Salvos set the ground on fire.',

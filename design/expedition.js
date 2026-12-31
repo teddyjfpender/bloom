@@ -3,7 +3,7 @@
 import { clear, outside } from './arena.js'
 import { rulesOf } from './campaign.js'
 import { kinds } from './foes.js'
-import { fieldRules as rules, gunshipAt, siteIntel } from './fronts.js'
+import { fieldRules as rules, gunshipAt, keelAt, siteIntel } from './fronts.js'
 import { relics, fusions, spellBoons, spellFusions, synergy } from './powers.js'
 import { boons, rankOf } from './run.js'
 import { controlGain, initialWar, planOperation } from './war.js'
@@ -50,7 +50,7 @@ const wave = {
   pines: ['vastling', 'pilgrim', 'vastling', 'cantor']
 }
 
-export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, blast, strikeBrand, options }) {
+export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, blast, strikeBrand, intercept, options }) {
   const pools = map.pools.map(([x, z, w, d, a]) => ({ x, z, w, d, c: Math.cos(a), s: Math.sin(a) }))
   const hazard = point => pools.some(pool => inside(point, pool))
   let field, journey, op, q, targets, elapsed, nextBrand, reinforcement, pending, draftSite, stop, patrol, pulse, captain
@@ -157,7 +157,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
       })),
       active: null, pin: null, waypoint: null, caches: map.caches.map((c, i) => ({ ...c, label: 'ABCD'[i], taken: false })),
       exit: { ...map.exit, id: 'exit', name: 'Evacuation', open: false, progress: 0, hot: false, bounty: false },
-      sanctuary: op.dawn?.id === 'refuge',
+      blockade: null, sanctuary: op.dawn?.id === 'refuge',
       signals: op.dawn?.id === 'road' ? 3 : 1, strikes: [], started: false, terrain: '', pace: 1, grip: 1
     }
     journey = s.journey = {
@@ -506,7 +506,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     exit.captain = { name, life: 1, reward: controlGain(op, 5, true) - controlGain(op, 5) }
     group(exit, escort, 12)
     tell('omen', { x: foe.x, z: foe.z })
-    dispatch(name + ' is here. Stay in the ring or take the bounty.')
+    if (op.chapter !== 3) dispatch(name + ' is here. Stay in the ring or take the bounty.')
   }
   function updateCaptain() {
     if (!captain || field.exit.bounty) return
@@ -520,9 +520,48 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     tell('toll', { x: exit.x, z: exit.z, radius: rules.extraction })
     dispatch('Their captain is down. Bring it home.')
   }
+  // The crossing offers two chances to return a shell. Lock the target
+  // at launch so a runner can draw the blast through the surrounding pack.
+  function blockade() {
+    const b = field.blockade
+    if (b.hitAt != null) return
+    if (b.returning) {
+      if (s.clock >= b.returning.due) {
+        b.hitAt = s.clock
+        b.returning = null
+        s.score += 1200
+        s.furnace = 1
+        dispatch('Black Keel is burning. The sea road is clear!')
+        tell('blockade', { x: b.x, z: b.z })
+      }
+      return
+    }
+    if (!b.shot || s.clock < b.shot.due) return
+    const shot = b.shot
+    b.shot = null
+    if (intercept(shot)) {
+      const due = s.clock + .69
+      b.returning = { from: { x: s.x, y: 1.25, z: s.z }, to: keelAt(b, due), start: s.clock, due }
+    } else b.blast = { ...shot, at: s.clock }
+  }
+  function crossing(exit) {
+    if (op.chapter !== 3 || journey.cleared !== field.sites.length) return
+    if (!field.blockade) s.tale.say = null
+    const b = field.blockade ??= {
+      x: exit.x, z: exit.z, start: s.clock, bearing: s.aim, fired: 0, shot: null, hitAt: null, returning: null
+    }
+    if (b.hitAt != null || b.returning || b.shot || b.fired >= 2) return
+    const life = 1.55 * s.laws.warn
+    // Credit already earned in the lift is never reset or held back.
+    if (exit.progress * rules.hold < .9 + b.fired * 3.65 || (1 - exit.progress) * rules.hold < life + .75) return
+    b.fired++
+    b.shot = { x: s.x, y: .22, z: s.z, r: 3.8, start: s.clock, due: s.clock + life, from: keelAt(b, s.clock) }
+    tell('omen', { x: s.x, z: s.z })
+  }
   function evacuate(dt) {
     const exit = field.exit
     challenge(exit)
+    crossing(exit)
     if (!exit.hot) {
       exit.hot = true
       exit.alarm = 0
@@ -586,6 +625,10 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     if (s.clip === 'death') return
     for (const cache of field.caches) if (!cache.taken && reach(s, cache) <= rules.cache) loot(cache)
     if (field.strikes.length) barrage(dt)
+    if (field.blockade) {
+      blockade()
+      if (s.clip === 'death') return
+    }
     updateCaptain()
     if (at() && reach(s, at()) > 34 && !s.victim) {
       // Breaking contact leaves the survivors in pursuit. They cease to

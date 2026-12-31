@@ -18,7 +18,8 @@ export const dawnOrders = {
 const orderAtDawn = w => w.dawn ? { id: w.dawn, ...dawnOrders[w.dawn] } : null
 const fleet = w => Object.fromEntries(ids.map(id => [id, w.ships?.[id] ?? 0]))
 const unlocked = (w, id) => ids.includes(id) && w.ships?.[id] > 0
-const dispatch = last => last.launched ? ships[last.id] + ' has sailed. Choose its boon in Fleet.' : dispatches[last.order - 1] || null
+const dispatch = last => last.launched ? ships[last.id] + ' has sailed. Choose its boon in Fleet.'
+  : last.blockade ? 'Black Keel is burning. Reinforcements reached both ports.' : dispatches[last.order - 1] || null
 const intelligence = {
   shoals: {
     objective: 'Relight the piers', difficulty: 1, support: 'secondwind',
@@ -118,7 +119,7 @@ export function nextSortie(view) {
   const need = view.order.target - view.order.progress
   const task = view.chapter === 1 ? 'Extract here to light a new front.'
     : view.chapter === 2 ? 'Bring back supplies. The fleet needs ' + need + (need === 1 ? ' more cache.' : ' more caches.')
-    : 'Clear all five sites and make the lift.'
+    : 'Clear all five sites. Parry Black Keel’s shell at the lift.'
   const lead = area.raid ? area.raid.name + ' holds ' + area.raid.objective + '. ' : ''
   return { area, task: lead + task }
 }
@@ -157,6 +158,7 @@ export function operationReport(s) {
     sites: minster ? [] : s.field.sites.filter(a => a.status === 'cleared').map(a => a.id),
     caches: minster ? [] : s.field.caches.filter(a => a.taken).map(a => a.id),
     bounty: minster ? !!s.journey.bounty : !!s.field.exit.bounty,
+    blockade: !minster && s.field.blockade?.hitAt != null,
     fate: minster && s.over === 'won' && s.journey.fate || null,
     feats: { ...s.feats, executions: s.executions, parries: s.parries, evades: s.evades },
     suit: minster ? s.journey.suit : s.field.suit, boons: [...s.boons], kills: s.felled, seconds: Math.round(s.clock)
@@ -185,6 +187,8 @@ export function settleWar(w, report) {
   const minster = r.mode === 'minster', rooms = r.rooms.length
   if (r.bounty !== undefined && typeof r.bounty !== 'boolean') return w
   if (r.bounty && (minster ? rooms < 6 || !r.risks : sites !== 5)) return w
+  if (r.blockade !== undefined && typeof r.blockade !== 'boolean') return w
+  if (r.blockade && (minster || w.chapter !== 3 || sites !== map.sites.length)) return w
   if (r.fate != null && (!minster || !won || typeof r.fate !== 'string' || !Object.hasOwn(dawnOrders, r.fate))) return w
   if (op.key !== r.key) return w
   if (minster) {
@@ -214,8 +218,9 @@ export function settleWar(w, report) {
   // A long push can protect the other fronts from the counterattack.
   const gained = won ? (minster ? minsterGain(op, r.bounty) : controlGain(op, sites, r.bounty)) : -6 + (minster ? rooms : 2 * sites)
   const raid = incursion(w)
+  const relief = r.blockade ? 16 : 8
   for (const other of ids) {
-    const change = other === id ? gained : order ? 8 : won && (minster || sites === 5) ? 0 : other === raid?.id ? -raid.loss : -3
+    const change = other === id ? gained : order ? relief : won && (minster || sites === 5) ? 0 : other === raid?.id ? -raid.loss : -3
     // A port only embarks its passengers when the player secures it.
     const cap = other === id && won ? 100 : Math.max(99, w.control[other])
     next.control[other] = Math.max(0, Math.min(cap, w.control[other] + change))
@@ -226,6 +231,7 @@ export function settleWar(w, report) {
     next.ships[id]++
   }
   next.last = { id, mode: r.mode, moon: op.moon, rooms, outcome: r.outcome, delta, sites, order, launched,
+    blockade: !!(won && r.blockade),
     bounty: !!(won && r.bounty), raid: raid?.id ?? null, repelled: !!(raid && won && (id === raid.id || order || minster || sites === 5)) }
   return next
 }

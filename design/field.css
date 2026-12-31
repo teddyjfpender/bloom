@@ -99,3 +99,6 @@
 
 #marks i.open { background:#a8ffdc; box-shadow:0 0 0 2px #152926,0 0 13px #60ffd7 }
 #marks i.open b { color:#bcffe3; background:#081513dd; border:1px solid #97f5c2a6; padding:5px 8px; border-radius:3px; font-variant-numeric:tabular-nums }
+
+#hud #lesson.shell { background:#291a08ef; color:#ffe3a3 }
+#lesson.shell::after { background:#ffd871 }

@@ -2,7 +2,7 @@
 // the expedition. Only the five marked stone posts occupy the walking plane.
 import * as T from 'three'
 import { castBeacon } from './beacon-art.js'
-import { fieldRules, gunshipAt } from './fronts.js'
+import { fieldRules, gunshipAt, keelAt } from './fronts.js'
 import { keepLit } from './flares.js'
 import { fast, grain, parting } from './surface.js'
 
@@ -194,8 +194,8 @@ export function createBeacons() {
   root.visible = false
   const posts = Object.fromEntries(postKinds.map(k => [k, castBeacon(k)]))
   const lift = castBeacon('lift'), cache = castBeacon('cache', 4)
-  const tender = castBeacon('tender')
-  const instruments = [...Object.values(posts), lift, cache, tender]
+  const tender = castBeacon('tender'), keel = castBeacon('keel')
+  const instruments = [...Object.values(posts), lift, cache, tender, keel]
   for (const instrument of instruments) root.add(instrument.body)
   const light = lights(root), { add, rim } = light
   const cargo = new T.Object3D(), shots = new Map()
@@ -356,6 +356,61 @@ export function createBeacons() {
     }
   }
 
+  function crossing(b) {
+    const { x, y, z, yaw, bank, pitch } = keelAt(b, now)
+    const age = b.hitAt == null ? -1 : now - b.hitAt
+    if (age >= 6) return
+    const gun = b.shot && now - b.shot.start < .105
+    keel.body.visible = true
+    keel.body.position.set(x, y, z)
+    keel.body.rotation.set(bank, yaw, pitch, 'YXZ')
+    keel.pose(field.id, wind, amber, gun ? 3.1 * dim : 1, 0, 0, 0)
+    if (age >= 0) {
+      // Smoke hangs over the positions already flown through.
+      scatter(x, y+1, z, age, amber, 30, 15)
+      for (const side of [-1, 1]) {
+        const ignition = age - (side === 1 ? .55 : .18)
+        if (ignition < 0) continue
+        const dx = x + 5 * side * Math.cos(yaw), dz = z - 5 * side * Math.sin(yaw)
+        scatter(dx, y + 3.5, dz, ignition, amber, 16, 12)
+        const fire = dim * (1.15 + .4 * Math.sin(wind * 16 + side))
+        flare(dx, y + 3, dz, amber, fire + dim * Math.max(0, 2.6 - ignition * 7), 5.7)
+        add(SHAFT, dx, y + 1, dz, amber, fire, 2.7, 4.8)
+      }
+      for (let i = 0; i < 7 && i * .22 < age; i++) {
+        const past = keelAt(b, now - i * .22)
+        add(SMOKE, past.x, past.y + 3 + i * .62, past.z, amber, dim * (1 - i * .11), 3, 8, 0, i*6)
+      }
+      flare(x, y+2, z, amber, dim * (1.6 + Math.max(0, 3 - 5*age)), 8)
+      return
+    }
+    flare(x, y, z, amber, gun ? 4 * dim : 1, gun ? 7 : 1.44)
+    if (b.blast && now - b.blast.at < 1.25) scatter(b.blast.x, .2, b.blast.z, now - b.blast.at, amber, 20, 7)
+    const ray = b.shot || b.returning
+    if (!ray) return
+    const { from, start, due } = ray, target = ray.to ?? ray
+    const life = due - start, t = clamp((now - start) / life)
+    const hue = b.returning ? sea : pale
+    if (b.shot) {
+      rim(ray.x, .115, ray.z, amber, 1.43 * dim, ray.r, .29, 32)
+      rim(ray.x, .13, ray.z, pale, 1.8 * dim, .22 + (ray.r - .22) * (1-t), .21, 8)
+      if (due - now < .33) flare(ray.x, .54, ray.z, pale, .92 * dim, 3.4)
+    }
+    // Match the projectile and its tail to the shot clock in both directions.
+    const dx = target.x - from.x, dz = target.z - from.z
+    const height = u => from.y * (1-u) + target.y * u + 4.905 * u * (1-u) * life * life
+    const px = from.x + t*dx, py = height(t), pz = from.z + t*dz
+    flare(px, py, pz, hue, 2.6 * dim, 1.95)
+    for (let i = 0; i < 6; i++) {
+      const u = t - i * .032
+      if (u <= 0) break
+      const step = Math.min(u, .032)
+      add(CINDER, from.x+u*dx, height(u), from.z+u*dz, hue, dim*(2.5-i*.35), .22 - i*.021,
+        0, 0, 0, 0, dx*step, height(u)-height(u-step), dz*step)
+    }
+    if (py < 6) keepLit(px, py, pz, hue, 22*dim, 6)
+  }
+
   // The bombardment always arrives on the simulator's impact beat. A shot
   // leaves the active list on impact, so keep its last point for the sparks.
   function fleet(strikes) {
@@ -415,6 +470,7 @@ export function createBeacons() {
     root.visible = true
     light.begin(wind)
     for (const art of instruments) art.body.visible = false
+    if (field.blockade) crossing(field.blockade)
     for (const site of field.sites) post(site)
     extraction(field.exit)
     cargoHold(field.caches)

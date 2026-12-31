@@ -38,6 +38,26 @@ test('the debrief helps finish the order, including when a raid points back to a
   assert.match(nextSortie(describeWar(w)).task, /all five/)
 })
 
+test('breaking the blockade doubles relief only after a full final crossing', () => {
+  const start = initialWar(), third = { ...start, turn: 6, chapter: 3 }
+  const broken = { ...field(third, 'caldera', 5), blockade: true }
+  const victory = settleWar(third, broken), plain = settleWar(third, { ...broken, blockade: false })
+  assert.equal(victory.last.blockade, true)
+  assert.equal(victory.chapter, 1)
+  for (const id of ['shoals','pines']) {
+    assert.equal(victory.control[id], third.control[id] + 16)
+    assert.equal(victory.control[id], plain.control[id] + 8)
+  }
+  const defeat = settleWar(third, { ...broken, outcome: 'fallen' })
+  assert.equal(defeat.last.blockade, false)
+  assert.ok(defeat.control.shoals < third.control.shoals)
+  assert.equal(settleWar(start, { ...field(start, 'pines', 5), blockade: true }), start)
+  assert.equal(settleWar(third, { ...field(third, 'pines', 4), blockade: true }), third)
+  assert.equal(settleWar(third, { ...minster(third, 'pines'), blockade: true }), third)
+  assert.equal(settleWar(third, { ...broken, blockade: 1 }), third)
+  assert.equal(settleWar(victory, broken), victory)
+})
+
 test('the board and the play adapter quote the same operation and control award', () => {
   const w = initialWar(), view = describeWar(w)
   assert.deepEqual(view.fronts.map(f => f.threat), [1,3,2])

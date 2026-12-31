@@ -211,7 +211,7 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       if (e.type === 'evaded' && e.repaired) { repaired = Math.round(e.repaired); repairUntil = performance.now() + 1400 }
       if (e.type === 'supply') banner('Supplies recovered', 'Armour, fuel and one fleet strike')
       if (e.type === 'withdrew') banner('Withdrew from ' + e.name, 'Choose another site or return to try again')
-      if (e.type === 'lift') banner('The fleet answers', 'Hold the ring')
+      if (e.type === 'lift' && !p?.field?.blockade) banner('The fleet answers', 'Hold the ring')
       if (e.type === 'silence') banner(e.title ?? 'Stage cleared', '')
       if (e.type === 'prize') banner('Trouble answered', 'Four upgrades to choose from next time'); if (e.type === 'tombcrack') banner('The hollow tomb', 'Armour mended. Furnace full.'); if (e.type === 'deed' && p?.tale?.phase !== 'dawn') banner('Goal met', e.line)
       if (e.type === 'parried') { on('#combo', 'flash', false); void get('#combo').offsetWidth; on('#combo', 'flash', true) } } },
@@ -300,11 +300,20 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       const moon = endangered ? p.prey ? keys.strike + '  Execute to disarm'
         : !p.dashes ? 'Leave the red circle' : p.moonWarning < .36 ? keys.dash + '  Dash now' : 'Blood Moon  ·  Time your dash'
         : reversed ? 'Blast returned  ·  Dash restored' : ''
-      on('#lesson', 'moon', endangered)
-      on('#lesson', 'reversed', reversed && !endangered)
-      if (endangered) fill('#lesson', p.moonWarning / .85)
+      const battery = p.field?.blockade, shell = battery?.shot
+      const flightLeft = shell ? shell.due - p.clock : 0
+      const inside = shell && Math.hypot(shell.x - p.x, shell.z - p.z) <= shell.r
+      const guard = inside && (!endangered || p.moonWarning > flightLeft)
+      const crossing = guard ? flightLeft < .33 ? keys.parry + '   Parry now!' : 'Black Keel  ·  ' + keys.parry + '  Return shell or dodge'
+        : endangered ? '' : battery?.returning ? 'Shell returned' : battery?.hitAt != null && p.clock - battery.hitAt < 2
+        ? 'Blockade broken  ·  Furnace full' : ''
+      on('#lesson', 'moon', !!(guard || endangered))
+      on('#lesson', 'shell', !!guard)
+      on('#lesson', 'reversed', !guard && !endangered && !!(reversed || crossing))
+      if (guard) fill('#lesson', flightLeft / (shell.due - shell.start))
+      else if (endangered) fill('#lesson', p.moonWarning / .85)
       const brand = p.journey?.brand ? 'Draw them into the red mark. Dash clear with ' + keys.dash + '.' : ''
-      text('#lesson', p.offer || p.over || ['last', 'dawn'].includes(p.tale?.phase) ? '' : moon || brand || warn || (nearby && secret) || taughtBy || (p.stageClock < 4 && secret) || (p.furnace >= 1 && !tutor.left && now - stoked < 6000 ? `Furnace ready. Press ${keys.burst} to blast nearby foes.` : '')); on('#lesson', 'enemy', warn)
+      text('#lesson', p.offer || p.over || ['last', 'dawn'].includes(p.tale?.phase) ? '' : crossing || moon || brand || warn || (nearby && secret) || taughtBy || (p.stageClock < 4 && secret) || (p.furnace >= 1 && !tutor.left && now - stoked < 6000 ? `Furnace ready. Press ${keys.burst} to blast nearby foes.` : '')); on('#lesson', 'enemy', warn)
     }
   }
 }

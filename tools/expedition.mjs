@@ -85,6 +85,11 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
     if (counter && !s.prey && s.moonWarning > 0 && s.dashes) {
       a.charge = s.moonWarning < .14 && t % 10 < 6
     }
+    const mortar = field.blockade?.shot
+    if (counter && mortar && range(s,mortar) <= mortar.r && !(s.moonWarning > 0 && s.moonWarning < mortar.due - s.clock)) {
+      a.charge = a.slash = a.burst = false
+      a.parry = mortar.due - s.clock < .158
+    }
     if (signals && field.signals && t % 24 === 0 && n && (close > 3 || n.f.mark && n.d < 9)) p.signal()
     if (n && n.d < 12) { lastCombat = s.clock; busy++ }
     longestGap = Math.max(longestGap, s.clock - lastCombat)

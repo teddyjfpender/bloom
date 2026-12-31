@@ -170,11 +170,12 @@ export function debrief(el, s, keys) {
   find('.territory').style.setProperty('--before', deployment.control + '%')
   find('.territory').style.setProperty('--after', reached + '%')
   if (view.last.launched) add(find('.trail'), 'strong', 'Escort departed. ' + here.control + '% remain on shore.')
+  if (view.last.blockade) add(find('.trail'), 'strong', 'Blockade broken. Both other ports gain up to 16% control.')
   const path = s.journey.path.slice(0, s.journey.cleared).map(room => room.name)
   if (path.length) add(find('.trail'), 'span', path.join('   ›   '))
   else add(find('.trail'), 'span', 'Fell before securing the first ' + (s.field ? 'site.' : 'room.'))
   const scores = [['Best streak', feats.streak], ['Executions', feats.executions],
-    report.moon ? ['Counters', feats.counters] : s.field ? ['Salvos', feats.salvos] : ['Parries', feats.parries],
+    report.moon && feats.counters ? ['Counters', feats.counters] : feats.salvos && !report.blockade ? ['Salvos', feats.salvos] : ['Parries', feats.parries],
     feats.fusions ? ['Fusions', feats.fusions] : ['Dodges', feats.evades]]
   for (const [name, value] of scores) add(add(find('.feats'), 'div', value), 'small', name)
   if (!result.saved) return
@@ -208,7 +209,8 @@ export function createFieldHud(front, el, moon = false) {
   }
   const brief = () => {
     if (moon) return 'Take three sites to open evacuation. ' + moonBrief
-    const area = summary()[1]
+    const [war, area] = summary()
+    if (war.chapter === 3) return 'Take all five sites. At the lift, dodge Black Keel’s shells or parry one to double aid to other fronts.'
     return area.raid ? area.raid.name + ' threatens ' + front.name + '. ' + area.raid.tactic :
       'Take any three sites to open evacuation. Stay for all five to protect the other fronts.'
   }

@@ -280,6 +280,47 @@ async function run() {
     const again = await page.getAttribute('#sortie', 'data-front')
     await page.keyboard.press('n')
     await page.waitForURL(base + '?front=' + again)
+    await ready()
+
+    // Jump to the last crossing, hold the lift and return the first shell
+    // with the pad. The projectile clock and contact checks run normally.
+    await page.evaluate(async () => {
+      const { initialWar, warKey } = await import('/design/war.js')
+      localStorage.setItem(warKey, JSON.stringify({ ...initialWar(), turn: 8, chapter: 3 }))
+    })
+    await page.goto(base + '?front=shoals')
+    await ready()
+    await play()
+    const compiled = await page.evaluate(() => {
+      const s = stage.play.state, field = s.field
+      for (const site of field.sites) site.status = 'cleared'
+      s.journey.cleared = 5
+      s.journey.path.push(...field.sites)
+      field.exit.open = true
+      stage.play.pin('exit')
+      Object.assign(s, { x: field.exit.x, z: field.exit.z, vx: 0, vz: 0, grace: 30 })
+      function returnFire() {
+        const b = field.blockade
+        if (b?.shot && b.shot.due - s.clock < .16) holdButton(4, true)
+        else holdButton(4, false)
+        if (!s.over && !b?.hitAt) requestAnimationFrame(returnFire)
+      }
+      requestAnimationFrame(returnFire)
+      return window.links
+    })
+    await page.locator('#lesson.shell').waitFor()
+    await page.waitForTimeout(490)
+    await shot('black-keel')
+    await page.waitForFunction(() => !!stage.play.state.field.blockade?.returning, null, { timeout: 5000 })
+    await shot('returned')
+    await page.waitForFunction(() => !!stage.play.state.field.blockade?.hitAt)
+    await page.waitForTimeout(300)
+    await shot('burning')
+    const crossing = await end('extracted')
+    assert.equal(crossing.blockade, true)
+    assert.equal(await page.evaluate(() => window.links), compiled)
+    assert.match(await page.textContent('.trail'), /Blockade broken/)
+    await shot('crossing')
     assert.deepEqual(errors, [])
     console.log('Passed board, field, controller, reward, extraction, transfer, minster, return, fleet support, Blood Moon and delayed host retries.')
   } finally {

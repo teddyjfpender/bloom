@@ -295,6 +295,22 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     }
     if (!is('death')) ring(x, z, r, 12, 'fire', 11)
   }
+  function intercept(shell) {
+    const { x, z, r } = shell
+    const inside = far(shell) <= r && clear(solid, x, z, s.x, s.z, .85)
+    if (inside && parrying()) {
+      parried(x, z, true)
+      tell('returned', { x: s.x, z: s.z })
+      return true
+    }
+    blast(x, z, r)
+    if (inside) {
+      if (dodging()) evade(shell)
+      else wound(11, x, z, 6, 'shell')
+    }
+    if (!is('death')) ring(x, z, r, 12, 'fire', 11)
+    return false
+  }
   const moon = createBloodMoon({ s, solid, tell, detonate(m) {
     const { x, z, r } = m
     const exposed = f => clear(solid, x, z, f.x, f.z, .85)
@@ -321,7 +337,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     }
   } })
   const makeRun = map.field ? createExpedition : createRun
-  const run = makeRun({ s, rnd, tell, send, map, stagger, mend, strikeBrand, hurt, wound, blast, ring, gate: map.gates ? () => arena.gate(view()) : null, options: () => ({ class: doc?.class, ...night() }), quell: () => { for (const f of live()) { f.hp = 0; die(f, 'quelled', { dx: rnd() - .5, dz: rnd() - .5 }) } s.gone = 0; s.bolts = []; s.rings = [] } })
+  const run = makeRun({ s, rnd, tell, send, map, stagger, mend, strikeBrand, hurt, wound, blast, ring, intercept, gate: map.gates ? () => arena.gate(view()) : null, options: () => ({ class: doc?.class, ...night() }), quell: () => { for (const f of live()) { f.hp = 0; die(f, 'quelled', { dx: rnd() - .5, dz: rnd() - .5 }) } s.gone = 0; s.bolts = []; s.rings = [] } })
   const relicEffects = createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar })
   const techniques = createTechniques({ s, solid, tell, hurt, shove, jar, mend, collapse: relicEffects.collapse, hall: map.hall })
   function resetAttacks() {

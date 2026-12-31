@@ -29,6 +29,10 @@ After recovering all five names, strike the last lamp. Your choice shapes the ne
 
 Inspecting a field or returning to the chart leaves the order intact. Completing a field attempt consumes it even after a defeat. A new choice at dawn replaces the previous order.
 
+## The last crossing
+
+In chapter three, clear all five sites and reach the lift to draw out **Black Keel**. The mortar fixes its aim at launch. Get out of the gold ring or draw pursuers into it. For a bigger reward, stay inside and tap **L1** or **R** when the inner ring closes. Returning one shell disables the guns, fills the furnace and awards 1,200 points. Extract to send up to 16% control to each other port, double the usual chapter reward. The captain’s bounty is separate.
+
 ## Blood Moon
 
 Press **H** or **R2** on the war map to play either mission under a Blood Moon. Both deployments use the same setting. The board includes up to ten extra points of control in the victory forecast. Control still caps at 100%.
@@ -153,6 +157,7 @@ For a shared campaign, keep the authoritative record in the parent service. Chec
 The prebuilt survey module uses the pinned Bloodshot distance primitives to bake directional ground shading for each front. It samples the same rotated walls and stones as Blood collision. To rebuild, use the repository Blood toolchain, run `npm run build:studio` to fetch Bloodshot if needed, then `npm run build:survey`. `npm run build` copies the runtime and assets to the production site.
 
 * `npm run test:design` exercises the map geometry, bindings, effects, progression and receipts.
+* `RAID=1 SWEEP=1 REDEPLOY=6 node tools/coast-pad.cjs 3` plays six missions in each of three tabs in succession, checking combat state and campaign turns. The debrief log includes renderer allocations, heap and listener counts. Use `REDEPLOY` and `PAIR` in separate runs.
 * `node tools/expedition.mjs 1` runs every front, suit and opening family with real fixed-step simulation.
 * `PAIR=1 RAID=1 MOON=alternate COUNTER=1 node tools/coast-pad.cjs 12` plays twelve pairs of missions on an established fleet. Each second mission receives the exact snapshot accepted from its first. Add `OUT=/tmp/vigil CUES=1` to capture the bounty and dawn decisions.
 * `MOON=1` enables the optional challenge in `tools/flotilla.mjs` or `tools/coast-pad.cjs`. Set `MINSTER=1` with the browser pilot to play all seven rooms and light the last lamp.
