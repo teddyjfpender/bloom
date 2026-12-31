@@ -2,6 +2,8 @@
 // earn it by clearing that room. Every debt is settled before the next fork.
 // Only the names in the register travel between runs.
 import { rooms } from './rooms.js'
+import { frontOf } from './fronts.js'
+import { dawnOrders, minsterGain } from './war.js'
 import { fusions, relics, spellBoons, spellFusions, synergy } from './powers.js'
 
 export const register = {
@@ -86,6 +88,7 @@ function shuffled(items, seed) {
 export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, mend, stagger, strikeBrand }) {
   const trial = Object.hasOwn(trials, options.trial) ? trials[options.trial] : null
   const contract = options.deployment?.mode === 'minster' ? options.deployment : null
+  const captain = frontOf(contract?.frontId)?.captain
   const deck = deckOf(boons), get = id => deck.find(b => b.id === id)
   if (contract) deck.push(...spellBoons, ...spellFusions)
   const legacy = !trial && !options.dated && legacies.find(o => o.id === options.legacy)
@@ -169,8 +172,14 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
       const risk = i === 1, b = gifts[risk ? 0 : 1]
       const task = order[i]
       const line = task === 'seals' ? 'Break both seals. Slay their keeper.' : tasks[task].line
-      return branch(roomId, task, { line, risk, family: b.family, boon: b.id, prize: b.name,
-        effect: b.line, combo: b.combo, unlock: b.unlock, fusion: !!b.needs, unfound: !trial && !j.names.includes(roomId), bonus: !risk ? 'Repair 20 armour' : contract?.chapter === 2 && j.risks < 3 ? 'Fill furnace · +1 supply on victory' : 'Fill furnace' })
+      const duel = task === 'judgement' && captain
+      const bounty = duel ? minsterGain(contract, true) - minsterGain(contract) : 0
+      const supply = contract?.chapter === 2 && j.risks < 3
+      const extra = [supply && '+1 supply', bounty && '+' + bounty + '%'].filter(Boolean)
+      const bonus = !risk ? 'Repair 20 armour' : 'Fill furnace' + (extra.length ? ' · ' + extra.join(' · ') + ' on victory' : '')
+      return branch(roomId, task, { line, risk, family: b.family, boon: b.id, prize: b.name, bonus,
+        effect: b.line, combo: b.combo, unlock: b.unlock, fusion: !!b.needs, unfound: !trial && !j.names.includes(roomId),
+        ...(duel ? { captain: duel.kind, kind: 'Bounty', line: 'Stagger ' + duel.name + '. Execute at close range.' } : {}) })
     })
   }
   function offer(prompt, cards) { j.prompt = prompt; s.offer = cards; tell('offer', { n: cards.length }) }
@@ -203,7 +212,7 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
       else offer('route', forks())
     }
     if (prompt === 'route') {
-      j.skipped.push(summons[rejected.task])
+      j.skipped.push(rejected.captain ?? summons[rejected.task])
       j.path.push(o)
       fight(s.stage + 1)
     }
@@ -217,6 +226,10 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
   function cleared() {
     const { roomId, risk, boon } = here()
     j.cleared = s.stage
+    if (here().captain && !j.bounty) {
+      j.bounty = true
+      s.score = (s.score ?? 0) + 900
+    }
     j.brand = null
     j.landmark = null
     if (s.stage === 7) { j.seals = []; return }
@@ -251,7 +264,9 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
   function fate() {
     if (trial || j.names.length !== Object.keys(register).length) return false
     j.echo = 'Five voices answer when you read the roll.'
-    offer('fate', legacies)
+    offer('fate', contract ? legacies.map(o => ({
+      ...o, effect: 'Next field mission · ' + dawnOrders[o.id].line, bonus: o.effect
+    })) : legacies)
     return true
   }
   // The unwatched roads empty into the altar. The first two calls bring
@@ -395,6 +410,12 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
         if (stage >= 4) add('cantor', { back: true })
         break
       case 'judgement':
+        if (here().captain) {
+          chief = add(captain.kind, { target: true, vow: true, elite: true, size: captain.size, hp: captain.hp + 4 * contract.threat })
+          rank(3)
+          for (const kind of captain.escort) add(kind, { reserve: true, back: true })
+          break
+        }
         chief = add('bearer', { target: true, vow: true, size: 1.28, hp: 85 })
         rank(3)
         add('cantor', { reserve: true, back: true })
@@ -509,6 +530,7 @@ export function createPilgrimage({ s, boons, seed, options, saved, tell, bring, 
     if (!triggered && (chief ? chief.hp <= .6 * chief.max : marked.length < targets.length)) {
       release()
       s.tale.duet = false
+      if (here().captain) g.line = captain.name + ' calls the guard. Strike when the captain glows.'
       if (task === 'singers' && marked.length) {
         const f = marked[0]
         const [x, z] = rooms[here().roomId].sites.slice().sort(([x, z], [a, b]) => Math.hypot(s.x - a, s.z - b) - Math.hypot(s.x - x, s.z - z))[0]

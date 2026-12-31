@@ -157,11 +157,12 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
       })),
       active: null, pin: null, waypoint: null, caches: map.caches.map((c, i) => ({ ...c, label: 'ABCD'[i], taken: false })),
       exit: { ...map.exit, id: 'exit', name: 'Evacuation', open: false, progress: 0, hot: false, bounty: false },
-      signals: 1, strikes: [], started: false, terrain: '', pace: 1, grip: 1
+      sanctuary: op.dawn?.id === 'refuge',
+      signals: op.dawn?.id === 'road' ? 3 : 1, strikes: [], started: false, terrain: '', pace: 1, grip: 1
     }
     journey = s.journey = {
       seed: op.seed, path: [], seals: [], names: [], loadout: [], cleared: 0,
-      trial: '', redraws: 1, prompt: null, brand: null, warning: '', echo: '', earned: ''
+      trial: '', redraws: op.dawn?.id === 'road' ? 2 : 1, prompt: null, brand: null, warning: '', echo: '', earned: ''
     }
     s.turn = { add: op.threat >= 4 ? 1 : 0, cap: 2 }
     s.laws = rulesOf({ steady: settings.steady, slow: settings.slow, falls: settings.falls })
@@ -173,6 +174,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     journey.echo = [op.support && 'Fleet support · ' + support[op.support], op.reinforced && 'Furnace full'].filter(Boolean).join('   •   ') ||
       (op.chapter === 1 ? 'Secure three sites, then reach evacuation.' : op.order.line)
     if (op.raid) journey.echo = op.raid.name + '   ·   ' + op.raid.objective + ' commands the raid.'
+    if (op.dawn) journey.echo = op.dawn.name + '   ·   ' + op.dawn.line
     navigate()
     offer('starter', first.map(card => {
       const pair = spellFusions.find(b => b.needs.includes(card.id))
@@ -553,6 +555,18 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     s.over = 'won'
     tell('won', { x: exit.x, z: exit.z })
   }
+  function rescue() {
+    if (!field.sanctuary) return
+    field.sanctuary = false
+    s.health = Math.ceil(.35 * s.full)
+    s.grace = 2
+    s.furnace = 1
+    s.stale = 0
+    s.dashes = has('secondwind') ? 2 : 1
+    s.ready = 0
+    tell('sanctuary', { x: s.x, z: s.z })
+    dispatch('The people you sheltered pulled you clear. Your furnace is ready.')
+  }
   function step(dt) {
     if (s.offer || s.over) return
     s.stageClock += dt
@@ -610,7 +624,7 @@ export function createExpedition({ s, map, tell, send, mend, hurt, wound, ring, 
     }
   }
   return {
-    begin, step, choose, redraw, signal, pin, cycle,
+    begin, step, choose, redraw, signal, pin, cycle, rescue,
     mercy: () => s.health < s.full * .35 ? .85 : .34,
     left: () => at() ? pending.length + alive().length : 0,
     call: list => group(s, list, 10)

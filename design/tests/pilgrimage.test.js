@@ -476,3 +476,35 @@ test('campaign minsters advertise a spell pairing then offer its fusion before t
     assert.ok(s.offer.every(o => !s.boons.includes(o.boon)))
   }
 })
+
+test('each campaign captain waits behind the harder sixth door or joins the Prior’s summons', () => {
+  for (const [frontId, name, kind] of [['shoals','The Drowned Bell','bearer'], ['pines','Rimefang','vastling'], ['caldera','The Iron Widow','warder']]) {
+    for (const hunt of [true, false]) {
+      const { s, j, game, choose } = chapel({ deployment: { frontId, mode:'minster', threat:3, control:12 } })
+      choose(1)
+      while (s.stage < 5) {
+        game.cleared(); game.draw()
+        if (j.prompt === 'reward') choose(0)
+        choose(0)
+      }
+      game.cleared(); game.draw()
+      const card = s.offer[1]
+      assert.equal(card.kind, 'Bounty')
+      assert.ok(card.line.includes(name))
+      assert.match(card.bonus, /\+8% on victory/)
+      assert.equal(card.captain, kind)
+      choose(Number(hunt))
+      if (hunt) {
+        const captain = s.foes.find(o => o.elite)
+        assert.equal(captain.kind, kind)
+        assert.ok(captain.mark && captain.vow)
+        game.cleared()
+        assert.equal(j.bounty, true)
+        assert.equal(s.score, 900)
+      } else {
+        assert.equal(j.skipped.at(-1), kind)
+        assert.ok(!j.bounty)
+      }
+    }
+  }
+})

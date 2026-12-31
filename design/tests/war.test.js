@@ -298,3 +298,31 @@ test('an asynchronous rejection can be retried and a concurrent conflict refresh
   assert.equal(conflict.view.last.id, 'caldera')
   assert.equal(conflict.view.turn, 3)
 })
+
+test('winning a captain duel and the minster secures the bounty, with no credit for an early defeat', () => {
+  const w = initialWar(), attempt = minster(w, 'caldera', 1)
+  assert.equal(settleWar(w, { ...attempt, bounty:true }).last.delta, 36)
+  assert.equal(settleWar(w, { ...attempt, bounty:true, rooms:attempt.rooms.slice(0, 5), outcome:'fallen' }), w)
+  const defeat = settleWar(w, { ...attempt, bounty:true, rooms:attempt.rooms.slice(0, 6), outcome:'fallen' })
+  assert.equal(defeat.last.bounty, false)
+  assert.equal(defeat.last.delta, 0)
+})
+test('the decision at dawn stays with the fleet until a field attempt resolves', () => {
+  const w = initialWar(), clear = minster(w, 'shoals')
+  assert.equal(settleWar(w, { ...clear, fate:'fake' }), w)
+  assert.equal(settleWar(w, { ...clear, fate:'road', outcome:'fallen' }), w)
+  assert.equal(settleWar(w, { ...field(w,'pines'), fate:'refuge' }), w)
+  for (const fate of ['refuge','road']) {
+    const saved = settleWar(w, { ...clear, fate })
+    assert.ok(isCampaign(saved))
+    assert.equal(describeWar(saved).dawn.id, fate)
+    assert.equal(planOperation(saved,'shoals',8,'minster').dawn, null)
+    const failed = settleWar(saved, { ...minster(saved,'pines'), outcome:'fallen' })
+    assert.equal(failed.dawn, fate)
+    const r = field(failed,'caldera')
+    assert.equal(r.dawn.id, fate)
+    assert.ok(r.key.endsWith('/' + fate))
+    assert.equal(settleWar(failed,{...r,key:r.key.slice(0,-fate.length-1)}),failed)
+    for (const outcome of ['fallen','extracted']) assert.equal(settleWar(failed,{ ...r, outcome }).dawn, null)
+  }
+})

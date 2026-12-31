@@ -256,7 +256,7 @@ export function createFieldHud(front, el, moon = false) {
     put('description', intro ? brief() : pause ? s.offer ? 'Resume to choose a boon.' : s.goal.line :
       !result?.applied ? result?.error || 'This turn was already resolved.' :
       (last.delta >= 0 ? '+' : '') + last.delta + '% control at ' + front.name + '. ' + (last.dispatch || (won ? area.reward + '.' : 'The fleet is regrouping.')))
-    put('how', intro ? '' : pause ? field.active ? 'Finish this objective to set your next course.' : 'Choose a route. Each site offers the boon shown in gold.' : war.order.line)
+    put('how', intro ? war.dawn ? war.dawn.name + ' · ' + war.dawn.line : '' : pause ? field.active ? 'Finish this objective to set your next course.' : 'Choose a route. Each site offers the boon shown in gold.' : war.order.line)
     put('boons', end ? s.journey.loadout.map(b => b.name).join('  ·  ') : '')
     put('news', end && result?.applied && !result.saved ? 'Browser storage unavailable. This result could not be saved.' : '')
     if (pause) draw(play)
@@ -271,7 +271,8 @@ export function createFieldHud(front, el, moon = false) {
       lastState = s.field
     }
     const captionText = (keys.pad ? '↑' : 'B') + '  Fleet strike   ×' + s.field.signals
-    const detailText = s.field.terrain || (keys.pad ? '← →  Waypoint' : 'T  Waypoint   ·   M  Map')
+    const detailText = s.field.terrain || (s.field.sanctuary ? '✧ Sanctuary ready   ·   ' : '') +
+      (keys.pad ? '← →  Waypoint' : 'T  Waypoint   ·   M  Map')
     if (caption.textContent !== captionText) caption.textContent = captionText
     if (detail.textContent !== detailText) detail.textContent = detailText
   }

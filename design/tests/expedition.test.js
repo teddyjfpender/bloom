@@ -389,3 +389,25 @@ test('an equipped ship modifies actual shell impacts. An empty Kestrel shot refu
     }
   }
 })
+
+test('dawn orders give extra supplies or one chance to survive a real lethal hit', () => {
+  for (const dawn of ['road','refuge']) {
+    const { s, p, f, tick, quiet } = deploy('caldera', { ...initialWar(), dawn })
+    assert.equal(f.signals, dawn === 'road' ? 3 : 1)
+    assert.equal(s.journey.redraws, dawn === 'road' ? 2 : 1)
+    p.choose(1); quiet()
+    const [x,z] = fronts.caldera.pools[0]
+    Object.assign(s,{ x, z, health:1, grace:0, furnace:0, dashes:0 })
+    tick()
+    if (dawn === 'refuge') {
+      assert.equal(s.health, Math.ceil(s.full*.35))
+      assert.equal(s.furnace, 1)
+      assert.equal(s.dashes, 1)
+      assert.ok(s.grace > 1.9 && !f.sanctuary)
+      assert.equal(s.events.filter(e => e.type === 'sanctuary').length, 1)
+      s.grace = 0; s.health = 1
+      tick(58)
+    }
+    assert.equal(s.clip,'death')
+  }
+})

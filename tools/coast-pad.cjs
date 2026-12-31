@@ -5,16 +5,19 @@
 // Set RAID=1 for an established fleet defending a front against one of
 // three raiding companies. MINSTER=1 plays through the seven chambers.
 // MOON=1 adds Blood Moon. COUNTER=1 reacts to its countdown.
+// PAIR=1 carries the accepted campaign from each minster to its next
+// field mission. CUES=1 captures the duel and dawn choices.
 // WIDTH and HEIGHT are physical viewport pixels.
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright')
 const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 const url = process.env.VIGIL_URL || 'http://127.0.0.1:47945/vigil'
+const paired = process.env.PAIR === '1'
 const out = process.env.OUT, width = Number(process.env.WIDTH || 1280), height = Number(process.env.HEIGHT || 720)
 const total = Number(process.argv[2] || 1), offset = Number(process.argv[3] || 0)
 if (out) mkdirSync(out, { recursive: true })
 
-async function drive({ id, starter, sweep, limit, risk, counter }) {
+async function drive({ id, starter, sweep, limit, risk, counter, paired, refuge }) {
   const { createWays, clear } = await import('/design/arena.js')
   const { fronts } = await import('/design/fronts.js')
   const p = stage.play, s = p.state, f = s.field, pad = window.pad
@@ -58,7 +61,8 @@ async function drive({ id, starter, sweep, limit, risk, counter }) {
         lowest: Math.round(100 * lo), hp: Math.ceil(s.health), sites: s.journey.cleared, shaders: window.links - launcher,
         minWidth, maxAlive, goal: s.goal?.title, aimDelta: Math.round(turn),
         threat: deployment.threat, raid: deployment.raid?.site, support: deployment.support,
-        captain: f?.exit.captain?.name, bounty: f?.exit.bounty, rank: s.rank })
+        captain: f?.exit.captain?.name, bounty: f?.exit.bounty ?? !!s.journey.bounty, rank: s.rank,
+        dawn: deployment.dawn?.id ?? null, turn: deployment.turn })
       return
     }
     if (s.offer) {
@@ -67,7 +71,9 @@ async function drive({ id, starter, sweep, limit, risk, counter }) {
         if (s.journey.prompt === 'route') log.route.push([+s.clock.toFixed(1), s.journey.path.at(-1).roomId, s.journey.path.at(-1).task, s.wounds])
         choiceAt = now + 710
         const favoured = offer.findIndex(b => b.needs || b.fusion || b.unlock)
-        if (s.journey.prompt === 'route') picked = favoured >= 0 ? favoured : Number(risk || s.health > .7*s.full)
+        if (paired && offer.some(o => o.captain)) picked = Number(risk)
+        else if (paired && s.journey.prompt === 'fate') picked = Number(refuge)
+        else if (s.journey.prompt === 'route') picked = favoured >= 0 ? favoured : Number(risk || s.health > .7*s.full)
         else picked = favoured >= 0 ? favoured : Math.max(0, offer.findIndex(b => b.family === starter))
       }
       if (now >= choiceAt) {
@@ -169,12 +175,14 @@ function aggregate(list) {
     p95: frames[Math.floor(.95 * n)], p99: frames[Math.floor(.99 * n)], above50: frames.filter(t => t > 50).length }
 }
 
-async function play(browser, index) {
+async function play(browser, index, inherited = null) {
   const id = ['shoals','pines','caldera'][index % 3]
   const suit = ['warden','sexton','vesper','stoker'][Math.floor(index / 3) % 4]
   const starter = ['blade','dash','gun'][Math.floor(index / 12) % 3]
   const sweep = process.env.SWEEP ? process.env.SWEEP === '1' : index % 2 === 1
-  const minster = process.env.MINSTER === '1', moon = process.env.MOON === '1', counter = process.env.COUNTER === '1'
+  const minster = paired ? !inherited : process.env.MINSTER === '1'
+  const moon = process.env.MOON === '1' || process.env.MOON === 'alternate' && Math.floor(index / 6) % 2 === 1
+  const counter = process.env.COUNTER === '1'
   const limit = Number(process.env.LIMIT || (minster ? 270 : 180))
   const errors = []
   const page = await browser.newPage({ viewport: { width, height } })
@@ -183,7 +191,7 @@ async function play(browser, index) {
     page.on('pageerror', e => errors.push(String(e)))
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
     const raid = process.env.RAID === '1'
-    await page.addInitScript(({ seed, turn, id }) => {
+    await page.addInitScript(({ seed, turn, id, inherited }) => {
       window.pad = { id: 'DualSense', connected: true, index: 0, mapping: 'standard', axes: [0,0,0,0], buttons: Array(17).fill(0) }
       navigator.getGamepads = () => [window.pad]
       const gl = WebGL2RenderingContext.prototype, link = gl.linkProgram
@@ -203,9 +211,9 @@ async function play(browser, index) {
             control: { shoals: 22, pines: 39, caldera: 36, [id]: 66 },
             ships: { shoals: 2, pines: 1, caldera: 2 } })
         }
-        snapshot = w
+        snapshot = inherited ?? w
       }
-    }, { seed: 17 + 8971 * index, turn: raid ? 17 + Math.floor(index / 12) % 3 : 0, id })
+    }, { seed: 17 + 8971 * index + Number(!!inherited), turn: raid ? 17 + Math.floor(index / 12) % 3 : 0, id, inherited })
     await page.route('**/design/game.js', async route => {
       const response = await route.fetch()
       const source = "import { initialWar } from './war.js'; window.startWar(initialWar());\n" +
@@ -225,12 +233,25 @@ async function play(browser, index) {
     await page.evaluate(() => pad.buttons[9] = 1)
     await page.waitForSelector('#offer.starter')
     await page.evaluate(() => pad.buttons[9] = 0)
-    await page.evaluate(drive, { id, starter, sweep, limit, counter, risk: index % 2 === 0 })
-    const name = index + '-' + id + '-' + suit
+    await page.evaluate(drive, { id, starter, sweep, limit, counter, risk: index % 2 === 0, paired, refuge: Math.floor(index / 3) % 2 === 1 })
+    const name = index + '-' + id + '-' + suit + (paired && minster ? '-minster' : '')
     const done = page.waitForFunction(() => !!window.log?.over, null, { timeout: 1000 * (limit + 25) })
     if (out) {
       const path = join(out, name)
-      if (counter && process.env.CUES) {
+      if (minster && paired && process.env.CUES) {
+        for (const prompt of ['bounty', 'dawn']) {
+          const found = await Promise.race([
+            done.then(() => false),
+            page.waitForFunction(kind => {
+              const state = stage.play.state
+              return kind === 'bounty' ? state.offer?.some(o => o.captain) : state.journey.prompt === 'fate'
+            }, prompt, { timeout: 115000 }).then(() => true, () => false)
+          ])
+          if (!found) break
+          await page.waitForTimeout(360)
+          await page.screenshot({ path: path + '-' + prompt + '.jpg', quality: 91 })
+        }
+      } else if (counter && moon && process.env.CUES) {
         for (const cue of ['moon', 'reversed']) {
           const found = await Promise.race([
             done.then(() => false),
@@ -251,8 +272,10 @@ async function play(browser, index) {
     if (out) require('node:fs').writeFileSync(join(out, name + '.json'), JSON.stringify(log))
     const groups = Object.fromEntries(['fight','travel','exit'].map(k => [k,aggregate(frames.filter(a => a[1] === k))]))
     console.log(JSON.stringify({ index, id, suit, starter, minster, moon, counter, sweep, width, height, ...stats, frames: aggregate(frames), ...groups, errors: [...log.errors, ...errors], trail: position.slice(-3) }))
-    if (raid && (!log.raid || !log.support)) process.exitCode = 1
+    if (raid && ((!inherited && !log.raid) || !log.support)) process.exitCode = 1
+    if (inherited && (log.dawn !== inherited.dawn || log.turn !== inherited.turn)) throw Error('Mismatched campaign transfer')
     if (errors.length || log.errors.length || log.reports.length !== 1 || log.shaders || log.over === 'timeout') process.exitCode = 1
+    if (paired && minster && log.reports.length) return await page.evaluate(() => vigilCampaign.read())
   } catch (error) {
     const diagnostic = await page.evaluate(() => ({
       stage: !!window.stage, start: document.getElementById('start')?.innerText, screen: document.body.innerText.slice(0, 330)
@@ -267,7 +290,8 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--use-angle=' + (process.env.ANGLE ?? 'metal')] })
   try {
     for (let i = 0; i < total; i++) {
-      await play(browser, offset + i)
+      const next = await play(browser, offset + i)
+      if (next) await play(browser, offset + i, next)
       if (process.env.BREATHER_MS) await new Promise(resolve => setTimeout(resolve, +process.env.BREATHER_MS))
     }
   } finally { await browser.close() }

@@ -11,6 +11,11 @@ const ships = { shoals: 'Kestrel', caldera: 'Red Saint', pines: 'Winter Rose' }
 const escorts = 75
 export const moonBonus = 10
 export const moonBrief = 'Blood Moon · Dead foes explode. Execute to defuse nearby blasts and regain a dash.'
+export const dawnOrders = {
+  road: { name: 'North road', line: 'Start with two extra fleet strikes and one extra redraw.' },
+  refuge: { name: 'Sanctuary', line: 'Survive one fatal hit with 35% armour and a full furnace.' }
+}
+const orderAtDawn = w => w.dawn ? { id: w.dawn, ...dawnOrders[w.dawn] } : null
 const fleet = w => Object.fromEntries(ids.map(id => [id, w.ships?.[id] ?? 0]))
 const unlocked = (w, id) => ids.includes(id) && w.ships?.[id] > 0
 const dispatch = last => last.launched ? ships[last.id] + ' has sailed. Choose its boon in Fleet.' : dispatches[last.order - 1] || null
@@ -63,7 +68,7 @@ export function initialWar() {
   return {
     version: warVersion, turn: 1, chapter: 1, cycle: 1, victories: 0,
     control: { shoals: 42, caldera: 18, pines: 31 },
-    progress: 0, flags: [], last: null, ships: { shoals: 0, caldera: 0, pines: 0 }
+    progress: 0, flags: [], dawn: null, last: null, ships: { shoals: 0, caldera: 0, pines: 0 }
   }
 }
 const int = (n, max, min = 0) => Number.isInteger(n) && n >= min && n <= max
@@ -72,6 +77,7 @@ const unique = (array, ok) => Array.isArray(array) && array.length <= ids.length
 export function isCampaign(w) {
   return !!w && w.version === warVersion && int(w.turn, 1e9, 1) && int(w.cycle, w.turn, 1) &&
     int(w.chapter, chapters.length, 1) && int(w.victories, w.turn - 1) &&
+    (w.dawn == null || typeof w.dawn === 'string' && Object.hasOwn(dawnOrders, w.dawn)) &&
     (w.ships === undefined || ids.every(id => int(w.ships?.[id], w.victories))) &&
     ids.every(id => int(w.control?.[id], 100)) && int(w.progress, chapters[w.chapter - 1].target - 1) &&
     unique(w.flags, id => ids.includes(id)) && (w.chapter === 1 ? w.progress === w.flags.length : !w.flags.length) &&
@@ -93,7 +99,7 @@ function strength(w, id, raid) {
 export function describeWar(w) {
   const priority = priorityOf(w), raid = incursion(w)
   return {
-    turn: w.turn, chapter: w.chapter, cycle: w.cycle, victories: w.victories, raid,
+    turn: w.turn, chapter: w.chapter, cycle: w.cycle, victories: w.victories, raid, dawn: orderAtDawn(w),
     order: { ...chapters[w.chapter - 1], progress: w.progress },
     last: w.last && { ...w.last, dispatch: dispatch(w.last) },
     ships: Object.values(fleet(w)).reduce((a,b) => a+b, 0),
@@ -117,8 +123,10 @@ export function planOperation(w, frontId, seed, mode = 'field', ship = null, moo
   const key = [w.turn, frontId, mode, seed]
   if (ship) key.push(ship)
   if (moon) key.push('moon')
+  const dawn = mode === 'field' ? orderAtDawn(w) : null
+  if (dawn) key.push(dawn.id)
   return {
-    version: warVersion, key: key.join('/'), turn: w.turn, frontId, mode, seed, ship, moon,
+    version: warVersion, key: key.join('/'), turn: w.turn, frontId, mode, seed, ship, moon, dawn,
     threat: strength(w, frontId, raid), raid: raid?.id === frontId ? raid : null, priority: frontId === priorityOf(w),
     chapter: w.chapter, order: { ...chapters[w.chapter - 1], progress: w.progress },
     support, reinforced: !!w.last?.order, control: w.control[frontId]
@@ -136,14 +144,15 @@ export function operationReport(s) {
     mode: op.mode, ship: op.ship ?? null, moon: !!op.moon, rooms, risks: minster ? s.journey.risks : 0,
     sites: minster ? [] : s.field.sites.filter(a => a.status === 'cleared').map(a => a.id),
     caches: minster ? [] : s.field.caches.filter(a => a.taken).map(a => a.id),
-    bounty: !minster && !!s.field.exit.bounty,
+    bounty: minster ? !!s.journey.bounty : !!s.field.exit.bounty,
+    fate: minster && s.over === 'won' && s.journey.fate || null,
     suit: minster ? s.journey.suit : s.field.suit, boons: [...s.boons], kills: s.felled, seconds: Math.round(s.clock)
   }
 }
 export function controlGain(front, sites, bounty = false) {
   return Math.min(100 - front.control, 8 + 4 * sites + (front.moon ? moonBonus : 0) + (front.priority ? 6 : 0) + (bounty && sites === 5 ? fieldRules.bounty : 0))
 }
-export const minsterGain = front => Math.min(100 - front.control, 28 + (front.moon ? moonBonus : 0) + (front.priority ? 6 : 0))
+export const minsterGain = (front, bounty = false) => Math.min(100 - front.control, 28 + (bounty ? fieldRules.bounty : 0) + (front.moon ? moonBonus : 0) + (front.priority ? 6 : 0))
 function validClaim(array, list) {
   return Array.isArray(array) && array.length <= list.length && new Set(array).size === array.length &&
     array.every(id => list.some(place => place.id === id))
@@ -161,7 +170,9 @@ export function settleWar(w, report) {
   if (r.moon !== undefined && typeof r.moon !== 'boolean') return w
   const id = map.id, op = planOperation(w, id, r.seed, r.mode, r.ship, r.moon), won = r.outcome === 'extracted', sites = r.sites.length
   const minster = r.mode === 'minster', rooms = r.rooms.length
-  if (r.bounty !== undefined && typeof r.bounty !== 'boolean' || r.bounty && (minster || sites !== 5)) return w
+  if (r.bounty !== undefined && typeof r.bounty !== 'boolean') return w
+  if (r.bounty && (minster ? rooms < 6 || !r.risks : sites !== 5)) return w
+  if (r.fate != null && (!minster || !won || typeof r.fate !== 'string' || !Object.hasOwn(dawnOrders, r.fate))) return w
   if (op.key !== r.key) return w
   if (minster) {
     if (sites || r.caches.length || rooms > 7 || won && rooms !== 7 ||
@@ -169,6 +180,9 @@ export function settleWar(w, report) {
         !r.rooms.every((key, n) => n === 6 ? key === 'altar' : ['court','yard','garden','choir','crossing'].includes(key))) return w
   } else if (rooms || r.risks !== 0 || (won && sites < fieldRules.required)) return w
   const next = { ...w, turn: w.turn + 1, victories: w.victories + Number(won), control: { ...w.control }, flags: [...w.flags], ships: fleet(w) }
+  // A visit to the minster can replace the order, but only a completed
+  // field attempt spends it. Closing a briefing does not consume support.
+  next.dawn = minster ? r.fate ?? w.dawn ?? null : null
   let order = 0
   if (won) {
     if (w.chapter === 1 && !w.flags.includes(id)) {
@@ -185,7 +199,7 @@ export function settleWar(w, report) {
     }
   }
   // A long push can protect the other fronts from the counterattack.
-  const gained = won ? (minster ? minsterGain(op) : controlGain(op, sites, r.bounty)) : -6 + (minster ? rooms : 2 * sites)
+  const gained = won ? (minster ? minsterGain(op, r.bounty) : controlGain(op, sites, r.bounty)) : -6 + (minster ? rooms : 2 * sites)
   const raid = incursion(w)
   for (const other of ids) {
     const change = other === id ? gained : order ? 8 : won && (minster || sites === 5) ? 0 : other === raid?.id ? -raid.loss : -3

@@ -18,6 +18,17 @@ From turn three, look for an orange exclamation mark on the map. An ignored raid
 
 The fleet tender flies a circuit above the field and fires from the gun under its keel. Equip a ship in Fleet to choose the ammunition. Kestrel restores one dash for each shell that hits. Red Saint leaves burning ground. Winter Rose freezes nearby foes for two seconds. Follow the fleet carries over the last victory’s boon and fires standard shells.
 
+## The sixth door and the last lamp
+
+In a campaign minster, take the dangerous sixth door to confront the local captain and their escort. Execute the captain and beat the Prior to bring home up to eight extra points of control. If you avoid the duel, the Prior can call that type of enemy to the altar.
+
+After recovering all five names, strike the last lamp. Your choice shapes the next minster entrance and also gives an order for the next field mission on any front.
+
+* **North road** supplies two extra fleet strikes and another redraw.
+* **Sanctuary** rescues you once from a lethal blow with 35% armour, a full furnace and two seconds of safety.
+
+Inspecting a field or returning to the chart leaves the order intact. Completing a field attempt consumes it even after a defeat. A new choice at dawn replaces the previous order.
+
 ## Blood Moon
 
 Press **H** or **R2** on the war map to play either mission under a Blood Moon. Both deployments use the same setting. The board includes up to ten extra points of control in the victory forecast. Control still caps at 100%.
@@ -110,7 +121,7 @@ window.vigilCampaign = {
 }
 ```
 
-Preload a valid snapshot before mounting a screen. Reads and seed selection are synchronous. The commit can return either a boolean or a promise for a boolean. The optional seed provider receives the turn, front ID, mode, selected ship and boolean `moon`. Blood Moon deployments include a trailing `/moon` in the key. Pass a rescued ship’s home front as the fifth argument of `planOperation` to equip its boon. The ship is part of the deployment key. A report also includes the optional captain bounty. Read `describeWar(snapshot).raid` for the next enemy move. Use the current control value for the map, since `last.delta` records the award before a newly launched escort leaves port.
+Preload a valid snapshot before mounting a screen. Reads and seed selection are synchronous. The commit can return either a boolean or a promise for a boolean. The optional seed provider receives the turn, front ID, mode, selected ship and boolean `moon`. Blood Moon deployments include `/moon` in the key. A field operation with a dawn order includes a further `/road` or `/refuge` suffix. Pass a rescued ship’s home front as the fifth argument of `planOperation` to equip its boon. The ship is part of the deployment key. A report includes the optional captain bounty and a winning minster’s `fate`. Read `describeWar(snapshot).raid` for the next enemy move. Use the current control value for the map, since `last.delta` records the award before a newly launched escort leaves port.
 
 Return `true` only after accepting the turn and making the next snapshot readable. On a conflict return `false`. Dispatch a `vigil:war` event on the board page to refresh an externally updated snapshot.
 
@@ -138,6 +149,7 @@ The prebuilt survey module uses the pinned Bloodshot distance primitives to bake
 
 * `npm run test:design` exercises the map geometry, bindings, effects, progression and receipts.
 * `node tools/expedition.mjs 1` runs every front, suit and opening family with real fixed-step simulation.
+* `PAIR=1 RAID=1 MOON=alternate COUNTER=1 node tools/coast-pad.cjs 12` plays twelve pairs of missions on an established fleet. Each second mission receives the exact snapshot accepted from its first. Add `OUT=/tmp/vigil CUES=1` to capture the bounty and dawn decisions.
 * `MOON=1` enables the optional challenge in `tools/flotilla.mjs` or `tools/coast-pad.cjs`. Set `MINSTER=1` with the browser pilot to play all seven rooms and light the last lamp.
 * `node tools/coast-campaign.mjs 6 15` carries six different player habits through fifteen deployment attempts each.
 * `node tools/flotilla.mjs 6 30` interleaves both mission types and checks settlement, fleet support and chapter progression. Use `RAID=1` with the real-time controller test to defend an established fleet.

@@ -95,9 +95,11 @@ function panel(id, open) {
 function invitation() {
   if (front) return fieldHud.brief()
   if (minster) {
-    const war = readWar(), gain = minsterGain({ ...war.fronts.find(f => f.id === minster.id), moon })
-    return 'Defeat the Prior in seven rooms for +' + gain + '% control at ' + minster.name + '. ' +
-      (moon ? moonBrief : war.chapter === 2 ? 'Each dangerous route brings home a cache, up to three.' : 'Falling ends the mission.')
+    const war = readWar(), area = { ...war.fronts.find(f => f.id === minster.id), moon }
+    const gain = minsterGain(area), bounty = minsterGain(area, true) - gain
+    return 'Defeat the Prior for +' + gain + '% control at ' + minster.name + '. ' +
+      (moon ? moonBrief : bounty ? 'Hunt ' + minster.captain.name + ' in room six for +' + bounty + '% more.' :
+        war.chapter === 2 ? 'Each dangerous route brings home a cache, up to three.' : 'Take the hard road to face ' + minster.captain.name + '.')
   }
   if (route === 'trial') return trials[trial].line
   if (route === 'siege') return 'The original watch. Endure seven stages in the open minster, with a boon between each.'
@@ -359,7 +361,7 @@ function setMode(name) {
       const result = p.journey.result, last = result?.view.last
       put('how', !result?.applied ? result?.error || 'This turn was already resolved.' :
         minster.name + '   ·   ' + (last.delta >= 0 ? '+' : '') + last.delta + '% control. ' +
-          (!result.saved ? 'Browser storage unavailable.' : last.dispatch || result.view.order.line))
+          (!result.saved ? 'Browser storage unavailable.' : result.view.dawn ? result.view.dawn.name + ' ready in the field.' : last.dispatch || result.view.order.line))
     }
   }
   document.exitPointerLock?.()

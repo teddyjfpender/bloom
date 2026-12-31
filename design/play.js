@@ -262,6 +262,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     if (is('parry')) n *= .6
     n = Math.round(n * harm[s.stage - 1] * (full / 100) ** .5 * s.laws.harmIn); s.health = Math.max(0, s.health - n); s.hurt = 1; s.streak = 0; s.grace = .5; s.wounds++; s.battered += n / full; jar(.04); tell('wounded', { n, x, z })
     const d = Math.hypot(s.x - x, s.z - z) || 1; s.vx += (s.x - x) / d * push; s.vz += (s.z - z) / d * push
+    if (!s.health && s.field?.sanctuary) run.rescue()
     if (!s.health) { start('death'); s.prey = null } else if (is('idle', 'parry') || n > 13 && is('walk', 'run', 'fire')) start('hit')
   }
   const calls = f => { tell('howl', { kind: f.kind, x: f.x, z: f.z, show: f.move?.show ?? 0 }); if (far(f) < 5 && !untouchable()) { const d = far(f) || 1; s.vx += (s.x - f.x) / d * 9; s.vz += (s.z - f.z) / d * 9 } run.call([...summons[f.phase - 1], ...(s.lesson?.kind === 'gun' ? ['vastling', 'wick'] : [])]) }

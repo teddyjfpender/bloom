@@ -163,13 +163,13 @@ function refresh() {
     const origin = state.fronts.find(f => f.id === last.id)
     const won = last.outcome === 'extracted'
     const minster = last.mode === 'minster'
-    const deed = !won ? 'Fallen' : minster ? 'Prior slain' : last.bounty ? 'Captain slain' : 'Extracted'
+    const deed = !won ? 'Fallen' : minster ? last.bounty ? 'Both slain' : 'Prior slain' : last.bounty ? 'Captain slain' : 'Extracted'
     const tally = minster ? `${last.rooms} ${last.rooms === 1 ? 'room' : 'rooms'}` : `${last.sites} ${plural(last.sites)}`
     say('outcome', `${deed} · ${tally}`)
     say('from', origin.name)
     say('delta', (last.delta > 0 ? '+' : '') + last.delta + '%')
     el('delta').classList.toggle('lost', last.delta < 0)
-    say('dispatch', last.dispatch || (won ? origin.reward.split(' · ')[0] + ' on this sortie.' : ''))
+    say('dispatch', state.dawn ? state.dawn.name + ' ready in the field.' : last.dispatch || (won ? origin.reward.split(' · ')[0] + ' on this sortie.' : ''))
   }
   const requested = new URL(location.href).searchParams.get('front')
   const initial = state.fronts.find(f => f.priority) ?? state.fronts[0]
@@ -218,7 +218,8 @@ function choose(id, announce = true) {
     link.href = '/vigil?front=' + encodeURIComponent(id) + loadout()
     link.setAttribute('aria-label', 'Deploy to ' + front.name)
   }
-  say('gain', '+' + minsterGain(front) + '%')
+  const base = minsterGain(front), full = minsterGain(front, true)
+  say('gain', '+' + base + (full === base ? '' : '–' + full) + '%')
   el('minster').href = '/vigil?minster=' + encodeURIComponent(id) + loadout()
   if (announce) {
     say('announce', `${front.name}. ${front.objective}. ${front.control}% control. Threat ${front.threat} of 5.`)
