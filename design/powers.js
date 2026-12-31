@@ -3,6 +3,8 @@
 import { clear } from './arena.js'
 import { kinds } from './foes.js'
 
+export const lightningHeight = 120
+
 export const relics = [
   { id: 'bellfall', name: 'Bellfall', family: 'dash', starter: true, line: 'Dash to pull foes in, then blast them away.' },
   { id: 'aftershock', name: 'Aftershock', family: 'dash', starter: false, line: 'Your dash leaves a second, wider blast behind.' },
@@ -178,9 +180,12 @@ export function createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar }
     let discharged = false
     const strike = (from, f, n, jump) => {
       const to = chest(f), dx = to.x - from.x, dz = to.z - from.z
-      if (fusion && !discharged) { discharged = true; tell('fusion', { id: fusion }) }
+      if (fusion && !discharged) tell('fusion', { id: fusion })
       spent.add(f)
-      tell('stormglass', { ...from, to, jump, fusion, power: Math.min(1, n / 4) })
+      // One stroke from the sky feeds both forks. Later hops run between
+      // bodies only. A lone target receives the stroke directly.
+      tell('stormglass', { ...from, to, jump, fusion, sky: !discharged, power: Math.min(1, n / 4) })
+      discharged = true
       hurt(f, n, 'stormglass', { dx, dz, poise: n * 2 })
       if (f.out && has('coldfront')) frost(to)
       if (fork && !jump) later(.095, () => arc(to, true))
@@ -192,7 +197,7 @@ export function createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar }
       // When neither fork can travel, concentrate the discharge instead.
       // A gun build still has a payoff after the last guard falls.
       if (!jump && !choices.length && live(first) && first.seed === seed) {
-        strike({ x: first.x + .25, y: at.y + 2.5, z: first.z }, first, n * (fork ? 1 : .5), true)
+        strike({ x: first.x + .25, y: at.y + lightningHeight, z: first.z }, first, n * (fork ? 1 : .5), true)
       }
     }
     later(.045, () => arc(first.out || first.seed !== seed ? origin : chest(first), false))

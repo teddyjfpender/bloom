@@ -109,6 +109,7 @@ test('piercing a line still pays out just one split bolt and two jumps, never to
   assert.equal(events('struck').filter(e => e.by === 'shot').length, 2)
   const bolts = events('stormglass')
   assert.equal(bolts.length, 4)
+  assert.deepEqual(bolts.map(o => o.sky), [true, false, false, false])
   assert.equal(bolts.filter(e => e.jump).length, 2)
   assert.equal(new Set(bolts.map(e => e.to.x + ',' + e.to.z)).size, 4)
 })
@@ -162,6 +163,21 @@ test('relic events draw through the weapon batch and all cards retire', () => {
     fx.update(2, frame)
     assert.equal(fx.count.cards, 0)
   }
+  fx.dispose()
+})
+
+test('a cloud strike enters from high overhead and its horizontal fork still reaches the second body', () => {
+  const doc = resolve(file, 'warden'), fx = createArmFx({ doc, code, map: { stones: [], hall: [20, -20, 20] } })
+  const warden = { joints: { gun: new T.Group(), blade: new T.Group(), barrels: new T.Group() }, muzzle: new T.Group(), tip: new T.Group() }
+  const from = { x: -1, y: 1.5, z: 0 }, to = { x: 3, y: 1.5, z: 0 }
+  fx.hear([{ type: 'stormglass', ...from, sky: true, jump: false, power: .9, to }])
+  fx.update(0, { px: 720, clock: 0, warden })
+  const g = fx.root.children[0].geometry, { at, axis } = g.attributes
+  const strokes = Array.from({ length: g.instanceCount }, (_, i) => ({ i, dy: axis.getY(i) }))
+  const sky = strokes.filter(o => o.dy < -100)
+  assert.equal(sky.length, 1)
+  assert.equal(at.getY(sky[0].i) + sky[0].dy, from.y)
+  assert.ok(strokes.some(({ i }) => at.getX(i) === from.x && axis.getX(i) === to.x - from.x))
   fx.dispose()
 })
 
@@ -246,6 +262,8 @@ test('Forked Lightning focuses the discharge when no other target can be reached
     firstShot()
     tick(7)
     assert.equal(events('stormglass').length, 1)
+    const [bolt] = events('stormglass')
+    assert.ok(bolt.sky && bolt.y - bolt.to.y >= 100)
     return s.foes[0].hp
   }
   assert.ok(single(['stormglass','fork']) < single(['stormglass']))

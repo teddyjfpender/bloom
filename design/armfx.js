@@ -9,6 +9,7 @@ import * as T from 'three'
 import { noise } from './surface.js'
 import { keepLit } from './flares.js'
 import { cutArc } from './motion.js'
+import { lightningHeight } from './powers.js'
 import { suitRadius } from './play.js'
 const V = T.Vector3, PARTICLES = 128, CARDS = PARTICLES + 192, BRASS = 64, SHELLS = 8, STONES = 21, GPU = STONES + 64, MATRIX = GPU + 480 * 8, WORDS = MATRIX + BRASS * 16 + 480 * 12 + BRASS * 14, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), rnd = (a = 0, b = 1) => a + Math.random() * (b - a)
 // The last two take explicit vectors, for a ribbon or a rigid plane in space.
@@ -77,9 +78,15 @@ const cardFragment = noise + `uniform float relicGlare; varying vec2 p; varying 
     }
     else if(k<9.5){
       float x=.5+.5*p.x, m=x*max(2.,len), tick=floor(u*4.);
-      float bends=.46*kink(m*2.6,seed)+.22*kink(m*6.,seed+tick)+.12*kink(m*14.,seed*2.-tick);
-      float y=p.y-bends*sin(x*3.14159), d=abs(y), w=max(.038,fwidth(y)*.72);
+      // Measure the final metres of a cloud strike from the victim.
+      // Normalising by the entire column hides every bend above the frame.
+      bool sky=len>50.;
+      if(sky) m=(1.-x)*len;
+      float bends=sky ? (.40*kink(m*.64,seed)+.22*kink(m*2.3,seed+tick)+.09*kink(m*6.,seed*2.-tick))*smoothstep(0.,.72,m)
+        : (.46*kink(m*2.6,seed)+.22*kink(m*6.,seed+tick)+.12*kink(m*14.,seed*2.-tick))*sin(x*3.14159);
+      float y=p.y-bends, d=abs(y), w=max(sky ? .029 : .038,fwidth(y)*.72);
       float trunk=1.-smoothstep(.0,w+.025,d);
+      if(sky) x=fract((m+.35)*.21);
       float twig=abs(y-1.52*(x-.32)-.13*kink(m*8.,seed+3.)*smoothstep(.31,.5,x));
       float fork=(1.-smoothstep(.0,w+.014,twig))*smoothstep(.31,.36,x)*(1.-smoothstep(.40,.91,x));
       col=(heat(trunk*2.1+1.15*fork)+c*(1.4*exp(-d*8.)+.38*exp(-abs(p.y)*3.)))*pow(1.-u,1.33)*e;
@@ -613,7 +620,12 @@ export function createArmFx({ doc, code, map }) {
     },
     stormglass(e) {
       const power = (e.jump ? 1.04 : 1.32) + .38 * e.power
-      card(ARC, ALONG, e, { axis: A.subVectors(e.to, e), tint: bolt, life: .22, tall: .52 + e.power * .16, extra: power })
+      if (e.sky) {
+        const target = e.jump ? e.to : e
+        const top = e.jump ? e : B.set(e.x + .25, e.y + lightningHeight, e.z)
+        card(ARC, ALONG, top, { axis: A.subVectors(target, top), tint: bolt, life: .25, tall: 1.06, extra: power })
+      }
+      if (!e.sky || !e.jump) card(ARC, ALONG, e, { axis: A.subVectors(e.to, e), tint: bolt, life: .22, tall: .52 + e.power * .16, extra: power })
       if (!e.jump) card(GLINT, FACE, e, { tint: bolt, life: .13, wide: .52, extra: .47, power: .7 })
       card(GLINT, FACE, e.to, { tint: ice, life: .15, wide: .58 + .32 * e.power, extra: .78, power })
     },
