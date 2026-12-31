@@ -7,12 +7,16 @@
 // MOON=1 adds Blood Moon. COUNTER=1 reacts to its countdown.
 // PAIR=1 carries the accepted campaign from each minster to its next
 // field mission. CUES=1 captures the duel and dawn choices.
+// REDEPLOY=8 plays eight missions in each tab, sampling the idle renderer
+// and the collected heap at each debrief. Use independently of PAIR.
 // WIDTH and HEIGHT are physical viewport pixels.
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright')
 const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 const url = process.env.VIGIL_URL || 'http://127.0.0.1:47945/vigil'
 const paired = process.env.PAIR === '1'
+const repeat = Number(process.env.REDEPLOY || 1)
+if (!Number.isInteger(repeat) || repeat < 1 || (paired && repeat > 1)) throw Error('Use a positive REDEPLOY count with standalone missions')
 const out = process.env.OUT, width = Number(process.env.WIDTH || 1280), height = Number(process.env.HEIGHT || 720)
 const total = Number(process.argv[2] || 1), offset = Number(process.argv[3] || 0)
 if (out) mkdirSync(out, { recursive: true })
@@ -56,6 +60,7 @@ async function drive({ id, starter, sweep, limit, risk, counter, paired, refuge 
       way = null
     }
     if (s.over || seconds > limit || log.errors.length) {
+      p.step = oldStep
       log.over = s.over || 'timeout'
       Object.assign(log, { time: Math.round(s.clock), elapsed: Math.round(seconds), kills: s.felled, wounds: s.wounds,
         lowest: Math.round(100 * lo), hp: Math.ceil(s.health), sites: s.journey.cleared, shaders: window.links - launcher,
@@ -161,6 +166,11 @@ async function drive({ id, starter, sweep, limit, risk, counter, paired, refuge 
           }
         } else if (!pad.axes[0] && !pad.axes[1]) pad.axes[0] = 1
       }
+      const mortar = f?.blockade?.shot
+      if (counter && mortar && dist(mortar) <= mortar.r && !(s.moonWarning > 0 && s.moonWarning < mortar.due - t)) {
+        pad.buttons[0] = pad.buttons[2] = pad.buttons[5] = 0
+        pad.buttons[4] = Number(mortar.due - t <= .166)
+      }
       turn += Math.abs(delta)
     }
     requestAnimationFrame(frame)
@@ -175,10 +185,26 @@ function aggregate(list) {
     p95: frames[Math.floor(.95 * n)], p99: frames[Math.floor(.99 * n)], above50: frames.filter(t => t > 50).length }
 }
 
+async function resources(page, session, expectedTurn) {
+  // A retained ElementHandle here would keep the previous card and its
+  // listener alive while sampling the next deployment.
+  await page.locator('#sortie').waitFor()
+  const graphics = await page.evaluate(turn => {
+    if (vigilCampaign.read().turn !== turn + 1 || reports.length !== 1 ||
+        reports[0].turn !== turn || reports[0].feats.streak > reports[0].kills) {
+      throw Error('Invalid campaign turn or highlights')
+    }
+    return stage.allocations()
+  }, expectedTurn)
+  await session.send('HeapProfiler.collectGarbage')
+  const { usedSize, backingStorageSize } = await session.send('Runtime.getHeapUsage')
+  const { documents, nodes, jsEventListeners } = await session.send('Memory.getDOMCounters')
+  return { ...graphics, heap: usedSize, buffers: backingStorageSize, documents, nodes, jsEventListeners }
+}
+
 async function play(browser, index, inherited = null) {
   const id = ['shoals','pines','caldera'][index % 3]
   const suit = ['warden','sexton','vesper','stoker'][Math.floor(index / 3) % 4]
-  const starter = ['blade','dash','gun'][Math.floor(index / 12) % 3]
   const sweep = process.env.SWEEP ? process.env.SWEEP === '1' : index % 2 === 1
   const minster = paired ? !inherited : process.env.MINSTER === '1'
   const moon = process.env.MOON === '1' || process.env.MOON === 'alternate' && Math.floor(index / 6) % 2 === 1
@@ -191,18 +217,26 @@ async function play(browser, index, inherited = null) {
     page.on('pageerror', e => errors.push(String(e)))
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
     const raid = process.env.RAID === '1'
+    const session = repeat > 1 ? await page.context().newCDPSession(page) : null
+    if (session) await page.route('**/design/stage.js', async route => {
+      const response = await route.fetch()
+      const body = (await response.text()).replace('return { settled: () => settling,',
+        'return { allocations: () => ({ ...renderer.info.memory, programs: renderer.info.programs.length }), settled: () => settling,')
+      await route.fulfill({ response, body })
+    })
     await page.addInitScript(({ seed, turn, id, inherited }) => {
       window.pad = { id: 'DualSense', connected: true, index: 0, mapping: 'standard', axes: [0,0,0,0], buttons: Array(17).fill(0) }
       navigator.getGamepads = () => [window.pad]
       const gl = WebGL2RenderingContext.prototype, link = gl.linkProgram
       window.links = 0
       gl.linkProgram = function (...args) { window.links++; return link.apply(this, args) }
+      window.redeploy = 0
       window.reports = []
       addEventListener('vigil:report', e => window.reports.push(e.detail))
       let snapshot = null
       window.vigilCampaign = {
         read: () => snapshot,
-        seedFor: () => seed,
+        seedFor: () => seed + window.redeploy * 9811,
         commit: ({ next }) => { snapshot = next; return true }
       }
       window.startWar = w => {
@@ -230,52 +264,72 @@ async function play(browser, index, inherited = null) {
       await wait()
     }
     await page.evaluate(() => stage.rest())
-    await page.evaluate(() => pad.buttons[9] = 1)
-    await page.waitForSelector('#offer.starter')
-    await page.evaluate(() => pad.buttons[9] = 0)
-    await page.evaluate(drive, { id, starter, sweep, limit, counter, risk: index % 2 === 0, paired, refuge: Math.floor(index / 3) % 2 === 1 })
-    const name = index + '-' + id + '-' + suit + (paired && minster ? '-minster' : '')
-    const done = page.waitForFunction(() => !!window.log?.over, null, { timeout: 1000 * (limit + 25) })
-    if (out) {
-      const path = join(out, name)
-      if (minster && paired && process.env.CUES) {
-        for (const prompt of ['bounty', 'dawn']) {
-          const found = await Promise.race([
-            done.then(() => false),
-            page.waitForFunction(kind => {
-              const state = stage.play.state
-              return kind === 'bounty' ? state.offer?.some(o => o.captain) : state.journey.prompt === 'fate'
-            }, prompt, { timeout: 115000 }).then(() => true, () => false)
-          ])
-          if (!found) break
-          await page.waitForTimeout(360)
-          await page.screenshot({ path: path + '-' + prompt + '.jpg', quality: 91 })
+    let previous
+    for (let round = 0; round < repeat; round++) {
+      const starter = ['blade','dash','gun'][(Math.floor(index / 12) + round) % 3]
+      if (round) {
+        await page.evaluate(round => { window.redeploy = round; reports.length = 0 }, round)
+        await page.click('#restart')
+      } else await page.evaluate(() => pad.buttons[9] = 1)
+      await page.waitForSelector('#offer.starter')
+      await page.evaluate(() => pad.buttons[9] = 0)
+      if (session) await page.evaluate(() => {
+        const s = stage.play.state
+        if (s.over || s.felled || s.victim || s.streak || s.executions || s.rushTarget ||
+            Object.values(s.feats).some(Boolean)) throw Error('Previous mission survived deployment')
+      })
+      await page.evaluate(drive, { id, starter, sweep, limit, counter, risk: index % 2 === 0, paired, refuge: Math.floor(index / 3) % 2 === 1 })
+      const name = index + '-' + id + '-' + suit + (paired && minster ? '-minster' : '') + (session ? '-' + round : '')
+      const done = page.waitForFunction(() => !!window.log?.over, null, { timeout: 1000 * (limit + 25) })
+      if (out) {
+        const path = join(out, name)
+        if (minster && paired && process.env.CUES) {
+          for (const prompt of ['bounty', 'dawn']) {
+            const found = await Promise.race([
+              done.then(() => false),
+              page.waitForFunction(kind => {
+                const state = stage.play.state
+                return kind === 'bounty' ? state.offer?.some(o => o.captain) : state.journey.prompt === 'fate'
+              }, prompt, { timeout: 115000 }).then(() => true, () => false)
+            ])
+            if (!found) break
+            await page.waitForTimeout(360)
+            await page.screenshot({ path: path + '-' + prompt + '.jpg', quality: 91 })
+          }
+        } else if (counter && moon && process.env.CUES) {
+          for (const cue of ['moon', 'reversed']) {
+            const found = await Promise.race([
+              done.then(() => false),
+              page.waitForSelector('#lesson.' + cue, { timeout: 20000 }).then(() => true, () => false)
+            ])
+            if (found) await page.screenshot({ path: path + '-' + cue + '.jpg', quality: 90 })
+          }
         }
-      } else if (counter && moon && process.env.CUES) {
-        for (const cue of ['moon', 'reversed']) {
-          const found = await Promise.race([
-            done.then(() => false),
-            page.waitForSelector('#lesson.' + cue, { timeout: 20000 }).then(() => true, () => false)
-          ])
-          if (found) await page.screenshot({ path: path + '-' + cue + '.jpg', quality: 90 })
+        for (let i = 0; i < 8; i++) {
+          const stop = await Promise.race([done.then(() => true), page.waitForTimeout([3000,3300,6000,9000,11000,13000,17000,22000][i])])
+          if (stop) break
+          await page.screenshot({ path: path + '-' + i + '.jpg', quality: 86 })
         }
       }
-      for (let i = 0; i < 8; i++) {
-        const stop = await Promise.race([done.then(() => true), page.waitForTimeout([3000,3300,6000,9000,11000,13000,17000,22000][i])])
-        if (stop) break
-        await page.screenshot({ path: path + '-' + i + '.jpg', quality: 86 })
+      await done
+      const log = await page.evaluate(() => ({ ...window.log, reports: window.reports }))
+      if (session && log.over === 'timeout') throw Error('Redeploy pilot timed out')
+      if (session) {
+        log.round = round
+        log.memory = await resources(page, session, log.turn)
+        if (round && log.turn !== previous + 1) throw Error('Deployment skipped a turn')
+        previous = log.turn
       }
+      const { frames, position, ...stats } = log
+      if (out) require('node:fs').writeFileSync(join(out, name + '.json'), JSON.stringify(log))
+      const groups = Object.fromEntries(['fight','travel','exit'].map(k => [k,aggregate(frames.filter(a => a[1] === k))]))
+      console.log(JSON.stringify({ index, id, suit, starter, minster, moon, counter, sweep, width, height, ...stats, frames: aggregate(frames), ...groups, errors: [...log.errors, ...errors], trail: position.slice(-3) }))
+      if (!round && raid && ((!inherited && !log.raid) || !log.support)) process.exitCode = 1
+      if (inherited && (log.dawn !== inherited.dawn || log.turn !== inherited.turn)) throw Error('Mismatched campaign transfer')
+      if (errors.length || log.errors.length || log.reports.length !== 1 || log.shaders || log.over === 'timeout') process.exitCode = 1
+      if (paired && minster && log.reports.length) return await page.evaluate(() => vigilCampaign.read())
+      if (session && round + 1 < repeat && process.env.BREATHER_MS) await page.waitForTimeout(+process.env.BREATHER_MS)
     }
-    await done
-    const log = await page.evaluate(() => ({ ...window.log, reports: window.reports }))
-    const { frames, position, ...stats } = log
-    if (out) require('node:fs').writeFileSync(join(out, name + '.json'), JSON.stringify(log))
-    const groups = Object.fromEntries(['fight','travel','exit'].map(k => [k,aggregate(frames.filter(a => a[1] === k))]))
-    console.log(JSON.stringify({ index, id, suit, starter, minster, moon, counter, sweep, width, height, ...stats, frames: aggregate(frames), ...groups, errors: [...log.errors, ...errors], trail: position.slice(-3) }))
-    if (raid && ((!inherited && !log.raid) || !log.support)) process.exitCode = 1
-    if (inherited && (log.dawn !== inherited.dawn || log.turn !== inherited.turn)) throw Error('Mismatched campaign transfer')
-    if (errors.length || log.errors.length || log.reports.length !== 1 || log.shaders || log.over === 'timeout') process.exitCode = 1
-    if (paired && minster && log.reports.length) return await page.evaluate(() => vigilCampaign.read())
   } catch (error) {
     const diagnostic = await page.evaluate(() => ({
       stage: !!window.stage, start: document.getElementById('start')?.innerText, screen: document.body.innerText.slice(0, 330)
@@ -287,6 +341,8 @@ async function play(browser, index, inherited = null) {
 }
 
 async function main() {
+  // Catch module load failures before launching a multi-hour local pilot.
+  if (!process.env.VIGIL_URL) await Promise.all([import('../design/hud.js'), import('../design/field-hud.js')])
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--use-angle=' + (process.env.ANGLE ?? 'metal')] })
   try {
     for (let i = 0; i < total; i++) {
