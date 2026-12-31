@@ -287,6 +287,12 @@ export function createCinders(ember, code, map = maps.necropolis) {
     unsealed(e, x, z) { for (const a of [-1.2, 1.2]) { spray(12, x + a, .3, z, looks.roll); spray(10, x + a, 3, z, looks.crumbs) } spray(10, x, .6, z, looks.plume) },
     trouble(e, x, z) { hear1.toll(e, x, z) },
     hollow(e, x, z) { spray(8, x, 1.2, z, looks.wisp) },
+    defuse(e, x, z) {
+      if (!e.n) return
+      mark(front, x, .1, z, e.radius, .46, gold, 1, 0, 0, 0, 0, 1)
+      spray(36, x, .44, z, looks.wisp)
+      lamp(x, .6, z, gold, 17, 6, .7)
+    },
     tombcrack(e, x, z) { stave(x, z, 1.8); spray(8, x, .9, z, looks.blocks); spray(50, x, .9, z, looks.wisp); mark(front, x, 1, z, 2.6, .6, gold); fracture(x, z, 2); lamp(x, 1, z, gold, 26, 6, 1.4) },
     pound(e, x, z) { fracture(x, z, 3, 5); for (let i = 0; i < 6; i++) { const a = i * 1.047; stave(x + Math.cos(a) * 2.6, z + Math.sin(a) * 2.6, .6) } lamp(x, .4, z, gold, 30, 7, 1.2) },
     slab(e, x, z) { spray(14, x + .8, 1.2, z, looks.haze); spray(16, x + .8, 1.1, z, looks.crumbs); spray(8, x + .8, .8, z, looks.plume) },

@@ -1,4 +1,4 @@
-import { readWar } from './war.js'
+import { readWar, moonBrief } from './war.js'
 import { siteIntel } from './fronts.js'
 
 const gold = '#ffcf7b', jade = '#88f7cd', red = '#ff735c', ivory = '#fff3ce'
@@ -142,7 +142,7 @@ function surveyChart(front) {
   }
 }
 
-export function createFieldHud(front, el) {
+export function createFieldHud(front, el, moon = false) {
   const chart = surveyChart(front)
   const instrument = document.createElement('aside')
   instrument.id = 'survey'
@@ -155,6 +155,7 @@ export function createFieldHud(front, el) {
     return [war, war.fronts.find(area => area.id === front.id)]
   }
   const brief = () => {
+    if (moon) return 'Take three sites to open evacuation. ' + moonBrief
     const area = summary()[1]
     return area.raid ? area.raid.name + ' threatens ' + front.name + '. ' + area.raid.tactic :
       'Take any three sites to open evacuation. Stay for all five to protect the other fronts.'
@@ -217,7 +218,7 @@ export function createFieldHud(front, el) {
     document.body.dataset.result = end ? won ? 'won' : 'lost' : ''
     el('menu').classList.toggle('mapping', pause)
     el('atlas').hidden = !pause
-    el('location').textContent = 'Ashen Vigil   /   The Last Coast'
+    el('location').textContent = moon ? 'The Last Coast   /   Blood Moon' : 'Ashen Vigil   /   The Last Coast'
     el('world').setAttribute('aria-label', 'Ashen Vigil · ' + front.name)
     el('worldName').textContent = front.name
     el('title').hidden = el('selection').hidden = !intro

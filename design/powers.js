@@ -197,3 +197,43 @@ export function createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar }
   }
   return { reset, step, dash, land, ram, fling, refund, swords, gunKill, shot, burnKill, collapse }
 }
+
+// Kills carry a second cost under a Blood Moon. Leave the corpse and
+// lure a pursuer onto it, or finish an enemy to clear space for a stand.
+export function createBloodMoon({ s, solid, tell, detonate }) {
+  let marks = []
+  const active = () => (s.field?.deployment ?? s.journey?.deployment)?.moon
+  const reset = () => { marks = [] }
+  function fall(f, by) {
+    if (!active() || by === 'execute' || by === 'quelled' || s.clip === 'death') return
+    // Crowds share a warning rather than stacking instant lethal hits.
+    // Leave room for spell, boss and terrain warnings in the renderer.
+    if (marks.length >= 6 || marks.some(m => distance(m, f) < 2.35)) return
+    const mark = { x: f.x, z: f.z, r: 3.15, k: 0, red: true, moon: true }
+    if (!marks.length && distance(f, s) < 8) tell('omen', { x: f.x, z: f.z })
+    marks.push(mark)
+  }
+  function execute() {
+    if (!active()) return
+    const before = marks.length, r = 5.8
+    marks = marks.filter(m => distance(m, s) > r || !clear(solid, s.x, s.z, m.x, m.z, .85))
+    s.dashes = Math.min(s.boons.includes('secondwind') ? 2 : 1, s.dashes + 1)
+    s.stale = 0
+    tell('defuse', { x: s.x, z: s.z, radius: r, n: before - marks.length })
+  }
+  function step(dt) {
+    if (!marks.length) return
+    if (s.tale.phase !== 'fight' || s.clip === 'death' || s.clip === 'kneel') return reset()
+    // Decide what will burst before dealing damage. New marks created by
+    // a chain reaction must always get their own full warning interval.
+    const batch = marks
+    marks = []
+    for (const m of batch) {
+      m.k += dt / (1.3 * s.laws.warn)
+      if (m.k < 1) marks.push(m)
+    }
+    for (const m of batch) if (m.k >= 1 && s.clip !== 'death') detonate(m)
+    for (const m of marks) s.rings.push(m)
+  }
+  return { reset, step, fall, execute }
+}

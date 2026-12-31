@@ -315,7 +315,16 @@ kbd {
 .pad kbd { font-size: 1em; padding: .22em .42em; border-radius: 1.5em; }
 :is(button, a).shortcut:hover, .identity a:hover { color: #fff7e4; }
 :is(button, a).shortcut:hover kbd { background: var(--gold); color: #261913; }
-#scout { margin-left: auto; color: var(--gold); }
+#moon { margin-left: auto; }
+#moon[aria-pressed=true] { color: #ff9777; }
+#moon[aria-pressed=true] kbd { background: #fa8662; border-color: transparent; color: #180904; }
+#moon[aria-pressed=true]::before { content: ''; display: inline-block; width: .72em; height: .72em; background: currentColor; border-radius: 50%; box-shadow: 0 0 1em #e6360d; }
+#scout { color: var(--gold); }
+@media (min-width: 781px) and (max-width: 1060px) {
+  nav { gap: 1.4em; }
+  #cycle { display: none; }
+}
+@media (max-width: 380px) { nav #moon[aria-pressed=true]::before { display: none; } }
 /* The battle painting, orders and quartermaster's seal share one paper. */
 #brief, #survey {
   background-color: var(--paper);

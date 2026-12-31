@@ -3,7 +3,8 @@
 // rendered frames. No adjustments to the clock, world or player state.
 // VIGIL_URL=http://127.0.0.1:47945/vigil node tools/coast-pad.cjs [runs] [offset]
 // Set RAID=1 for an established fleet defending a front against one of
-// three raiding companies. WIDTH and HEIGHT are physical viewport pixels.
+// three raiding companies. MINSTER=1 plays through the seven chambers.
+// WIDTH and HEIGHT are physical viewport pixels.
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright')
 const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
@@ -12,12 +13,15 @@ const out = process.env.OUT, width = Number(process.env.WIDTH || 1280), height =
 const total = Number(process.argv[2] || 1), offset = Number(process.argv[3] || 0)
 if (out) mkdirSync(out, { recursive: true })
 
-async function drive({ id, starter, sweep, limit }) {
+async function drive({ id, starter, sweep, limit, risk }) {
   const { createWays, clear } = await import('/design/arena.js')
   const { fronts } = await import('/design/fronts.js')
-  const map = fronts[id], path = createWays(map), radius = 2.12
-  path(map, 0, 68, 0, 50, radius)
   const p = stage.play, s = p.state, f = s.field, pad = window.pad
+  const map = f ? fronts[id] : s.arena
+  const path = createWays(f ? map : (await import('/afterglow/maps.js')).maps.necropolis)
+  const radius = f ? 2.12 : 1.92
+  const deployment = f?.deployment ?? s.journey.deployment
+  if (f) path(map, 0, 68, 0, 50, radius)
   const dist = a => Math.hypot(s.x - a.x, s.z - a.z)
   const aim = a => Math.atan2(s.x - a.x, s.z - a.z)
   const wrap = r => Math.atan2(Math.sin(r), Math.cos(r))
@@ -28,6 +32,7 @@ async function drive({ id, starter, sweep, limit }) {
     oldStep(...args)
     for (const e of s.events.slice(n)) {
       log.events[e.type] = (log.events[e.type] || 0) + 1
+      if (e.type === 'vesper') log.route.push([+s.clock.toFixed(1), e.roomId, s.journey.path.at(-1).task, s.wounds])
       if (['contact','silence','lift','withdrew'].includes(e.type)) log.route.push([+s.clock.toFixed(1), e.id || e.type, s.wounds])
     }
   }
@@ -41,65 +46,76 @@ async function drive({ id, starter, sweep, limit }) {
     pad.axes.fill(0)
     pad.buttons.fill(0)
     if (!Number.isFinite(s.x + s.z + s.health + s.clock + s.furnace)) log.errors.push('Invalid pose')
+    if (offer && offer !== s.offer) {
+      log.chosen.push(offer[picked].id)
+      offer = null
+      way = null
+    }
     if (s.over || seconds > limit || log.errors.length) {
       log.over = s.over || 'timeout'
       Object.assign(log, { time: Math.round(s.clock), elapsed: Math.round(seconds), kills: s.felled, wounds: s.wounds,
         lowest: Math.round(100 * lo), hp: Math.ceil(s.health), sites: s.journey.cleared, shaders: window.links - launcher,
         minWidth, maxAlive, goal: s.goal?.title, aimDelta: Math.round(turn),
-        threat: f.deployment.threat, raid: f.deployment.raid?.site, support: f.deployment.support,
-        captain: f.exit.captain?.name, bounty: f.exit.bounty, rank: s.rank })
+        threat: deployment.threat, raid: deployment.raid?.site, support: deployment.support,
+        captain: f?.exit.captain?.name, bounty: f?.exit.bounty, rank: s.rank })
       return
     }
     if (s.offer) {
       if (offer !== s.offer) {
         offer = s.offer
+        if (s.journey.prompt === 'route') log.route.push([+s.clock.toFixed(1), s.journey.path.at(-1).roomId, s.journey.path.at(-1).task, s.wounds])
         choiceAt = now + 710
-        picked = Math.max(0, offer.findIndex(b => b.needs || b.family === starter))
+        const favoured = offer.findIndex(b => b.needs || b.fusion || b.unlock)
+        if (s.journey.prompt === 'route') picked = favoured >= 0 ? favoured : Number(risk || s.health > .7*s.full)
+        else picked = favoured >= 0 ? favoured : Math.max(0, offer.findIndex(b => b.family === starter))
       }
       if (now >= choiceAt) {
         const card = document.querySelector('#offer [aria-keyshortcuts="' + (picked + 1) + '"]')
-        if (card) {
-          card.click()
-          if (offer !== s.offer) log.chosen.push(offer[picked].id)
-        }
+        if (card) button(card.classList.contains('on') ? 0 : 15)
+        choiceAt = now + 105
       }
       last = null
     } else if (s.goal && stage.view.playing) {
       if (last) log.frames.push([Math.round((now - last) * 10) / 10, lastPhase])
       last = now
-      lastPhase = f.exit.hot ? 'exit' : f.active ? 'fight' : 'travel'
+      lastPhase = !f ? s.stage === 7 ? 'exit' : s.tale.phase === 'fight' ? 'fight' : 'travel'
+        : f.exit.hot ? 'exit' : f.active ? 'fight' : 'travel'
       launcher ??= window.links
       lo = Math.min(lo, s.health / s.full)
       minWidth = Math.min(minWidth, document.getElementById('world').width)
       const foes = s.foes.filter(a => !a.out && !a.bound && !a.gripped)
       maxAlive = Math.max(maxAlive, foes.length)
-      const ranked = a => dist(a) - (a.mark ? 2.1 : 0)
+      const ranked = a => dist(a) - (a.mark ? 2.1 : 0) - (a.reel && (a.vow || a.kind === 'prior') ? 12 : 0)
       const foe = foes.sort((a,b) => ranked(a) - ranked(b))[0]
-      const g = s.goal, d = foe ? dist(foe) : Infinity, near = dist(g)
+      const seal = !f && s.journey.seals.filter(o => o.progress < 1).sort((a,b) => dist(a) - dist(b))[0]
+      const finish = foe?.reel && (foe.vow || foe.kind === 'prior')
+      const lamp = s.goal.type === 'lamp'
+      const g = f || lamp ? s.goal : (finish ? foe : seal || foe || s)
+      const d = foe ? dist(foe) : Infinity, near = dist(g)
       const t = s.clock
       if (t >= note) {
         note = t + 1
-        log.position.push([+t.toFixed(2), +s.x.toFixed(2), +s.z.toFixed(2), g.title, s.clip, s.health, s.felled, foes.length])
+        log.position.push([+t.toFixed(2), +s.x.toFixed(2), +s.z.toFixed(2), s.goal.title, s.clip, s.health, s.felled, foes.length])
       }
       // Pin open sites by cycling the D-pad once evacuation becomes available.
-      if (sweep && !f.active && s.journey.cleared >= 3 && s.journey.cleared < 5 &&
+      if (sweep && f && !f.active && s.journey.cleared >= 3 && s.journey.cleared < 5 &&
           !f.sites.includes(f.waypoint) && now >= slamAt) {
         button(15)
         slamAt = now + 65
       }
       if (t >= steerAt || !way) {
         way = path(map, s.x, s.z, g.x, g.z, radius)
-        steerAt = t + .18
+        steerAt = t + (f ? .18 : .09)
       }
       const heading = Math.PI - stage.view.azimuth * Math.PI / 180
       const lane = Math.atan2(s.x - way[0], s.z - way[1])
       const delta = wrap((d < 13 ? aim(foe) : lane) - heading)
       if (Math.abs(delta) > .025) pad.axes[2] = -Math.sign(delta) * Math.min(1, .18 + Math.sqrt(Math.abs(delta)) * 1.24)
       const walk = wrap(lane - heading)
-      if (near > (g.type === 'hold' ? Math.min(2.1, g.r * .72) : 1.95)) {
+      if (near > (g === seal ? 1 : g.type === 'hold' ? Math.min(2.1, g.r * .72) : 1.95)) {
         pad.axes[0] = -Math.sin(walk)
         pad.axes[1] = -Math.cos(walk)
-        if (!stage.input.sprint && !f.active && near > 11) button(10)
+        if (!stage.input.sprint && !f?.active && near > 11) button(10)
       }
       const close = foes.filter(a => dist(a) < 5).length
       if (t > parryAt && s.cues.some(c => dist(s.foes[c.i]) < 4.5)) {
@@ -109,14 +125,21 @@ async function drive({ id, starter, sweep, limit }) {
       if (d < 3.65 && s.bindWait <= 0 && Math.floor(now/83) % 2) button(1)
       if (d < 11 && Math.abs(delta) < .49 && s.sunWait <= 0 && Math.floor(now/90) % 2) button(3)
       if (s.furnace >= 1 && close >= 3 && Math.floor(now/79) % 2) button(5)
-      if ((close >= 4 || foe?.mark && d < 10) && f.signals && Math.abs(delta) < .45 && !f.strikes.length && Math.floor(now/190) % 2) button(12)
-      if (s.prey || d < 3.6) {
+      if ((close >= 4 || foe?.mark && d < 10) && f?.signals && Math.abs(delta) < .45 && !f.strikes.length && Math.floor(now/190) % 2) button(12)
+      if (lamp) {
+        if (near < g.r && now % 365 < 100) button(2)
+      } else if (g === seal) {
+        if (near > 2 && near < 4.5 && s.dashes && t >= dashing) {
+          button(0)
+          dashing = t + .6
+        }
+      } else if (s.prey || d < 3.6) {
         const hold = foe?.kind === 'warder' && !foe.bare || foe?.kind === 'bearer'
         if (s.prey || (hold ? now % 635 < 438 : now % 221 < 110)) button(2)
       } else if (d < 14 && !s.locked && Math.abs(delta) < .51 && clear(map,s.x,s.z,foe.x,foe.z)) {
         if (s.arms?.charge < .95 || !s.arms?.charge) button(7)
       }
-      if (d > 3.45 && d < 5.9 && s.dashes && Math.abs(delta) < .44 && Math.abs(walk) < .6 && t >= dashing) {
+      if (!lamp && g !== seal && d > 3.45 && d < 5.9 && s.dashes && Math.abs(delta) < .44 && Math.abs(walk) < .6 && t >= dashing) {
         button(0)
         button(2)
         dashing = t + .98
@@ -140,7 +163,8 @@ async function play(browser, index) {
   const suit = ['warden','sexton','vesper','stoker'][Math.floor(index / 3) % 4]
   const starter = ['blade','dash','gun'][Math.floor(index / 12) % 3]
   const sweep = process.env.SWEEP ? process.env.SWEEP === '1' : index % 2 === 1
-  const limit = Number(process.env.LIMIT || 180)
+  const minster = process.env.MINSTER === '1', moon = process.env.MOON === '1'
+  const limit = Number(process.env.LIMIT || (minster ? 270 : 180))
   const errors = []
   const page = await browser.newPage({ viewport: { width, height } })
   try {
@@ -178,7 +202,7 @@ async function play(browser, index) {
       await route.fulfill({ response, body: source })
     })
     const sponsor = ['shoals','pines','caldera'][(index + Math.floor(index / 3)) % 3]
-    await page.goto(url + '?front=' + id + (raid ? '&ship=' + sponsor : ''))
+    await page.goto(url + (minster ? '?minster=' : '?front=') + id + (raid ? '&ship=' + sponsor : '') + (moon ? '&moon=1' : ''))
     const wait = () => page.waitForFunction(() => window.stage && !document.getElementById('start').disabled)
     await wait()
     const choice = page.locator('#classes [data-name="' + suit + '"]')
@@ -190,7 +214,7 @@ async function play(browser, index) {
     await page.evaluate(() => pad.buttons[9] = 1)
     await page.waitForSelector('#offer.starter')
     await page.evaluate(() => pad.buttons[9] = 0)
-    await page.evaluate(drive, { id, starter, sweep, limit })
+    await page.evaluate(drive, { id, starter, sweep, limit, risk: index % 2 === 0 })
     const name = index + '-' + id + '-' + suit
     const done = page.waitForFunction(() => !!window.log?.over, null, { timeout: 1000 * (limit + 25) })
     if (out) {
@@ -206,9 +230,16 @@ async function play(browser, index) {
     const { frames, position, ...stats } = log
     if (out) require('node:fs').writeFileSync(join(out, name + '.json'), JSON.stringify(log))
     const groups = Object.fromEntries(['fight','travel','exit'].map(k => [k,aggregate(frames.filter(a => a[1] === k))]))
-    console.log(JSON.stringify({ index, id, suit, starter, sweep, width, height, ...stats, frames: aggregate(frames), ...groups, errors: [...log.errors, ...errors], trail: position.slice(-3) }))
+    console.log(JSON.stringify({ index, id, suit, starter, minster, moon, sweep, width, height, ...stats, frames: aggregate(frames), ...groups, errors: [...log.errors, ...errors], trail: position.slice(-3) }))
     if (raid && (!log.raid || !log.support)) process.exitCode = 1
     if (errors.length || log.errors.length || log.reports.length !== 1 || log.shaders || log.over === 'timeout') process.exitCode = 1
+  } catch (error) {
+    const diagnostic = await page.evaluate(() => ({
+      stage: !!window.stage, start: document.getElementById('start')?.innerText, screen: document.body.innerText.slice(0, 330)
+    })).catch(() => null)
+    console.error(JSON.stringify({ index, errors, diagnostic }))
+    if (out) await page.screenshot({ path: join(out, 'failure-' + index + '.jpg') }).catch(() => {})
+    throw error
   } finally { await page.close() }
 }
 

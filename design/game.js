@@ -6,7 +6,7 @@ import { createSound } from './sound.js'
 import { clockText, createHud, guide } from './hud.js'
 import { atlas } from './pilgrim-hud.js'
 import { frontOf } from './fronts.js'
-import { startOperation, finishOperation, operationReport, readWar, minsterGain } from './war.js'
+import { startOperation, finishOperation, operationReport, readWar, minsterGain, moonBrief } from './war.js'
 import { createFieldHud } from './field-hud.js'
 import { takeControls } from './controls.js'
 import { resolve } from './schema.js'
@@ -31,8 +31,9 @@ const query = new URLSearchParams(location.search)
 const front = frontOf(query.get('front'))
 const minster = !front && frontOf(query.get('minster'))
 const campaign = front || minster
+const moon = !!campaign && query.get('moon') === '1'
 const ship = frontOf(query.get('ship'))?.id
-const board = () => location.assign('/vigil/war' + (campaign ? '?front=' + campaign.id + (ship ? '&ship=' + ship : '') : ''))
+const board = () => location.assign('/vigil/war' + (campaign ? '?front=' + campaign.id + (ship ? '&ship=' + ship : '') + (moon ? '&moon=1' : '') : ''))
 const testing = !campaign && Object.hasOwn(trials, query.get('trial'))
 let route = front ? 'field' : testing ? 'trial' : !minster && query.get('mode') === 'siege' ? 'siege' : 'pilgrimage'
 let trial = testing ? query.get('trial') : 'dash'
@@ -42,14 +43,14 @@ const recordKey = key => front ? 'field.' + front.id + '.' + key : route === 'si
 function tonight() {
   const on = recall('won') ? list('extras') : list('extras').filter(id => ['steady', 'slow'].includes(id)); const dated = route !== 'trial' && on.includes('tonight')
   if (front) {
-    const deployment = startOperation(front.id, 1 + Math.floor(Math.random() * 2147483645), 'field', undefined, ship)
+    const deployment = startOperation(front.id, 1 + Math.floor(Math.random() * 2147483645), 'field', undefined, ship, moon)
     return {
       class: chosen, seed: deployment.seed, deployment,
       steady: on.includes('steady'), slow: on.includes('slow'), falls: count(recordKey('falls'))
     }
   }
   if (minster) {
-    const deployment = startOperation(minster.id, 1 + Math.floor(Math.random() * 2147483645), 'minster', undefined, ship)
+    const deployment = startOperation(minster.id, 1 + Math.floor(Math.random() * 2147483645), 'minster', undefined, ship, moon)
     return {
       class: chosen, seed: deployment.seed, deployment,
       pilgrimage: true, names: names(), keepsake: recall('keepsake'), legacy: recall('legacy'),
@@ -78,7 +79,7 @@ const remember = (key, value) => { try { storage?.setItem('bloom.vigil.' + key, 
 // Sound, comfort and look speed follow the player's settings in the main menu.
 const book = profiles(storage, matchMedia('(prefers-reduced-motion: reduce)').matches), cfg = book.active.settings
 const sound = createSound(), hud = createHud(el('hud'), { taught: recall('lessons') === '2', onTaught: () => remember('lessons', '2'), onChoose: selectCard, onRedraw: () => playing() && stage.play.redraw(), onNextTrial: switchTrial }), mode = () => body.dataset.view, playing = () => mode() === 'play'
-const fieldHud = front && createFieldHud(front, el)
+const fieldHud = front && createFieldHud(front, el, moon)
 let words, stage, file, foundry, chosen, best = Number(recall(recordKey('best'))) || 0, last = performance.now(), ready = false, casting = 0, choosing = false, over = 0, manned = false, eager = null, onward = false, dark = 0
 const listen = () => { sound.volume(cfg.audio ? cfg.volume / 100 : 0); el('audio').title = cfg.audio ? 'Mute game sound' : 'Enable game sound'; el('audio').setAttribute('aria-pressed', String(cfg.audio)) }
 const fail = error => { console.error(error); ready = false; el('poster').hidden = true; el('description').textContent = 'Could not load the Ashen Vigil. ' + (error.message ?? error); el('start').disabled = true }
@@ -94,9 +95,9 @@ function panel(id, open) {
 function invitation() {
   if (front) return fieldHud.brief()
   if (minster) {
-    const war = readWar(), gain = minsterGain(war.fronts.find(f => f.id === minster.id))
+    const war = readWar(), gain = minsterGain({ ...war.fronts.find(f => f.id === minster.id), moon })
     return 'Defeat the Prior in seven rooms for +' + gain + '% control at ' + minster.name + '. ' +
-      (war.chapter === 2 ? 'Each dangerous route brings home a cache, up to three.' : 'Falling ends the mission.')
+      (moon ? moonBrief : war.chapter === 2 ? 'Each dangerous route brings home a cache, up to three.' : 'Falling ends the mission.')
   }
   if (route === 'trial') return trials[trial].line
   if (route === 'siege') return 'The original watch. Endure seven stages in the open minster, with a boon between each.'

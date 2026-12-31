@@ -88,6 +88,7 @@ const answers = {
   rake: 'Claws. Parry the gold glint.', leap: 'A leap. Parry it, or step aside.', bash: 'A shield blow. Parry it, then hold strike.', swat: 'A brute\'s swing. Gold means parry.', slam: 'Red slam. Dash as the ring fills.',
   rush: 'Red rush. Dash sideways, not back.', bolt: 'Fire from range. Parry it back.', burn: 'A wick burst. Shoot them far away.', bite: 'A bite. Keep turning, and parry.', spring: 'A leap at your back. Keep turning.',
   sweep: 'The Prior\'s sweep. Gold means parry.', quake: 'Red slam. Dash out, then through the ring.', volley: 'The Prior\'s fire. Parry it back.', wave: 'A shock ring. Dash through it, toward him.', wick: 'You cut a wick. Shoot them instead.',
+  moon: 'Blood Moon. Execute a glowing foe to defuse nearby blasts and restore a dash.',
   brand: 'A fire mark. Lead the dead inside and dash clear.', pillar: 'A falling pillar. Leave the red ground.', keystone: 'Falling stone. Leave the red ground.', censer: 'A swinging censer. Leave its red path.', channel: 'Burning floor. Wait for it to die.'
 }
 export const whyYouFell = last => answers[last] ?? 'Too many at once. Dash out, then strike.'

@@ -17,9 +17,9 @@ const angle = a => Math.atan2(Math.sin(a), Math.cos(a))
 const range = (a, b) => Math.hypot(b.x - a.x, b.z - a.z)
 const bearing = (a, b) => Math.atan2(a.x - b.x, a.z - b.z)
 
-export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = initialWar(), style = 'casual', starter = 'dash', sweep = false, limit = 210, trace = null, spells = true, signals = true, path = [], ship = null, guided = false } = {}) {
+export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = initialWar(), style = 'casual', starter = 'dash', sweep = false, limit = 210, trace = null, spells = true, signals = true, path = [], ship = null, moon = false, guided = false } = {}) {
   const map = fronts[id], doc = resolve(suits, suit)
-  const deployment = planOperation(war, id, seed, 'field', ship)
+  const deployment = planOperation(war, id, seed, 'field', ship, moon)
   const p = createPlay({ code, map, seed, ...rig(suit, doc), contact: clip => contactTime(doc, clip), night: () => ({ class: suit, deployment }) })
   if (!paths.has(map)) paths.set(map, createWays(map))
   const around = paths.get(map), girth = suitRadius(doc)
@@ -108,7 +108,7 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
     sites: s.journey.cleared, caches: field.caches.filter(c => c.taken).length, kills: s.felled, wounds: s.wounds, health: s.health, lowest: Math.round(100 * closest), executions: s.executions,
     raid: deployment.raid?.site, support: deployment.support, bounty: field.exit.bounty, score: s.score, rank: s.rank,
     firstStrike, busy: Math.round(100 * busy / t), deaths, extraction, gap: Math.round(longestGap), by: s.last,
-    fusions, casts: count.gravebind ?? 0, sun: count.sunblade ?? 0, fire: count.signal ?? 0, taken, route,
+    fusions, defuses: count.defuse ?? 0, casts: count.gravebind ?? 0, sun: count.sunblade ?? 0, fire: count.signal ?? 0, taken, route,
     ...(s.over ? { report: operationReport(s) } : { stalled: { x: s.x, z: s.z, path: way, target: s.goal } })
   }
 }

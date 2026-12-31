@@ -236,3 +236,26 @@ test('the optional captain is worth extra control only on a successful full swee
   assert.equal(defeat.last.delta, settleWar(w, { ...normal, outcome: 'fallen' }).last.delta)
   for (const r of [field(w,'shoals',4), minster(w,'pines')]) assert.equal(settleWar(w, { ...r, bounty: true }), w)
 })
+
+test('Blood Moon is opt-in and bound to the same quoted reward in both deployment formats', () => {
+  const w = initialWar()
+  for (const base of [field(w, 'shoals'), minster(w, 'shoals', 2)]) {
+    const op = planOperation(w, base.frontId, base.seed, base.mode, null, true)
+    const r = { ...base, ...op }
+    assert.notEqual(op.key, base.key)
+    assert.equal(settleWar(w, r).last.delta, settleWar(w, base).last.delta + 10)
+    assert.equal(settleWar(w, { ...r, moon: false }), w)
+    assert.equal(settleWar(w, { ...base, moon: true }), w)
+    assert.equal(settleWar(w, { ...r, moon: 1 }), w)
+    assert.equal(settleWar(w, { ...r, outcome:'fallen' }).last.delta, settleWar(w, { ...base, outcome:'fallen' }).last.delta)
+    const almost = { ...w, control:{ ...w.control, shoals:96 } }
+    const rescue = settleWar(almost, r)
+    assert.equal(rescue.last.delta, 4)
+    assert.ok(rescue.last.launched)
+    assert.equal(rescue.control.shoals, 25)
+  }
+  const seeds = []
+  const adapter = { read:() => w, seedFor(o) { seeds.push(o); return 72 }, commit:() => true }
+  assert.equal(startOperation('pines', 2, 'minster', adapter, null, true).key, '1/pines/minster/72/moon')
+  assert.equal(seeds[0].moon, true)
+})

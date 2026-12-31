@@ -254,3 +254,55 @@ test('Cinder Choir only turns kills into swords with both prerequisites', () => 
     assert.equal(s.foes[1].hp, paired ? 74 : 80)
   }
 })
+
+test('Blood Moon gives a full warning before striking foes and the player at the corpse', () => {
+  for (const moon of [true, false]) {
+    const { s, tick, events } = match([[0, 1.65, { hp:1 }], [2.15, 2.4]])
+    s.journey.deployment = { moon }
+    tick(1, { special:true }); tick(29)
+    assert.equal(s.rings.some(o => o.moon), moon)
+    assert.equal(s.wounds, 0)
+    assert.equal(s.foes[1].hp, 80)
+    tick(84)
+    assert.equal(s.wounds, Number(moon))
+    assert.equal(s.foes[1].hp, moon ? 70 : 80)
+    if (moon) assert.equal(s.last, 'moon')
+    assert.equal(events('felled').length, 1)
+    assert.ok(!s.rings.some(o => o.moon))
+  }
+})
+test('Blood Moon execution removes the warning, refunds the dash and prevents the blast', () => {
+  const { s, tick, events } = match([[0, 2.1, { hp:1 }], [2.3, 1.3, { reel:6 }]])
+  s.journey.deployment = { moon: true }
+  s.dashes = 0; s.ready = 10
+  tick(1, { special:true }); tick(10)
+  assert.ok(s.rings.some(o => o.moon))
+  tick(1, { slash:true }); tick(138)
+  assert.deepEqual(events('defuse').map(e => e.n), [1])
+  assert.equal(s.dashes, 1)
+  assert.equal(s.wounds, 0)
+  assert.ok(!s.rings.some(o => o.moon))
+})
+test('Blood Moon chain reactions grant each new death an independent warning', () => {
+  const { s, tick } = match([[0, 4, { hp:1 }], [2.8, 4, { hp: 3 }], [-5, 9]])
+  s.journey.deployment = { moon: true }
+  tick(1, { special:true }); tick(100)
+  const second = s.rings.filter(o => o.moon)
+  assert.ok(s.foes[1].out)
+  assert.equal(second.length, 1)
+  assert.ok(second[0].k > 0 && second[0].k < .42)
+  tick(90)
+  assert.ok(!s.rings.some(o => o.moon))
+})
+
+test('solid cover protects the suit and foes from a Blood Moon detonation', () => {
+  const { s, tick } = match([[0, 2.9, { hp:1 }], [1.6, .1]])
+  s.journey.deployment = { moon:true }
+  tick(1, { special:true }); tick(20)
+  assert.ok(s.rings.some(o => o.moon))
+  s.arena.walls.push([0, s.z - 1.45, 5, .2, 0])
+  tick(100)
+  assert.equal(s.wounds, 0)
+  assert.equal(s.foes[1].hp, 80)
+  assert.ok(!s.rings.some(o => o.moon))
+})

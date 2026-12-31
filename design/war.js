@@ -9,6 +9,8 @@ const ids = Object.keys(fronts)
 // refugees. The ship and its boon stay available even after a defeat.
 const ships = { shoals: 'Kestrel', caldera: 'Red Saint', pines: 'Winter Rose' }
 const escorts = 75
+export const moonBonus = 10
+export const moonBrief = 'Blood Moon · Dead foes explode. Execute to defuse nearby blasts and regain a dash.'
 const fleet = w => Object.fromEntries(ids.map(id => [id, w.ships?.[id] ?? 0]))
 const unlocked = (w, id) => ids.includes(id) && w.ships?.[id] > 0
 const dispatch = last => last.launched ? ships[last.id] + ' has sailed. Choose its boon in Fleet.' : dispatches[last.order - 1] || null
@@ -104,7 +106,8 @@ export function describeWar(w) {
 }
 
 // A host may issue the seed. The turn binds the receipt to one deployment slot.
-export function planOperation(w, frontId, seed, mode = 'field', ship = null) {
+export function planOperation(w, frontId, seed, mode = 'field', ship = null, moon = false) {
+  if (typeof moon !== 'boolean') throw new RangeError('Invalid moon')
   if (mode !== 'field' && mode !== 'minster') throw new RangeError('Invalid operation type')
   if (!isCampaign(w) || !ids.includes(frontId) || !int(seed, 2147483646, 1)) throw new RangeError('Invalid deployment')
   if (ship !== null && !unlocked(w, ship)) throw new RangeError('Ship has not sailed')
@@ -113,8 +116,9 @@ export function planOperation(w, frontId, seed, mode = 'field', ship = null) {
   const support = source ? intelligence[source].support : null
   const key = [w.turn, frontId, mode, seed]
   if (ship) key.push(ship)
+  if (moon) key.push('moon')
   return {
-    version: warVersion, key: key.join('/'), turn: w.turn, frontId, mode, seed, ship,
+    version: warVersion, key: key.join('/'), turn: w.turn, frontId, mode, seed, ship, moon,
     threat: strength(w, frontId, raid), raid: raid?.id === frontId ? raid : null, priority: frontId === priorityOf(w),
     chapter: w.chapter, order: { ...chapters[w.chapter - 1], progress: w.progress },
     support, reinforced: !!w.last?.order, control: w.control[frontId]
@@ -129,7 +133,7 @@ export function operationReport(s) {
   return {
     version: warVersion, key: op.key, frontId: op.frontId, turn: op.turn, seed: op.seed,
     outcome: s.over === 'won' ? 'extracted' : 'fallen',
-    mode: op.mode, ship: op.ship ?? null, rooms, risks: minster ? s.journey.risks : 0,
+    mode: op.mode, ship: op.ship ?? null, moon: !!op.moon, rooms, risks: minster ? s.journey.risks : 0,
     sites: minster ? [] : s.field.sites.filter(a => a.status === 'cleared').map(a => a.id),
     caches: minster ? [] : s.field.caches.filter(a => a.taken).map(a => a.id),
     bounty: !minster && !!s.field.exit.bounty,
@@ -137,9 +141,9 @@ export function operationReport(s) {
   }
 }
 export function controlGain(front, sites, bounty = false) {
-  return Math.min(100 - front.control, 8 + 4 * sites + (front.priority ? 6 : 0) + (bounty && sites === 5 ? fieldRules.bounty : 0))
+  return Math.min(100 - front.control, 8 + 4 * sites + (front.moon ? moonBonus : 0) + (front.priority ? 6 : 0) + (bounty && sites === 5 ? fieldRules.bounty : 0))
 }
-export const minsterGain = front => Math.min(100 - front.control, 28 + (front.priority ? 6 : 0))
+export const minsterGain = front => Math.min(100 - front.control, 28 + (front.moon ? moonBonus : 0) + (front.priority ? 6 : 0))
 function validClaim(array, list) {
   return Array.isArray(array) && array.length <= list.length && new Set(array).size === array.length &&
     array.every(id => list.some(place => place.id === id))
@@ -154,7 +158,8 @@ export function settleWar(w, report) {
       !int(r.seed, 2147483646, 1) || !validClaim(r.sites, map.sites) || !validClaim(r.caches, map.caches)) return w
   if (!['field', 'minster'].includes(r.mode) || !Array.isArray(r.rooms)) return w
   if (r.ship != null && !unlocked(w, r.ship)) return w
-  const id = map.id, op = planOperation(w, id, r.seed, r.mode, r.ship), won = r.outcome === 'extracted', sites = r.sites.length
+  if (r.moon !== undefined && typeof r.moon !== 'boolean') return w
+  const id = map.id, op = planOperation(w, id, r.seed, r.mode, r.ship, r.moon), won = r.outcome === 'extracted', sites = r.sites.length
   const minster = r.mode === 'minster', rooms = r.rooms.length
   if (r.bounty !== undefined && typeof r.bounty !== 'boolean' || r.bounty && (minster || sites !== 5)) return w
   if (op.key !== r.key) return w
@@ -193,7 +198,7 @@ export function settleWar(w, report) {
     next.control[id] -= escorts
     next.ships[id]++
   }
-  next.last = { id, mode: r.mode, rooms, outcome: r.outcome, delta, sites, order, launched,
+  next.last = { id, mode: r.mode, moon: op.moon, rooms, outcome: r.outcome, delta, sites, order, launched,
     bounty: !!(won && r.bounty), raid: raid?.id ?? null, repelled: !!(raid && won && (id === raid.id || order || minster || sites === 5)) }
   return next
 }
@@ -230,12 +235,12 @@ export function loadCampaign(storage = defaultStorage()) {
   return initialWar()
 }
 export const readWar = storage => describeWar(loadCampaign(storage))
-export function startOperation(id, seed, mode = 'field', storage = defaultStorage(), requestedShip = null) {
+export function startOperation(id, seed, mode = 'field', storage = defaultStorage(), requestedShip = null, moon = false) {
   const before = loadCampaign(storage)
   // A bookmarked loadout may no longer be available on this profile.
   const ship = unlocked(before, requestedShip) ? requestedShip : null
-  const chosen = hosted(storage) ? storage.seedFor?.({ turn: before.turn, frontId: id, mode, ship }) : null
-  return planOperation(before, id, chosen ?? seed, mode, ship)
+  const chosen = hosted(storage) ? storage.seedFor?.({ turn: before.turn, frontId: id, mode, ship, moon }) : null
+  return planOperation(before, id, chosen ?? seed, mode, ship, moon)
 }
 export function finishOperation(report, storage = defaultStorage()) {
   const before = loadCampaign(storage)

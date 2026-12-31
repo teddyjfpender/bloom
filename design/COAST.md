@@ -16,6 +16,12 @@ Press **F** or **L2** at the war map. Choose a rescued ship to lock in its boon 
 
 From turn three, look for an orange exclamation mark on the map. An ignored raid costs up to 15% control. Win on the threatened front, clear all five sites elsewhere, finish a major order or defeat the Prior to stop it. A raid raises the local threat. In the field, attack the named command post to end flanking attacks by the Red Hunt, break the Iron Guard’s escort or silence the Tolling’s triple curse.
 
+## Blood Moon
+
+Press **H** or **R2** on the war map to play either mission under a Blood Moon. Both deployments use the same setting. The board includes up to ten extra points of control in the victory forecast. Control still caps at 100%.
+
+Fallen enemies leave short-lived red circles. Lure a pursuer into a circle and dash clear, or execute a glowing enemy to restore a dash and disarm nearby circles. Cover blocks the shock. Each new death in a chain has its own warning.
+
 ## In the field
 
 Start with one power. The first patrol is on the road ahead. Walk into any site to start its encounter. If the fight turns against you, retreat beyond 34 metres and regroup. Survivors can follow you. Each site you take earns a choice of boons and changes the rest of the battle.
@@ -100,7 +106,7 @@ window.vigilCampaign = {
 }
 ```
 
-The adapter is synchronous. Preload a valid snapshot before mounting a screen. The optional seed provider receives the turn, front ID, mode and selected ship. Pass a rescued ship’s home front as the fifth argument of `planOperation` to equip its boon. The ship is part of the deployment key. A report also includes the optional captain bounty. Read `describeWar(snapshot).raid` for the next enemy move. Use the current control value for the map, since `last.delta` records the award before a newly launched escort leaves port.
+The adapter is synchronous. Preload a valid snapshot before mounting a screen. The optional seed provider receives the turn, front ID, mode, selected ship and boolean `moon`. Blood Moon deployments include a trailing `/moon` in the key. Pass a rescued ship’s home front as the fifth argument of `planOperation` to equip its boon. The ship is part of the deployment key. A report also includes the optional captain bounty. Read `describeWar(snapshot).raid` for the next enemy move. Use the current control value for the map, since `last.delta` records the award before a newly launched escort leaves port.
 
 Return `true` only after accepting the turn and making the next snapshot readable. On a conflict return `false`. Dispatch a `vigil:war` event on the board page to refresh an externally updated snapshot.
 
@@ -112,6 +118,7 @@ The prebuilt survey module uses the pinned Bloodshot distance primitives to bake
 
 * `npm run test:design` exercises the map geometry, bindings, effects, progression and receipts.
 * `node tools/expedition.mjs 1` runs every front, suit and opening family with real fixed-step simulation.
+* `MOON=1` enables the optional challenge in `tools/flotilla.mjs` or `tools/coast-pad.cjs`. Set `MINSTER=1` with the browser pilot to play all seven rooms and light the last lamp.
 * `node tools/coast-campaign.mjs 6 15` carries six different player habits through fifteen deployment attempts each.
 * `node tools/flotilla.mjs 6 30` interleaves both mission types and checks settlement, fleet support and chapter progression. Use `RAID=1` with the real-time controller test to defend an established fleet.
 * Set `VIGIL_URL` to the game URL including `/vigil` for the browser checks. `node tools/coast.cjs` checks controller navigation and both mission types with scripted checkpoints. `node tools/coast-pad.cjs 3` plays each front in real time using simulated controller input. Set `OUT` to a temporary directory for captures. Both tools need Playwright with Chromium. They use isolated browser profiles.

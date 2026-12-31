@@ -26,7 +26,7 @@ import { hand, lineTo, sightOn } from './aim.js'
 import { createArms, ease, pinDrag, press as pin, splashOn, touches, trace } from './arsenal.js'
 import { rulesOf } from './campaign.js'
 import { createBeat } from './impact.js'
-import { createRelicEffects } from './powers.js'
+import { createBloodMoon, createRelicEffects } from './powers.js'
 import { createTechniques } from './techniques.js'
 export { attacks, kinds, warn } from './foes.js'
 export { boons, stages } from './run.js'
@@ -213,6 +213,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     if (by === 'quelled') { tell('felled', { x: f.x, z: f.z, kind: f.kind, by, fate }); return }
     s.felled++; s.gone++; s.streak++; s.chain = 4; s.score += k.worth * Math.min(8, 1 + Math.floor(s.streak / 5)) * (by === 'execute' ? 2 : 1); s.best = Math.max(s.best, s.score); if (by !== 'burst') s.furnace = Math.min(1, s.furnace + k.stoke)
     tell('felled', { x: f.x, z: f.z, kind: f.kind, by, fate }); windfall(f, by)
+    moon.fall(f, by)
     relicEffects.refund(f, hit.dashCut ? 'charge' : by)
     if (by === 'sunblade' || by === 'fire') relicEffects.burnKill(f)
     if (by === 'execute' && has('cascade')) {
@@ -279,11 +280,27 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     }
     if (!is('death')) ring(x, z, r, 12, 'fire', 11)
   }
+  const moon = createBloodMoon({ s, solid, tell, detonate(m) {
+    const { x, z, r } = m
+    const exposed = f => clear(solid, x, z, f.x, f.z, .85)
+    blast(x, z, r)
+    if (far(m) <= r && exposed(s)) {
+      if (dodging()) evade(m)
+      else wound(16, x, z, 7, 'moon')
+    }
+    if (is('death')) return
+    for (const f of live()) {
+      if (f.gripped || f.bound || Math.hypot(f.x - x, f.z - z) > r + kinds[f.kind].body * .5 || !exposed(f)) continue
+      shove(f, f.x - x, f.z - z, 9)
+      hurt(f, 10, 'fire', { dx: f.x - x, dz: f.z - z, poise: 24, reaction: 'blast' })
+    }
+  } })
   const makeRun = map.field ? createExpedition : createRun
   const run = makeRun({ s, rnd, tell, send, map, stagger, mend, strikeBrand, hurt, wound, blast, ring, gate: map.gates ? () => arena.gate(view()) : null, options: () => ({ class: doc?.class, ...night() }), quell: () => { for (const f of live()) { f.hp = 0; die(f, 'quelled', { dx: rnd() - .5, dz: rnd() - .5 }) } s.gone = 0; s.bolts = []; s.rings = [] } })
   const relicEffects = createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar })
   const techniques = createTechniques({ s, solid, tell, hurt, shove, jar, mend, collapse: relicEffects.collapse, hall: map.hall })
   function resetAttacks() {
+    moon.reset()
     relicEffects.reset()
     techniques.reset()
     s.dashCut = s.cutHeld = false
@@ -441,6 +458,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     s.rings = s.rings.filter(r => !r.wave || r.k < 1)
     for (const o of s.fires) { o.age += dt; for (const f of all) if (!f.out && s.clock - f.burnt > .45 && Math.hypot(f.x - o.x, f.z - o.z) < o.r + kinds[f.kind].body) { f.burnt = s.clock; hurt(f, 2, 'fire') } } s.fires = s.fires.filter(o => o.age < 2.6)
     if (s.bolts.length) fly(dt)
+    moon.step(dt)
     // ---- Everybody else
     // A suit that has fallen clears no stage and is offered nothing.
     if (!is('death')) run.step(dt); if (s.tale.knelt && !is('kneel')) { start('kneel'); s.prey = null } if (s.over) return s
@@ -588,6 +606,7 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     if (was >= last || s.time < last) return
     const { x, z } = f, big = heavy(f), great = big || f.mark || live().length === 1; f.gripped = false; s.victim = null; jar(.09); if (!arms.identity.strike.ring) s.heat = 0; s.locked = false; if (has('stokehold')) s.furnace = Math.min(1, s.furnace + .34)
     if (f.kind === 'prior') lay(f); else if (f.vow && f.hp > 1 || f.stout && f.hp > f.max * .3) { f.hp = Math.max(1, f.hp - f.max * .24); f.reel = 0; f.poise = 0; f.wait = .8; shove(f, dx, dz, 9); mend(.1 * full); tell('struck', { x, z, kind: f.kind, by: 'execute', n: 24 }) } else { f.reel = 0; hurt(f, 999, 'execute', { clip: s.clip, side: 1, dx, dz }); mend((big ? .14 : .06) * full) }
+    moon.execute()
     relicEffects.swords(f, true)
     impact(f.kind === 'prior' ? 'boss' : 'execute', f.kind === 'prior' && f.out ? 'final' : great ? 'big' : 'medium', [x, 1.3 * kinds[f.kind].tall, z], way(...drives[s.clip]))
     for (const o of live()) if (o !== f && far(o) < 3.2) shove(o, o.x - s.x, o.z - s.z, 7)

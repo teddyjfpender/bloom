@@ -1,4 +1,4 @@
-import { readWar, controlGain, minsterGain, warKey } from '../war.js'
+import { readWar, controlGain, minsterGain, warKey, moonBonus } from '../war.js'
 import { frontOf, fieldRules, siteIntel } from '../fronts.js'
 import { vigil } from '../../afterglow/themes.js'
 import { readPad } from '../../afterglow/input.js'
@@ -108,7 +108,19 @@ const survey = el('survey')
 const book = el('fleet-book')
 let ship = new URL(location.href).searchParams.get('ship')
 const crew = () => state.fronts.find(area => area.rescued && area.id === ship)
-const shipQuery = () => crew() ? '&ship=' + ship : ''
+let moon = new URL(location.href).searchParams.get('moon') === '1'
+const loadout = () => (crew() ? '&ship=' + ship : '') + (moon ? '&moon=1' : '')
+function toggleMoon() {
+  if (survey.open || book.open) return
+  moon = !moon
+  const url = new URL(location.href)
+  if (moon) url.searchParams.set('moon', '1')
+  else url.searchParams.delete('moon')
+  history.replaceState(null, '', url)
+  choose(current, false)
+  say('announce', moon ? el('mission').textContent : 'Blood Moon off.')
+}
+el('moon').onclick = toggleMoon
 let state, current, siteIndex = 0
 const selected = () => state.fronts.find(f => f.id === current)
 const body = document.body
@@ -169,7 +181,8 @@ const severity = n => repeat(5, i => `<i${i < n ? ' class="lit"' : ''}></i>`)
 function choose(id, announce = true) {
   if (announce && id === current) return
   current = id
-  const front = selected(), map = frontOf(id)
+  const front = { ...selected(), moon }, map = frontOf(id)
+  el('moon').setAttribute('aria-pressed', String(moon))
   body.dataset.front = id
   for (const [key, target] of buttons) {
     target.setAttribute('aria-pressed', key === id)
@@ -185,7 +198,8 @@ function choose(id, announce = true) {
   say('objective', front.raid ? 'Defend ' + front.name : front.objective)
   say('description', front.raid ? front.raid.tactic : front.description)
   const need = fieldRules.required, total = map.sites.length
-  say('mission', front.raid ? 'Win here or clear all five sites elsewhere to prevent a ' + front.raid.loss + '% loss.'
+  say('mission', moon ? 'Up to +' + moonBonus + '% included. Dead foes explode. Execute to defuse and regain a dash.'
+    : front.raid ? 'Win here or clear all five sites elsewhere to prevent a ' + front.raid.loss + '% loss.'
     : front.control + controlGain(front, total) >= 100
     ? 'Reach 100% to send ' + front.ship + ' to safety. Its boon joins your fleet.'
     : `Clear any ${need} of ${total} sites to extract. Each site grants a boon.`)
@@ -201,11 +215,11 @@ function choose(id, announce = true) {
   strong.textContent = name
   el('reward').replaceChildren(strong, benefit ? ' · ' + benefit : '')
   for (const link of all('.deploy')) {
-    link.href = '/vigil?front=' + encodeURIComponent(id) + shipQuery()
+    link.href = '/vigil?front=' + encodeURIComponent(id) + loadout()
     link.setAttribute('aria-label', 'Deploy to ' + front.name)
   }
   say('gain', '+' + minsterGain(front) + '%')
-  el('minster').href = '/vigil?minster=' + encodeURIComponent(id) + shipQuery()
+  el('minster').href = '/vigil?minster=' + encodeURIComponent(id) + loadout()
   if (announce) {
     say('announce', `${front.name}. ${front.objective}. ${front.control}% control. Threat ${front.threat} of 5.`)
     const url = new URL(location.href)
@@ -358,13 +372,13 @@ survey.addEventListener('click', event => {
   }
 })
 
-const keys = { deploy: 'Enter', back: 'Esc', cycle: '← →', scout: 'M', sites: '↑ ↓', minster: 'P', fleet: 'F' }
+const keys = { deploy: 'Enter', back: 'Esc', cycle: '← →', scout: 'M', sites: '↑ ↓', minster: 'P', fleet: 'F', moon: 'H' }
 let device
 function prompts(id = '') {
   if (device === id) return
   device = id
   const [deploy, back, scout, minster] = buttonNames('auto', id)
-  const labels = id ? { deploy, back, scout, minster, cycle: '◀ ▶', sites: '▲ ▼', fleet: buttonNames('auto', id)[6] } : keys
+  const labels = id ? { deploy, back, scout, minster, cycle: '◀ ▶', sites: '▲ ▼', fleet: buttonNames('auto', id)[6], moon: buttonNames('auto', id)[7] } : keys
   body.classList.toggle('pad', !!id)
   for (const key of all('[data-key]')) key.textContent = labels[key.dataset.key]
 }
@@ -387,13 +401,14 @@ document.addEventListener('keydown', event => {
   const backward = ['ArrowLeft', 'ArrowUp', 'KeyA', 'KeyW'].includes(key)
   const digit = Number(key.match(/^Digit([1-5])$/)?.[1]) - 1
   const direct = !book.open && digit < (survey.open ? frontOf(current).sites.length : state.fronts.length)
-  if (!forward && !backward && !direct && !['Enter', 'Space', 'Escape', 'KeyM', 'KeyP', 'KeyF'].includes(key)) return
+  if (!forward && !backward && !direct && !['Enter', 'Space', 'Escape', 'KeyM', 'KeyP', 'KeyF', 'KeyH'].includes(key)) return
   event.preventDefault()
   if (event.repeat) return
   tabbing = false
   if (forward || backward) navigate(forward ? 1 : -1)
   else if (key === 'KeyM') toggleSurvey()
   else if (key === 'KeyF') toggleBook()
+  else if (key === 'KeyH') toggleMoon()
   else if (key === 'KeyP') minster()
   else if (key === 'Escape') back()
   else if (direct) survey.open ? inspect(digit) : choose(state.fronts[digit].id)
@@ -420,7 +435,7 @@ function poll() {
     const direction = down(12) || down(14) || down(4) ? -1
       : down(13) || down(15) || down(5) ? 1
       : Math.abs(axis) > (last?.direction ? .32 : .58) ? Math.sign(axis) : 0
-    const action = down(1) ? back : down(2) ? toggleSurvey : down(3) ? minster : down(0) ? deploy : down(6) ? toggleBook : null
+    const action = down(1) ? back : down(2) ? toggleSurvey : down(3) ? minster : down(0) ? deploy : down(6) ? toggleBook : down(7) ? toggleMoon : null
     pads.set(pad.index, { id, direction, action })
     // Ignore button holds carried over from a preceding game or page.
     if (last?.id !== id || !((direction && direction !== last.direction) || (action && action !== last.action))) continue
