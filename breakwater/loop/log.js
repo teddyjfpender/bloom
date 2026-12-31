@@ -7,15 +7,26 @@ import { uses, ways, READY, DONE, signLine } from '../data/uses.js'
 import { inks } from '../data/ink.js'
 import { machines, modEffect, mods, oaths, refits, refitEffects } from '../data/shop.js'
 import { deeds, pages, steps } from '../data/lines.js'
-import { journal, orderOf } from './orders.js'
+import { journal, orderOf, supplyOrder } from './orders.js'
+import { runIcon } from './run-art.js'
 import { inkMarks } from './signs.js'
 const stations = uses.filter(u => u.kind === 28)
 const tabs = ['Map', 'Her log', 'On you', 'Deeds']
-export function createLog(root, { keep, sound } = {}) {
+export function createLog(root, { keep, sound, chartAmmo } = {}) {
   let at = 0, state, words = {}, open = false
   const sheets = [chart, story, body, done]
   function draw() { root.innerHTML = `<nav>${tabs.map((t, i) => `<button class="${i === at ? 'on' : ''}" data-i="${i}">${i===1 && state.mission.mode ? 'Orders' : t}</button>`).join('')}<span><kbd>${words.belt ?? 'Q'}</kbd><kbd>${words.use ?? 'F'}</kbd></span></nav><section class="${['map', 'story', 'body', 'deeds'][at]}">${sheets[at]()}</section><footer><kbd>${words.log ?? 'Tab'}</kbd> Close</footer>`; root.hidden = false; open = true }
-  root.addEventListener?.('click', e => { const t = e.target.closest?.('nav button'); if (t) api.turn(+t.dataset.i - at) })
+  function pin() {
+    if (at || !chartAmmo || !supplyOrder(state)) return
+    chartAmmo(1)
+    draw()
+    sound?.play?.('pick', { to:'menu', loud:.42 })
+  }
+  root.addEventListener?.('click', e => {
+    if (e.target.closest?.('#ammo-pin')) return pin()
+    const t=e.target.closest?.('nav button')
+    if (t) api.turn(+t.dataset.i - at)
+  })
   function chart() {
     const w = state.world, o = w.open & ~w.shut, me = state.me, live = w.clock > 0, box = (b, fill, more = '') => `<rect x="${b[0]}" y="${b[1]}" width="${b[2] - b[0]}" height="${b[3] - b[1]}" fill="${fill}" ${more}/>`, shut = f => f.door && !(o & 1 << f.door - 1), dot = (x, z, c, t, dy = -1) => `<circle cx="${x}" cy="${z}" r=".55" fill="${c}"/><text x="${x}" y="${z + dy}" class="s">${t}</text>`, has = id => state.arms[0].id === id || state.arms[1].id === id, inked = new Set(me.ink)
     // The place names stand clear of the things sold there.
@@ -38,9 +49,18 @@ export function createLog(root, { keep, sound } = {}) {
       const [a, b, c, d] = floors.find(f => f.door === u.id).box
       return line + `<text x="${(a + c) / 2}" y="${(b + d) / 2 + .43}" class="fare${ready ? '' : ' locked'}">${status.time ? status.time + 's' : u.price}</text>`
     }).join('')
+    if (live && !state.mission.mode) chartAmmo?.(0)
+    const ammo=live && chartAmmo ? supplyOrder(state) : null, s=state.supply
+    const mark=ammo && s.source ? `<circle class="supply" cx="${s.x}" cy="${s.z}" r="1.1"><title>${ammo.detail}</title></circle>` : ''
+    const prompt=ammo ? `<li class="resupply"><button id="ammo-pin" aria-pressed="${!!s.tracking}">
+      <span>${runIcon('mag')}${ammo.name}</span>
+      <b>${ammo.action}${s.distance>0 ? ' · '+Math.ceil(s.distance)+' m' : ''}</b>
+      ${ammo.detail}
+      <strong><kbd>${words.reload ?? 'R'}</kbd>${s.tracking ? 'Stop tracking' : 'Track ammo'}</strong>
+    </button></li>` : ''
     const mission=state.mission.mode ? orderOf(state) : null, post=mission?.post
     const flag=post && (mission.track || mission.progress!==undefined) ? `<g transform="translate(${post.x} ${post.z})" fill="#9bffdf" stroke="#08171c" stroke-width=".26"><title>${mission.action}</title><circle r="${post.radius}" fill="#86ffce29" stroke="#9bffdf" stroke-width=".24"/><path d="M0 1.5-1.45-1v-1.3L0-3l1.45.7V-1Z"/></g>` : ''
-    return `<svg viewBox="-39.5 -25 79 60" role="img" aria-label="Map">${floors.filter(f => !f.reach).map(f => { const wet = Math.max(0, w.water - Math.min(f.h0, f.h1 ?? f.h0)); return box(f.box, shut(f) ? '#33261d' : wet > .85 ? '#0f3038' : wet > .05 ? '#22505a' : '#3a4a4c', 'stroke="#0d1719" stroke-width=".25"') }).join('')}${blocks.map(b => b.round ? `<circle cx="${(b.box[0] + b.box[2]) / 2}" cy="${(b.box[1] + b.box[3]) / 2}" r="${(b.box[2] - b.box[0]) / 2}" fill="#647779"/>` : box(b.box, '#647779')).join('')}${routes}${entries}${names}${marks}${fittings}${flag}${live ? `<g transform="translate(${me.x} ${me.z}) rotate(${-me.yaw * 180 / Math.PI})"><circle r="1.7" fill="#fff3"/><path d="M0 -1.4L.95 1 0 .5-.95 1Z" fill="#fff"/></g>` : ''}</svg><ul class="legend">${mission ? `<li class="order">${mission.action} · ${mission.detail}</li>` : ''}<li class="entry">Enemy entrances</li><li class="gun">Guns</li><li class="upgrade">Upgrades</li><li class="ink">Tattoos</li><li class="iron">Machines</li><li class="now">Ready now</li><li class="door">Can open</li><li class="closed">Locked</li></ul>`
+    return `<svg viewBox="-39.5 -25 79 60" role="img" aria-label="Map">${floors.filter(f => !f.reach).map(f => { const wet = Math.max(0, w.water - Math.min(f.h0, f.h1 ?? f.h0)); return box(f.box, shut(f) ? '#33261d' : wet > .85 ? '#0f3038' : wet > .05 ? '#22505a' : '#3a4a4c', 'stroke="#0d1719" stroke-width=".25"') }).join('')}${blocks.map(b => b.round ? `<circle cx="${(b.box[0] + b.box[2]) / 2}" cy="${(b.box[1] + b.box[3]) / 2}" r="${(b.box[2] - b.box[0]) / 2}" fill="#647779"/>` : box(b.box, '#647779')).join('')}${routes}${entries}${names}${marks}${fittings}${mark}${flag}${live ? `<g transform="translate(${me.x} ${me.z}) rotate(${-me.yaw * 180 / Math.PI})"><circle r="1.7" fill="#fff3"/><path d="M0 -1.4L.95 1 0 .5-.95 1Z" fill="#fff"/></g>` : ''}</svg><ul class="legend">${prompt}${mission ? `<li class="order">${mission.action} · ${mission.detail}</li>` : ''}<li class="entry">Enemy entrances</li><li class="gun">Guns</li><li class="upgrade">Upgrades</li><li class="ink">Tattoos</li><li class="iron">Machines</li><li class="now">Ready now</li><li class="door">Can open</li><li class="closed">Locked</li></ul>`
   }
   function story() {
     if (state.mission.mode) return journal(state)
@@ -81,8 +101,20 @@ ${Object.entries(machines).filter(([id]) => m.parts & 1 << id - 5).map(([id, k])
     get isOpen() { return open }, get tab() { return at }, open(s, w = {}) { state = s; words = w; draw(); sound?.play?.('paper', { to: 'menu', loud: .7 }) }, close() { root.hidden = true; open = false },
     turn(by) { at = (at + by + tabs.length) % tabs.length; draw(); sound?.play?.('paper', { to: 'menu', loud: .5 }) },
     scroll(by) { const s = root.querySelector('section'); if (s) s.scrollTop += by },
+    // Match the bindings printed on the open chart. Back always closes it.
+    key(e,name) {
+      if (!open || name==='log') return false
+      const key=e.code
+      if (key==='Escape' || key==='Backspace') return 'close'
+      if (name==='reload' && at===0) { if (!e.repeat) pin() }
+      else if (name==='belt' || key==='ArrowLeft') { if (!e.repeat) api.turn(-1) }
+      else if (name==='use' || key==='ArrowRight') { if (!e.repeat) api.turn(1) }
+      else if (key==='ArrowUp' || key==='ArrowDown') api.scroll(key==='ArrowUp' ? -100 : 100)
+      else return false
+      return true
+    },
     // The pad's presses: L1 and R1 or left and right turn the page, up and down move it. True if it should shut.
-    press(edge) { if (edge & (1 << 4 | 1 << 14)) api.turn(-1); if (edge & (1 << 5 | 1 << 15)) api.turn(1); if (edge & 1 << 12) api.scroll(-160); if (edge & 1 << 13) { if (at === 0) return true; api.scroll(160) } return !!(edge & (1 << 17 | 1 << 9 | 1 << 8 | 3)) }
+    press(edge) { if (edge & 1 << 2) pin(); if (edge & (1 << 4 | 1 << 14)) api.turn(-1); if (edge & (1 << 5 | 1 << 15)) api.turn(1); if (edge & 1 << 12) api.scroll(-160); if (edge & 1 << 13) { if (at === 0) return true; api.scroll(160) } return !!(edge & (1 << 17 | 1 << 9 | 1 << 8 | 3)) }
   }
   return api
 }

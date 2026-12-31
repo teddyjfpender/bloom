@@ -545,7 +545,7 @@ pub fn tick(mut w: Watch) {
     traps_step(mut w)
     shop_step(mut w)
     quest_step(mut w)
-    if w.s.mission.mode > 0 { mission_step(mut w,before) }
+    if w.s.mission.mode > 0 { mission_step(mut w,before) } else { supply_step(mut w) }
     if w.s.world.over == 0 { round_step(mut w) }
     // Include arrivals on this tick and the specials still in the queue.
     w.s.world.remaining = w.s.world.left+w.round.owed+dead_alive(w)
@@ -554,7 +554,8 @@ pub fn tick(mut w: Watch) {
 
 /// what: 1 answers a choice with Input.choice, 2 sets the quest step, 3 begins
 /// round Input.choice at once, 4 gives Input.choice salvage, 5 previews a mission.
-/// Only 1 is used in normal play.
+/// 6 previews the ammunition route (choice 0) or toggles its pin (1).
+/// Normal play uses 1 and 6.
 @export("ask")
 pub fn ask(mut w: Watch, what: u32) {
     let n = w.s.input.choice
@@ -563,6 +564,7 @@ pub fn ask(mut w: Watch, what: u32) {
     if what == 3 { round_begin(mut w,std.num.max<u32>(1,n)) }
     if what == 4 { w.s.me.salvage += n }
     if what == 5 { mission_preview(mut w,n) }
+    if what == 6 && n <= 1 { supply_chart(mut w,n == 1) }
 }
 /// For the checks: where a body of the player's girth with its boots at y would
 /// be moved to from x, z. n: 0 its x, 1 its z, 2 what it would stand on.

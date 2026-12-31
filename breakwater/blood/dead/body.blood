@@ -84,6 +84,9 @@ priv struct KinDoll {
     seed: f32, flip: f32, spare: f32, kind: f32, sea: f32, wet: f32, lost: f32
     ground: [f32; 20]
     knot: [V3; 20], vel: [V3; 20], rest: [f32; 40], solid: [f32; 20]
+    // Orientation of the last animated chest and skull relative to the
+    // moving triangle of shoulders and the line of the neck.
+    ribs_y: V3, ribs_z: V3, waist: V3, skull_y: V3, skull_z: V3
     hint: [V3; 8], tie: [KinFrame; 11], plane: [f32; 88]
 }
 

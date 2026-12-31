@@ -3,7 +3,9 @@
 //   node breakwater/tools/drive.cjs play [seconds] [skill]    a run from round 1; pictures as it goes
 //   node breakwater/tools/drive.cjs load [seconds]            crowd after warm-up, default 15 s, 1512 x 982 at scale 2
 //   node breakwater/tools/drive.cjs look                      pictures from set places, both views
+//   node breakwater/tools/drive.cjs graphics                  quality, idle draws, frame rate and resume
 //   node breakwater/tools/drive.cjs impact                    bound the ink pass in three aspect ratios
+//   node breakwater/tools/drive.cjs supply                    pin ammo by chart, keyboard and pad, buy rounds
 //   node breakwater/tools/drive.cjs wakes                     trace the keeper’s wake into the sea shader
 //   node breakwater/tools/drive.cjs controls                  guide, hot-plug, remap, station details and purchase
 //   node breakwater/tools/drive.cjs feel                      live controls, response and shutter pixel checks
@@ -59,7 +61,9 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
     if (what === 'oaths') await require('./oaths.cjs')({ page, tap, shot })
     if (what === 'relay') await require('./relay.cjs')({ page, tap, shot, rest })
     if (what === 'runs') await require('./runs.cjs')({ page, tap, shot, rest })
+    if (what === 'graphics') await require('./graphics.cjs')({ page, tap, shot, rest })
     if (what === 'impact') await require('./impact.cjs')({ page, tap })
+    if (what === 'supply') await require('./supply.cjs')({ page, tap, shot, rest })
     if (what === 'wakes') await require('./wakes.cjs')({ page, tap, shot, rest })
     if (what === 'controls') await require('./controls.cjs')({ page, tap, shot })
     if (what === 'feel') await require('./feel.cjs')({ page, tap, shot, rest })

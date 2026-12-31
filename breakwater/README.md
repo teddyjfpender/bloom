@@ -130,7 +130,8 @@ The daily challenge **Tonight’s tide** always uses that classic set.
 A modern starter changes six wall racks for the night. In The Long Call, Kestrel starts
 with full reserves. The other five start with one spare magazine. Hold
 **F** or **R1** at a matching rack to refill ammunition for half the
-listed price. All six take Extended Mags and Rapid Fire.
+listed price before plating. After plating, a refill costs 4,500 salvage.
+All six take Extended Mags and Rapid Fire.
 
 | Weapon | What to try | Rack | Salvage |
 |---|---|---|---:|
@@ -155,6 +156,21 @@ purchases and the regular pilot. Bell Hunt refits the gun automatically.
 This measures one play style.
 
 ![Meridian in hand at its illuminated ammunition rack.](frames/meridian.jpg)
+
+### Find ammunition in survival
+
+Open **Map** with **Tab** or **D-pad down**. Select **Track ammo** for
+the gun in hand. Press **R** (your reload binding), **□** on PlayStation
+or **X** on Xbox, or click the card. While the log is open, **Q** and **F**
+turn the pages. The arrow keys also turn and scroll the pages.
+
+Switch weapons to cover the trip. The pin stays with the original gun.
+It shows the price and the next turn through open passages, and suggests
+a vault when you reach a low obstacle. If the rack is behind a closed door
+the map still marks the room. A reachable loose box takes priority while
+there's time to pick it up. Run over it to refill both weapons for free.
+A rack still needs the normal purchase. A full reserve, replacing the gun
+or choosing **Stop tracking** clears the pin.
 
 ### Try a refit
 
@@ -279,6 +295,14 @@ check the hand against the lever, pump, fore-end and belt as they move.
 
 ## Hands, weapons and movement
 
+The extended Osprey magazine projects below its housing. Its firing thumb
+stays clear of the returning bolt. On a Meridian reload the receiver rolls
+to the right, putting the magazine exchange in view below the sight line.
+A six-weapon check of the refits with Extended Mags and Rapid Fire sampled
+1,422 frames from the live rules. The worst measured hand and sleeve
+penetration into an individual part fell from 7.77 to 2.74 mm. Discrete
+mesh samples can miss intersections between frames or between vertices.
+
 On a reload the support hand releases the fore-end, moves clear of the
 receiver and rotates into the next grip. When it has the magazine, the
 hand and magazine travel together. The elbow bends to reach the wrist
@@ -288,6 +312,11 @@ with a low sweep when sliding. The held view in the studio keeps
 the camera fixed through the motion so you can judge the shoulder travel.
 
 ![Hand, Slip and Plater at eight-frame intervals in the Signal Yard.](frames/stride.jpg)
+
+The first frame of a fall keeps the shoulder, torso and head pose of the
+last stride. In a 60-second round-13 replay the median head turn at that
+handoff fell from 13.9° to 2.2°. These are CPU measurements. Detached
+limbs and bodies keep the previous pose for the motion pass.
 
 Each row follows one runner at 60 Hz with the camera alongside it. The
 pelvis shifts toward the planted foot. The knee and elbow each flex on a
@@ -429,6 +458,15 @@ Partially loaded rounds stay loaded. Weapon weight changes sight and
 recovery time. The Lookout has a 2.15× sight and the Osprey has a 2.6×
 sight. Each weapon keeps its own cooldown when the player changes slots.
 
+### Graphics
+
+**Balanced** is the default. **High refresh** starts at a lower resolution
+and adjusts to sustained display intervals up to 120 Hz. **Fine detail**
+starts at a higher resolution. All three reduce the cost of drawing under
+load. Simulation stays at 60 steps per second. Turn on **Frame rate** for
+a small FPS counter. A settled menu holds the last picture until something
+changes. It still checks the controller every display frame.
+
 ### Wave pacing
 
 The `pressure` check plays rounds 1, 2, 3, 5, 8 and 12 for twelve seeds
@@ -445,6 +483,25 @@ the last call remains important at the end of a wave.
 After round 20, the director holds up to four runners for the last
 specialists. Clearing one specialist quickly can open the next entrance
 of its kind after three seconds. Each arrival still gives its own warning.
+
+Reversing behind the lighthouse used to send every flanker running back
+the way it came. Nearby flankers now round the obstruction first when
+their prediction doubles back or only the last reserves remain.
+
+Round health follows the original values through round 24. From there it
+approaches 2.1 times the round-20 value. The Diver keeps her first three
+health totals. Later encounters approach 18,000 on Squall. The wind
+still scales both limits.
+
+To test ammo runs, `pairs.mjs` starts rounds 39, 49 and 60 with two
+fully fitted modern guns, four inks, open doors and a precision shooter.
+Across six starting weapons and two seeds per round, staying in the fight
+cleared 28 of 36 waves. The other eight ran dry. Following the pin cleared
+35 of the same 36 waves, with one death, 34 rack purchases and no runs
+out of ammunition. A pin can briefly lose the route while you move.
+These are favourable starts. With `--regular`, the keeper's ordinary
+aim and trigger timing, it died in all 72 attempts. The pin cannot help
+a player who gets boxed in before needing ammunition.
 
 ### Zombie visibility
 
@@ -539,6 +596,12 @@ up to 83 ms. The 34 ms worst-frame target remains open.
   saturated-red change. Six Comfort runs had zero large changes and
   zero saturated-red changes over 22,118 frames. Frame timing and the
   number of shots can vary.
+- In a later Meridian run, a body crossing the lens changed 38% of the
+  picture in one frame. Comfort now fades bodies earlier at the camera.
+  Repeating the same seed 52 checks for all six modern guns recorded no
+  large changes in 21,827 Comfort frames. The largest affected area was
+  17%. Standard peaked at two large changes per second in 21,805 frames.
+  Neither set recorded a saturated-red change.
 
 ## Reproduce the checks
 
@@ -556,6 +619,8 @@ node breakwater/tools/falls.mjs              # optional argument is an earlier d
 node breakwater/tools/drive.cjs shell
 node breakwater/tools/drive.cjs controls
 node breakwater/tools/drive.cjs arrival
+node breakwater/tools/drive.cjs supply     # map pins, three sizes, shop and controls
+node breakwater/tools/drive.cjs graphics   # preferences and paused-frame drawing
 node breakwater/tools/drive.cjs impact     # compare ink coverage in three aspect ratios
 node breakwater/tools/drive.cjs wakes      # dry deck and a walk through the Reef
 node breakwater/tools/drive.cjs modern
@@ -566,6 +631,7 @@ node breakwater/tools/patrols.mjs 1 31     # 144 input-driven missions on one se
 MODE=4 node breakwater/tools/patrols.mjs 6 33
 MODE=1,2,3 WIND=1,2 GUN=26 node breakwater/tools/patrols.mjs 8 31
 node breakwater/tools/mastery.mjs          # paired refit trials
+node breakwater/tools/pairs.mjs            # 36 late waves with and without a supply run
 GUN=23 QUERY=seed=71 node breakwater/tools/drive.cjs endurance 2700 .91
 node breakwater/tools/armoury.mjs           # rebuild the seven starter previews
 ROUND=0 POWER=1 node breakwater/tools/place.mjs

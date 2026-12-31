@@ -261,12 +261,7 @@ priv fn kin_fell(mut m: Morgue, k: KinFoe, l: KinLife, drift: V3, bones: [KinFra
             }
             if d.solid[a] < 0.1 || d.solid[b] < 0.1 { d.rest[i] = -1.0 }
         }
-        for i in 0..8u32 { d.hint[i] = kin_unway(bones[1],bones[3+i].z) }
-        for i in 11..BONES {
-            let p = bones[kin_tied(i,beast,k.kind)]
-            let c = bones[i]
-            d.tie[i-11] = KinFrame { x: kin_unway(p,c.x), y: kin_unway(p,c.y), z: kin_unway(p,c.z), o: kin_unway(p,c.o.sub(p.o)) }
-        }
+        kin_bind(mut d,l.knot[14],bones)
         hurt_strip(mut d,k)
         kin_tumble(mut d,m.dt,m.p)
         m.doll[slot] = d
@@ -496,8 +491,31 @@ priv fn kin_level(f: KinFrame, long: f32, r: f32, floor: f32) -> KinFrame {
     let g = kin_clear(KinFrame { x: f.x, y: f.z.mul(-1.0), z: f.y, o: f.o },0.0,long,r,floor)
     KinFrame { x: g.x, y: g.z, z: g.y.mul(-1.0), o: f.o }
 }
+/// The shoulder sockets advance with a reach. The crown is forward of
+/// the neck and cannot convey a turn of the face on its own. Remember
+/// the two local frames so neither straightens as the body starts to fall.
+priv fn kin_bind(mut d: KinDoll, waist: V3, bones: [KinFrame; 22]) {
+    let k = d.knot
+    let chest = kin_torso(k[2].sub(k[3]),k[2].add(k[3]).mul(0.5).sub(k[14]))
+    let head = kin_bone(k[5],k[15],chest.z)
+    d.ribs_y = kin_unway(chest,bones[1].y)
+    d.ribs_z = kin_unway(chest,bones[1].z)
+    d.waist = kin_unway(chest,bones[1].o.sub(waist))
+    d.skull_y = kin_unway(head,bones[2].y)
+    d.skull_z = kin_unway(head,bones[2].z)
+    for i in 0..8u32 { d.hint[i] = kin_unway(bones[1],bones[3+i].z) }
+    for i in 11..BONES {
+        let p = bones[kin_tied(i,d.build > 5.5,d.kind)]
+        let c = bones[i]
+        d.tie[i-11] = KinFrame { x: kin_unway(p,c.x), y: kin_unway(p,c.y), z: kin_unway(p,c.z), o: kin_unway(p,c.o.sub(p.o)) }
+    }
+}
+priv fn kin_release(f: KinFrame, up: V3, front: V3, t: f32) -> KinFrame {
+    let axis = f.y.lerp(kin_way(f,up),t).unit()
+    kin_stand(f.o,axis,f.z.lerp(kin_way(f,front),t))
+}
 /// Bones over a doll. Its own ground is taken as level under the whole of it.
-priv fn kin_lay(d: KinDoll) -> [KinFrame; 22] {
+priv fn kin_lay(d: KinDoll, falling: bool) -> [KinFrame; 22] {
     let k = d.knot
     let s = d.scale
     let beast = d.build > 5.5
@@ -509,6 +527,12 @@ priv fn kin_lay(d: KinDoll) -> [KinFrame; 22] {
     spine.o = k[14].sub(spine.y.mul(0.09*s))
     chest.o = top.sub(chest.y.mul(0.395*s)).sub(chest.z.mul(0.045*s))
     let head = kin_bone(k[5],k[15],chest.z)
+    if falling && d.age < 0.22 {
+        let hold = 1.0-kin_soft(d.age,0.0,0.22)
+        chest.o = chest.o.lerp(k[14].add(kin_way(chest,d.waist).mul(s)),hold)
+        chest = kin_release(chest,d.ribs_y,d.ribs_z,hold)
+        head = kin_release(head,d.skull_y,d.skull_z,hold)
+    }
     if beast {
         // Its long skull lolls over rather than pointing at the sky.
         let g = kin_dip(KinFrame { x: head.x, y: head.z, z: head.y.mul(-1.0), o: head.o },std.f32.lerp(head.z.y,std.f32.clamp(head.z.y,-0.30,0.25),kin_soft(d.age,0.05,0.80)))

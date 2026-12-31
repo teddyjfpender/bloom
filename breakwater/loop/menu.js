@@ -26,7 +26,9 @@ export const options = [
   ['words', 'Size of words', choices.words, v => v === 'large' ? 'Large' : 'Normal', 1],
   ['blur', 'Motion blur', [0, 25, 50, 75, 100, 125, 150], percent],
   ['shake', 'Camera shake', choices.shake, percent, 1], ['bob', 'Weapon bob', choices.bob, percent, 1],
-  ['surge', 'Sprint field of view', choices.surge, percent, 1], ['deadzone', 'Stick dead zone', [4, 8, 11, 14, 18, 22, 26, 32], percent]
+  ['surge', 'Sprint field of view', choices.surge, percent, 1], ['deadzone', 'Stick dead zone', [4, 8, 11, 14, 18, 22, 26, 32], percent],
+  ['quality', 'Graphics', choices.quality, v => ({ balanced: 'Balanced', fast: 'High refresh', detail: 'Fine detail' })[v], 1],
+  ['fps', 'Frame rate', choices.fps, v => v ? 'Shown' : 'Hidden', 1]
 ]
 export function createMenu(root, { book, keep, sound, onStart, onLobby, onRestart, onChange, onLog, onChoose, controller = () => "" }) {
   const cfg = () => book.active.settings, own = keep.settings, esc = s => String(s).replace(/[<&]/g, c => ({ '<': '&lt;', '&': '&amp;' })[c]); let page = 'loading', back = 'intro', told = {}, words = null, armed = ''

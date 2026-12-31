@@ -941,9 +941,17 @@ pub fn hands(mut p: HandsPack) {
         let roll = hold(u,0.025,0.212,0.72,0.973)
         let raise = hold(u,0.0,0.174,0.802,1.0)
         let seat = hold(u,0.54,0.625,0.64,0.72)
-        g.x -= 0.105*roll
+        // Cant the Meridian beside the sight line so the receiver
+        // stays out of the centre of the picture during the exchange.
+        g.x -= (if model == 23 { 0.024f32 } else { 0.105 })*roll
         g.y += (if model == 23 { 0.151f32 } else { 0.122 })*raise+0.026*hold(u,0.17,0.30,0.53,0.63)+0.012*seat
         g.z -= (if model == 23 { 0.076f32 } else { 0.056 })*raise
+        if model == 23 && gun.mods&1 != 0 {
+            // Carry the longer box clear of the chest. Raise the seat
+            // into view before the palm releases for the charging pin.
+            g.y += 0.038*raise
+            g.z -= 0.021*raise
+        }
         g.ry += (if model == 23 { 0.345f32 } else { 0.39 })*roll
         g.rz -= 0.58*roll
         g.rx += 0.111*roll-0.055*seat+0.019*hold(u,0.675,0.710,0.716,0.78)
@@ -1200,6 +1208,7 @@ pub fn hands(mut p: HandsPack) {
     // The Osprey cycles with the firing hand still in place. Keep
     // the thumb low around the stock, below the rear of the carrier.
     if model == 24 {
+        rg.at.y -= 0.0007
         rg.bend[16] = 1.2136
         rg.bend[18] = -0.0326
         rg.bend[19] = 0.6954
@@ -1260,13 +1269,30 @@ pub fn hands(mut p: HandsPack) {
         // Signal. Pinch the heel, follow the sloped well, then turn the
         // wrist towards the belt. The new box straightens before insertion.
         let take = (phase(u,0.0,0.165)-phase(u,0.655,0.91))*release
-        let seat = phase(release,0.34,1.0)
+        let seat = phase(release,if model == 21 { 0.26f32 } else { 0.34 },1.0)
         let out = hold(u,0.17,0.335,0.455,0.62)*seat
         let clear = hold(u,0.268,0.384,0.402,0.521)*seat
         let h = contact(15)
         h.at.x -= 0.007
         h.at.y -= 0.011
-        let mag = mul(w,from(pose(-0.035*clear,-0.122*out-0.103*clear,0.046*out-0.034*clear,0.33*clear,-0.10*clear,-0.19*clear)))
+        if model == 21 {
+            // Keep the heel between thumb and index. The extended box
+            // fills the space the curled tip occupies on a short base.
+            h.at.x -= 0.0015
+            h.at.y -= 0.002
+            h.bend[16] -= 0.14
+            h.bend[17] += 0.203
+            if gun.mods&1 != 0 {
+                h.bend[1] -= 0.06
+                h.bend[2] -= 0.20
+                h.bend[3] -= 0.11
+            }
+        }
+        // On a snap return straighten the tilted box before pushing it
+        // through the firing hand along the slope of the well.
+        let tip = if model == 21 && returning_box { clear*over(seat,0.38,0.79) } else { clear }
+        let track = 0.046*out-0.034*tip+0.039*(clear-tip)
+        let mag = mul(w,from(pose(-0.035*tip,-0.122*out-0.103*clear,track,0.33*tip,-0.10*tip,-0.19*tip)))
         let (hand,fingers) = transfer(w,lh,lg,off(mag,h),h,take,v3(-0.030,-0.030,0.0),v3(-0.030,-0.022,-0.007))
         lh = hand
         lg = fingers
@@ -1372,7 +1398,14 @@ pub fn hands(mut p: HandsPack) {
         let latch = catch_grip(false)
         latch.at.x += 0.024
         let pin = off(knob,latch)
-        let take = if handling { phase(u,0.0,0.108)-phase(u,0.887,1.0) } else { lift }
+        // On a shot-to-reload transition the Osprey carrier is still
+        // sweeping the thumb. Finish the stroke before lifting off the
+        // stock. Keep enough time for the hand to reach the charger.
+        let wait = if model == 24 && load {
+            let stroke = if gun.mods&2 != 0 { 0.102f32/1.25 } else { 0.102 }
+            std.f32.clamp((stroke+me.act_t-since)/std.f32.max(0.01,me.act_len),0.0,0.09)
+        } else { 0.0f32 }
+        let take = if handling { phase(u,wait,0.108+0.68*wait)-phase(u,0.887,1.0) } else { lift }
         if returning_box {
             // A thumb only partway off the comb is still in the
             // carrier path. Reseat it before cycling on a snap shot.
@@ -1457,9 +1490,10 @@ pub fn hands(mut p: HandsPack) {
             if extended {
                 // Guide the thumb around the end of the extension,
                 // then let it curl back down onto the feed.
-                lh.t = add(lh.t,turnv(w,v3(-0.051,-0.001,0.0)),hold(take,0.185,0.566,0.644,0.975))
+                lh.t = add(lh.t,turnv(w,v3(-0.060,-0.001,0.0)),hold(take,0.185,0.548,0.656,0.975))
+                lg.bend[17] -= 0.142*hold(take,0.33,0.565,0.845,1.0)
             }
-            lh.t = add(lh.t,turnv(w,v3(0.0,-0.004,-0.001)),hold(take,0.58,0.782,0.90,0.98))
+            lh.t = add(lh.t,turnv(w,v3(0.0,if returning_box { -0.005f32 } else { -0.004 },-0.001)),hold(take,0.58,0.782,0.90,0.98))
         }
         mag_m = mul(feed_pose,moved(v3(-0.022,0.0185,-0.150)))
     }
@@ -1474,7 +1508,10 @@ pub fn hands(mut p: HandsPack) {
         let (hand,fingers) = transfer(w,rh,rg,off(knob,pinch_g),pinch_g,take,v3(0.002,-0.076,0.095),v3(0.043,0.009,0.0))
         rh = hand
         rh.t = add(rh.t,turnv(w,v3(0.0,-0.021,0.0)),hold(take,0.035,0.145,0.219,0.345))
-        if model >= 21 { rh.t = add(rh.t,turnv(w,v3(0.005,0.0,0.002)),hold(take,0.65,0.825,0.89,0.985)) }
+        if model >= 21 {
+            rh.t = add(rh.t,turnv(w,v3(0.005,0.0,0.002)),hold(take,0.65,0.825,0.89,0.985))
+            rh.t = add(rh.t,turnv(w,v3(0.0,0.0,-0.0017)),hold(take,0.0,0.060,0.094,0.165))
+        }
         rg = fingers
     }
     if id == 5 {
@@ -1590,6 +1627,17 @@ pub fn hands(mut p: HandsPack) {
         let hold_g = if belt {
             if wide_feed { contact(22) } else { contact(17) }
         } else if gun.mods&1 != 0 { contact(24) } else { contact(14) }
+        // The curved extension and the broad belt need less index
+        // flexion to keep the fingertip on the face of the casing.
+        if model == 23 && gun.mods&1 != 0 {
+            hold_g.at.x -= 0.0018
+            hold_g.bend[1] -= 0.045
+            hold_g.bend[2] -= 0.135
+        }
+        if model == 25 && wide_feed {
+            hold_g.bend[1] -= 0.085
+            hold_g.at.y -= 0.0015
+        }
         let fore = lh
         let gripped = off(mag,hold_g)
         let depart = if wide_feed { v3(0.025,-0.120,-0.043) } else if belt { v3(-0.008,-0.084,-0.032) } else { v3(-0.026,-0.083,-0.035) }
@@ -1601,7 +1649,7 @@ pub fn hands(mut p: HandsPack) {
             let pull = hold(u,0.71,0.79,0.83,0.92)
             let lever = mul(w,moved(v3(-0.046,0.019,-0.114+0.064*pull)))
             let h = catch_grip(true)
-            h.at.x -= 0.009
+            h.at.x -= if model == 23 { 0.011 } else { 0.009 }
             let target = off(lever,h)
             if u < 0.818 {
                 let (hand,fingers) = transfer(w,gripped,hold_g,target,h,phase(u,0.647,0.786),arrive,v3(-0.046,0.0,0.018))
@@ -1618,6 +1666,11 @@ pub fn hands(mut p: HandsPack) {
             lg = fingers
         }
         if belt && !wide_feed {
+            // Keep the fingers off the short belt until the palm
+            // seats against the exposed side of the tray.
+            if model == 25 {
+                lh.t = add(lh.t,turnv(w,v3(-0.007,0.0,-0.0045)),hold(take,0.61,0.727,0.922,1.0))
+            }
             // Unhook from the back of the belt before pulling down.
             lh.t = add(lh.t,turnv(w,v3(0.002,0.0,0.004)),hold(take,0.0,0.067,0.105,0.22))
         }
@@ -1642,7 +1695,7 @@ pub fn hands(mut p: HandsPack) {
                 // Clear the lower lip as the palm lets go. The longer
                 // curved box passes the index finger farther forward.
                 let full = gun.mods&1 != 0
-                let arc = if full { v3(-0.011,0.0,-0.012) } else { v3(-0.003,0.003,0.0) }
+                let arc = if full { v3(-0.011,0.0,-0.012) } else { v3(-0.003,0.003,-0.003) }
                 let lift = if full { hold(t,0.68,0.85,0.969,1.0) } else { hold(t,0.66,0.78,0.96,1.0) }
                 lh.t = add(lh.t,turnv(w,arc),draw*lift)
             }

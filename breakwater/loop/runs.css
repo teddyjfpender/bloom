@@ -103,3 +103,34 @@
   #hud:has(#orders:not([hidden])) #chief{width:40vw;left:75%;font-size:18px}
   #proc{font-size:13px;bottom:172px;right:12px}
 }
+
+/* A map pin for the weapon in hand. It keeps its own colour over a
+   flooded floor or an orange rack. The route stays off the reticle. */
+#log .supply{stroke:#a8ffdf;stroke-width:.27;fill:#8affcb22}
+#log .legend:has(.resupply){grid-template-rows:auto;grid-auto-rows:auto;min-width:13em}
+#log .resupply:before{display:none}
+#log #ammo-pin{display:grid;gap:3px;width:100%;padding:.72em .9em;font:500 .96em var(--text);color:var(--dim);background:#12272a;border:1px solid #6c948d;border-radius:5px;text-align:left}
+#log #ammo-pin:is(:hover,:focus-visible,[aria-pressed=true]){background:#143e3e;outline:2px solid var(--sea);outline-offset:1px}
+#ammo-pin span,#ammo-pin strong{display:flex;align-items:center;gap:.48em;color:var(--sea);font-weight:700}
+#ammo-pin strong{margin-top:.46em;color:var(--bone)}
+#ammo-pin span svg{width:1.15em}
+#ammo-pin b{margin-top:.24em;color:var(--bone)}
+#other em{display:inline-block;white-space:nowrap;font:600 calc(14px * var(--k)) var(--text);color:#ffe1ab}
+#other em kbd{margin-right:.27em}
+@media(max-height:590px){
+  #log .legend:has(.resupply){font-size:13px;gap:3px}
+  #log .legend:has(.resupply) li{margin-block:1px}
+}
+@media(max-width:720px){
+  #log nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+  #log nav button{grid-column:auto;min-width:0;min-height:38px;padding:5px;font-size:14px}
+  #log nav span{display:none}
+  #log .map{display:block;overflow-y:auto}
+  #log .map svg[role=img]{height:auto;width:100%}
+  #log .legend{align-items:center;grid-template-rows:auto;grid-template-columns:1fr 1fr;gap:5px}
+  #log .legend li{margin:0;font-size:14px}
+  #log .legend :is(.order,.resupply){grid-column:1/-1}
+  #log #ammo-pin{grid-template-columns:1fr 1fr;gap:4px}
+  #log #ammo-pin strong,#log #ammo-pin b{margin-top:0}
+}
+#hud #fps{left:auto;right:16px;top:12px;color:#d0ece6;font:600 12px/1.25 ui-monospace,monospace;font-variant-numeric:tabular-nums}

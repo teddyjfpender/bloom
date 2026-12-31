@@ -16,7 +16,7 @@ function stick(x, y, dead) {
   return [x/d,y/d,k]
 }
 
-export function takeControls(canvas, { live, settings, layout, onPage, onLost }) {
+export function takeControls(canvas, { live, settings, layout, onPage, onLost, onRead }) {
   const down = new Map(), look = { yaw: 0, pitch: 0 }
   let latched = 0, slot = null, was = 0, suppress = 0, onPad = false, id = '', mine = null
   let running = false, device = null, lock = false, gripped = 0, words = null
@@ -49,6 +49,11 @@ export function takeControls(canvas, { live, settings, layout, onPage, onLost })
   addEventListener('keydown', e => {
     if (e.defaultPrevented || e.metaKey || e.altKey) return
     const name = e.code === 'Escape' ? 'pause' : action(e.code)
+    if (!live() && document.body.dataset.view === 'log' && onRead?.(e,name)) {
+      e.preventDefault()
+      say(false)
+      return
+    }
     if (!live() && reading(e,name)) return
     if (!name || !live() && !(name === 'log' && document.body.dataset.view === 'log')) return
     e.preventDefault()
@@ -98,6 +103,8 @@ export function takeControls(canvas, { live, settings, layout, onPage, onLost })
   }
   return {
     look, clear, grab, get onPad() { return onPad }, get device() { return device?.id ?? '' },
+    // The log, like all menus, uses the physical face buttons and bumpers.
+    logLabels() { return labels(onPad,id,keys(),undefined,settings().prompts) },
     labels() { return words ??= labels(onPad,id,keys(),padMap(),settings().prompts) },
     rumble(ms, strong, weak) { if (onPad && settings().rumble) try { device?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch?.(() => {}) } catch { } },
     sample(dt, target = {}, help = 1) {

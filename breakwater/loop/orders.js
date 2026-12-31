@@ -1,4 +1,5 @@
 import { runs, posts, LAST_BOAT, DEAD_AIR, BELL_HUNT, SIX_NAMES, crewOf } from '../data/runs.js'
+import { map } from '../data/map.js'
 import { guns } from '../data/guns.js'
 import { refits, refitEffects } from '../data/shop.js'
 import { runIcon } from './run-art.js'
@@ -65,6 +66,27 @@ export function orderOf(state, swap='Switch') {
   return { run, route, action, detail, progress, track, post:p }
 }
 
+// The supply mark is optional in survival. Watch uses the same live
+// offers and route as the rack. A blocked room never gets a HUD arrow.
+export function supplyOrder(state) {
+  const s=state.supply
+  if (!s?.gun || state.mission.mode || state.world.over) return null
+  const name=guns[s.gun].name
+  let action='No matching rack', detail='Watch for cartridges'
+  if (s.source) {
+    const floor=map.floors.find(f=>f.name && f.box &&
+      s.x>=f.box[0] && s.x<=f.box[2] && s.z>=f.box[1] && s.z<=f.box[3])
+    action=floor?.name ?? 'Along the passage'
+    if (s.source===1) {
+      detail='Free cartridges · '+Math.max(0,Math.ceil(s.expires-state.world.clock))+'s'
+    } else if (!s.distance) detail='Open a path · '+s.cost
+    else if (s.cost>state.me.salvage) detail=(s.cost-state.me.salvage)+' short of '+s.cost
+    else detail='Refill · '+s.cost+' salvage'
+  }
+  const atRack=s.source===2 && state.me.use_kind===20 && state.me.use_id===s.gun
+  return { name,action,detail,track:s.distance>0 && !atRack }
+}
+
 export function createOrders(root) {
   const card = document.createElement('div')
   card.id='orders'
@@ -77,22 +99,26 @@ export function createOrders(root) {
   const set = (el,text)=>{ if (el.textContent!==text) el.textContent=text }
   return {
     reset() { card.hidden=true; mode=0 },
-    step(state,yaw,swap) {
+    step(state,yaw,swap,jump='Jump') {
       const m=state.mission
-      if (!m.mode || state.world.over) {
+      const supply=state.supply
+      const ammo=!m.mode && supply?.tracking ? supplyOrder(state) : null
+      if (!m.mode && !ammo || state.world.over) {
         if (mode) { mode=0; card.hidden=true }
         return
       }
-      const { run,action:text,detail:place,progress,track,post }=orderOf(state,swap)
-      if (mode!==m.mode) {
-        mode=m.mode
-        icon.innerHTML=runIcon(run.icon)
+      const { run,action:text,detail:place,progress,track,post }=ammo ?? orderOf(state,swap)
+      const screen=ammo ? -1 : m.mode
+      if (mode!==screen) {
+        mode=screen
+        icon.innerHTML=runIcon(ammo ? 'mag' : run.icon)
         card.hidden=false
       }
       const counter=m.mode===SIX_NAMES ? m.secured+'/6 tags' : Math.min(3,m.stage)+'/3'
-      set(name,run.name+' · '+counter)
+      set(name,ammo ? ammo.name+' · Ammo' : run.name+' · '+counter)
       set(action,text)
-      set(detail,place)
+      const path=ammo ? supply : m
+      set(detail,track && path.climb ? 'Vault · '+jump : place)
       const frame=progress!==undefined
       if (bar.hidden===frame) bar.hidden=!frame
       if (frame) {
@@ -101,11 +127,12 @@ export function createOrders(root) {
       }
       // Inside pickup reach the bearing is more important than a long
       // route, especially when the case is directly below your hands.
-      const near=m.inside && track, distance=near ? Math.hypot(post.x-state.me.x,post.z-state.me.z) : m.distance
+      const near=!ammo && m.inside && track
+      const distance=near ? Math.hypot(post.x-state.me.x,post.z-state.me.z) : path.distance
       const point=track && distance>.4
       if (guide.hidden===point) guide.hidden=!point
       if (point) {
-        const x=(near?post.x:m.guide_x)-state.me.x, z=(near?post.z:m.guide_z)-state.me.z
+        const x=(near?post.x:path.guide_x)-state.me.x, z=(near?post.z:path.guide_z)-state.me.z
         const turn='rotate('+(yaw-Math.atan2(-x,-z)).toFixed(2)+'rad)'
         if (arrow.style.transform!==turn) arrow.style.transform=turn
         set(metres,Math.ceil(distance)+' m')

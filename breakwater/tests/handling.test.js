@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
-import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three'
+import { Box3, Euler, Matrix4, Mesh, Quaternion, Raycaster, Triangle, Vector3 } from 'three'
 import { unpack } from '../../design/casts.js'
 import { load, rooms } from '../abi.js'
-import { build, keeper, kits } from '../arms/weapons.js'
-import { capacity, guns } from '../data/guns.js'
+import { assemble, build, keeper, kits } from '../arms/weapons.js'
+import { capacity, EXTENDED, guns, modern, RAPID } from '../data/guns.js'
 import { openForge } from '../view/cast.js'
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url))
@@ -103,7 +103,9 @@ function samples() {
     const point = new Vector3().fromBufferAttribute(position, i)
     const a = rig.getX(i), b = rig.getY(i), w = rig.getZ(i) / 255
     const bone = w > .5 ? b : a
-    const key = [bone, ...point.toArray().map(x => Math.floor(x / .007))].join('/')
+    // The support index contacts the narrow Kestrel box on its curved
+    // pad. Keep the full tip instead of discarding that patch in a bin.
+    const key = bone === 23 ? i : [bone, ...point.toArray().map(x => Math.floor(x / .007))].join('/')
     if (bone < 36 && !bins.has(key)) bins.set(key, { point, a, b, w, bone })
   }
   return [...bins.values()]
@@ -259,4 +261,92 @@ test('interrupted reaches clear the moving receivers, chargers and extended maga
     }
     fields.forEach((f, i) => f.verify(guns[id].name + ' mods ' + mods + ' part ' + parts[i][0]))
   }
+})
+
+// The mounted panels and extensions reuse scaled castings. The smallest
+// scale factor alone cannot recover a distance across a long or curved
+// axis. Keep each rendered triangle in carrier coordinates, including
+// the weld on small pieces, and measure in metres there.
+function fittedSurface(part) {
+  const geometry = build([part]), pos = geometry.attributes.position
+  const at = i => new Vector3().fromBufferAttribute(pos, geometry.index.getX(i))
+  const core = new Box3().setFromBufferAttribute(pos).expandByScalar(-.003)
+  if (core.isEmpty()) return
+  const faces = []
+  for (let i = 0; i < geometry.index.count; i += 3) {
+    const face = new Triangle(at(i), at(i + 1), at(i + 2))
+    const box = new Box3().setFromPoints([face.a, face.b, face.c])
+    faces.push({ face, box })
+  }
+  const near = new Vector3(), direction = new Vector3()
+  // For a closed fitting the nearest outward face is ahead of an
+  // interior point. Allow up to 3 mm of soft finger pad compression.
+  return p => {
+    if (!core.containsPoint(p)) return false
+    let distance = Infinity, inside = false
+    for (const { face, box } of faces) {
+      if (box.distanceToPoint(p) >= distance) continue
+      const gap = face.closestPointToPoint(p, near).distanceTo(p)
+      if (gap < .003) return false
+      if (gap >= distance) continue
+      inside = face.getNormal(direction).dot(near.sub(p)) > 0
+      distance = gap
+    }
+    return inside
+  }
+}
+
+test('the fitted modern grips, feed plates and barrel sleeves clear both sets of fingers', async () => {
+  const steel = [315, 375, 377, 380].map(f => get(f, 3))
+  const fingers = skin.filter(s => s.bone % 18 >= 2)
+  for (const id of modern) {
+    const { solid } = assemble(kits[id], get, true, true)
+    const byCarrier = new Map()
+    for (const part of solid) {
+      if (!steel.includes(part.mesh.source ?? part.mesh)) continue
+      const hit = fittedSurface(part)
+      if (!hit) continue
+      if (!byCarrier.has(part.bone)) byCarrier.set(part.bone, [])
+      byCarrier.get(part.bone).push(hit)
+    }
+    assert.ok(byCarrier.has(69), guns[id].name + ' missing extension')
+    await cycle(id, 0, EXTENDED | RAPID, (p, frame) => {
+      for (const [bone, parts] of byCarrier) {
+        const local = joint(p, bone).invert()
+        matrices.forEach((m, i) => joint(p, i, m).premultiply(local))
+        for (const { point: vertex, a, b, w, bone: hand } of fingers) {
+          point.copy(vertex).applyMatrix4(matrices[a])
+          if (w) point.lerp(other.copy(vertex).applyMatrix4(matrices[b]), w)
+          for (const hit of parts) if (hit(point)) {
+            assert.fail(guns[id].name + ' joint ' + hand + ' inside carrier ' + bone + ' frame ' + frame)
+          }
+        }
+      }
+    })
+  }
+})
+
+test('the Meridian shows the extension during removal and seating without masking the target', async () => {
+  const { solid } = assemble(kits[23], get, true, true)
+  const body = new Mesh(build(solid.filter(o => o.bone === 56)))
+  const aim = new Raycaster(new Vector3(), new Vector3(0, 0, -1))
+  const box = build(solid.filter(o => o.bone === 69))
+  box.computeBoundingBox()
+  // First person uses camera space. Use the default field of view at 16:9.
+  const wide = 1.54 * Math.tan(57 * Math.PI / 360)
+  const seen = new Set()
+  await cycle(23, 0, EXTENDED | RAPID, p => {
+    if (p.me.act !== 2) return
+    const t = p.me.act_t / p.me.act_len
+    if (t > .20 && t < .72) {
+      joint(p, 56, body.matrixWorld)
+      assert.equal(aim.intersectObject(body).length, 0, 'receiver crossed the sight line')
+    }
+    if (Math.abs(t - .17) < .009 || Math.abs(t - .62) < .009) {
+      const v = box.boundingBox.getCenter(new Vector3()).applyMatrix4(joint(p, 69))
+      assert.ok(Math.abs(v.x) < -v.z * wide && Math.abs(v.y) < -v.z * wide * 9 / 16)
+      seen.add(t < .5)
+    }
+  })
+  assert.equal(seen.size, 2)
 })

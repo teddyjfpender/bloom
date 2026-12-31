@@ -244,6 +244,22 @@ pub struct Station {
 
 @repr(C)
 @derive(Copy)
+pub struct Supply {
+    tracking: u32
+    gun: u32
+    source: u32
+    cost: u32
+    x: f32
+    z: f32
+    guide_x: f32
+    guide_z: f32
+    distance: f32
+    expires: f32
+    climb: u32
+}
+
+@repr(C)
+@derive(Copy)
 pub struct Mission {
     mode: u32
     route: u32
@@ -258,6 +274,7 @@ pub struct Mission {
     guide_x: f32
     guide_z: f32
     distance: f32
+    climb: u32
 }
 
 @repr(C)
@@ -490,6 +507,7 @@ pub struct State {
     mission: Mission
     event_count: u32
     events: [Event; 256]
+    supply: Supply
 }
 
 @repr(C)

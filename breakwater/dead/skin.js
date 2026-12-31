@@ -167,7 +167,7 @@ const place = `vec4 rx=texel(k),ry=texel(k+1),rz=texel(k+2),state=texel(88);
     if(influence>0.) transformed=mix(transformed,neighbour(own,row),influence);\n`
 const dots = 'float order4(){ vec2 c=floor(mod(gl_FragCoord.xy,4.)),d=floor(c*.5),e=mod(c,2.); return (4.*mod(2.*e.x+3.*e.y,4.)+mod(2.*d.x+3.*d.y,4.)+.5)/16.; }\n'
 const gone = 'if(vCut<0.) discard; if(vBlend!=0.||vFade<.3){ float o=order4(); if(vBlend>0.?o<vBlend:vBlend<0.&&o>=-vBlend) discard; if(o>vFade*3.4) discard; }\n'
-const head = `${vary} uniform highp sampler2D bones; uniform float clock,bloodLevel; uniform vec3 airTop,airLow,moonDir,moonTone;
+const head = `${vary} uniform highp sampler2D bones; uniform float clock,bloodLevel; uniform bool comfort; uniform vec3 airTop,airLow,moonDir,moonTone;
   vec4 texel(int x){ return texelFetch(bones,ivec2(x,vWho.x),0); }
   vec3 stain(vec3 c){
     if(bloodLevel>0.) return c;
@@ -517,13 +517,20 @@ export function createSkin(bones, light, motion) {
         if(state.x==1.&&(bone==11||bone==17||bone==18)) vAt.y-=bone==11?0.:bone==17?.30:.60;
         else vAt+=float(bone)*vec3(.37,.0,.19);
       }`)
-    // Clear a swinging arm or lamp before it crosses the lens. Keep a
-    // charging face or chest solid until it reaches the near clip.
+    // Clear a swinging arm or lamp before it crosses the lens. In
+    // Comfort begin earlier, especially on a falling body. Keep faces
+    // outside the immediate near plane solid at striking distance.
     const clearEye = `float eyeDist=dot(vViewPosition,vViewPosition);
-      if(eyeDist<.49) {
+      if(eyeDist<(comfort?1.:.49)) {
         bool reach=(vWho.y>=3&&vWho.y<=6)||vWho.y==11||vWho.y==14||vWho.y==15;
-        float end=vWho.x>=32?.49:reach?.064:.017;
-        if(eyeDist<end && smoothstep(end>.02?.012:.003,end,eyeDist)<order4()) discard;
+        bool fallen=vWho.x>=32;
+        float end=fallen?.49:reach?.064:.017;
+        float start=end>.02?.012:.003;
+        if(comfort){
+          end=fallen?1.:reach?.23:.0784;
+          start=fallen?.16:reach?.04:.0144;
+        }
+        if(eyeDist<end && smoothstep(start,end,eyeDist)<order4()) discard;
       }\n`
     s.fragmentShader = head + 'float rough_,metal_,height_,wet_,cav_,thin_,thinness; vec3 glowing,grainSlope;\n' + reach + fast + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + gone + clearEye)
       .replace('#include <color_fragment>', '#include <color_fragment>\n{ ' + recipe + ' }')

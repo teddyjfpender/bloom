@@ -9,6 +9,43 @@ const code = readFileSync(new URL('../wasm/dead.wasm', import.meta.url))
 const deck = start().deck
 const firstBody = 32 * 368
 
+test('the fall inherits the last animated head, torso and shoulder sockets', () => {
+  for (const climbing of [false, true]) {
+    const { p, run } = morgue(code, deck)
+    p.floors_n = 1
+    p.blocks_n = 0
+    p.water = -2
+    Object.assign(p.floors[0], { x0: -100, x1: 100, z0: -100, z1: 100, axis: 0, h0: 0, h1: 0, reach: 0 })
+    for (let i = 0; i < 8; i++) {
+      Object.assign(p.foes[i], { on: 1, state: 1, kind: i, seed: i + 17, size: 1, x: 4 * i, vz: 5, fwd: 5 })
+    }
+    for (let tick = 0; tick < 48; tick++) {
+      for (let i = 0; i < 8; i++) {
+        const f = p.foes[i]
+        f.z += f.vz / 60
+        if (climbing) Object.assign(f, { state: 0, act: 15, way: 1, k: tick / 80, y: tick * .005, nh: 1.7 })
+      }
+      run()
+    }
+    // Do the transfer without advancing the solver. A neutral skull or a
+    // chest inferred from the midpoint of the arms would pop on this frame.
+    const before = p.rows.slice(0, firstBody)
+    for (let i = 0; i < 8; i++) Object.assign(p.foes[i], { state: 8, act: 0, fate: 1, blow_z: -2.5 })
+    p.dt = 0
+    run()
+    for (let i = 0; i < 8; i++) {
+      const row = i * 368
+      assert.equal(p.rows[firstBody + row + 354], 1)
+      assert.equal(p.rows[firstBody + row + 353], before[row + 353])
+      for (const bone of [1, 2, 3, 5]) for (let j = 0; j < 12; j++) {
+        const k = row + 16 * bone + j
+        assert.ok(Math.abs(before[k] - p.rows[firstBody + k]) < .0001,
+          `kind ${i}, climbing ${climbing}, bone ${bone}, component ${j}`)
+      }
+    }
+  }
+})
+
 // Sample the hips and the two shoulders. A detached head or hand may be
 // airborne long after the body has come to rest.
 function torso(p, row = firstBody) {

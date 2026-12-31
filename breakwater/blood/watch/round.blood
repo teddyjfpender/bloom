@@ -21,7 +21,16 @@ pub fn round_row(r: u32) -> u32 {
 }
 pub fn round_health(w: Watch, r: u32) -> f32 {
     let hp = w.deck.tally[round_row(r)].hp
-    if r > 20 { hp = w.deck.tally[19].hp*std.f32.pow(1.05,(r-20).to_f32()) }
+    if r > 20 {
+        // Keep the first four steps of the old curve. From there on,
+        // close 5.5% of the gap to the ceiling on every tide.
+        let base = w.deck.tally[19].hp
+        hp = base*std.f32.pow(1.05,std.num.min<u32>(4,r-20).to_f32())
+        if r > 24 {
+            let ceiling = 2.1*base
+            hp = ceiling-(ceiling-hp)*std.f32.pow(0.945,(r-24).to_f32())
+        }
+    }
     hp
 }
 priv fn round_next(mut w: Watch) {
@@ -264,8 +273,8 @@ priv fn round_trade(mut w: Watch) -> bool {
     }
     false
 }
-/// The Diver comes. 5,200 health the first time, 12,000 the second, and a fifth
-/// more each time after. Until her own row is in data/kin.js, one great Hand stands in.
+/// The Diver comes. 5,200 health the first time, 12,000 the second, and tending
+/// toward 18,000 thereafter. Until her own row is in data/kin.js, one great Hand stands in.
 pub fn boss_enter(mut w: Watch) -> bool {
     let spot = round_spot_for(mut w,7)
     if spot == NONE { return false }
@@ -273,7 +282,7 @@ pub fn boss_enter(mut w: Watch) -> bool {
     let i = dead_enter(mut w,if real { 7 } else { 0 },spot)
     if i == NONE { return false }
     let r = w.s.world.round
-    let hp = if r < 20 { 5200.0f32 } else { 12000.0*std.f32.pow(1.2,((r-20)/10).to_f32()) }
+    let hp = if r < 20 { 5200.0f32 } else { 18000.0-6000.0*std.f32.pow(0.6,((r-20)/10).to_f32()) }
     // Scale with the wind, independently of the hunt's stronger opening escort.
     let base = if w.s.mission.mode == BELL_HUNT { 220.0f32 } else { 100.0 }
     hp = hp*w.deck.tally[0].hp/base

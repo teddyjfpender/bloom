@@ -52,7 +52,7 @@ function sew(foundry, pieces) { // the last list, for shadows, leaves out what i
 }
 export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'full' }) {
   const { pack, run } = dead, page = ROWS * stride, sheet = new Float32Array(2 * page), bones = new T.DataTexture(sheet, WIDE, 2 * ROWS, T.RGBAFormat, T.FloatType), rows = pack.rows, root = new T.Group(); bones.needsUpdate = true; root.name = 'dead'; scene.add(root)
-  const light = { bloodLevel: { value: 1 }, clock: { value: 0 }, airTop: { value: new T.Color(.30, .38, .42) }, airLow: { value: new T.Color(.05, .055, .05) }, moonDir: { value: new T.Vector3(0, 1, 0) }, moonTone: { value: new T.Color(1, 1, 1) } }, { m, d } = createSkin(bones, light, lens?.motion), tackle = createTackle({ scene, light })
+  const light = { comfort: { value:false }, bloodLevel: { value: 1 }, clock: { value: 0 }, airTop: { value: new T.Color(.30, .38, .42) }, airLow: { value: new T.Color(.05, .055, .05) }, moonDir: { value: new T.Vector3(0, 1, 0) }, moonTone: { value: new T.Color(1, 1, 1) } }, { m, d } = createSkin(bones, light, lens?.motion), tackle = createTackle({ scene, light })
   // Every mesh is there from the start with a triangle nobody sees, so that all
   // the shaders are made while the game loads.
   const stub = () => { const g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(9).fill(-90), 3)); g.setAttribute('normal', new T.BufferAttribute(new Int8Array(12), 4, true)); g.setAttribute('wear', new T.BufferAttribute(new Uint8Array(6), 2, true)); g.setAttribute('made', new T.BufferAttribute(new Uint8Array(12), 4)); g.setIndex([0, 1, 2]); return g }
@@ -128,6 +128,23 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
     if (i < 32) held[i] = 0
     return true
   }
+  // The velocity pass reads the previous pose at the same row. A falling
+  // body or a severed limb gets a new row. Carry the last frame
+  // across, using the nearest hips if two actors share a wardrobe seed.
+  function inheritMotion(to, kind, seed) {
+    let from = -1, nearest = 2.25
+    for (let i = 0; i < 32; i++) {
+      const prev = page + i * stride
+      if (sheet[prev + 354] <= 0 || sheet[prev + 352] !== kind || sheet[prev + 353] !== seed ||
+          !pack.foes[i].on) continue
+      const lost = sheet[to + 360] & ~sheet[prev + 360] & 15
+      if (!lost && pack.foes[i].state !== 8) continue
+      const x = sheet[prev + 3] - sheet[to + 3], y = sheet[prev + 7] - sheet[to + 7], z = sheet[prev + 11] - sheet[to + 11]
+      const d = x * x + y * y + z * z
+      if (d < nearest) { nearest = d; from = prev }
+    }
+    if (from >= 0) sheet.copyWithin(page + to, from, from + ROW)
+  }
   let sun = null; scene.traverse(o => { if (o.isDirectionalLight) sun ??= o }); 
   const horde = {
     marks: pack.marks, poses: rows, mesh: root, ready, tackle,
@@ -146,6 +163,7 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
     step({ dt, water, foes, hits, events = hits, camera, calm, state }) {
       if (!laid) lay(); pack.foes[0].u.set(foes.u, pack.foes[0].at); pack.dt = dt; pack.water = water; pack.calm = calm ? 1 : 0; camera.position.toArray(pack.eye); pack.hits_n = Math.min(64, hits.length); let n = 0; for (const e of hits) { if (n > 63) break; const h = pack.hits[n++]; for (const k in e) h[k] = e[k]; if (e.tag === 30) mark(e) } run()
       const mode = blood()
+      light.comfort.value = !!calm
       light.bloodLevel.value = mode === 'brine' ? 0 : mode === 'less' ? .25 : 1
       camera.updateMatrixWorld()
       if (!sun) scene.traverse(o => { if (o.isDirectionalLight && o.castShadow) sun = o }); light.clock.value = (light.clock.value + dt) % 1000
@@ -163,6 +181,7 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
         if (!(rows[o + 354] > 0) || !suits[rows[o + 352]]) { sheet[to + 354] = 0; continue }
         if (!copyPose(i, o, to)) continue
         const kind = sheet[to + 352], seed = sheet[to + 353], key = seed * 8 + kind
+        if (i >= 32 && sheet[to + 362] === 0) inheritMotion(to, kind, seed)
         let look = looks.get(key); if (!look) looks.set(key, look = lookOf(kind, seed).data); for (let k = 0; k < 16; k++) sheet[to + ROW + k] = look[k]
         // A Plater loses his iron piece by piece.
         if (sheet[to + 360] & 32) sheet[to + ROW + 1] = look[1] & ~(3 << bit.ironR - 24)

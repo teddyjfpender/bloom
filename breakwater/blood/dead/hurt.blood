@@ -406,13 +406,8 @@ priv fn hurt_limp(blank: KinDoll, k: KinFoe, l: KinLife, bones: [KinFrame; 22], 
         let (a,b,_) = kin_link(i)
         d.rest[i] = d.knot[a].distance(d.knot[b])
     }
-    for i in 0..8u32 { d.hint[i] = kin_unway(bones[1],bones[3+i].z) }
+    kin_bind(mut d,l.knot[14],bones)
     let beast = k.build > 5.5
-    for i in 11..BONES {
-        let p = bones[kin_tied(i,beast,k.kind)]
-        let c = bones[i]
-        d.tie[i-11] = KinFrame { x: kin_unway(p,c.x), y: kin_unway(p,c.y), z: kin_unway(p,c.z), o: kin_unway(p,c.o.sub(p.o)) }
-    }
     for b in 0..BONES { d.plane[b*4+3] = 1.0 }
     if only > 3 { hurt_strip(mut d,k); return d }
     // Just the one limb, spinning off.
@@ -516,7 +511,7 @@ priv fn hurt_down(k: KinFoe, l: KinLife, mut h: KinHurt, mut d: KinDoll, stand: 
         for i in 0..KNOTS { d.knot[i] = d.knot[i].add(tug); d.vel[i] = d.vel[i].add(haul) }
         h.px = k.x
         h.pz = k.z
-        let low = kin_lay(d)
+        let low = kin_lay(d,true)
         for i in 0..KNOTS { knot[i] = d.knot[i].sub(at).mul(1.0/s) }
         let run = d.knot[4].sub(hips)
         h.supine = if low[1].z.y > 0.0 { 1.0 } else { 0.0 }
@@ -626,7 +621,7 @@ priv fn hurt_down(k: KinFoe, l: KinLife, mut h: KinHurt, mut d: KinDoll, stand: 
     hold.ground = [0.0; 20]
     // Its grip comes back as it rises.
     hold.age = std.f32.min(d.age,0.8*k.down)
-    let out = kin_lay(hold)
+    let out = kin_lay(hold,false)
     let feet = kin_soft(u,0.30,0.60)
     let sure = smoother(clamp01((u-0.70)/0.28))
     for i in 0..BONES {
@@ -705,7 +700,7 @@ priv fn hurt_meet(mut a: KinDoll, mut b: KinDoll, dt: f32) -> bool {
 }
 /// Bodies thrown together strike, tumble and pile up, and one still standing is
 /// knocked by what is thrown at it. The rules decide who falls; this only shows.
-priv fn hurt_jostle(mut m: Morgue, n: u32) {
+priv fn hurt_jostle(mut m: Morgue, n: u32, mut moved: [bool; 40]) {
     for i in 0..DOLLS {
         if m.doll[i].build < 0.0 || m.doll[i].solid[14] < 0.5 || m.doll[i].age > 7.0 { continue }
         let quiet = m.doll[i].still >= 0.6
@@ -717,11 +712,16 @@ priv fn hurt_jostle(mut m: Morgue, n: u32) {
             if m.doll[i].spare == m.doll[j].spare && m.doll[i].age == m.doll[j].age { continue }
             let a = m.doll[i]
             let b = m.doll[j]
+            // Even a gentle contact can separate overlapping joints
+            // without waking the rest of the body.
+            moved[i] = true
+            moved[j] = true
             if hurt_meet(mut a,mut b,m.dt) { a.still = 0.0; b.still = 0.0 }
             m.doll[i] = a
             m.doll[j] = b
         }
         if quiet { continue }
+        moved[i] = true
         for j in 0..n {
             let k = m.foe[j]
             if k.on < 0.5 || k.fresh > 0.5 || k.act == 12.0 || k.act == 14.0 { continue }

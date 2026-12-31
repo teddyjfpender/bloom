@@ -194,6 +194,20 @@ water. Modifications follow their original slot and skip incompatible guns.
 Guns on the racks supply rounds for the pair. New gun purchases, machine
 builds and winch draws stay closed for this run.
 
+### Late rounds and ammunition
+
+On rounds 21 through 24 ordinary health rises by 5% per round. Each
+later round closes 5.5% of the remaining gap to 210% of round 20. On
+Squall the Diver returns with 12,000 health in round 20. Each subsequent
+appearance closes 40% of the gap to 18,000.
+
+In survival, `ask(6)` reads `Input.choice`. Zero previews ammunition
+sources on the chart and one toggles tracking. A pin follows the weapon
+through swaps. The shop and chart share a single price calculation.
+A free box can divert a route when the player could reach it at 4 m/s
+with a second in hand. Directions use the existing distance field every
+six ticks. The pin never fires, reloads, climbs or spends for the player.
+
 ## 3. Weapons
 
 You carry **two** weapons, the gaff, and one tool on the belt. Six machines, six places, each run on something other than bullets, so each makes you stand somewhere different. Base numbers go in `data/guns.js`; health is in the table above.
@@ -603,9 +617,11 @@ World (65 words)
   remaining:u@64
 Station (4 words)
   x:f@0 z:f@1 radius:f@2 ticks:u@3
-Mission (14 words)
+Supply (11 words)
+  tracking:u@0 gun:u@1 source:u@2 cost:u@3 x:f@4 z:f@5 guide_x:f@6 guide_z:f@7 distance:f@8 expires:f@9 climb:u@10
+Mission (15 words)
   mode:u@0 route:u@1 post:u@2 progress:u@3 target:u@4 inside:u@5 stage:u@6 secured:u@7 scores:u2@8 finish:f@10 guide_x:f@11
-  guide_z:f@12 distance:f@13
+  guide_z:f@12 distance:f@13 climb:u@14
 Event (12 words)
   tag:u@0 who:u@1 kind:u@2 value:f@3 x:f@4 y:f@5 z:f@6 nx:f@7 ny:f@8 nz:f@9 a:f@10 b:f@11
 Floor (12 words)
@@ -639,7 +655,7 @@ Stain (12 words)
 ```
 
 ```text
-State (6281 words)
+State (6293 words)
   @0 input: Input
   @16 me: Me
   @79 arms: [Arm; 2]
@@ -648,8 +664,9 @@ State (6281 words)
   @2921 cables: [Cable; 2]
   @3129 world: World
   @3194 mission: Mission
-  @3208 event_count: u32
-  @3209 events: [Event; 256]
+  @3209 event_count: u32
+  @3210 events: [Event; 256]
+  @6282 supply: Supply
 Deck (4256 words)
   @0 seed: u32
   @1 floors_n: u32

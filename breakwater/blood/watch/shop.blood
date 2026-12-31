@@ -232,6 +232,10 @@ priv fn fitting_offer(mut w: Watch, bit: u32) -> bool {
     }
     false
 }
+/// Use the same price on the map, on approach and at the point of sale.
+pub fn ammo_cost(p: Spot, arm: Arm) -> u32 {
+    if arm.refit > 0 { 4500 } else { p.price/2 }
+}
 /// What a spot has to say to somebody standing at it. False when it has nothing.
 priv fn spot_says(mut w: Watch, i: u32) -> bool {
     let p = w.deck.spots[i]
@@ -250,7 +254,7 @@ priv fn spot_says(mut w: Watch, i: u32) -> bool {
             return true
         }
         // Rounds for one that has been through the tank cost more: they do more.
-        offer(mut w,20,p.id,if w.s.arms[k].refit > 0 { 4500 } else { p.price/2 },if w.s.arms[k].reserve >= full_reserve(w.deck.guns[p.id],w.s.arms[k]) { 6 } else { 0 })
+        offer(mut w,20,p.id,ammo_cost(p,w.s.arms[k]),if w.s.arms[k].reserve >= full_reserve(w.deck.guns[p.id],w.s.arms[k]) { 6 } else { 0 })
         return true
     }
     if p.kind == 28 {

@@ -176,7 +176,7 @@ export function createHud(root, { keep } = {}) {
     step({ dt, state, me, events, look, camera, view, words, foes, calm }) {
       const { me: now, world: w } = state, over = w.over > 0, arm = state.arms[now.slot], g = guns[arm.id] ?? guns[1], other = state.arms[1 - now.slot], left = w.spare[0]
       const mission = state.mission, run = runs[mission.mode]
-      orders.step(state,look.yaw,words.swap)
+      orders.step(state,look.yaw,words.swap,words.jump)
       const captions = keep?.settings.entries ?? 'behind'
       if (source && (w.clock - soundAt > 1.25 || captions === 'off')) source = null
       if (events.length && captions !== 'off' && w.clock - soundAt > 2.2) {
@@ -268,11 +268,13 @@ export function createHud(root, { keep } = {}) {
       // In the hand, on the back, on the belt.
       const name = armName(arm), machine = g.machine, badge = fittedBadge(arm.mods)
       const reload = now.act !== 2 && !arm.mag && arm.reserve ? ` <kbd>${words.reload}</kbd>` : ''
+      const lowStock=!mission.mode && !state.supply?.tracking && g.reserve && arm.reserve+arm.mag <= capacity(arm)
+      const supplyKey=lowStock ? `<em><kbd>${words.log ?? 'Tab'}</kbd> Find ammo</em>` : ''
       const fitted = badge ? `<i>+ ${badge}</i>` : ''
       set('gun', !arm.id ? '' : machine ? `<b>${Math.floor(arm.mag)}</b><small>${name}</small><u><i style="width:${Math.round(Math.min(1, arm.charge) * 40) * 2.5}%"></i></u>` : `<b>${arm.mag}</b><span>${arm.reserve}</span><small>${name}${fitted}${reload}</small>`)
       const style = (!machine && arm.mag <= Math.ceil(capacity(arm) * .2) ? 'low' : '') + (badge ? ' fitted' : '')
       if (style !== o.gun.className) o.gun.className = style
-      set('other', other.id ? `${other.refit ? refits[other.id] : guns[other.id].name}${guns[other.id].machine ? '' : ` ${other.mag + other.reserve}`}` : ''); set('belt', now.belts ? (now.belt === 1 ? `<kbd>${words.belt}</kbd>Line${now.line_cool > 0 ? ` ${Math.ceil(now.line_cool)}` : ''}` : `<kbd>${words.belt}</kbd>Tins ${now.tins}`) : ''); o.belt.classList.toggle('off', now.belt === 1 ? now.line_cool > 0 : !now.tins)
+      set('other', supplyKey + (supplyKey && other.id ? ' · ' : '') + (other.id ? `${other.refit ? refits[other.id] : guns[other.id].name}${guns[other.id].machine ? '' : ` ${other.mag + other.reserve}`}` : '')); set('belt', now.belts ? (now.belt === 1 ? `<kbd>${words.belt}</kbd>Line${now.line_cool > 0 ? ` ${Math.ceil(now.line_cool)}` : ''}` : `<kbd>${words.belt}</kbd>Tins ${now.tins}`) : ''); o.belt.classList.toggle('off', now.belt === 1 ? now.line_cool > 0 : !now.tins)
       set('inks', [...now.ink].filter(Boolean).map(i => inkMarks[i - 1]).join('')); set('luck', leftMarks[left & 255] ? `${leftMarks[left & 255]}<b>${Math.ceil((left >>> 8) / 60)}</b>` : ''); set('carry', now.carry ? 'Hands full' : '')
       set('streak', now.streak > 2 ? `<b>${now.streak}</b>${[...Array(8)].map((_, i) => `<i class="${i < now.streak % 8 || now.streak % 8 === 0 ? 'on' : ''}"></i>`).join('')}` : ''); if (now.streak > 2) o.streak.style.opacity = Math.min(1, now.streak_t)
       // What is in reach.

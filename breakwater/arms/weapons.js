@@ -254,9 +254,9 @@ const finishKit = (plate, steel = titanium) =>
 // The grip's checkered face continues into a flared rubber heel. The
 // bevel stays below the little finger in both fire and inspect poses.
 const heel = finish => [
-  panel(56,carbon,0,-111,55,31,16,44,-.22),
-  panel(56,finish,0,-120,57,33,9,47,-.22),
-  panel(56,S.rubber,0,-125,59,34,5,47,-.22)
+  panel(56,carbon,0,-111,60,31,16,34,-.22),
+  panel(56,finish,0,-120,63,33,9,35,-.22),
+  panel(56,S.rubber,0,-125,64,34,5,37,-.22)
 ]
 // The lateral box remains the detachable feed. Its inboard receiver carries
 // a vertical reserve against the fixed well, clear of the exchange hand.
@@ -299,14 +299,14 @@ kits[22] = { glow:[.10,1,.64], tint:finishKit(patrol,carbon), parts: [
   ...stock(patrol,true), ...spine(22,patrol,-198,114,41),
   ...rail(56,43,-52,18,12,26),
   ...reflex(56,72,43,22,16,17,48,patrol,2),
-  cone(carbon,18.5,-250,-462,27),
+  cone(carbon,18.5,-273,-462,27),
   ring(56,titanium,0,18.5,-454,21,21,16),
   fixture(311,'bone',56,S.rubber,0,18.5,-353,[1.08,1.08,.83],null,[0,-8.5,0]),
   ...[-283,-424].map(z => ring(56,patrol,0,18.5,z,27,27,13)),
   panel(56,patrol,0,2,-111,35,19,111),
   panel(56,carbon,0,-9,-90,34,16,75,-.18),
   ...[-1,1].map(s=>panel(56,carbon,s*16,-2,160,5,16,75,.095)),
-  panel(57,patrol,-176,0,0,19,28,44),
+  panel(57,patrol,-176,0,0,19,24,38),
   hub(56,0,19,118,18)
 ] }
 kits[23] = { glow:[1,.20,.045], tint:finishKit(dune,carbon), parts: [
@@ -328,7 +328,7 @@ kits[23] = { glow:[1,.20,.045], tint:finishKit(dune,carbon), parts: [
   panel(56,dune,0,20,-331,40,31,40),
   ...rail(56,44,-344,5,13),
   panel(56,carbon,0,41,183,45,12,110),
-  panel(57,dune,0,-157,137,34,20,63,.20)
+  panel(57,dune,0,-157,137,30,20,56,.20)
 ] }
 kits[24] = { glow:[.44,.86,1], tint:finishKit(carbon), parts: [
   // Osprey. A light composite chassis, adjustable comb, side focus,
@@ -340,10 +340,10 @@ kits[24] = { glow:[.44,.86,1], tint:finishKit(carbon), parts: [
   ...[198,261].map(z => pin(56,titanium,-21,-20,z,5)),
   panel(56,carbon,0,-80,330,37,109,13),
   // The box is fixed and topped up through the open action.
-  panel(56,carbon,0,-42,-50,34,37,75),
-  fixture(315,'steel',56,titanium,0,-47,-50,[.46,1.34,1.84],[0,0,Math.PI/2]),
-  panel(56,carbon,0,-125,-50,34,13,73),
-  ...[-1,1].flatMap(s => [-68,-44].map(z => panel(56,carbon,s*14,-91,z,4,47,7))),
+  panel(56,carbon,0,-42,-62,34,37,75),
+  fixture(315,'steel',56,titanium,0,-47,-62,[.46,1.34,1.84],[0,0,Math.PI/2]),
+  panel(56,carbon,0,-125,-62,34,13,73),
+  ...[-1,1].flatMap(s => [-80,-56].map(z => panel(56,carbon,s*14,-91,z,4,47,7))),
   // A swept pistol grip and a brace under the adjustable comb.
   fixture(314,'bone',56,S.rubber,0,-63,136,[.93,.93,.88],[-.087,0,0],[0,-28,36]),
   panel(56,carbon,0,-141,161,33,16,45,-.30),
@@ -375,7 +375,7 @@ kits[25] = { glow:[1,.45,.03], tint:finishKit(field,carbon), parts: [
   panel(56,marked(field,25,23,50,48),0,23,61,50,44,108),
   panel(56,field,0,3,-66,43,34,67),
   panel(56,carbon,0,-4,-90,42,38,54,.23),
-  panel(56,field,0,-23,-100,41,11,60,.23),
+  panel(56,field,0,-23,-95,41,11,48,.23),
   lever(56,-22,3,-46,-.35),
   panel(56,carbon,0,42,61,44,10,99),
   ...rail(56,48,43,6),
@@ -387,12 +387,12 @@ kits[25] = { glow:[1,.45,.03], tint:finishKit(field,carbon), parts: [
   ...[-1,1].map(s => pin(56,titanium,s*25,24,95,6)),
   panel(56,field,0,42,-375,36,14,195),
   ...rail(56,49,-397,8),
-  ...[-1,1].map(s => panel(56,field,s*23,8,-389,8,28,181)),
+  ...[-1,1].map(s => panel(56,field,s*23,8,-400,8,28,159)),
   panel(56,carbon,0,-6,-399,43,15,171),
   ...[-1,1].map(s => panel(56,titanium,s*15,-15,-399,10,12,173)),
   rib(titanium,18.5,-545,26,21),
   // Soft box hangs from the receiver, clear of the moving belt.
-  panel(59,field,-164,13,-144,42,24,64),
+  panel(59,field,-164,14,-144,34,20,55),
   panel(56,carbon,8,-22,-88,47,14,40),
   panel(56,field,20,-77,-88,69,102,38),
   panel(56,carbon,20,-127,-88,71,15,40),
@@ -414,7 +414,7 @@ kits[26] = { glow:[1,.13,.03], tint:finishKit(oxide,carbon), parts: [
   panel(56,carbon,0,40,-349,45,14,198),
   ...rail(56,47,-363,10,13),
   cone(titanium,18.5,-255,-515,18),
-  cone(carbon,-9,-256,-467,14),
+  cone(carbon,-9,-267,-467,14),
   pin(56,titanium,0,-9,-465,11,3,[0,Math.PI/2,0]),
   ...[-1,1].flatMap(s => [
     panel(56,carbon,s*24,18,-363,7,21,111),
@@ -423,7 +423,7 @@ kits[26] = { glow:[1,.13,.03], tint:finishKit(oxide,carbon), parts: [
   hub(56,0,19,118,18),
   ring(56,carbon,0,18.5,-472,20,20,70),
   rib(titanium,18.5,-504,22,20),
-  panel(57,oxide,-175,0,0,23,28,47)
+  panel(57,oxide,-175,0,0,23,24,38)
 ] }
 
 // Keep the magazine release on its original moving bone and sleeve the
@@ -437,6 +437,11 @@ for (const [id,platform,z,r,lock,diameter] of [
   const hardware = kits[platform].hardware.filter(([,b]) => b !== 70 && b !== 71)
   kits[id].hardware = [...hardware, collar([0,y,lock/1000],diameter), brake(y,z/1000,r)]
 }
+
+// The Lookout extension would be hidden inside the Osprey's deeper
+// housing. Seat it through the lower plate of the fixed box.
+kits[24].hardware = kits[24].hardware.map(part => part[1] === 69
+  ? box([0, -.125, -.062], [.25, 1.3, 1.74], [0, 0, Math.PI / 2]) : part)
 
 // One draw in every configuration. Keep the common index prefix immutable
 // and copy just the fitted pieces into its tail when the loadout changes.

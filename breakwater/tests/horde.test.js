@@ -163,6 +163,41 @@ test('all eight suits retain visible instances through turns, zoom, LOD blends a
   assert.ok(h.mesh.children.every(m => !m.visible))
 })
 
+test('a new falling body keeps the right motion history through a change of row', async () => {
+  const { h, s, step } = fixture()
+  await h.ready
+  const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' }
+  h.mesh.children[0].material.onBeforeCompile(shader)
+  const { data, width, height } = shader.uniforms.bones.value.image
+  const stride = width * 4, previous = height / 2 * stride
+  const slots = [6, 17, 29]
+  // Wardrobe seeds repeat every 8191. Keep two matching Slips in range.
+  for (const [i, slot] of slots.entries()) {
+    Object.assign(s.foes[slot], { on: 1, state: 1, kind: i === 2 ? 0 : 1, size: 1,
+      seed: 73 + i * 8191, x: i - 1, z: -4, fwd: 5 })
+  }
+  for (let i = 0; i < 20; i++) step()
+  const before = slots.map(slot => data.slice(slot * stride, slot * stride + 352))
+  for (const slot of slots) Object.assign(s.foes[slot], { state: 8, fate: 1, blow_z: -2.5 })
+  step()
+  const first = 32 * stride
+  for (let i = 0; i < slots.length; i++) {
+    const at = first + i * stride
+    assert.equal(data[at + 354], 1)
+    assert.deepEqual(data.slice(previous + at, previous + at + 352), before[i])
+  }
+  const fallen = data.slice(first, first + 352)
+  Object.assign(s.foes[0], { on: 1, state: 1, kind: 0, size: 1, seed: 707, z: -4, fwd: 5 })
+  step()
+  assert.deepEqual(data.slice(previous + first, previous + first + 352), fallen)
+  const intact = data.slice(0, 352)
+  s.foes[0].lost = 1
+  step()
+  const limb = first + slots.length * stride
+  assert.equal(data[limb + 354], 1)
+  assert.deepEqual(data.slice(previous + limb, previous + limb + 352), intact)
+})
+
 // The third and ninth distances set the detail limits for the entire crowd.
 // Keep the camera on them throughout so an empty view cannot reset the limits.
 test('one broken pose never hides the crowd or leaks into motion history', async () => {

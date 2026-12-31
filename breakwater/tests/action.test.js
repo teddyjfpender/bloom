@@ -241,6 +241,11 @@ test('the carrier completes the same extraction stroke if reload follows the sho
       const expected = inReceiver(normal.p, carrier)
       peak = Math.max(peak, distance(expected, rest))
       assert.ok(distance(expected, inReceiver(quick.p, carrier)) < .0001, guns[id].name)
+      // The Osprey bolt travels straight back over the thumb. Starting
+      // the charger reach on the report frame puts the thumb in its path.
+      if (id === 24 && distance(expected, rest) > .001) {
+        assert.ok(distance(inReceiver(normal.p, 2), inReceiver(quick.p, 2)) < .0001, 'lifted through the bolt')
+      }
     }
     assert.ok(peak > (id === 21 ? .031 : .056), guns[id].name)
   }

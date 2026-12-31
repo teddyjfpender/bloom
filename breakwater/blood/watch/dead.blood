@@ -967,7 +967,18 @@ priv fn dead_think(mut w: Watch, i: u32) {
             } else if w.round.dull <= 0.0 && d > 5.0 && ahead < AWAY {
                 // Only the chosen four hold the crossing. Keep the rest
                 // of the pack following rather than piling into a door.
-                if f.role == 2 || (f.role == 1 && w.dead.learned == 0 && ahead > 1.5) { field = 2 }
+                if f.role == 2 { field = 2 }
+                else if f.role == 1 && w.dead.learned == 0 && ahead > 1.5 {
+                    // A reversal behind cover can send the forecast back to
+                    // our side of the same obstacle. Round the corner first
+                    // and resume cutting across once the keeper is in sight.
+                    let near = nav_far(w,1,cell_of(f.x,f.z))
+                    // The last four runners can be held in reserve.
+                    // No fresh pursuer may arrive to break the loop.
+                    let detour = d < 12.0 && near < AWAY
+                        && (w.s.world.left <= 4 || (near > d+1.25 && ahead <= near))
+                    if !detour || clear_line(w,v3(f.x,f.y+body.tall*f.size*0.87,f.z),v3(me.x,me.y+me.eye,me.z)) { field = 2 }
+                }
             }
             s.direct = 0
             // Squares beside a wall are nobody's way, so close to, plain sight will do:

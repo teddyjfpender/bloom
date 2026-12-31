@@ -53,3 +53,17 @@ test('a wall display seats the side magazine and rounds without altering the liv
   assert.equal(new Set(rounds.map(o => o.at.join(','))).size,6)
   for (const { at:[x,y] } of rounds) assert.ok(Math.abs(Math.hypot(x,y-.0053)-.0132) < 1e-6)
 })
+
+test('the Osprey extension seats against the fixed box and projects below its base', () => {
+  const { solid } = assemble(kits[24], get, true, true)
+  const bounds = piece => {
+    const shape = build([piece])
+    shape.computeBoundingBox()
+    return shape.boundingBox
+  }
+  const box = bounds(solid.find(o => o.bone === 56 && o.mesh === get(315, 3)))
+  const extension = bounds(solid.find(o => o.bone === 69 && o.mesh === get(315, 3)))
+  assert.ok(box.intersectsBox(extension))
+  assert.ok(box.min.y - extension.min.y > .03)
+  assert.ok(Math.abs(box.min.z + box.max.z - extension.min.z - extension.max.z) < .001)
+})
