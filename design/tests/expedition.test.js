@@ -80,6 +80,20 @@ for (const id of Object.keys(fronts)) {
   })
 }
 
+test('highlights in a completed report survive a fresh deployment without carrying into it', () => {
+  const { p, s, tick } = deploy()
+  p.choose(0)
+  assert.ok(p.signal())
+  tick(90)
+  s.over = 'lost'
+  const report = operationReport(s)
+  assert.equal(report.feats.salvos, 1)
+  assert.ok(report.feats.streak <= report.kills)
+  p.reset()
+  assert.deepEqual(s.feats, { streak: 0, counters: 0, salvos: 0, fusions: 0 })
+  assert.equal(report.feats.salvos, 1)
+})
+
 test('supply recovery is once per cache, and Broadside consumes one signal for three shells', () => {
   const { p, f, s, visit, tick, quiet } = deploy()
   p.choose(0)

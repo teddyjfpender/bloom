@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { initialWar, warKey, isCampaign, readWar, loadCampaign, describeWar, planOperation, settleWar, finishOperation, startOperation, controlGain, minsterGain } from '../war.js'
+import { initialWar, warKey, isCampaign, readWar, loadCampaign, describeWar, planOperation, settleWar, finishOperation, startOperation, controlGain, minsterGain, nextSortie } from '../war.js'
 import { fronts } from '../fronts.js'
 
 function field(state, id, n = 3, caches = 0, outcome = 'extracted') {
@@ -17,6 +17,26 @@ function minster(state, id, risks = 0) {
     rooms: ['yard','garden','choir','court','crossing','yard','altar'], outcome: 'extracted'
   }
 }
+
+test('the debrief helps finish the order, including when a raid points back to an already lit port', () => {
+  let w = initialWar()
+  w = settleWar(w, field(w, 'shoals'))
+  const priority = nextSortie(describeWar(w))
+  assert.equal(priority.area.id, 'caldera')
+  w = settleWar(w, field(w, 'shoals'))
+  assert.equal(describeWar(w).raid.id, 'shoals')
+  assert.notEqual(nextSortie(describeWar(w)).area.id, 'shoals')
+  w = settleWar(w, field(w, 'pines'))
+  const supply = nextSortie(describeWar(w))
+  assert.equal(supply.area.id, describeWar(w).raid.id)
+  assert.ok(supply.task.includes(supply.area.raid.objective))
+  assert.match(supply.task, /6 more caches/)
+  w = settleWar(w, field(w, 'shoals', 3, 3))
+  w = settleWar(w, field(w, 'caldera', 3, 2))
+  assert.match(nextSortie(describeWar(w)).task, /1 more cache\./)
+  w = settleWar(w, field(w, 'pines', 3, 1))
+  assert.match(nextSortie(describeWar(w)).task, /all five/)
+})
 
 test('the board and the play adapter quote the same operation and control award', () => {
   const w = initialWar(), view = describeWar(w)

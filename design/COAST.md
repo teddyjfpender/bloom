@@ -76,12 +76,15 @@ Chain Reaction refreshes both spells on execution. Soul Harvest repairs armour f
 | D-pad up | B | Call a fleet strike along your sight line |
 | D-pad left / right | Shift + T / T | Cycle destinations between encounters |
 | Options | M | Field chart, routes and current boons |
+| Triangle | N | Open the next recommended briefing from the debrief |
+
+After each mission you can return to the map, deploy again, or follow the illustrated dispatch straight to the next front. The dispatch keeps your chosen ship and Blood Moon setting. It points to a raid if defending it advances the order, otherwise to the current priority. The route lists the places you secured in order.
 
 The [minster assignment](http://127.0.0.1:47935/vigil?minster=shoals) takes the same support into a seven-room Pilgrimage. Defeat the Prior to win control. Dangerous rooms contribute up to three caches during the supply order. You need a field sortie to finish the final order. Standalone [Pilgrimage](http://127.0.0.1:47935/vigil), [trials](http://127.0.0.1:47935/vigil/trials) and [Siege](http://127.0.0.1:47935/vigil?mode=siege) stay available outside the war.
 
 ## Connecting a campaign
 
-`war.js` contains pure planning and settlement functions. Use them from the browser or a host process. The renderer and Blood runtime stay out of the campaign. A run consumes one versioned plan and returns one JSON report. The plan carries a front, seed, turn, mission type, support, threat and current order. The report records the outcome, objectives, caches or room path, risk count, suit, boons, time and kills. Leaving from pause abandons the mission without submitting a report.
+`war.js` contains pure planning and settlement functions. Use them from the browser or a host process. The renderer and Blood runtime stay out of the campaign. A run consumes one versioned plan and returns one JSON report. The plan carries a front, seed, turn, mission type, support, threat and current order. The report records the outcome, objectives, caches or room path, risk count, suit, boons, time and kills. The optional `feats` record carries best streak, executions, parries, evades, counters, fleet calls and fusion hits for a parent game to display. Settlement ignores these statistics. Leaving from pause abandons the mission without submitting a report.
 
 ```js
 import { initialWar, planOperation, operationReport, settleWar, describeWar } from './war.js'

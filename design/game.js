@@ -7,7 +7,7 @@ import { clockText, createHud, guide } from './hud.js'
 import { atlas } from './pilgrim-hud.js'
 import { frontOf } from './fronts.js'
 import { startOperation, finishOperation, operationReport, readWar, minsterGain, moonBrief } from './war.js'
-import { createFieldHud } from './field-hud.js'
+import { createFieldHud, debrief } from './field-hud.js'
 import { takeControls } from './controls.js'
 import { resolve } from './schema.js'
 import { boons, toNextRank } from './run.js'
@@ -231,6 +231,7 @@ function reportButton(p) {
   button.disabled = !!result?.pending
   button.textContent = result?.pending ? 'Sending report…' : retry ? 'Retry report' : 'Deploy again'
   if (retry) button.focus({ preventScroll: true })
+  debrief(el, p, controls.labels())
 }
 function restart() {
   const p = stage?.play?.state
@@ -240,6 +241,12 @@ function restart() {
 function setMode(name) {
   body.dataset.view = name
   el('menu').hidden = name === 'play'
+  if (el('menu').classList.contains('debrief')) {
+    el('menu').classList.remove('debrief', 'mapping')
+    el('atlas').replaceChildren()
+    el('atlas').setAttribute('aria-label', 'Room map and boons')
+    el('atlas').hidden = true
+  }
   controls.clear()
   if (name === 'play') return
   const p = stage?.play.state ?? {}, night = stage?.view.night ?? {}
@@ -389,6 +396,7 @@ addEventListener('keydown', e => {
   else if (mode() === 'pause') begin(false)
 })
 addEventListener('keydown', e => {
+  if (mode() === 'end' && e.code === 'KeyN' && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) el('sortie')?.click()
   if (!front || e.repeat || e.metaKey || e.ctrlKey || e.altKey || !stage || !playing() || stage.play.state.offer) return
   if (e.code === 'KeyB') stage.play.signal()
   if (e.code === 'KeyT') stage.play.cycle(e.shiftKey ? -1 : 1)
@@ -431,8 +439,16 @@ function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, Math.max(0, now - last) / 1000); last = now
   // While the cards are up the mouse is free and the fight's buttons are off.
   const upgrade = !!stage.play.state.offer; if (playing() && upgrade !== choosing) { choosing = upgrade; controls.clear(); upgrade ? document.exitPointerLock?.() : controls.grab() }
-  const pad = controls.sample(dt), keys = controls.labels(); if (words !== keys && !playing()) { words = keys; el('guide').innerHTML = controlsGuide(); el('device').textContent = keys.pad ? 'Controller connected' : 'Keyboard and mouse. To use a controller, press any button on it.' }
-  if (el('register').open && pad.edge & (2 | 512)) closeBook()
+  const pad = controls.sample(dt), keys = controls.labels()
+  if (words !== keys && !playing()) {
+    words = keys
+    el('guide').innerHTML = controlsGuide()
+    el('device').textContent = keys.pad ? 'Controller connected' : 'Keyboard and mouse. To use a controller, press any button on it.'
+    const hint = document.querySelector('#sortie kbd')
+    if (hint) hint.textContent = keys.pad ? keys.special : 'N'
+  }
+  if (mode() === 'end' && el('sortie') && pad.edge & 8) el('sortie').click()
+  else if (el('register').open && pad.edge & (2 | 512)) closeBook()
   else if (pad.edge & 512) playing() ? pause() : go()
   else if (mode() === 'pause' && pad.edge & 2) begin(false)
   else if (!playing() && pad.edge & 1) { const b = document.activeElement; b?.tagName === 'BUTTON' ? b.click() : el('start').click() }

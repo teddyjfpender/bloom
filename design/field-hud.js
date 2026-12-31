@@ -1,4 +1,4 @@
-import { readWar, moonBrief } from './war.js'
+import { readWar, moonBrief, nextSortie } from './war.js'
 import { siteIntel } from './fronts.js'
 
 const gold = '#ffcf7b', jade = '#88f7cd', red = '#ff735c', ivory = '#fff3ce'
@@ -142,6 +142,58 @@ function surveyChart(front) {
   }
 }
 
+// Both mission types use the same report. Only a saved turn can offer
+// a direct trip to the next front. A retry keeps the current page intact.
+export function debrief(el, s, keys) {
+  const { result, report, deployment } = s.field ?? s.journey
+  if (!result?.applied) return
+  const { view } = result
+  const here = view.fronts.find(f => f.id === report.frontId)
+  const { area, task } = nextSortie(view), { feats } = report
+  const panel = el('atlas')
+  panel.hidden = false
+  panel.setAttribute('aria-label', 'Mission report')
+  el('menu').classList.add('mapping', 'debrief')
+  el('menu').scrollTop = 0
+  panel.innerHTML = '<div class="receipt"><div class="home-port"><span></span><b></b></div>' +
+    '<div class="territory"><div></div><i></i></div><div class="trail"></div><div class="feats"></div></div>'
+  const find = q => panel.querySelector(q)
+  const add = (root, tag, line) => {
+    const node = document.createElement(tag)
+    node.textContent = line
+    root.append(node)
+    return node
+  }
+  const reached = deployment.control + view.last.delta
+  find('.home-port span').textContent = here.name + '   ·   ' + (view.last.launched ? here.ship + ' sailed' : 'Control')
+  find('.home-port b').textContent = deployment.control + '%  →  ' + reached + '%'
+  find('.territory').style.setProperty('--before', deployment.control + '%')
+  find('.territory').style.setProperty('--after', reached + '%')
+  if (view.last.launched) add(find('.trail'), 'strong', 'Escort departed. ' + here.control + '% remain on shore.')
+  const path = s.journey.path.slice(0, s.journey.cleared).map(room => room.name)
+  if (path.length) add(find('.trail'), 'span', path.join('   ›   '))
+  else add(find('.trail'), 'span', 'Fell before securing the first ' + (s.field ? 'site.' : 'room.'))
+  const scores = [['Best streak', feats.streak], ['Executions', feats.executions],
+    report.moon ? ['Counters', feats.counters] : s.field ? ['Salvos', feats.salvos] : ['Parries', feats.parries],
+    feats.fusions ? ['Fusions', feats.fusions] : ['Dodges', feats.evades]]
+  for (const [name, value] of scores) add(add(find('.feats'), 'div', value), 'small', name)
+  if (!result.saved) return
+  const onward = add(panel, 'button', '')
+  onward.id = 'sortie'
+  onward.dataset.front = area.id
+  add(onward, 'small', 'Next sortie   /   ' + view.order.title + '   ·   ' + view.order.progress + ' of ' + view.order.target)
+  add(onward, 'b', area.name)
+  add(onward, 'span', task)
+  const action = add(onward, 'strong', 'Open briefing   →')
+  const key = document.createElement('kbd')
+  key.textContent = keys.pad ? keys.special : 'N'
+  action.prepend(key)
+  const params = new URLSearchParams({ front: area.id })
+  if (report.ship) params.set('ship', report.ship)
+  if (report.moon) params.set('moon', '1')
+  onward.onclick = () => location.assign('/vigil?' + params)
+}
+
 export function createFieldHud(front, el, moon = false) {
   const chart = surveyChart(front)
   const instrument = document.createElement('aside')
@@ -251,8 +303,9 @@ export function createFieldHud(front, el, moon = false) {
     el('record').textContent = [war.order.title, war.order.progress + ' / ' + war.order.target, best && 'Best ' + best.toLocaleString('en-US')].filter(Boolean).join('   ·   ')
     put('headline', intro ? '' : pause ? front.name : won ? 'Extracted' : 'Lost in the field')
     put('rank', end && won ? 'Rank ' + s.rank + (field.exit.bounty ? '   ·   Captain slain' : '') : '')
+    const stores = field?.caches.filter(c => c.taken).length
     put('stats', intro ? 'Threat ' + area.threat + ' / 5   ·   ' + area.control + '% control' + (area.priority ? '   ·   Priority' : '') :
-      [s.journey.cleared + ' / 5 sites', field.caches.filter(c => c.taken).length + ' caches', s.felled + ' slain', minutes(s.clock)].join('   ·   '))
+      [s.journey.cleared + ' / 5 sites', stores + (stores === 1 ? ' cache' : ' caches'), s.felled + ' slain', minutes(s.clock)].join('   ·   '))
     put('description', intro ? brief() : pause ? s.offer ? 'Resume to choose a boon.' : s.goal.line :
       !result?.applied ? result?.error || 'This turn was already resolved.' :
       (last.delta >= 0 ? '+' : '') + last.delta + '% control at ' + front.name + '. ' + (last.dispatch || (won ? area.reward + '.' : 'The fleet is regrouping.')))

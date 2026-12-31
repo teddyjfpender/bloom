@@ -111,6 +111,18 @@ export function describeWar(w) {
   }
 }
 
+// Point the next sortie at a raid when doing so can advance the order.
+// Early on, a second visit to a lit port can't open the sea road.
+export function nextSortie(view) {
+  const area = view.fronts.find(f => f.raid && !f.secured) ?? view.fronts.find(f => f.priority)
+  const need = view.order.target - view.order.progress
+  const task = view.chapter === 1 ? 'Extract here to light a new front.'
+    : view.chapter === 2 ? 'Bring back supplies. The fleet needs ' + need + (need === 1 ? ' more cache.' : ' more caches.')
+    : 'Clear all five sites and make the lift.'
+  const lead = area.raid ? area.raid.name + ' holds ' + area.raid.objective + '. ' : ''
+  return { area, task: lead + task }
+}
+
 // A host may issue the seed. The turn binds the receipt to one deployment slot.
 export function planOperation(w, frontId, seed, mode = 'field', ship = null, moon = false) {
   if (typeof moon !== 'boolean') throw new RangeError('Invalid moon')
@@ -146,6 +158,7 @@ export function operationReport(s) {
     caches: minster ? [] : s.field.caches.filter(a => a.taken).map(a => a.id),
     bounty: minster ? !!s.journey.bounty : !!s.field.exit.bounty,
     fate: minster && s.over === 'won' && s.journey.fate || null,
+    feats: { ...s.feats, executions: s.executions, parries: s.parries, evades: s.evades },
     suit: minster ? s.journey.suit : s.field.suit, boons: [...s.boons], kills: s.felled, seconds: Math.round(s.clock)
   }
 }
