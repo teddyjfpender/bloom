@@ -29,8 +29,7 @@ function minster({ war, seed, id, suit, ship, moon, style, spells, starter, save
   const rooms = [], events = {}, fusions = {}
   const log = (event, s) => {
     events[event.type] = (events[event.type] || 0) + 1
-    const combo = event.type === 'sunblade' && event.echo ? 'solstice' : ['requiem', 'stormglass'].includes(event.type) && event.fusion
-    if (combo) fusions[combo] = (fusions[combo] || 0) + 1
+    if (event.type === 'fusion') fusions[event.id] = (fusions[event.id] || 0) + 1
     if (event.type === 'vesper') {
       const place = s.journey.path.at(-1)
       rooms.push({ room: place.roomId, task: place.task, risk: !!place.risk, start: Math.round(s.clock), wounds: s.wounds })

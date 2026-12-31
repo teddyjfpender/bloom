@@ -90,7 +90,7 @@ The [minster assignment](http://127.0.0.1:47935/vigil?minster=shoals) takes the 
 
 ## Connecting a campaign
 
-`war.js` contains pure planning and settlement functions. Use them from the browser or a host process. The renderer and Blood runtime stay out of the campaign. A run consumes one versioned plan and returns one JSON report. The plan carries a front, seed, turn, mission type, support, threat and current order. The report records the outcome, objectives, caches or room path, risk count, suit, boons, time and kills. The optional `feats` record carries best streak, executions, parries, evades, counters, fleet calls and fusion hits for a parent game to display. Settlement ignores these statistics. Leaving from pause abandons the mission without submitting a report.
+`war.js` contains pure planning and settlement functions. Use them from the browser or a host process. The renderer and Blood runtime stay out of the campaign. A run consumes one versioned plan and returns one JSON report. The plan carries a front, seed, turn, mission type, support, threat and current order. The report records the outcome, objectives, caches or room path, risk count, suit, boons, time and kills. The optional `feats` record carries best streak, executions, parries, evades, counters, fleet calls and fusion activations for a parent game to display. The `activations` object breaks the total down by fusion ID. Each volley or discharge counts once, even when it launches multiple swords or bolts. Settlement ignores these statistics. Leaving from pause abandons the mission without submitting a report.
 
 ```js
 import { initialWar, planOperation, operationReport, settleWar, describeWar } from './war.js'

@@ -78,7 +78,12 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
       if (type === 'felled') s.feats.streak = Math.max(s.feats.streak, s.streak)
       if (type === 'moonbreak') s.feats.counters++
       if (type === 'signal') s.feats.salvos++
-      if (type === 'sunblade' && more.echo || (type === 'requiem' || type === 'stormglass') && more.fusion) s.feats.fusions++
+      if (type === 'fusion') {
+        const tally = s.activations
+        tally[more.id] = (tally[more.id] ?? 0) + 1
+        s.lastFusion = { id: more.id, at: s.clock }
+        s.feats.fusions++
+      }
     }
     // The hall changes as each stage begins, and once more when the sun comes up.
     if (type === 'vesper') {
@@ -369,6 +374,8 @@ export function createPlay({ code, map = maps.necropolis, timing = () => ({}), c
     const deployment = night().deployment
     if (deployment) q = deployment.seed
     s.feats = deployment ? { streak: 0, counters: 0, salvos: 0, fusions: 0 } : null
+    s.activations = deployment ? {} : null
+    s.lastFusion = null
     resetAttacks()
     Object.assign(s, { x: 0, z: 0, yaw: 0, aim: 0, vx: 0, vz: 0, speed: 0, phase: 0, gait: null, course: 0, aiming: 0, sight: null, point: null, line: null, grace: 0, gunWait: 0, clip: 'idle', time: 0, health: full, full, lull: 0, stirred: false, swung: false, finisher: '', entry: 0, stale: 0, dashed: -9, killed: -9, battered: 0, tried: 0, ease: 0, retries: 0, felled: 0, gone: 0, shots: 0, blasts: [], fires: [], bolts: [], cues: [], rings: [], blendFrom: 0, heat: 0, locked: false, furnace: 0, ready: 0, dashes: 1, streak: 0, chain: 0, score: 0, freeze: 0, slow: 1, calm: 0, calmAt: -9, hurt: 0, dash: 0, events: [],
       tap: 0, big: 0, parryAsk: 0, dashAsk: 0, trail: 0, swept: 0, keen: 3, rammed: null, held: 0, combo: 0, link: 0, cut: null, mark: null, prey: null, victim: null, takes: 1, parryWait: 0, open: false, evaded: false, arms: arms?.state ?? null, lesson: null, told: {}, habits: { gun: 0, blade: 0, still: 0, time: 0, early: 0, late: 0 }, boons: [], offer: null, over: null, rank: null, clock: 0, stageClock: 0, stage: 1, stages: stages.length, goal: null, boss: null, wounds: 0, executions: 0, parries: 0, evades: 0, beats: { parry: [.03, .25] } })

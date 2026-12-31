@@ -97,8 +97,7 @@ export function playtest({ id = 'shoals', suit = 'warden', seed = 83, war = init
     if (!Number.isFinite(s.x + s.z + s.health + s.furnace + s.clock)) throw new Error('Nonfinite state')
     for (const e of s.events) {
       count[e.type] = (count[e.type] || 0) + 1
-      const combo = e.type === 'sunblade' && e.echo ? 'solstice' : ['requiem', 'stormglass'].includes(e.type) && e.fusion
-      if (combo) fusions[combo] = (fusions[combo] || 0) + 1
+      if (e.type === 'fusion') fusions[e.id] = (fusions[e.id] || 0) + 1
       if (e.type === 'felled') {
         firstStrike ??= +s.clock.toFixed(1)
         deaths[e.by] = (deaths[e.by] ?? 0) + 1

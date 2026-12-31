@@ -3,6 +3,7 @@
 import { kinds } from './foes.js'
 import { charge, opening, strikeLabel } from './play.js'
 import { grave, sun } from './techniques.js'
+import { fusionById } from './powers.js'
 import { lessons, speakers } from './campaign.js'
 import { createPilgrimHud, movePrompt } from './pilgrim-hud.js'
 export { lessons }
@@ -73,7 +74,7 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
 <div id="goal"><small></small><b></b><span></span><em></em><i class="fill"></i></div><div id="tally"><b></b><span></span></div>
 <div id="top"><div id="boss" hidden><b></b><i class="fill"></i><i class="fill poise"></i><span></span></div><div id="lesson" role="status"></div></div>
 <div id="banner" role="status"></div><div id="voice" role="status"><small></small><span></span></div><div id="hint" hidden><kbd></kbd><span></span></div><div id="aim"></div>
-<div id="bars"><div id="health"><span>Armour</span><i class="fill"></i></div><div id="heat"><span>Gun heat</span><i class="fill"></i></div><div id="furnace"><span>Furnace</span><i class="fill"></i></div></div>
+<div id="bars"><div id="fusionCue" hidden><small>Fusion</small><b></b><em></em></div><div id="health"><span>Armour</span><i class="fill"></i></div><div id="heat"><span>Gun heat</span><i class="fill"></i></div><div id="furnace"><span>Furnace</span><i class="fill"></i></div></div>
 <div id="centre"><div id="prompt" hidden><kbd></kbd><span>Execute</span></div><div id="cut" hidden><kbd></kbd>Dash cut</div><div id="combo"><i></i><i></i><i></i></div><div id="arm" hidden><i></i><i></i><i></i><i></i><span></span></div></div><div id="moves" aria-label="Combat controls"></div>
 <div id="offer" role="dialog" aria-label="Choose an upgrade" hidden><h2>Choose an upgrade</h2><div class="cards">${Array.from({ length: 14 }, (_, i) => i + 1).map(n => `<button type="button"><small>${n}</small><b></b><span></span></button>`).join('')}</div><p></p></div>`
   const el = q => root.querySelector(q), all = q => [...root.querySelectorAll(q)], arrows = all('#edges i'), marks = all('#marks i'), pips = all('#combo i'), notches = all('#arm i'), cards = all('#offer button'), parts = {}
@@ -227,6 +228,15 @@ export function createHud(root, { taught = false, onTaught, onChoose = () => {},
       // Once the last lamp is lit there is nothing left to read or press.
       root.classList.toggle('still', p.tale?.phase === 'dawn'); if (p.tale?.phase === 'dawn') get('#banner').classList.remove('on')
       const health = p.health / p.full; ghost = Math.max(health, ghost - dt * .35); fill('#health', health); get('#health').style.setProperty('--g', ghost.toFixed(3)); fill('#heat', p.heat); fill('#furnace', p.furnace)
+      const power = p.lastFusion && fusionById[p.lastFusion.id]
+      const active = !!power && p.clock - p.lastFusion.at < 1.55 && !p.over && !p.offer
+      show('#fusionCue', active)
+      if (active) {
+        const cue = get('#fusionCue'), count = p.activations[power.id]
+        if (cue.dataset.family !== power.family) cue.dataset.family = power.family
+        text('#fusionCue b', power.name)
+        text('#fusionCue em', count > 1 ? '×' + count : '')
+      }
       text('#health span', now < repairUntil ? 'Armour  +' + repaired : 'Armour')
       on('#health', 'low', health < .3); on('#heat', 'locked', p.locked)
       // What this class's own weapon is saving up. Every mark goes away when there is nothing to say.

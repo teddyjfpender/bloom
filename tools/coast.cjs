@@ -291,8 +291,26 @@ async function run() {
     await page.goto(base + '?front=shoals')
     await ready()
     await play()
+    // Give Bellfall its pair and trigger the free return with normal inputs.
+    await page.evaluate(async () => {
+      const s = stage.play.state
+      // Leave enough clear road to finish the dash without starting the
+      // relay. Otherwise the jump to the lift abandons the active site.
+      s.z += 6
+      const { spellBoons, spellFusions } = await import('/design/powers.js')
+      for (const boon of [...spellBoons, ...spellFusions].filter(b => ['sundial','solstice'].includes(b.id))) {
+        s.boons.push(boon.id)
+        s.journey.loadout.push(boon)
+      }
+    })
+    await pad(3)
+    await pad(0)
+    await page.locator('#fusionCue').waitFor({ timeout: 5000 })
+    assert.match(await page.textContent('#fusionCue'), /Solstice/)
+    await shot('fusion')
     const compiled = await page.evaluate(() => {
       const s = stage.play.state, field = s.field
+      if (field.active) throw Error('Unexpected encounter before the final crossing')
       for (const site of field.sites) site.status = 'cleared'
       s.journey.cleared = 5
       s.journey.path.push(...field.sites)
@@ -318,6 +336,8 @@ async function run() {
     await shot('burning')
     const crossing = await end('extracted')
     assert.equal(crossing.blockade, true)
+    assert.equal(crossing.activations.solstice, 1)
+    assert.match(await page.textContent('.trail'), /Solstice ×1/)
     assert.equal(await page.evaluate(() => window.links), compiled)
     assert.match(await page.textContent('.trail'), /Blockade broken/)
     await shot('crossing')

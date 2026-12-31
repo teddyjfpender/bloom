@@ -36,6 +36,7 @@ export function createTechniques({ s, solid, tell, hurt, shove, jar, mend, colla
     const ray = { x: s.x, y: 1.32, z: s.z, dx: -Math.sin(aim), dz: -Math.cos(aim) }
     s.sunblade = { ...ray, age: 0, returning: false, met: new Set(), echo }
     if (!echo) s.sunWait = sun.wait
+    if (echo) tell('fusion', { id: 'solstice' })
     tell('sunblade', { ...ray, echo })
   }
   function dash() {

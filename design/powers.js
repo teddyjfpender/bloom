@@ -34,6 +34,7 @@ export const spellFusions = [
   { id: 'stormcage', name: 'Storm Cage', family: 'bind', needs: ['stormglass', 'undertaker'], line: 'When Gravebind bursts, lightning jumps from the first captive.' },
   { id: 'cinderchoir', name: 'Cinder Choir', family: 'blade', needs: ['requiem', 'dawnfire'], line: 'Sunblade and fire kills launch a ghost sword.' }
 ]
+export const fusionById = Object.fromEntries([...fusions, ...spellFusions].map(power => [power.id, power]))
 export function synergy(b, deck, knows) {
   if (b.needs) return { ...b, combo: b.needs.map(id => deck.find(o => o.id === id).name).join(' + ') }
   const pair = deck.find(o => o.needs?.includes(b.id) && o.needs.some(knows))
@@ -130,6 +131,7 @@ export function createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar }
   }
   function volley(origin, count, { fallen, execution = false, fusion, yaw }) {
     const distant = fusion === 'procession'
+    let sent = false
     for (let i = 0; i < count; i++) later(.055 + i * .09, () => {
       const choices = near(origin, 9).filter(f => f !== fallen).sort((a, b) => (distant ? -1 : 1) * (distance(origin, a) - distance(origin, b)))
       const f = choices.find(o => !pending.some(p => p.target === o)) ?? choices[0]
@@ -143,6 +145,7 @@ export function createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar }
         if (open(origin, shoulder) && open(shoulder, f)) Object.assign(from, shoulder)
       }
       const life = .16 + distance(from, f) * .019, seed = f.seed
+      if (fusion && !sent) { sent = true; tell('fusion', { id: fusion }) }
       tell('requiem', { ...from, to: chest(f), target: f.i, seed, life, execution, fusion })
       later(life, () => {
         // A fallen foe's slot can already hold a new occupant by impact.
@@ -172,8 +175,10 @@ export function createRelicEffects({ s, solid, tell, hurt, shove, stagger, jar }
   function shot(first, damage, fusion) {
     if (!has('stormglass')) return
     const spent = new Set([first]), fork = has('fork'), origin = chest(first), seed = first.seed
+    let discharged = false
     const strike = (from, f, n, jump) => {
       const to = chest(f), dx = to.x - from.x, dz = to.z - from.z
+      if (fusion && !discharged) { discharged = true; tell('fusion', { id: fusion }) }
       spent.add(f)
       tell('stormglass', { ...from, to, jump, fusion, power: Math.min(1, n / 4) })
       hurt(f, n, 'stormglass', { dx, dz, poise: n * 2 })

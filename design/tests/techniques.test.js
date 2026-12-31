@@ -231,6 +231,7 @@ test('Solstice rewards a dash in flight once, retargets on catch and consumes a 
     }
     tick(70)
     assert.equal(events('sunblade').length, enabled ? 2 : 1)
+    assert.deepEqual(events('fusion').map(e => e.id), enabled ? ['solstice'] : [])
     assert.equal(s.sunWait, 0)
     assert.equal(s.sunblade, null)
   }
@@ -241,6 +242,7 @@ test('Storm Cage discharges once per occupied circle, even with multiple captive
   tick(1, { cast: true }); tick(135)
   assert.equal(events('gravebreak')[0].hits, 3)
   assert.deepEqual(events('stormglass').map(e => e.fusion), ['stormcage'])
+  assert.deepEqual(events('fusion').map(e => e.id), ['stormcage'])
   assert.ok(s.foes.some(f => f.hp < 80 - grave.damage))
 })
 test('Cinder Choir only turns kills into swords with both prerequisites', () => {
@@ -251,6 +253,7 @@ test('Cinder Choir only turns kills into swords with both prerequisites', () => 
     tick(1, { special: source === 'sunblade' }); tick(45)
     assert.equal(events('felled')[0].by, source)
     assert.deepEqual(events('requiem').map(e => e.fusion), paired ? ['cinderchoir'] : [])
+    assert.deepEqual(events('fusion').map(e => e.id), paired ? ['cinderchoir'] : [])
     assert.equal(s.foes[1].hp, paired ? 74 : 80)
   }
 })

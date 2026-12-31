@@ -102,3 +102,28 @@
 
 #hud #lesson.shell { background:#291a08ef; color:#ffe3a3 }
 #lesson.shell::after { background:#ffd871 }
+
+#fusionCue {
+  --hue:#ffd179;
+  position:absolute; bottom:calc(100% + 12px); left:0;
+  display:flex; width:max-content; gap:9px; align-items:center;
+  color:var(--hue); border-left:2px solid;
+  padding:6px 22px 6px 9px; text-shadow:0 2px 3px #000;
+  background:linear-gradient(90deg,#0f0d12e8,#0f0d1299 82%,transparent)
+}
+#fusionCue[hidden] { display:none }
+#fusionCue[data-family=dash] { --hue:#a1ffe0 }
+#fusionCue[data-family=blade] { --hue:#ffc3b2 }
+#fusionCue[data-family=gun] { --hue:#b4dcff }
+#fusionCue[data-family=bind] { --hue:#ebc1ff }
+#fusionCue small { font:700 clamp(10px,.7vw,13px)/1 system-ui; text-transform:uppercase; letter-spacing:.13em }
+#fusionCue b { font:400 clamp(15px,1.25vw,21px)/1.15 var(--serif) }
+#fusionCue em { font:650 clamp(12px,1vw,17px)/1.1 system-ui; font-variant-numeric:tabular-nums }
+@media(max-width:650px),(max-height:530px) {
+  #fusionCue small { display:none }
+  #fusionCue { bottom:calc(100% + 4px); padding:3px 9px }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #fusionCue { animation:showFusion .19s ease-out both }
+}
+@keyframes showFusion { from { opacity:.2 } }

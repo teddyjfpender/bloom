@@ -161,6 +161,7 @@ export function operationReport(s) {
     blockade: !minster && s.field.blockade?.hitAt != null,
     fate: minster && s.over === 'won' && s.journey.fate || null,
     feats: { ...s.feats, executions: s.executions, parries: s.parries, evades: s.evades },
+    activations: { ...s.activations },
     suit: minster ? s.journey.suit : s.field.suit, boons: [...s.boons], kills: s.felled, seconds: Math.round(s.clock)
   }
 }

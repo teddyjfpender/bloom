@@ -236,6 +236,7 @@ test('all three fusions can follow one well-aimed dash without an unbounded dama
   tick(1, { charge: true }); tick(120)
   assert.deepEqual(events('stormglass').map(e => e.fusion), ['thunderclap'])
   assert.deepEqual(events('requiem').map(e => e.fusion), ['lastword', 'procession', 'procession'])
+  assert.deepEqual(events('fusion').map(e => e.id), ['thunderclap', 'lastword', 'procession'])
   assert.equal(events('swordhit').length, 3)
 })
 

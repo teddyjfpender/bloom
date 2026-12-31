@@ -1,5 +1,6 @@
 import { readWar, moonBrief, nextSortie } from './war.js'
 import { siteIntel } from './fronts.js'
+import { fusionById } from './powers.js'
 
 const gold = '#ffcf7b', jade = '#88f7cd', red = '#ff735c', ivory = '#fff3ce'
 const minutes = t => Math.floor(t / 60) + ':' + String(Math.floor(t) % 60).padStart(2, '0')
@@ -174,9 +175,11 @@ export function debrief(el, s, keys) {
   const path = s.journey.path.slice(0, s.journey.cleared).map(room => room.name)
   if (path.length) add(find('.trail'), 'span', path.join('   ›   '))
   else add(find('.trail'), 'span', 'Fell before securing the first ' + (s.field ? 'site.' : 'room.'))
+  const magic = Object.entries(report.activations).map(([id, n]) => fusionById[id].name + ' ×' + n)
+  if (magic.length) add(find('.trail'), 'strong', 'Fusions   ·   ' + magic.join('   ·   '))
   const scores = [['Best streak', feats.streak], ['Executions', feats.executions],
     report.moon && feats.counters ? ['Counters', feats.counters] : feats.salvos && !report.blockade ? ['Salvos', feats.salvos] : ['Parries', feats.parries],
-    feats.fusions ? ['Fusions', feats.fusions] : ['Dodges', feats.evades]]
+    ['Dodges', feats.evades]]
   for (const [name, value] of scores) add(add(find('.feats'), 'div', value), 'small', name)
   if (!result.saved) return
   const onward = add(panel, 'button', '')
