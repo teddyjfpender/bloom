@@ -8,7 +8,8 @@ import { keyOf } from '../view/foundry.js'
 import { nameOf, packs } from '../place/castings.js'
 import { floors } from '../data/map.js'
 import { rockMesh } from '../place/land.js'
-import { layout, moving } from '../place/kit.js'
+import { layout, moving, panes } from '../place/kit.js'
+import { createBacking } from '../place/backing.js'
 import { matrixOf, sew } from '../place/world.js'
 import { iconPath, useFor, uses, ways } from '../data/uses.js'
 import { mods } from '../data/shop.js'
@@ -16,7 +17,7 @@ import { pickupLights, pickupName } from '../loop/tale.js'
 
 // The collision plan alone cannot detect a wall cast hanging into an opening.
 // Test the same triangles and instance transforms that reach the renderer.
-test('both detail levels leave every open passage clear and every sign visible', () => {
+test('both detail levels leave open passages and unboarded windows clear and every sign visible', () => {
   const casts = new Map(packs.flatMap(pack =>
     unpack(gunzipSync(readFileSync(new URL('../casts/' + pack + '.bin', import.meta.url)))).casts))
   const foundry = { get: (...args) => casts.get(keyOf(...args)) }
@@ -33,6 +34,16 @@ test('both detail levels leave every open passage clear and every sign visible',
       mesh.matrixWorld.copy(matrixOf(o))
       return mesh
     })
+    // The sill and upper frame surround the same 1.24 × 1.35 m aperture
+    // used by Watch. Test inside the frame, without the removable boards.
+    for (const { x, z, h, e: { nx, nz } } of panes) {
+      for (const offset of [-.46, 0, .46]) for (const y of [.89, 1.4, 1.94]) {
+        ray.set(new T.Vector3(x + nx + nz * offset, h + y, z + nz - nx * offset), new T.Vector3(-nx, 0, -nz))
+        ray.far = 2
+        const hit = ray.intersectObjects(objects, false)[0]
+        assert.ok(!hit, level + ' window at ' + [x, z] + ' blocked at ' + y + ' m by ' + hit?.object.name)
+      }
+    }
     for (const from of pairs) {
       const to = ways.find(u => u.id === from.id && u !== from)
       for (const offset of [-1.3, 0, 1.3]) for (const h of [.22, 1.6, 2.1]) {
@@ -129,4 +140,22 @@ test('pickup glints share one draw and never remain on projectiles or carried it
   batch.finish()
   assert.equal(mesh.geometry.instanceCount, 0)
   assert.equal(mesh.visible, false)
+})
+
+test('pending packs keep the frame and each remaining shutter board in place', () => {
+  const backing = createBacking(), ray = new T.Raycaster()
+  const world = { open: 0, shut: 0, boards: 0 }
+  for (const { x, z, h, n, e: { nx, nz } } of panes) {
+    function blocked(y) {
+      ray.set(new T.Vector3(x + nx, h + y, z + nz), new T.Vector3(-nx, 0, -nz))
+      ray.far = 2
+      return ray.intersectObject(backing.root, true).length > 0
+    }
+    for (const left of [5, 3, 0, 1]) {
+      world.boards = left << (n * 3)
+      backing.step(world)
+      assert.ok(blocked(.6) && blocked(2.3))
+      for (let i = 0; i < 5; i++) assert.equal(blocked(.87 + i * .272), i < left)
+    }
+  }
 })

@@ -3,7 +3,8 @@
 import { deeds, rankOf, steps } from '../data/lines.js'
 import { modern } from '../data/guns.js'
 import { dayOf } from '../data/shop.js'
-import { runs as watches, validRun, recordId } from '../data/runs.js'
+import { letterIndex } from '../data/letters.js'
+import { runs as watches, validRun, recordId, DEAD_LETTERS, SIX_NAMES, letterGun } from '../data/runs.js'
 import { restoreVoyage, settleChapter } from './voyage.js'
 import { layout } from './bindings.js'
 const slot = 'bloom.breakwater.v1'
@@ -18,11 +19,14 @@ export function createKeep(storage) {
     // Compare each ending at each wind separately. A short watch can never
     // advance the tower quest or overwrite a survival or daily record.
     tags: num(data.tags) & 63,
-    routes: Array.from({length:(watches.length-1)*6},(_,i)=>({
+    mail: Array.from({length:modern.length*3},(_,i)=>({
+      high:num(data.mail?.[i]?.high), marks:num(data.mail?.[i]?.marks), wins:num(data.mail?.[i]?.wins)
+    })),
+    routes: Array.from({length:SIX_NAMES*6},(_,i)=>({
       best:num(data.routes?.[i]?.best), wins:num(data.routes?.[i]?.wins)
     })),
     best: [0, 1, 2].map(i => num(data.best?.[i])), arms: { ...data.arms }, runs: (Array.isArray(data.runs) ? data.runs : []).slice(0, 8),
-    save() { try { const { layout, settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs, routes, tags, voyage } = k; storage.setItem(slot, JSON.stringify({ layout, settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs, routes, tags, voyage })) } catch { } },
+    save() { try { const { layout, settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs, routes, tags, voyage, mail } = k; storage.setItem(slot, JSON.stringify({ layout, settings, said, deeds, pages, taught, nights, stuck, step, ended, day, dayRound, best, arms, runs, routes, tags, voyage, mail })) } catch { } },
     // Turn a setting to its next value, or the one before.
     turn(key, by = 1) { const list = choices[key]; own[key] = list[(list.indexOf(own[key]) + by + list.length) % list.length]; k.save(); return own[key] },
     deed(n) { if (n > 23 || k.deeds & 1 << n) return null; k.deeds = (k.deeds | 1 << n) >>> 0; k.save(); return deeds[n] },
@@ -38,13 +42,24 @@ export function createKeep(storage) {
     // The day's own night counts once a day.
     get dayDone() { return k.day === dayOf() },
     // how: 1 fell, 2 left by boat, 3 the ending. Returns what the end page says.
-    finish({ how, round, wind = 1, kills, heads, gaffs, secs, step, shots = {}, daily = false, when = new Date(), mode = 0, route = 0, weapon = 1, campaign = false }) {
+    finish({ how, round, wind = 1, kills, heads, gaffs, secs, step, shots = {}, daily = false, when = new Date(), mode = 0, route = 0, weapon = 1, campaign = false, points=0, marks=0 }) {
       const first = !k.nights
       let better = false, was = k.best[wind]
       k.nights++
       mode = daily ? 0 : validRun(mode)
-      const voyage=mode && campaign ? settleChapter(k.voyage,{mode,how,route,secs,kills}) : null
-      if (mode) {
+      const timed=mode===DEAD_LETTERS
+      const voyage=mode && !timed && campaign ? settleChapter(k.voyage,{mode,how,route,secs,kills}) : null
+      if (timed) {
+        weapon=letterGun(weapon)
+        const mark=k.mail[letterIndex(weapon,wind)]
+        was=mark.high
+        better=num(points)>was
+        if (better) mark.high=points
+        if (how===watches[mode].win) {
+          mark.wins++
+          mark.marks=Math.max(mark.marks,num(marks))
+        }
+      } else if (mode) {
         if (!campaign && watches[mode].win === how && (route === 1 || route === 2)) {
           const mark = k.routes[recordId(mode,route,wind)]
           was = mark.best
@@ -60,7 +75,7 @@ export function createKeep(storage) {
         if (how === 3) { k.ended++; k.stuck = 0; k.step = 0 }
       }
       if (daily && !k.dayDone) { k.day = dayOf(when); k.dayRound = round } for (const id in shots) k.arms[id] = (k.arms[id] ?? 0) + shots[id]
-      k.runs = [{ on: dayOf(when), how, round, wind, kills, heads, gaffs, secs: mode ? Math.floor(secs) : Math.round(secs), daily, mode, route, weapon, ...(campaign && {campaign:true}) }, ...k.runs].slice(0, 8); k.save(); return { first, ...(voyage && { voyage }), better: better && (mode ? !!was : !first), was, rank: rankOf(round) }
+      k.runs = [{ on: dayOf(when), how, round, wind, kills, heads, gaffs, secs: mode ? Math.floor(secs) : Math.round(secs), daily, mode, route, weapon, ...(campaign && !timed && {campaign:true}), ...(timed && {points:num(points)}) }, ...k.runs].slice(0, 8); k.save(); return { first, ...(voyage && { voyage }), better: better && (mode ? !!was : !first), was, rank: rankOf(round) }
     },
     // One reason to stand up again, the nearest first.
     next(round, step) {

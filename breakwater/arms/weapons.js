@@ -632,10 +632,18 @@ function handRig(base, left) {
     // Blend the whole thumb saddle into the thenar pad. Picking a nearest
     // bone here stretched 2 mm triangles across the width of the palm.
     const distal = Math.min(.06, Math.max(0, -z - .047))
-    const web = step(-x, .014 + .75 * distal, .046 + .30 * distal) * step(-z, .011, .044)
+    // Bring the web in around the outer thumb knuckle. A trace of palm
+    // weight there would take one of the two slots needed for the bend.
+    const pad = .005 * step(Math.abs(z - thumb[2][2]), .012, 0)
+    const web = step(-x, .014 + .75 * distal, .046 + .30 * distal - pad) * step(-z, .011, .044)
     if (t && web > 0 && !best) {
       const [i, s, l] = t, b = base + 15 + i
-      if (web < 1) return [base + 2, b, web]
+      if (web < .97) {
+        // Ease thumb pull over the back of the hand as it crosses the
+        // palm. Keep the first 3% of skin movement and the full grip pad.
+        const back = step(y, 0, .005) * step(far, .012, .036)
+        return [base + 2, b, web - back * Math.max(0, web - .03)]
+      }
       if (i && s < .008) return [b - 1, b, .5 + .5 * step(s, 0, .008)]
       if (i < 2 && s > l - .008) return [b, b + 1, .5 * step(s, l - .008, l)]
       return [b, b, 0]

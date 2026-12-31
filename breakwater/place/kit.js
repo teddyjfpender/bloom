@@ -37,8 +37,8 @@ const ice = { stone: stone.ice }, finishes = { yard: {}, cellar: ice, cellarRamp
 // Every window in the rules, with the edge it is in.
 export const panes = shutters.map((s, i) => { const [x, z] = s.at, e = edges.filter(e => !e.door && floors[e.floor].zone === s.zone).map(e => ({ e, d: Math.hypot(x - Math.min(e.box[2], Math.max(e.box[0], x)), z - Math.min(e.box[3], Math.max(e.box[1], z))) })).sort((a, b) => a.d - b.d)[0].e, h = heightAt(x, z); return { n: i, e, h, x: e.nx ? e.box[0] : x, z: e.nx ? z : e.box[1] } })
 
-// Full wall casts include a buried foot. The height of that foot on the
-// short (0.75 m) lintel cast must be counted when fitting it above an opening.
+// Every wall cast extends below its origin. Fit the buried foot of each
+// lintel into its height above the opening so it clears doors and windows.
 const foot = { concrete: .975, timber: .50, plaster: .575, hall: .38 }
 // ---- walls ----
 edges.forEach((e, i) => {
@@ -78,7 +78,10 @@ edges.forEach((e, i) => {
   }
   const sized = (from, to, y, h, cast) => { const at = list.length; run(from, to, y, cast); for (const o of list.slice(at)) o.s = [o.s[0], h / cast, o.s[2]] }
   let from = along[0]; for (const p of panes.filter(p => p.e === e).sort((a, b) => e.nx ? a.z - b.z : a.x - b.x)) { const m = e.nx ? p.z : p.x, [x, z] = spot(m); sized(from, m - .62, e.base, high, tall)
-    put(name, x, p.h, z, { yaw, size: [1.24, .75, 0], pack, ...own }); put(name, x, p.h + 2.1, z, { yaw, size: [1.24, 1.5, 0], s: [1, (e.top - p.h - 2.1) / 1.5, 1], pack, ...own }); put('window', x, p.h, z, { yaw, pack, wood: wood.grey }); from = m + .62 }
+    const sy = (e.top - p.h - 2.1) / (1.5 + foot[name])
+    put(name, x, p.h, z, { yaw, size: [1.24, .75, 0], pack, ...own })
+    put(name, x, e.top - 1.5 * sy, z, { yaw, size: [1.24, 1.5, 0], s: [1, sy, 1], pack, ...own })
+    put('window', x, p.h, z, { yaw, pack, wood: wood.grey }); from = m + .62 }
   sized(from, along[1], e.base, high, tall)
   if (name === 'concrete' && high > 3.3) for (let m = along[0] + 2; m < along[1] - 1; m += 4) { const [x, z] = spot(m); if (panes.some(p => p.e === e && Math.abs((e.nx ? p.z : p.x) - m) < 1.2)) continue; put('pier', x, e.base, z, { yaw, size: [0, 3.6, 0], pack }) }
 })

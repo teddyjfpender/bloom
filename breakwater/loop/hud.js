@@ -1,6 +1,7 @@
 // During play the centre stays precise. Four extra marks show the edge of
 // a wide spread. The armorer's detailed catalogue stays in the log.
 import * as T from 'three'
+import { runIcon } from './run-art.js'
 import { createDanger } from './danger.js'
 import { acceptsMod, capacity, EXTENDED, RAPID, guns, modernNight, scoped as hasScope, modStation, modRows } from '../data/guns.js'
 import { inks } from '../data/ink.js'
@@ -10,7 +11,7 @@ import { left as leavings, machines, modEffect, mods, oaths, prices, mastery, re
 import { deeds, steps } from '../data/lines.js'
 import { hasDetails } from './bindings.js'
 import { createOrders, diverOrder } from './orders.js'
-import { runs, crewOf, SIX_NAMES } from '../data/runs.js'
+import { runs, crewOf, SIX_NAMES, DEAD_LETTERS } from '../data/runs.js'
 import { boat, inkMarks, leftMarks, tideMark, tideNames } from './signs.js'
 const el = (id, html = '') => { const d = document.createElement('div'); d.id = id; d.innerHTML = html; return d }
 export { doorNames }
@@ -38,7 +39,7 @@ export function offerOf(state, sign = useOf(state)) {
   const what = { 3: 'Board the window', 10: 'Throw the turbines', 12: `Refit ${guns[id]?.name}`, 20: holds ? `${guns[id]?.name} rounds` : guns[id]?.name, 21: `${m.use_cost === 250 ? 'Take' : 'Build'} ${guns[id]?.name}`, 22: inks[id - 1]?.name, 23: 'Rescue line', 24: 'Carbide tins', 25: 'Winch up a net', 26: traps[id], 30: `Open ${sign?.name ?? doorNames[id]}`, 31: 'Drop the bulkhead', 40: hauled(id), 50: id === 13 && sign?.name ? `Take the ${sign.name}` : steps50[id] }[m.use_kind]
   const why = [null, `${m.use_cost - m.salvage} short`, 'no current', `needs the ${machines[id]?.part}`, 'needs a storm strike', 'no bare skin left', 'full', 'in slack water', 'at ebb tide', 'needs the tower key', 'raise the bell first', 'sign Tam off first', 'from round 12', 'wait for Edda'][m.use_why]
   const timer = m.use_kind === 26 && m.use_why === 6
-  const reason = m.use_why === 24 ? 'Six Names · keep both guns' : timer ? `${state.world.trap[id] === 2 ? 'cooling' : 'running'} ${Math.ceil(state.world.trap_t[id])}s` : m.use_kind === 12 && m.use_why === 6 ? 'refitted' : m.stance >= 2 ? 'stand up' : why
+  const reason = m.use_why === 24 ? (state.mission.mode===DEAD_LETTERS ? 'Dead Letters · keep your refit' : 'Six Names · keep both guns') : timer ? `${state.world.trap[id] === 2 ? 'cooling' : 'running'} ${Math.ceil(state.world.trap_t[id])}s` : m.use_kind === 12 && m.use_why === 6 ? 'refitted' : m.stance >= 2 ? 'stand up' : why
   return what && [m.use_kind === 24 && m.use_why === 6 ? 'Tins' : what, reason, m.use_cost]
 }
 const verbs = { 20: 'Buy', 22: 'Ink', 23: 'Buy', 24: 'Buy', 26: 'Start', 40: 'Take' }
@@ -134,7 +135,7 @@ export function lastHeardArea(x, z) {
   return area
 }
 export function createHud(root, { keep } = {}) {
-  root.innerHTML = ''; const need = { cross: reticle, block: '⊘', tick: '<i></i><i></i><i></i><i></i>', round: '', health, tides: '', left: '', cash: '', gain: '', gun: '', other: '', belt: '', inks: '', luck: '', use: '', say: '', lesson: '', where: '', sense: '', chief: '<b></b><u><i></i><em></em></u><small hidden></small>', task: '<b></b><u><i></i></u>', down: '<b></b><u><i></i></u>', streak: '', goal: '', words: '', deed: '', carry: '', arrival: '', proc:'', fps: '' }, o = {}
+  root.innerHTML = ''; const need = { cross: reticle, letterAim: runIcon('letter'), block: '⊘', tick: '<i></i><i></i><i></i><i></i>', round: '', health, tides: '', left: '', cash: '', gain: '', gun: '', other: '', belt: '', inks: '', luck: '', use: '', say: '', lesson: '', where: '', sense: '', chief: '<b></b><u><i></i><em></em></u><small hidden></small>', task: '<b></b><u><i></i></u>', down: '<b></b><u><i></i></u>', streak: '', goal: '', words: '', deed: '', carry: '', arrival: '', proc:'', fps: '' }, o = {}
   for (const k in need) root.append(o[k] = el(k, need[k]))
   const orders = createOrders(root)
   let activeUntil=0, lastSkill=0
@@ -143,6 +144,7 @@ export function createHud(root, { keep } = {}) {
   o.health.setAttribute('role', 'meter')
   o.health.setAttribute('aria-label', 'Health')
   o.health.setAttribute('aria-valuemin', 0)
+  o.letterAim.hidden = true
   o.fps.hidden = true
   const set = (k, text) => { if (was[k] !== text) o[k].innerHTML = was[k] = text }, show = (k, on) => { if (o[k].hidden === !!on) o[k].hidden = !on }, wide = (node, k) => { const s = (Math.max(0, Math.min(1, k)) * 100).toFixed(1) + '%'; if (node.style.width !== s) node.style.width = s }
   let jumpFoe=-1, jumpSeed=0, jumpRound=-1
@@ -186,7 +188,7 @@ export function createHud(root, { keep } = {}) {
     // A line from the wireless. Off by a setting; the voice is still heard.
     clearSubtitle() { speech = 0; o.words.style.opacity = 0 },
     subtitle(name, text, time) { if (keep && !keep.settings.subs) return; o.words.innerHTML = `<b>${name}</b>${text}`; speech = time },
-    reset() { jumpFoe=jumpRound=-1; orders.reset(); activeUntil=lastSkill=0; o.proc.hidden=true; source = null; soundAt = heardAt = -9; area = ''; o.arrival.hidden = true; vital = createVitals(); danger.reset(); queue = []; mark = call = praise = speech = 0; lag = 1; for (const k of ['say', 'deed', 'words', 'gain']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
+    reset() { o.letterAim.hidden=true; jumpFoe=jumpRound=-1; orders.reset(); activeUntil=lastSkill=0; o.proc.hidden=true; source = null; soundAt = heardAt = -9; area = ''; o.arrival.hidden = true; vital = createVitals(); danger.reset(); queue = []; mark = call = praise = speech = 0; lag = 1; for (const k of ['say', 'deed', 'words', 'gain']) o[k].innerHTML = ''; for (const k in was) delete was[k] },
     step({ dt, state, me, events, look, camera, view, words, foes, calm }) {
       const { me: now, world: w } = state, over = w.over > 0, arm = state.arms[now.slot], g = guns[arm.id] ?? guns[1], other = state.arms[1 - now.slot], left = w.spare[0]
       const mission = state.mission, run = runs[mission.mode]
@@ -222,7 +224,7 @@ export function createHud(root, { keep } = {}) {
         if (e.tag === 102 && e.kind===1) pop(e.value===2 ? 'Dressings · +1 life' : 'Fuel secured','upgrade')
         if (e.tag === 102 && e.kind===2) pop('Signal sent · Reserves full','upgrade')
         if (e.tag === 102 && e.kind===3) pop('Signal +'+e.value+'s','upgrade')
-        if (e.tag === 102 && e.kind===4) pop('Horn · Reload now','upgrade')
+        if (e.tag === 102 && e.kind===4) pop(e.a ? 'Joss · +'+e.a+' reserve' : 'Horn · Reload now','upgrade')
         if (e.tag === 102 && e.kind===5) pop((mission.legacy===2?'Dressings · Pulse ':'Signal pulse · ')+e.value+'/2','upgrade')
         if (e.tag===43 && mission.mode===3 && mission.legacy) pop(mission.legacy===1?'Valve open · 9s':g.reserve?'Deckhand · Gun refilled':'Hose cut','upgrade')
         if (e.tag === 46) { area = lastHeardArea(e.x,e.z); heardAt = w.clock }
@@ -234,9 +236,12 @@ export function createHud(root, { keep } = {}) {
         }
         if (e.tag === 30 && e.a >= 0 && (mark < .16 || e.kind === 1)) { mark = .16; o.tick.className = e.kind === 1 ? 'head' : '' }
         if (e.tag === 31) { mark = .28; o.tick.className = 'kill' + (state.foes[e.who]?.lost & 16 ? ' head' : '') } if (e.tag === 50) danger.hit(e)
-        if (e.tag === 80 && mission.mode) shout('Wave '+e.value+' / 3',e.value===1 ? run.name : w.special===3 ? 'The Hush' : w.special===4 ? 'The Diver' : run.routes[mission.route-1]?.name,1.85)
+        if (e.tag===80 && mission.mode===DEAD_LETTERS)
+          shout(e.value===1?'Two minutes':'Bell '+e.value+' / 3',e.value===1?'Chain kills for up to 4×':'Spare rounds delivered',1.6)
+        else if (e.tag === 80 && mission.mode) shout('Wave '+e.value+' / 3',e.value===1 ? run.name : w.special===3 ? 'The Hush' : w.special===4 ? 'The Diver' : run.routes[mission.route-1]?.name,1.85)
         if (e.tag === 80 && !mission.mode) { const s = { 1: ['Blackout', 'Every lamp is out. Trust none you see'], 2: ['Big Water', 'Get above it'], 3: ['The Hush', 'They cannot see. Walk'], 4: ['The Diver', 'Cut her hose'] }[w.special]; shout(`<i>${e.value}</i>${s?.[0] ?? ''}`, s?.[1] ?? ['The sea is out', '', 'The water is coming up', 'Get above the water'][e.kind], 3.6) }
-        if (e.tag === 81 && !mission.mode) shout('Slack water', e.value < 4 ? 'Mend, buy, open the way' : '', 2.6); if (e.tag === 84 && e.value > 9) pop('+' + e.value, e.kind === 10 ? 'big' : ''); if (e.tag === 61) shout('Wave!', 'Off the mole', 2)
+        if (e.tag === 81 && !mission.mode) shout('Slack water', e.value < 4 ? 'Mend, buy, open the way' : '', 2.6); if (e.tag===104) pop('+'+e.value+' pts'+(e.b ? ' · Double' : ''),e.b ? 'upgrade' : '')
+        if (e.tag === 84 && mission.mode!==DEAD_LETTERS && e.value > 9) pop('+' + e.value, e.kind === 10 ? 'big' : ''); if (e.tag === 61) shout('Wave!', 'Off the mole', 2)
         if (e.tag === 45) shout('They know your way round', 'Turn, or take another road', 2.6); if (e.tag === 43 && !mission.mode) shout('Hose severed', 'Aim for the helmet', 1.6); if (e.tag === 83 && e.kind > 19) pop('Something washed up', 'big')
         if (e.tag === 86 && e.kind === 60) shout(leavings[e.value]?.[0] ?? '', leavings[e.value]?.[1] ?? '', 2.2); if (e.tag === 86 && e.kind === 61) shout(`The ${machines[e.value]?.part}`, `For ${machines[e.value]?.name}, ${machines[e.value]?.room}`, 3.4)
         if (e.tag === 89) shout(inks[e.kind - 1].name, inks[e.kind - 1].short, 2.8); if (e.tag === 91) shout(guns[e.kind].name, machines[e.kind].line, 3.4); if (e.tag === 92) shout(refits[e.kind], guns[e.kind].name, 3); if (e.tag === 93) shout('A page', `Read it: ${words.log}`, 3)
@@ -270,6 +275,9 @@ export function createHud(root, { keep } = {}) {
       // The Lookout has a physical etched reticle when fully shouldered.
       const scoped = hasScope(arm.id) && !view.body && me.aim > .96
       show('cross', !stopped && !scoped); show('block', stopped)
+      // The sight itself may be etched into the gun. Keep the envelope
+      // separate so it also works through the Osprey scope.
+      show('letterAim', mission.mode === DEAD_LETTERS && mission.inside && !stopped)
       mark = Math.max(0, mark - dt)
       if (was.mark !== mark) {
         was.mark = mark
@@ -284,7 +292,7 @@ export function createHud(root, { keep } = {}) {
       const heard = area && keep?.settings.subs ? ' · Heard near ' + area : ''
       const tuning = mission.mode === 2 && mission.progress < mission.target || mission.mode === SIX_NAMES && mission.progress < mission.target*2
       const nearGoal = mission.mode && !w.remaining && (tuning || mission.post===1 || mission.post===2)
-      set('left', w.phase === 1 ? (nearGoal ? '' : w.remaining > 5 ? `${w.remaining}` : `${w.remaining} left${heard}`) : slack && w.round ? `<b>${Math.max(0, Math.ceil(w.phase_t))}</b> hold <kbd>${words.tide}</kbd>` : slack ? 'They are coming' : '')
+      set('left', mission.mode===DEAD_LETTERS ? (slack?'First bell':'Bell '+mission.stage+' / 3') : w.phase === 1 ? (nearGoal ? '' : w.remaining > 5 ? `${w.remaining}` : `${w.remaining} left${heard}`) : slack && w.round ? `<b>${Math.max(0, Math.ceil(w.phase_t))}</b> hold <kbd>${words.tide}</kbd>` : slack ? 'They are coming' : '')
       set('cash', String(now.salvage)); o.cash.classList.toggle('double', (left & 255) === 4)
       // In the hand, on the back, on the belt.
       const name = armName(arm), machine = g.machine, badge = fittedBadge(arm.mods)

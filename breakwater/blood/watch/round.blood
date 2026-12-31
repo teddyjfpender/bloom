@@ -56,7 +56,9 @@ pub fn round_begin(mut w: Watch, r: u32) {
     w.s.world.left = row.count
     w.s.world.special = row.special
     w.round.sent = 0
-    w.round.turned = 0
+    // Timed stages have no halfway horn. Their trades use the same
+    // entrance clock as the second half of a regular wave.
+    w.round.turned = if w.s.mission.mode == DEAD_LETTERS { 1 } else { 0 }
     w.round.mended = 0
     w.round.gap = 0.6
     w.round.trade = 5.0
@@ -450,6 +452,38 @@ priv fn round_listen(mut w: Watch) {
     }
 }
 
+/// Three bells share one fight. No emptying the island, calling a
+/// wave early, interrupting a reload or waiting for the last runner.
+priv fn letters_wave(mut w: Watch) {
+    if w.s.world.phase == 0 {
+        let now = w.ticks+1
+        if now < 240 {
+            w.s.world.phase_t = (240-now).to_f32()/60.0
+            return
+        }
+        w.s.me.streak = 0
+        w.s.me.streak_t = 0.0
+        round_begin(mut w,1)
+        return
+    }
+    let m = w.s.mission
+    if m.stage < 3 && m.progress == m.stage*LETTER_TICKS {
+        w.s.mission.stage = m.stage+1
+        arms_load(mut w,0)
+        round_begin(mut w,m.stage+1)
+        return
+    }
+    let row = w.deck.tally[m.stage-1]
+    // Keep room for the Crier, Plater and Netter until their own
+    // warning intervals have elapsed, even on a crowded deck.
+    if w.s.world.alive < row.alive && round_trade(mut w) { return }
+    if round_send(mut w,row.alive-w.round.owed,row.gap) {
+        // A keeper clearing the whole deck can exhaust a row before
+        // the bell. Reuse its stock, never advance on a kill count.
+        w.s.world.left = if w.s.world.left > 1 { w.s.world.left-1 } else { row.count }
+    }
+}
+
 pub fn round_step(mut w: Watch) {
     w.s.world.alive = dead_alive(w)
     let m = w.s.mission
@@ -467,6 +501,10 @@ pub fn round_step(mut w: Watch) {
     // Sworn not to mend: only blood closes a wound.
     if sworn(w,2) && w.legs.quiet > 4.0 && w.s.me.down <= 0.0 { w.legs.quiet = 3.5 }
     w.round.trade = std.f32.max(0.0,w.round.trade-DT)
+    if m.mode == DEAD_LETTERS {
+        letters_wave(mut w)
+        return
+    }
     if w.s.world.phase == 0 {
         // Nobody is hurried while a choice is up; the page stops the clock too.
         if w.s.world.spare[CHOICE] > 0 { return }

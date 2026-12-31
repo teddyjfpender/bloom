@@ -175,6 +175,10 @@ cleared:50 2 joss Another boat came alongside. She's painted yellow.
 round:54 2 tam Did the lad with the wireless make it? Ivo Reyes?
 cleared:57 2 joss He's aboard. Won't let go of the paper.
 cleared:60 3 joss There's your fourth, Relief. He made it home.
+watch:5 3 joss Mailboat alongside. Two minutes, keeper. Don't let them aboard.
+watch:5:second 3 joss More rounds in your bag. First sack's aboard!
+watch:5:third 3 tam Forty seconds. One more load of ammunition. Keep them back.
+watch:5:end:0 3 joss We're clear! That bag was moving. I swear it was.
 `
 const people = { tam: 0, edda: 1, joss: 2 }
 export const names = ['Tam', 'Edda', 'Joss']

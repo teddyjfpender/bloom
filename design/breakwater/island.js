@@ -5,8 +5,8 @@ import { Raycaster } from 'three'
 import { blocks, doors, floors, map } from '../../breakwater/data/map.js'
 import { capacity, guns, reserveCapacity } from '../../breakwater/data/guns.js'
 import { kin } from '../../breakwater/data/kin.js'
-import { runs, SIX_NAMES } from '../../breakwater/data/runs.js'
-import { refits } from '../../breakwater/data/shop.js'
+import { runs, SIX_NAMES, DEAD_LETTERS } from '../../breakwater/data/runs.js'
+import { refits, winds, kits } from '../../breakwater/data/shop.js'
 import { cameraHome, fits } from './review.js'
 
 export const locations = Object.fromEntries([...map.floors.map(f => [f.id, f.name]), ['island', 'Outpost 44']])
@@ -166,7 +166,7 @@ export async function createIsland({ frame }) {
     }
   }
   const signature = v => v.subject === 'play'
-    ? [v.subject, v.seed, v.run, v.route, v.legacy, v.round, v.gun, v.mods, v.refit, v.open, v.power].join('/')
+    ? [v.subject, v.seed, v.run, v.route, v.legacy, v.wind, v.kit, v.round, v.gun, v.mods, v.refit, v.open, v.power].join('/')
     : [v.subject, v.seed].join('/')
   function start(v) {
     release()
@@ -174,12 +174,13 @@ export async function createIsland({ frame }) {
     const mode=v.subject==='play' ? v.run : 0
     // Only the most recent decision affects a chapter's rules. Supply
     // the preceding route slots for Watch without touching the save.
-    let preview
-    if (mode>1 && v.legacy) {
+    // The same review link must start with the same pressure and gear
+    // regardless of the keeper's current profile or completed stories.
+    const preview = v.subject==='play' ? { mode, weapon:issue, wind:v.wind, kit:v.kit, seed:v.seed } : undefined
+    if (mode>1 && mode!==DEAD_LETTERS && v.legacy) {
       const voyage=Array(mode-1).fill(1)
       voyage[mode-2]=v.legacy
-      const { wind,kit }=bw.keep.settings
-      preview={ mode,weapon:issue,wind,kit,voyage,seed:v.seed }
+      preview.voyage=voyage
     }
     bw.begin(v.seed, preview, issue, mode)
     bw.menu.setView(0)
@@ -196,7 +197,10 @@ export async function createIsland({ frame }) {
     // the first single-step can accept a trigger press.
     Object.assign(state.me, { slot: 0, act: 0, act_t: 0, act_len: 0 })
     const arm = state.arms[0]
-    if (v.run===SIX_NAMES) {
+    if (v.run===DEAD_LETTERS) {
+      // Keep the issued refit, extended magazine and rapid fire.
+      arm.mods |= fits(arm.id) & v.mods
+    } else if (v.run===SIX_NAMES) {
       // Watch hands out both guns and fits the active pair for this wave.
       bw.ask(5, v.round | v.route<<8)
       arm.mods |= fits(arm.id) & v.mods
@@ -206,7 +210,7 @@ export async function createIsland({ frame }) {
     }
     arm.mag = capacity(arm)
     arm.reserve = reserveCapacity(arm)
-    if (v.run && v.run!==SIX_NAMES) bw.ask(5, v.round | v.route<<8)
+    if (v.run && v.run!==SIX_NAMES && v.run!==DEAD_LETTERS) bw.ask(5, v.round | v.route<<8)
     else if (!v.run) {
       w.open = v.open ? allDoors : 0
       w.power = +v.power
@@ -340,6 +344,8 @@ export async function createIsland({ frame }) {
       const bodies = submittedBodies(parts.horde.mesh)
       return {
         ...(state.mission.mode ? { run:runs[state.mission.mode].name, route:state.mission.route, legacy:state.mission.legacy, wave:w.round, post:state.mission.post } : {}),
+        wind:winds[current.wind].name, kit:kits[current.kit].name, round:w.round,
+        ...(state.mission.mode===DEAD_LETTERS ? { score:state.mission.scores[0], marks:state.mission.secured, bell:state.mission.stage, ticks:state.mission.progress, opportunity:!!state.mission.inside } : {}),
         tick:state.input.seq, player:position(state.me), yaw:controls.look.yaw, pitch:controls.look.pitch,
         foes:state.foes.flatMap((f, row) => f.on ? [{ row, name:kin[f.kind]?.name, seed:f.seed,
           state:f.state, position:position(f), hp:f.hp, submitted:bodies.has(row) }] : [])
@@ -349,7 +355,8 @@ export async function createIsland({ frame }) {
     sleep() { current = null; release(); setup = shown = '' },
     metrics() {
       const view = subject === 'map' ? { Light: w.round ? 'Night' : 'Dusk', Power: w.power ? 'On' : 'Off', Doors: w.open ? 'Open' : 'Closed' }
-        : { ...(state.mission.mode ? { Run:runs[state.mission.mode].name } : {}), Round: w.round, Health: Math.max(0, Math.ceil(state.me.hp)), Weapon: guns[state.arms[state.me.slot].id]?.name,
+        : { ...(state.mission.mode ? { Run:runs[state.mission.mode].name } : {}), Wind:winds[current.wind].name,
+            ...(state.mission.mode===DEAD_LETTERS ? { Bell:state.mission.stage, Score:state.mission.scores[0], Marks:state.mission.secured } : { Round:w.round }), Health: Math.max(0, Math.ceil(state.me.hp)), Weapon: guns[state.arms[state.me.slot].id]?.name,
             Ammo: state.arms[state.me.slot].mag, Enemies: state.foes.filter(o => o.on && o.state !== 8).length,
             'Body rows': submittedBodies(parts.horde?.mesh).size }
       return { ...view, Draws: lens.frame.calls, Triangles: lens.frame.triangles }

@@ -46,7 +46,8 @@ older than the source: rebuild, and recast the models, before judging anything.
 ### Breakwater, the WWII game
 
 Build and test from `codex/bloom-afterglow`. [Breakwater's notes](breakwater/README.md)
-cover the five run types, the linked campaign and its sixteen paths,
+cover the six run types, including the two-minute Dead Letters score
+attack, the linked campaign and its sixteen paths,
 six modern weapons, their refits and ten gunsmith options. They also
 cover the Diver’s hose, the charged hook, the keeper’s radio log,
 controller setup, marked entrances and the eight-second Last moments

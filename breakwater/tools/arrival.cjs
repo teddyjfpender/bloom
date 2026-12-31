@@ -1,16 +1,23 @@
 // Verify what a player can actually see from the original start. Sample the
 // actor channel before postprocessing, so a shadow or lamp cannot count.
 const assert = require('node:assert/strict')
-module.exports = async function arrival({ page,tap,shot }) {
+module.exports = async function arrival({ page,tap,shot,shutter=false }) {
   await tap(0)
-  await page.evaluate(async () => {
+  await page.evaluate(async shutter => {
     await Promise.all([bw.parts.world.rest,bw.parts.hands.rest])
     bw.hold(true)
     bw.keep.settings.entries = 'nearby'
     bw.keep.taught = 9
-    bw.begin(11)
+    bw.begin(shutter ? 2 : 11)
     bw.menu.setView(0)
-    bw.ask(3,1)
+    if (shutter) {
+      // The first regular arrival on this route is at the yard store.
+      // A bare sill represents an opening used earlier in the night.
+      bw.state.world.boards=0
+      Object.assign(bw.state.me,{x:0,z:14.8,y:0})
+      Object.assign(bw.controls.look,{yaw:Math.PI/2,pitch:-.022})
+    }
+    bw.ask(3,shutter ? 6 : 1)
     const { renderer, lens, scene, camera } = bw
     const render = renderer.render, gl = renderer.getContext()
     const { Vector3 } = await import('three')
@@ -23,7 +30,7 @@ module.exports = async function arrival({ page,tap,shot }) {
       // During the lunge the torso drops below the view. Sample the
       // actual head hitbox from Watch as it approaches the reticle.
       const f = bw.state.foes[0], head = axis=>bw.watch.head_at(bw.state.ptr,0,axis)
-      const p = (tick>204 ? new Vector3(head(0),head(1),head(2)) : new Vector3(f.x,f.y+1.1,f.z)).project(camera)
+      const p = (shutter ? new Vector3(-10,1.4,14.8) : tick>204 ? new Vector3(head(0),head(1),head(2)) : new Vector3(f.x,f.y+1.1,f.z)).project(camera)
       const { width, height } = rt
       const w = Math.ceil(.052*height), h = 2*w
       const x = Math.round(width*(.5+.5*p.x)-w/2), y = Math.round(height*(.5+.5*p.y)-h/2)
@@ -45,8 +52,26 @@ module.exports = async function arrival({ page,tap,shot }) {
       }
       return [count,f.state,f.k,document.querySelector('#arrival').hidden]
     }
-  })
+  },shutter)
   const samples = {}
+  if (shutter) {
+    for (const [name,t] of [['warning',37],['rising',51],['sill',68],['vault',84],['landing',113]]) {
+      const [pixels,state,u,hidden]=await page.evaluate(t=>advanceTo(t),t)
+      samples[name]=pixels
+      await shot(name)
+      if (name==='warning') {
+        assert.ok(!hidden && !u && state===0)
+        assert.equal(await page.evaluate(()=>bw.state.foes[0].way),3)
+        assert.equal(pixels,0,'a full body cannot precede the window cue')
+      } else {
+        assert.ok(pixels>30,name+' lost the body inside the window')
+        assert.equal(state,name==='landing' ? 1 : 0)
+      }
+    }
+    await page.evaluate(()=>stopCounting())
+    console.log('Actor pixels through the open yard window',samples)
+    return
+  }
   for (const [name,t] of [['warning',43],['climbing',70],['crossing',87],['landing',119],['pursuit',155]]) {
     const [pixels,state,u,hidden] = await page.evaluate(t => advanceTo(t),t)
     samples[name] = pixels

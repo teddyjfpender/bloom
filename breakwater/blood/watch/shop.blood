@@ -74,6 +74,7 @@ pub fn pay(mut w: Watch, i: u32, how: u32, entering: bool) {
     // One after another without a pause: every eighth leaves something behind.
     w.s.me.streak += 1
     w.s.me.streak_t = 3.2
+    if w.s.mission.mode == DEAD_LETTERS { letter_score(mut w,i,how,head) }
     w.shop.tick_kills = if w.shop.tick_how == how { w.shop.tick_kills+1 } else { 1 }
     w.shop.tick_how = how
     if w.s.me.streak%8 == 0 && w.shop.given < 2 && f.kind != 7 {
@@ -207,7 +208,8 @@ pub fn shop_choose(mut w: Watch, n: u32) {
 priv fn offer(mut w: Watch, kind: u32, id: u32, cost: u32, why: u32) {
     w.s.me.use_kind = kind
     w.s.me.use_id = id
-    if w.s.mission.mode == SIX_NAMES && (kind == 21 || kind == 25 || kind == 40 || (kind == 20 && carries(w,id) == NONE)) {
+    let issued = w.s.mission.mode == SIX_NAMES || w.s.mission.mode == DEAD_LETTERS
+    if issued && (kind == 21 || kind == 25 || kind == 40 || (kind == 20 && carries(w,id) == NONE)) {
         w.s.me.use_cost = 0
         w.s.me.use_why = 24
         return

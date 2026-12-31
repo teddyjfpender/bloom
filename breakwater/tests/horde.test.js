@@ -9,6 +9,7 @@ import { createHorde } from '../dead/horde.js'
 import { morgue } from '../dead/morgue.js'
 import { keyOf } from '../view/foundry.js'
 import { start } from './rig.js'
+import { zoomFor } from '../data/guns.js'
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url))
 const bytes = read('wasm/dead.wasm')
@@ -122,6 +123,62 @@ test('a detached hand can still be seen after the pelvis leaves the frame', asyn
   handX = 11
   step()
   assert.ok(!visible())
+})
+
+test('a severed arm keeps its sleeve and shadow without submitting an absent face and coat', async () => {
+  const { h, s, camera, step } = fixture()
+  await h.ready
+  camera.position.y = 1.6
+  const f = s.foes[0]
+  Object.assign(f, { on: 1, state: 1, kind: 0, size: 1, seed: 27523, z: -3 })
+  step()
+  f.lost = 1
+  step()
+  const limb = 32
+  assert.equal(h.poses[limb * 368 + 354], 1)
+  let arm = false, sleeve = false, shadow = false
+  for (const mesh of h.mesh.children) {
+    if (!mesh.visible) continue
+    const { index, attributes: { made, pick }, instanceCount } = mesh.geometry
+    for (let i = 0; i < instanceCount; i++) {
+      if (pick.getX(i) !== limb) continue
+      let attached = false
+      for (let j = 0; j < index.count; j += 3) {
+        const b = made.getX(index.getX(j))
+        if (b === 3 || b === 4 || b === 14) { attached = true; break }
+      }
+      assert.ok(attached, mesh.name + ' has no surface on the detached arm')
+      if (mesh.castShadow) shadow = true
+      else if (mesh.userData.body) arm = true
+      else sleeve = true
+    }
+  }
+  assert.ok(arm && sleeve && shadow)
+})
+
+test('a nonzero cut normal retains the surface even with a negative plane offset', async () => {
+  const at = 32 * 368
+  const { h, s, camera, step } = fixture(undefined, undefined, (rows, run) => {
+    run()
+    rows.copyWithin(at, 0, 368)
+    for (let b = 0; b < 22; b++) rows.set([0, 0, 0, -1], at + 16 * b + 12)
+    rows.set([0, 4, 0, -.8], at + 16 * 2 + 12)
+  })
+  await h.ready
+  camera.position.y = 1.6
+  Object.assign(s.foes[0], { on: 1, state: 1, kind: 0, seed: 27523, size: 1, z: -3 })
+  step()
+  const seen = new Set()
+  for (const mesh of h.mesh.children) {
+    if (!mesh.visible) continue
+    const { index, attributes: { made, pick }, instanceCount } = mesh.geometry
+    for (let i = 0; i < instanceCount; i++) {
+      if (pick.getX(i) !== 32) continue
+      assert.ok(index.array.some(j => made.getX(j) === 2), mesh.name)
+      seen.add(mesh.castShadow ? 'shadow' : 'face')
+    }
+  }
+  assert.deepEqual(seen, new Set(['face', 'shadow']))
 })
 
 test('all eight suits retain visible instances through turns, zoom, LOD blends and shadow passes', async () => {
@@ -331,6 +388,40 @@ test('entering a dense crowd budgets the visible bodies and their shadows on fra
       assert.equal(seen.size, 24)
       assert.ok(triangles <= 420000, `${triangles} triangles in frame ${frame}`)
     }
+  }
+})
+
+test('pulling up a scope keeps the front pair detailed without promoting the whole lane', async () => {
+  const { h, s, camera, step } = fixture()
+  await h.ready
+  camera.aspect = 1512 / 982
+  camera.rotation.x = -.06
+  for (let i = 0; i < 24; i++) Object.assign(s.foes[i], {
+    on: 1, hp: 300, hp_max: 300, state: 1, kind: 0, size: 1, seed: 300 + i, fwd: 4,
+    x: (i % 6 - 2.5) * .8, z: 4.8 - Math.floor(i / 6) * 1.7
+  })
+  for (let tick = 0; tick < 72; tick++) {
+    const aim = Math.max(0, Math.min(1, (tick - 18) / 10, (57 - tick) / 7))
+    const fov = 80 / (1 + zoomFor(24) * aim)
+    camera.position.set(0, 1.65, 8 - aim)
+    camera.fov = 360 / Math.PI * Math.atan(Math.tan(fov * Math.PI / 360) / camera.aspect)
+    camera.updateProjectionMatrix()
+    for (const f of s.foes) if (f.on) f.stride += 4 / 60
+    step()
+    const visible = new Set(), detailed = new Set(), finest = new Set()
+    for (const m of h.mesh.children) {
+      if (m.castShadow || !m.userData.body || !m.visible) continue
+      const { attributes: { pick }, instanceCount } = m.geometry
+      for (let j = 0; j < instanceCount; j++) {
+        const row = pick.getX(j)
+        visible.add(row)
+        if (m.name !== 'man2') detailed.add(row)
+        if (m.name === 'man0') finest.add(row)
+      }
+    }
+    assert.equal(visible.size, 24)
+    assert.ok(detailed.has(2) && detailed.has(3), 'the front pair dropped to distant detail on tick ' + tick)
+    assert.ok(finest.size <= 6 && detailed.size <= 12, 'the scope promoted the rows behind the front on tick ' + tick)
   }
 })
 

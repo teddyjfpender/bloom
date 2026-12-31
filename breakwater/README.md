@@ -22,12 +22,12 @@ playtesting and feedback pinned to individual frames.
 
 ## Pick a run
 
-![Five runs on Outpost 44.](frames/runs.jpg)
+![Six runs on Outpost 44.](frames/runs.jpg)
 
 Open **Runs & campaign** on the title screen. Use the D-pad or arrows to compare
-the five cards. Choose a weapon separately in **Armoury**. Each short run
-fills the starting reserve, offers a decision after the first wave and
-records a best time for each ending and wind. **Records** keeps the wireless
+the six cards. Choose a weapon separately in **Armoury**. The four
+branching stories fill the starting reserve, offer a decision after the
+first wave and record a best time for each ending and wind. **Records** keeps the wireless
 messages from endings you’ve found. The timer stops when the objective is
 complete and pauses during menus.
 
@@ -38,11 +38,14 @@ complete and pauses during menus.
 | Dead Air | Stand in three radio circles and clear the waves | Take the 30-second wide signal in Generator Hall or 20 seconds in the flooded Boathouse |
 | Bell Hunt | With a refitted gun, break the escort, cut the hose and shoot the Diver’s helmet | Choose dry ground with faster reloads and more ammunition, or the flood with Rapid Fire and a brake |
 | Six Names | Fill both tallies in each of three pairs of modern guns | Send the names for double headshot marks, or tear out the page for double marks within four metres |
+| Dead Letters | Survive two minutes, chain kills and deliver a letter | The next bell brings fresh ammunition and a faster wave |
 
-Follow the amber arrow. It points along open passages. The **Map** marks
+In the branching stories, follow the amber arrow. It points along open passages. The **Map** marks
 the target and **Orders** repeats the current job. In Last Boat, hold
 **F** or **R1** to take cargo and again to board. Reload when Joss blows
-the horn. The boat waits if you leave the landing. In Dead Air, leaving
+the horn. If you have fewer than two spare magazines, she sends one
+for your current gun, up to its reserve limit. The boat waits if you
+leave the landing. In Dead Air, leaving
 a circle pauses progress. Each headshot kill inside saves one second.
 At one and two thirds, feedback staggers light enemies in the circle.
 
@@ -89,6 +92,40 @@ Listen for the crew at the start of each chapter. They tell you how
 your last decision affects the fight. On Squall and Gale the final
 patrol in the campaign brings a Crier and six more runners. Calm and
 standalone Six Names keep the smaller patrol.
+
+### Dead Letters
+
+![Taking aim with a refitted Barrage on the second bell.](frames/letters.jpg)
+
+Choose a gun in **Armoury** and take a two-minute watch. The island
+opens with power on. You have one modern refit with **Extended Mags**
+and **Rapid Fire**. If you prefer classic weapons in other modes, the
+keeper lends you a Meridian here. The loan leaves your usual choice alone.
+
+The first bell starts the clock. Every 40 seconds a fresh wave comes
+through the regular entrances and your reserve fills. Load your magazine
+yourself. Spend the first few seconds of the last wave making space.
+Keep an exit open.
+
+Each kill earns 10 points. The multiplier climbs from 1× to 4× when
+you keep kills within 3.2 seconds. The bar shows how long you have.
+An envelope under the sights means the target meets your gun’s
+condition. Finish it with a qualifying shot for double points. At 4×,
+each such kill also returns one spare round, up to the normal reserve
+limit. A trap or the hook can keep the chain alive.
+
+| Gun | How to double the points | Kills needed for the letter |
+|---|---|---:|
+| Kestrel | Finish with a headshot | 8 |
+| Vectorline | Move at 2 m/s or faster when you fire | 45 |
+| Meridian | Settle the sights before the kill | 30 |
+| Osprey | Shoot from 10 m or further | 10 |
+| Bastion | Shoot while crouched | 20 |
+| Barrage | Shoot within 4 m | 18 |
+
+Survive to deliver the letter. **Records** saves high scores even if you
+fall, separately for each gun and wind. A delivery on any wind opens
+the letter. Deliver all six to hear back from shore.
 
 ### Six Names
 
@@ -271,18 +308,24 @@ or choosing **Stop tracking** clears the pin.
 
 ### Try a refit
 
-Bell Hunt and Six Names issue plated guns immediately. In survival, spend
+Bell Hunt, Six Names and Dead Letters issue plated guns immediately. In survival, spend
 salvage at the plating tank. The label above your ammunition shows when
 a technique works.
 
-| Gun | Refit | Technique |
-|---|---|---|
-| Kestrel | Double Take | Head hits feed a reserve round into the magazine and ready the next shot sooner. |
-| Vectorline | Hush | Move quickly when the sixth round staggers a target to catch two more nearby. |
-| Meridian | Zenith | Pause a quarter second. Land an aimed headshot and keep aiming for two quick piercing shots. |
-| Osprey | Sightline | Aim fully through a line of enemies. Hit two to steady the scope. |
-| Bastion | Cinder Belt | Crouch to ignite dry enemies sooner during a burst. |
-| Barrage | Break Point | Land four pellets from the hip inside five metres to launch a light enemy. A kill can send the next one flying. |
+The magazine counts show stock and Dead Letters capacity. Aim times
+start at full sprint and end when the sights settle. The second time
+is how long they take to lower. Both loadouts gave the same times
+in the yard. All fired on the first 60 Hz step when the trigger was
+pressed during a sprint.
+
+| Gun | Refit | Rounds | Aim in / out | Technique |
+|---|---|---:|---:|---|
+| Kestrel | Double Take | 15 / 29 | 83 / 83 ms | Head hits feed a reserve round into the magazine and ready the next shot sooner. |
+| Vectorline | Hush | 32 / 64 | 100 / 83 ms | Move quickly when the sixth round staggers a target to catch two more nearby. |
+| Meridian | Zenith | 30 / 57 | 117 / 83 ms | Pause a quarter second. Land an aimed headshot and keep aiming for two quick piercing shots. |
+| Osprey | Sightline | 10 / 21 | 167 / 133 ms | Aim fully through a line of enemies. Hit two to steady the scope. |
+| Bastion | Cinder Belt | 72 / 132 | 200 / 167 ms | Crouch to ignite dry enemies sooner during a burst. |
+| Barrage | Break Point | 8 / 16 | 133 / 100 ms | Land four pellets from the hip inside five metres to launch a light enemy. A kill can send the next one flying. |
 
 ## Controls
 
@@ -569,6 +612,12 @@ sprint at simulated sampling rates from 30 to 240 Hz, up from 8.
 A slide pressed just before landing or recovery uses the same short
 buffer. A fresh low-speed press still crouches.
 
+A slide that runs squarely into a solid wall releases the player to turn.
+Glancing contact and striking an enemy alone keep the slide going.
+In a 90° wall test, returning to sprint took four ticks, down from
+13–15. Releasing the slide ends its melee protection too. An immediate
+turn escaped 23 of 25 rear swipes, down from 25 in that timing test.
+
 When following a crossing target, turning the right stick horizontally
 against aim assist now retains at least half the slowed turn. In 168
 crossing trials, wrong-way turns fell from 114 to zero. Another 72
@@ -651,19 +700,47 @@ shopping and had one retry per chapter and five minutes per attempt.
 
 | Starter | Starts | Finished without a fall | Finished including retries |
 |---|---:|---:|---:|
-| Kestrel | 32 | 12 | 30 |
-| Vectorline | 32 | 9 | 27 |
-| Meridian | 32 | 16 | 31 |
+| Kestrel | 32 | 11 | 28 |
+| Vectorline | 32 | 9 | 26 |
+| Meridian | 32 | 15 | 32 |
 | Osprey | 32 | 12 | 26 |
-| Bastion | 32 | 9 | 29 |
-| Barrage | 32 | 16 | 26 |
+| Bastion | 32 | 10 | 29 |
+| Barrage | 32 | 17 | 26 |
 
-Of 192 campaigns, 74 finished without a fall and 169 with retries.
-All 870 chapter attempts ended in victory or death. The novice pilot
+Of 192 campaigns, 74 finished without a fall and 167 with retries.
+All 863 chapter attempts ended in victory or death. The novice pilot
 on Calm completed 88 of 96 campaigns on seeds 1–16. The skilled pilot
 on Gale completed 85 of 96. These figures describe three different
 players in a simulation. The browser test skips combat to check menus,
 choices and saving.
+
+The extra magazine on the horn cut the regular pilot’s total time
+with an empty gun in Last Boat from 50.9 to 3.6 seconds. The skilled
+pilot on Gale went from 102 to 25.5 seconds. Both comparisons use the
+same starts and allow retries, so the number of attempts can differ.
+
+### Deliveries in Dead Letters
+
+We ran each gun on seeds 11–40, with the pilot trying its own scoring
+condition and using ordinary ammunition. Each cell counts successful
+deliveries in 30 attempts. A player can survive without delivering.
+
+| Weapon | Calm, novice | Squall, regular | Gale, skilled |
+|---|---:|---:|---:|
+| Kestrel | 13 | 12 | 18 |
+| Vectorline | 21 | 15 | 16 |
+| Meridian | 26 | 16 | 22 |
+| Osprey | 19 | 16 | 19 |
+| Bastion | 28 | 13 | 10 |
+| Barrage | 27 | 11 | 9 |
+| Survived with a letter | 134 | 83 | 94 |
+| Survived in total | 152 | 84 | 94 |
+
+Before tuning, a separate trial on Gale left the skilled Barrage
+pilot dry at least once on 14 of 60 runs. Returning one reserve
+round for a qualifying kill at 4× cut that to one in the same
+seeds. The number of crossings completed rose from 12 to 14.
+The reward never reloads the gun.
 
 ### Movement near the oil tank and reef
 
@@ -685,6 +762,20 @@ the remaining run cleared in 480 seconds on an extended test.
 This checks the two locations. It gives no estimate of player win rates.
 
 ### Zombie visibility
+
+All six window frames now have a clear opening from either distance,
+including when a pack is still loading. The boards disappear individually.
+The arrival warning starts before the body rises. It ducks through the opening
+at the same height that shots test. Of 587 arrivals in 42 controlled
+waves, 545 came through an open window. All 545 used to have visible
+joints on the first tick. None do now. Every landing kept its timing.
+
+The `shutter` browser test counted body pixels through the yard window
+on seed 2. It found zero at the warning, 1,195 rising behind the sill,
+958 at the sill, 1,415 climbing through and 1,273 after landing. These
+are scene pixels before film effects. The collision test also checks
+clearance at both levels of detail. At one edge, 50 of the 6,300
+rays hit a post in the hall.
 
 A Plater shot while climbing used to break its plate, switch to
 ground movement and fall below the island. An incoming Hand could
@@ -720,16 +811,24 @@ in a reused enemy slot between two visible Hands. All three bodies
 remain visible across the rise. This is a synthetic animation test.
 A live Crier calls a new runner through an entrance.
 
-For a longer check, `soak.mjs` starts on round 13 and replenishes the bot's
-health and ammunition. In all 1,684,437 samples with at least one attached
-joint in view, including arrivals, the renderer submitted a body for that
-enemy. This check examines draw lists. The browser checks read pixels.
+For a longer check, `soak.mjs` replenishes the bot’s health and
+ammunition. In all 5,301,347 samples with at least one attached joint in
+view, including arrivals, the renderer submitted a body for that enemy.
+This check examines draw lists. The browser checks also read pixels.
 
-| Seed | Simulated time | Last round | Kills | In-view samples |
+| Seed | Simulated time | Rounds | Kills | In-view samples |
 |---|---:|---:|---:|---:|
-| 13 | 23 min 20 s | 22 | 738 | 423,397 |
-| 29 | 30 min | 24 | 851 | 672,297 |
-| 71 | 30 min | 24 | 815 | 588,743 |
+| 13 | 23 min 20 s | 13–22 | 749 | 417,869 |
+| 29 | 30 min | 13–25 | 890 | 702,767 |
+| 71 | 2 h | 13–48 | 2,794 | 2,890,366 |
+| 71 | 1 h | 71–80 | 962 | 1,290,345 |
+
+The first two-hour test stopped progressing at round 18. The bot waited
+for its reticle to register a hit while the crowd pinned it in a corner.
+A single hook input, a turn or aiming lower each broke the stalemate
+in a separate replay. The test now tries the hook after four idle seconds
+while tracking a nearby enemy. It needed this twice in the two-hour run.
+Player controls are unchanged.
 
 In an earlier live browser test, a simulated controller drove a
 refitted Vectorline through rounds 13 to 44 for 125 minutes on seed
@@ -746,6 +845,69 @@ gap exceeded that distance on the exact frame. The worst was 25.3 cm
 on a late sidestep. All came within five centimetres within two ticks.
 The timing of warnings, damage and release stayed the same. See
 `tests/contact.test.js` for the checks on the posed models.
+
+### Ground contact and the support hand
+
+Two other cases involved contact with the floor. One settled body
+could sink as a second one landed on top. The round-nine pose test
+went from 12.5 cm below the cellar floor to zero. The new pile test
+also checks 30, 60, 90 and 120 Hz. On slopes the Slip now samples
+under each curved section of its tail. In 15,516 paired ramp poses
+the number with more than 2 cm of clipping fell from 2,569 to zero.
+
+A sudden change of support height while mounting the table, wing or
+plinth could flip a runner’s knee past the hip in one frame. Limiting
+the ankle lift through the climb reduced knee speeds above 24 m/s
+from 14 samples to zero and ankle speeds above 23 m/s from 27 to zero
+in a set of 1,906 climbing poses. A separate set of 180 approaches
+still reached 24.8 m/s at the knee. The same 91,708 ordinary contacts
+were retained, including 2,663 cases of more than 2 cm of sliding.
+Six approach frames lifted a foot more than 35 mm earlier than before.
+A Slip can still clip the vertical face while climbing a prop.
+
+The back of the support hand used to follow the thumb across the
+palm during a reload. Reducing its pull changes 168 of 45,068
+arm vertex weights at assembly. In the six refitted reloads the peak
+stretch along the back of the hand fell from 3.83–10.69 mm to
+2.17–4.37 mm. Across 8,394 sampled poses no changed vertex went
+more than 3 mm into a tested solid. At 1280 × 800, a CPU depth check
+of the six refits found 40% less coverage from triangles stretched by
+at least 5 mm, including a 58% reduction on the Meridian.
+A separate 9.27 mm fold in the thumb web briefly reaches the bottom
+edge during the Meridian exchange.
+Broadening the correction here impaired wrist contact in other poses.
+
+### Weapon detail in motion
+
+The game measures how far the gun and both wrists travel on screen.
+It gives a moving first-person pose more weight in the current frame,
+then lets detail build back up when the sights settle. This uses the
+existing temporal blend. The motion blur for the island and moving
+enemies stays separate.
+
+The `focus` test compares two histories of the same frames with a
+frozen reference averaged over all 16 subpixel positions. It reads
+only protected foreground pixels before the final colour pass. The
+table shows root mean square error in brightness on a 0–255 scale.
+Lower means a closer match to the frozen pose. We used seed 11,
+800 × 500 at 85% scene scale, all six refits and nine poses each.
+
+| Action | Before | Tracking the grip |
+|---|---:|---:|
+| Idle | 3.60 | 3.60 |
+| Raising the sights | 7.37 | 6.65 |
+| Steady aim | 1.58 | 1.58 |
+| Turning | 12.35 | 6.01 |
+| Walking | 11.86 | 6.07 |
+| Sprinting | 14.91 | 7.30 |
+| Firing | 14.23 | 7.15 |
+| Reloading, two samples per gun | 9.87 | 4.95 |
+| All 2,762,787 foreground samples | 9.98 | 5.43 |
+
+All six guns improved overall. The Barrage at tick 34 of a reload
+was an exception. Error rose from 2.38 to 2.95 as the hand moved
+across a nearly still gun. This test reads frames back from the GPU
+and stalls rendering. Use `load` for frame pacing.
 
 ### Rendering and verification
 
@@ -813,12 +975,31 @@ The 34 ms worst-frame target remains open.
   With four Netters, submissions fell from 410,746 to 388,838. The regression
   counts all 24 visible bodies and their submitted geometry for 45 frames.
   Other enemy mixes, close-ups and transitions can cost more.
-- All eight cast packs and the baked light total 19,981,186 bytes. The light
+- Mesh sections are omitted only when every bone they use is absent.
+  In 15,671 paired frames, 456,937 such sections were skipped. The
+  other 2,680,486 matched, including 242,117 distance blends.
+- When zoom changes, the two closest living faces keep priority.
+  Across ten 1,500-frame routes, abrupt detail changes of at least
+  half a level dropped from 2,378 to 1,185. Of 29,916 comparisons
+  of nearby faces, 2,011 gained detail and none lost it. The smoother
+  transition adds 0.31% to overall crowd triangles compared with
+  omitting absent sections alone. On Osprey seed 71 the peak fell
+  from 996,284 to 750,013 but the average rose 2.6%.
+- At the edge of the first-person view, whole arm sections outside a
+  20 mm margin are skipped. The full draw range is restored afterwards.
+  Over 16,500 frames and 11 weapon routes this saved an average of
+  12,709 triangles per frame, about 14% of the arms. These are CPU
+  checks of submitted geometry. The effect on frame time varies.
+- All eight cast packs and the baked light total 19,992,072 bytes. The light
   test checks the map and lamp signature, forge stamps and size limit.
 - The patrol runs 36,000 steps in each camera mode. Each route covered
   3,759 m and 139 surfaces with zero unaccounted stops. It compares pushes
   against rasterised model triangles within 0.33 m. A player still needs to
   check visibility and readability on screen.
+- At 1280 × 800 the paired shutter check changed 11,302 moving
+  body pixels. None of the 46,383 protected foreground pixels and
+  none inside the central aiming zone were blurred. A simulated
+  hitch and a sharp camera cut both closed the shutter for a frame.
 - At 3024 × 1964 the paired shutter check changed 61,740 moving body pixels
   and zero tagged first-person gun or protected centre pixels. Median
   additional time in the final film pass was 0.15 ms. The shared work to
@@ -877,12 +1058,17 @@ The 34 ms worst-frame target remains open.
   wider clearance for a fallen body over 120 ms. In paired 65-second
   sequences at 60, 40 and 30 fps the largest affected areas fell
   from 13%, 15% and 15% to 12%, 14% and 14%. Neither set of controlled
-  sequences reproduced the original change.
+  sequences reproduced the earlier 28% change.
 - After the 120 ms adjustment, a fresh run with all six refits on
   seed 52 recorded zero large changes in 22,240 Comfort frames
   (largest area 17%). Standard recorded 18 in 22,282 frames and
   peaked at one in a rolling second. Both had zero saturated-red
   changes.
+- On the build with Dead Letters and updated weapon tracking, the
+  same refit check recorded nine large changes in 22,240 standard
+  frames. The peak was one in a rolling second. In 21,805 Comfort
+  frames there were none and the largest affected area was 20%.
+  Neither set recorded a saturated-red change.
 
 ## Reproduce the checks
 
@@ -903,9 +1089,15 @@ node breakwater/tools/drive.cjs arrival    # includes a turn away at the first a
 node breakwater/tools/drive.cjs footing    # synthetic slope crossing in the rendered map
 node breakwater/tools/drive.cjs signal     # first pulse and charged boathook with both inputs
 node breakwater/tools/drive.cjs hurdle     # knock down a runner and jump clear with both inputs
+node breakwater/tools/drive.cjs passages   # both sides of the nine passages
+node breakwater/tools/drive.cjs shutter    # the first climb at an open yard window
+node breakwater/tools/drive.cjs letters    # advance the clock and score to check delivery
+LIVE=1 GUN=26 QUERY=seed=11 node breakwater/tools/drive.cjs letters
+node breakwater/tools/letters.mjs --seed=11 --count=30 --wind=1 --skill=regular
 node breakwater/tools/drive.cjs campaign   # menu, carry-over, reload and ending with combat skipped
 node breakwater/tools/drive.cjs supply     # map pins, three sizes, shop and controls
 node breakwater/tools/drive.cjs graphics   # preferences and paused-frame drawing
+SCALE=1 SIZE=800x500 SET=23,24,26,25,22,21 QUERY='seed=11&share=.85' node breakwater/tools/drive.cjs focus
 node breakwater/tools/drive.cjs impact     # compare ink coverage in three aspect ratios
 node breakwater/tools/drive.cjs wakes      # dry deck and a walk through the Reef
 node breakwater/tools/drive.cjs modern
@@ -932,7 +1124,10 @@ ROUND=8 POWER=0 node breakwater/tools/place.mjs
 node breakwater/tools/drive.cjs feel
 SIZE=1280x800 SCALE=1 QUERY='seed=11&share=.8' node breakwater/tools/drive.cjs visibility
 node breakwater/tools/pressure.mjs          # optional number of seeds followed by round numbers
-node breakwater/tools/soak.mjs              # optional seconds and seed, defaults 1400 13
+node breakwater/tools/soak.mjs              # seconds, seed and first round default to 1400 13 13
+node breakwater/tools/soak.mjs 1800 29
+node breakwater/tools/soak.mjs 7200 71
+node breakwater/tools/soak.mjs 3600 71 71   # start on round 71
 node breakwater/tools/drive.cjs upgrades
 QUERY='seed=11&share=.62' node breakwater/tools/drive.cjs load 15
 QUERY=seed=11 node breakwater/tools/drive.cjs load 15

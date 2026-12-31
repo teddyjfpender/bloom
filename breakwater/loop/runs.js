@@ -1,4 +1,5 @@
-import { runs, recordId, duration, BELL_HUNT, SIX_NAMES, openingPair, crew } from '../data/runs.js'
+import { runs, recordId, duration, BELL_HUNT, SIX_NAMES, openingPair, crew, DEAD_LETTERS, letterGun, crewOf } from '../data/runs.js'
+import { letters, letterIndex, delivered, deliveryCount, reply } from '../data/letters.js'
 import { guns, modern } from '../data/guns.js'
 import { refits, winds } from '../data/shop.js'
 import { campaignButton, campaignArchive, provision } from './voyage.js'
@@ -10,6 +11,10 @@ export function runButton(mode) {
   return `<button id="runs"><span>Runs &amp; campaign</span>${runIcon(item.icon)}<b>${item.name}</b>${next}</button>`
 }
 const result = (keep,i,wind) => {
+  if (i===DEAD_LETTERS) {
+    const id=letterGun(keep.settings.weapon), score=keep.mail[letterIndex(id,wind)]
+    return score.high ? guns[id].name+' · '+score.high+' best' : deliveryCount(keep.mail)+'/6 delivered'
+  }
   if (!i) return keep.best[wind] ? 'Best • Round '+keep.best[wind] : 'Two ways out'
   const times = [1,2].map(route=>keep.routes[recordId(i,route,wind)].best).filter(Boolean)
   return (times.length ? duration(Math.min(...times))+' best · ' : '')+times.length+'/2 endings'
@@ -29,6 +34,10 @@ export function runList(keep) {
 }
 export function briefing(mode,weapon) {
   const item = runs[mode]
+  if (mode===DEAD_LETTERS) {
+    const id=letterGun(weapon), l=letters[id]
+    return `<b>${guns[id].name} · ${crewOf(id).name}</b> ${l.task} for double points. Survive with ${l.goal} qualifying kills for a letter. Switch guns in the Armoury.`
+  }
   if (mode===SIX_NAMES) {
     const pair=openingPair(weapon).map(id=>guns[id].name)
     return `<b>${pair.join(' + ')}</b> ${item.brief}`
@@ -71,9 +80,29 @@ export function rollCall(keep) {
   return `<h2>Crew of the relief boat · ${list.length}/6 tags</h2>`+list.join('')
 }
 
+// Each sender has one letter and three separate high scores. Never
+// put the text of an undelivered letter in the page.
+function mailbag(keep) {
+  if (!keep.mail?.some(r=>r.high || r.wins)) return ''
+  let opened=0
+  const cards=modern.map(id=>{
+    const results=winds.map((wind,i)=>keep.mail[letterIndex(id,i)])
+    const l=letters[id], unlocked=delivered(keep.mail,id)
+    if (unlocked) opened++
+    const high=results.map((r,i)=>r.high || r.wins ? `<span>${winds[i].name} <b>${r.high}</b></span>` : '').join('')
+    const note=unlocked ? '“'+l.text+'”' : l.task+'. Survive with '+l.goal+' qualifying kills.'
+    return `<article class="record post${unlocked?' delivered':''}"><h3>${guns[id].name} · ${unlocked ? l.title : 'Sealed'}</h3>
+      <p>${note}</p><span>${crewOf(id).name}</span>${high}</article>`
+  })
+  const answer = opened===modern.length
+    ? `<article class="record postscript"><h3>${reply.title}</h3><p>“${reply.text}”</p><span>${reply.from}</span></article>`
+    : '<p class="mail-clue">Deliver all six letters for a reply. Any wind counts.</p>'
+  return `<h2>Dead Letters · ${opened}/6 delivered</h2>`+answer+cards.join('')
+}
+
 // Reveal each ending as it is earned. Records for different winds stay separate.
 export function routeBook(keep,index=0) {
-  if (!keep.routes.some(r=>r.wins)) return campaignArchive(keep,index)+rollCall(keep)
+  if (!keep.routes.some(r=>r.wins)) return campaignArchive(keep,index)+rollCall(keep)+mailbag(keep)
   let html = '<h2>Wireless archive · shortest times</h2>'
   runs.forEach((run,mode)=>run.routes?.forEach((route,i)=>{
     const marks = winds.map((wind,j)=>{
@@ -82,5 +111,5 @@ export function routeBook(keep,index=0) {
     }).filter(Boolean)
     if (marks.length) html+=`<div class="record"><h3>${run.name} · ${route.ending}</h3><p>${route.coda}</p>${marks.join('')}</div>`
   }))
-  return campaignArchive(keep,index)+html+rollCall(keep)
+  return campaignArchive(keep,index)+html+rollCall(keep)+mailbag(keep)
 }

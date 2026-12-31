@@ -4,7 +4,7 @@ import * as T from 'three'
 import { yard } from './yard.js'
 import { createEye } from '../view/eye.js'
 import { createRecall } from '../view/recall.js'
-import { guns } from '../data/guns.js'
+import { capacity, guns, modern, EXTENDED, RAPID } from '../data/guns.js'
 
 const start = (gun=1) => yard(gun, { x:3.2, z:9 })
 const sprint = ['sprint'], forward = [0,1], pace = r => Math.hypot(r.me.vx,r.me.vz)
@@ -27,7 +27,7 @@ test('full tilt starts, brakes and holds a right angle in four ticks', () => {
 })
 
 test('a held sprint never swallows a first trigger press, including on a slide', () => {
-  for (const id of [1,2,3,4,11,13,14,15,16,17,18,19,20]) {
+  for (const id of [1,2,3,4,11,13,14,15,16,17,18,19,20,...modern]) {
     const r=moving(id)
     assert.ok(r.tick(['sprint','fire'],forward).some(e=>e.tag===1),guns[id].name)
     assert.equal(r.s.arms[0].mag,guns[id].mag-1)
@@ -43,8 +43,36 @@ test('a held sprint never swallows a first trigger press, including on a slide',
   assert.equal(exit.me.stance,0); assert.ok(pace(exit)>8)
 })
 
+const raises = [[21,5],[22,6],[23,7],[24,10],[25,12],[26,8]]
+
+test('each Dead Letters refit can fire straight from a sprint and keeps its stock aim timing', () => {
+  assert.deepEqual(raises.map(([id])=>id),modern)
+  for (const [id,ticks] of raises) {
+    const run = () => {
+      const r = yard(id, { x:3.2, z:9, refit:1 }), a = r.s.arms[0]
+      a.mods = EXTENDED | RAPID
+      a.mag = capacity(a)
+      r.run(16,sprint,forward)
+      assert.ok(pace(r) >= .95 * 8.4, guns[id].name)
+      return r
+    }
+    const r = run(), a = r.s.arms[0]
+    assert.ok(r.tick(['sprint','fire'],forward).some(e=>e.tag===1), guns[id].name)
+    assert.equal(a.mag,capacity(a)-1)
+    const sight = run(), lower = Math.max(ticks-2,5)
+    sight.run(ticks-1,['sprint','aim'],forward)
+    assert.ok(sight.me.aim < .999)
+    sight.tick(['sprint','aim'],forward)
+    assert.ok(sight.me.aim > .999)
+    sight.run(lower-1)
+    assert.ok(sight.me.aim > .001)
+    sight.tick()
+    assert.ok(sight.me.aim < .001)
+  }
+})
+
 test('the eye, reticle and weapon arrive together in both views and reverse mid-raise', () => {
-  for (const [id,ticks] of [[1,7],[4,6],[13,6],[14,8],[16,11],[17,11]]) for (const asked of [false,true]) {
+  for (const [id,ticks] of [[1,7],[4,6],[13,6],[14,8],[16,11],[17,11],...raises]) for (const asked of [false,true]) {
     const r=moving(id), eye=createEye(new T.PerspectiveCamera(60,1.54,.05,400)), recall=createRecall(r.s)
     const draw = (aim,keys) => {
       recall.keep(); r.tick(keys,forward)
@@ -141,4 +169,46 @@ test('a quick slide press can precede the run, landing or recovery by up to seve
   r.tick()
   r.tick(['slide'])
   assert.equal(r.me.stance, 0)
+})
+
+test('a head-on wall stop releases steering and keeps the original slide cooldown', () => {
+  // Hit a closed door. Tap slide again on the impact tick, then turn
+  // parallel to the wall. Neither tap should crouch or trigger a second slide.
+  for (const ink of [0, 3]) {
+    const r = yard(23, { x: 0, z: 2.2 })
+    r.me.ink[0] = ink
+    r.run(12, sprint, forward)
+    const tap = ['sprint','slide']
+    assert.ok(r.tick(tap, forward).some(e => e.tag === 56))
+    r.tick(sprint, forward)
+    r.tick(tap, forward)
+    assert.ok(Math.abs(r.me.z - .32) < .001)
+    assert.deepEqual([r.me.stance, r.me.slide], [0, 0])
+    r.input.yaw = -Math.PI/2
+    for (let t = 3; t <= 58; t++) {
+      const press = t === 20 || t === 58
+      const events = r.tick(press ? tap : sprint, forward)
+      assert.equal(events.some(e => e.tag === 56), t === 58, 'slide at tick ' + t)
+      if (t < 58) assert.equal(r.me.stance, 0)
+      if (t === 6) assert.ok(r.me.vx > 7.98, 'lost the four-tick sprint out of the corner')
+    }
+  }
+})
+
+test('open, glancing and body-blocked slides retain their full duration', () => {
+  for (const ink of [0, 3]) for (const where of ['open','mast','Plater']) {
+    const r = yard(23, { x: where === 'mast' ? .8 : 3.3, z: 12.5, yaw: where === 'mast' ? Math.PI/6 : 0 })
+    r.me.ink[0] = ink
+    r.run(12, sprint, forward)
+    if (where === 'Plater') r.foe(r.me.x, r.me.z - .92, { kind: 3, state: 2, act: 6 })
+    r.tick(['sprint','slide'], forward)
+    let ticks = 0
+    while (r.me.stance === 2 && ticks < 40) {
+      r.tick(sprint, forward)
+      ticks++
+      if (ticks === 5 && where === 'Plater') assert.ok(pace(r) < .25)
+      if (ticks === 5 && where === 'mast') assert.ok(Math.abs(r.me.z - 10.82) < .001 && r.me.vx < -4)
+    }
+    assert.equal(ticks, ink ? 36 : 28, where)
+  }
 })

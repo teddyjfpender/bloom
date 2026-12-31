@@ -15,7 +15,12 @@ Open [Breakwater in the studio](http://127.0.0.1:47936/design/?game=breakwater) 
 - **Weapons** has 25 weapons, including six machines and six modern guns. Inspect [the Meridian reloading with Extended Mags and Rapid Fire](http://127.0.0.1:47936/design/?game=breakwater&subject=weapon&gun=23&mods=3&clip=reload&grip=held&time=0.68&playing=false). Switch between Model, Held and First person to check the grip and sight picture. Try [the Picket reloading](http://127.0.0.1:47936/design/?game=breakwater&subject=weapon&gun=20&grip=held&clip=reload&time=0.6&playing=false), then change its fittings or refit. Reload is disabled for weapons without reserve ammunition.
 - **Zombies** has eight enemies with variant seeds, skeletons and wireframes. Choose [Accelerate](http://127.0.0.1:47936/design/?game=breakwater&subject=zombie&enemy=1&clip=accelerate&azimuth=85) to see the Slip start and brake, with speed and acceleration in the inspector. Try [the Hand falling](http://127.0.0.1:47936/design/?game=breakwater&subject=zombie&enemy=0&clip=fall&time=0.57&playing=false). The studio keeps the rise animation available for inspection. In play, a Crier sends a weakened runner through a marked entrance.
 - **Island** visits ten locations and an overhead view of Outpost 44. Check the signs and architecture at dusk or night with the power and doors set independently.
-- **Playtest** starts a silent, isolated game with the selected round, seed and equipment. Try [round seven with a fitted Meridian](http://127.0.0.1:47936/design/?game=breakwater&subject=play&gun=23&round=7&mods=3). Selecting a modern weapon switches the six matching racks. Setup changes restart the round. Press Play for keyboard or controller input, click the scene for mouse look and press Esc to return to the editor. Aim at a station and press I or Share to read its details. Press Esc once to close the panel and again to return to the editor. Saved player profiles and progress are kept separate.
+- **Playtest** starts a silent, isolated game with the selected round, wind, kit, seed and equipment. Try [round seven with a fitted Meridian](http://127.0.0.1:47936/design/?game=breakwater&subject=play&gun=23&round=7&mods=3). Selecting a modern weapon switches the six matching racks. Setup changes restart the round. Press Play for keyboard or controller input, click the scene for mouse look and press Esc to return to the editor. Aim at a station and press I or Share to read its details. Press Esc once to close the panel and again to return to the editor. Saved player profiles and progress are kept separate.
+
+Pick [Dead Letters with the Vectorline](http://127.0.0.1:47936/design/?game=breakwater&subject=play&run=5&gun=22)
+to review two minutes of continuous combat. Choose a refit and a wind.
+The three bells share one clock. The studio starts at the first bell
+with a fresh score and keeps its progress separate from **Records**.
 
 The Playtest **Run** selector also opens the four short stories. Start at
 wave one to choose a branch during play, or choose a later wave and route.
@@ -30,7 +35,10 @@ The link keeps that setting. Studio tests leave the campaign save alone.
 
 For Six Names, the opening weapon sets the order of the pairs. Fittings
 apply to the gun in the first slot on the selected wave.
-Playtest links store the run, route and starting wave.
+Playtest links store the run, route, starting wave, wind and kit.
+Dead Letters always uses Keeper. The inspector shows its score, bell
+and qualifying kills. In survival you can jump to [round 60 on Gale
+with the rescue line](http://127.0.0.1:47936/design/?game=breakwater&subject=play&gun=23&round=60&wind=2&kit=2&mods=3&open=true).
 
 Drag to orbit, scroll to zoom, press **F** to reset the camera and use **Space** to pause. Scrub a model's timeline or step by 1/60 s with **,** and **.**. Island and Playtest step forward only. Use the camera button for a PNG or the grid for a sheet of animation frames.
 

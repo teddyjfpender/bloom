@@ -3,6 +3,7 @@
 // and aims with a wobble. think() gives { move: [x, z] in the world, yaw, pitch, keys }.
 import { blocks, doors, edges, floors, floorAt, heightAt, spots } from '../data/map.js'
 import { capacity, guns, RAPID, scoped } from '../data/guns.js'
+import { DEAD_LETTERS } from '../data/runs.js'
 import { kin } from '../data/kin.js'
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), shut = (open, d) => d > 0 && !(open & 1 << d - 1)
 // Worked out once for each set of doors and tide, on quarter-metre squares.
@@ -125,6 +126,16 @@ export function createKeeper({ skill = .6, buys = true, seed, dice = seed === un
       const other = s.arms[1 - me.slot]
       if (arm.mag + arm.reserve === 0 && other.id && other.mag + other.reserve && t % .6 < .1) keys.add('swap')
       if (danger && press[0].d < 1.9 && press.length > 1 && me.sprint < .9 && t % 1.1 < .1) keys.add('slide')
+      // Pursue the posted challenge using ordinary stick and button input.
+      // Keep the same aim error, trigger discipline and reaction time.
+      if (s.mission?.mode===DEAD_LETTERS && !me.down) {
+        if (arm.id===23 && target?.d>2.7 && !keys.has('sprint')) keys.add('aim')
+        if (arm.id===25 && me.stance<=1 && t%0.32<dt) {
+          const brace=!!target && !danger && target.d>=6 && arm.mag>0 && me.act!==2
+          if (brace!==(me.stance===1)) keys.add('slide')
+        }
+        if (arm.id===26 && target?.d>4 && target.d<9 && press.length<3) keys.delete('fire')
+      }
       return { move, yaw: aim[0], pitch: aim[1], keys, target }
     }
   }

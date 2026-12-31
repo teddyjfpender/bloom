@@ -156,6 +156,19 @@ test('the cast soles and outer nails clear the deck through toe-off and braking'
   }
 })
 
+function deckGap(rows, bone, points, side = 1) {
+  const b = bone * 16
+  let gap = Infinity
+  for (let n = 0; n < points.length; n += 3) {
+    const x = side * points[n], y = points[n + 1], z = points[n + 2]
+    const wx = rows[b + 3] + rows[b] * x + rows[b + 1] * y + rows[b + 2] * z
+    const wy = rows[b + 7] + rows[b + 4] * x + rows[b + 5] * y + rows[b + 6] * z
+    const wz = rows[b + 11] + rows[b + 8] * x + rows[b + 9] * y + rows[b + 10] * z
+    gap = Math.min(gap, wy - heightAt(wx, wz))
+  }
+  return gap
+}
+
 // Check the actual worn boots against the island, including the flat
 // landings beyond either end of a ramp. Each paw has the same four nails.
 function feetOnDeck(kind) {
@@ -166,14 +179,7 @@ function feetOnDeck(kind) {
     let gap = Infinity
     for (let j = 0; j < (kind === 1 ? 4 : 2); j++) {
       const points = soles.length === 1 ? soles[0] : soles[(worn >> (j ? bit.bootL : bit.bootR)) & 1]
-      const b = (12 + j) * 16, side = j % 2 ? -1 : 1
-      for (let n = 0; n < points.length; n += 3) {
-        const x = side * points[n], y = points[n + 1], z = points[n + 2]
-        const wx = rows[b + 3] + rows[b] * x + rows[b + 1] * y + rows[b + 2] * z
-        const wy = rows[b + 7] + rows[b + 4] * x + rows[b + 5] * y + rows[b + 6] * z
-        const wz = rows[b + 11] + rows[b + 8] * x + rows[b + 9] * y + rows[b + 10] * z
-        gap = Math.min(gap, wy - heightAt(wx, wz))
-      }
+      gap = Math.min(gap, deckGap(rows, 12 + j, points, j % 2 ? -1 : 1))
     }
     return gap
   }
@@ -220,6 +226,36 @@ test('the leading toe and four paws clear both ends of the wreck ramp in motion'
       const gap = clearance(p.rows)
       assert.ok(gap > -.004, `kind ${kind} at ${hz} Hz, tick ${tick}: ${gap}`)
     }
+  }
+})
+
+test('a Slip chasing downhill carries every tail link and the fork over the crest', () => {
+  const links = [11, 17, 18].map((b, j) => [b, foot(214, 9 + j)])
+  for (const [x, z, fromX, fromZ] of [[-18, 20.7, -18, 28.55], [5.7, -15.25, 15.55, -15.25]]) {
+    const r = yard(1, { x, z, seed: 23 }), { p, run } = morgue(dead, r.deck)
+    r.world.open = 511
+    r.world.left = 0
+    r.world.water = map.tide.ebb
+    const f = r.foe(fromX, fromZ, { kind: 1, seed: 23, yaw: Math.atan2(x - fromX, z - fromZ) })
+    let samples = 0, last
+    for (let i = 0; i < 180; i++) {
+      r.tick()
+      p.u.set(r.s.u.subarray(f.at, f.at + wide('Foe')), p.foes[0].at)
+      p.water = r.world.water
+      run()
+      if (f.state !== 1 || Math.hypot(f.vx, f.vz) < 1) { last = null; continue }
+      for (const [b, mesh] of links) {
+        const gap = deckGap(p.rows, b, mesh)
+        assert.ok(gap > -.004, `tail link ${b} at tick ${i} cleared deck by ${gap} m`)
+      }
+      const tip = point(p.rows, 18, -.43)
+      if (last) assert.ok(distance(last, tip) < .25, 'tail tip snapped')
+      last = tip
+      assert.ok(distance(point(p.rows, 11, -.30), point(p.rows, 17)) < .00001)
+      assert.ok(distance(point(p.rows, 17, -.30), point(p.rows, 18)) < .00001)
+      if (Math.abs(f.y - heightAt(fromX, fromZ)) > .30) samples++
+    }
+    assert.ok(samples > 15, 'missed the downhill pursuit')
   }
 })
 
@@ -287,6 +323,36 @@ test('a Crier folds its elbow while the Netter swings the weighted hem clear of 
     assert.ok(b[11 * 16 + 7] >= hem * b[366] - .005)
   }
   assert.ok(Math.max(...bends) - Math.min(...bends) > .3, 'elbow held almost rigid')
+})
+
+test('runners climb the wing, table and plinth without flipping a knee through the hip', () => {
+  for (const [kind, seed, x, z, sx, sz] of [
+    [0, 11, -5.5, 6.2, -5.5, 1.5],
+    [0, 11, -21.5, -11, -21, -17],
+    [1, 55, 1, 14, -.9, 5.2],
+    [1, 55, -6.5, 6.1, -5.1, 2],
+  ]) {
+    const r = yard(0, { x, z, seed }), { p, run } = morgue(dead, r.deck)
+    r.world.open = 511
+    r.world.left = 0
+    const f = r.foe(sx, sz, { kind, seed, yaw: Math.atan2(x - sx, z - sz) })
+    let rising = 0, last
+    for (let frame = 0; frame < 99; frame++) {
+      r.tick()
+      p.u.set(r.s.u.subarray(f.at, f.at + wide('Foe')), p.foes[0].at)
+      p.water = r.world.water
+      run()
+      if (!f.on || f.state !== 1) { last = null; continue }
+      if (f.y > .08) rising++
+      const pose = [8, 10, 12, 13].map(b => point(p.rows, b))
+      if (last) for (let j = 0; j < pose.length; j++) {
+        const move = distance(pose[j], last[j])
+        assert.ok(move < .36, `kind ${kind}, frame ${frame}, joint ${j} moved ${move} m`)
+      }
+      last = pose
+    }
+    assert.ok(rising >= 5, 'did not start climbing the obstacle')
+  }
 })
 
 test('the last running step flows into a lunge even when the trailing foot leads the jump', () => {

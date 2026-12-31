@@ -2,7 +2,7 @@ import { modern } from './guns.js'
 
 // Alternate watches are complete stories on the same island. Post numbers
 // and wave order travel with the deck so the log and the rules agree.
-export const LONG_CALL = 0, LAST_BOAT = 1, DEAD_AIR = 2, BELL_HUNT = 3, SIX_NAMES = 4
+export const LONG_CALL = 0, LAST_BOAT = 1, DEAD_AIR = 2, BELL_HUNT = 3, SIX_NAMES = 4, DEAD_LETTERS = 5
 
 export const runs = [
   {
@@ -14,7 +14,7 @@ export const runs = [
   {
     name: 'Last Boat', win: 2, style: 'Extraction', length: '3 waves + rescue', icon: 'boat',
     pitch: 'Joss has room for one more load. Pick it up and hold the pier.',
-    brief: 'A lifeboat is taking water. Fight through the yard, choose a cargo, then keep the west landing clear until Joss pulls alongside. Reload when you hear her horn.',
+    brief: 'A lifeboat is taking water. Fight through the yard, choose a cargo, then keep the west landing clear until Joss pulls alongside. Reload at the horn. Joss sends a magazine if you’re low.',
     plan: ['Clear the yard', 'Recover cargo', 'Board at the Mole'],
     question: 'One trip left',
     voice: 'Joss', message: 'Two men hurt. Engine running on fumes. What can you bring?',
@@ -66,6 +66,13 @@ export const runs = [
       { name: 'Tear out the page', icon: 'tags', place: 'The ledger', effect: 'Kills within 4 m count twice', line: 'Let them close. Slips and runners pour in with the flood.',
         ending: 'Blank paper', coda: 'The paper burns blue. Joss counts six empty bunks on the relief boat. Nobody remembers who slept there.' }
     ]
+  },
+  {
+    name: 'Dead Letters', win: 8, style: 'Score attack', length: '2 minutes', icon: 'letter',
+    pitch: 'Hold the island for two minutes. Chain kills with a modern refit.',
+    brief: 'One gun. Three bells, no breaks. Keep kills within 3.2 seconds to build a 4× streak. Play to your weapon’s strength for double points.',
+    plan: ['Guard the mailboat', 'Protect the sacks', 'Hold until departure'],
+    voice:'Joss', message:'They put six letters in my net. All postmarked tomorrow.'
   }
 ]
 // Route numbers in Watch start at one. Route zero means the choice is still ahead.
@@ -91,6 +98,9 @@ export const crew = [
   { name:'Owen Moss', trade:'Deckhand', line:'Wrote his brother’s name on the inside of the helmet. His brother never sailed.' }
 ]
 export const crewOf = id => crew[modern.indexOf(id)]
+// A score attack always has one modern refit. A guest loan never
+// overwrites the player's saved choice of a classic starter.
+export const letterGun = id => modern.includes(id) ? id : 23
 
 // Coordinates are on clear ground. Transmission times count 60 Hz ticks.
 // A route picks one of the two cargo sites or one of the two middle relays.
@@ -112,6 +122,11 @@ const patrol = (count,alive,hp,gap,run,tide,specials = {}) => ({
   cutters:count < 14 ? 0 : .2,special:0,slip:0,crier:0,plater:0,netter:0,buoy:0,lantern:0,...specials
 })
 const waves = {
+  [DEAD_LETTERS]: [
+    patrol(90,9,190,1.16,.65,1),
+    patrol(90,13,240,1.08,.76,1,{crier:1}),
+    patrol(90,18,285,.94,.86,2,{netter:1,plater:1})
+  ],
   [LAST_BOAT]: [
     patrol(9,7,108,1.45,.48,1),
     patrol(15,10,158,1.18,.62,2),
@@ -145,7 +160,7 @@ const lastRoll = patrol(21,14,304,.68,.84,1,{crier:1})
 // cannot become a valid choice by conversion.
 function packVoyage(deck, voyage) {
   deck.voyage.fill(0)
-  if (deck.mode <= LAST_BOAT || !Array.isArray(voyage) || voyage.length !== deck.mode - 1) return
+  if (deck.mode <= LAST_BOAT || deck.mode > SIX_NAMES || !Array.isArray(voyage) || voyage.length !== deck.mode - 1) return
   for (let i = 0; i < voyage.length; i++) {
     if (voyage[i] !== 1 && voyage[i] !== 2) return
   }

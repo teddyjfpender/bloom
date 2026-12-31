@@ -1,6 +1,7 @@
-import { guns, acceptsMod, modern } from '../../breakwater/data/guns.js'
-import { mods, modEffect, refits } from '../../breakwater/data/shop.js'
-import { runs, SIX_NAMES, openingPair } from '../../breakwater/data/runs.js'
+import { guns, acceptsMod, modern, EXTENDED, RAPID } from '../../breakwater/data/guns.js'
+import { mods, modEffect, refits, winds, kits } from '../../breakwater/data/shop.js'
+import { runs, SIX_NAMES, openingPair, DEAD_LETTERS } from '../../breakwater/data/runs.js'
+import { letters } from '../../breakwater/data/letters.js'
 import { provision } from '../../breakwater/loop/voyage.js'
 import { kin } from '../../breakwater/data/kin.js'
 import { icon } from './icons.js'
@@ -82,7 +83,9 @@ export function showPanel(box, v, apply) {
     if (v.subject === 'play') {
       const play = group('Playtest')
       play.append(choice('run','Run',runs.map((r,i)=>[i,r.name])))
-      if (v.run) {
+      if (v.run===DEAD_LETTERS) {
+        play.append(element('p','Two minutes from the first bell. '+letters[v.gun].task+' for double points.','panel-note'))
+      } else if (v.run) {
         const waves = runs[v.run].plan.map((name,i)=>[i+1,(i+1)+' · '+name])
         if (v.run===1) waves.push([4,'Hold the landing'])
         play.append(choice('round','Start',waves))
@@ -93,27 +96,32 @@ export function showPanel(box, v, apply) {
         }
         if (v.round>1) play.append(choice('route','Route',runs[v.run].routes.map((r,i)=>[i+1,r.name])))
       } else play.append(integer('round', 'Start round'),check('power','Power on'),check('open','Open doors'))
+      play.append(choice('wind','Wind',winds.map((w,i)=>[i,w.name])))
+      if (v.run!==DEAD_LETTERS) play.append(choice('kit','Starting kit',kits.map((k,i)=>[i,k.name])))
       play.append(integer('seed','Seed'),
         element('p', 'Press Play to use a controller or keyboard. Click the scene to aim with the mouse. WASD moves, R reloads, Esc pauses. Setup changes restart the round.', 'panel-note'))
     }
     const arm = group(v.subject === 'weapon' ? 'Weapon' : 'Loadout')
     const relay=v.subject==='play' && v.run===SIX_NAMES
+    const attack=v.subject==='play' && v.run===DEAD_LETTERS
     const pair=relay ? openingPair(v.gun,v.round) : null
     const active=pair?.[0] ?? v.gun
-    arm.append(choice('gun', relay ? 'Opening weapon' : 'weapon', (relay ? modern : weapons).map(id => [id, guns[id].name]), true))
+    arm.append(choice('gun', relay ? 'Opening weapon' : 'weapon', (relay || attack ? modern : weapons).map(id => [id, guns[id].name]), true))
     if (v.subject === 'weapon') {
       arm.append(segments('grip', 'Presentation', { weapon: 'Model', held: 'Held', first: 'First person' }))
       if (v.grip !== 'first') arm.append(choice('focus', 'Focus', [['weapon','Full weapon'],['grip','Grip'],['sights','Sights'],['muzzle','Muzzle']]))
     }
     if (relay) arm.append(element('p','Issued pair · '+pair.map(id=>refits[id]).join(' + '),'panel-note'))
+    else if (attack) arm.append(element('p','Issued refit · '+refits[v.gun]+' · Extended Mags · Rapid Fire','panel-note'))
     else if (v.subject==='play' && v.run===3 && refits[v.gun]) arm.append(element('p','Issued refit · '+refits[v.gun],'panel-note'))
     else if (refits[v.gun]) arm.append(check('refit', 'Refit · ' + refits[v.gun]))
     if (fits(active)) {
       const list = element('div', undefined, 'checks')
       for (const [id, mod] of Object.entries(mods)) {
         const field = element('label'), input = element('input')
-        Object.assign(input, { type: 'checkbox', checked: !!(v.mods & +id), disabled: !acceptsMod(active, +id) })
-        field.title = input.disabled ? 'Unavailable on this weapon' : modEffect({ id:active, refit:relay || v.refit, mods:v.mods }, +id)
+        const issued=attack && (+id===EXTENDED || +id===RAPID)
+        Object.assign(input, { type: 'checkbox', checked: issued || !!(v.mods & +id), disabled: issued || !acceptsMod(active, +id) })
+        field.title = issued ? 'Issued for Dead Letters' : input.disabled ? 'Unavailable on this weapon' : modEffect({ id:active, refit:relay || attack || v.refit, mods:v.mods }, +id)
         input.onchange = () => apply({ mods: v.mods ^ +id })
         field.append(input, mod.name)
         list.append(field)

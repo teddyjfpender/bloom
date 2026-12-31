@@ -1,4 +1,5 @@
-import { runs, posts, LAST_BOAT, DEAD_AIR, BELL_HUNT, SIX_NAMES, crewOf } from '../data/runs.js'
+import { letters } from '../data/letters.js'
+import { runs, posts, LAST_BOAT, DEAD_AIR, BELL_HUNT, SIX_NAMES, crewOf, DEAD_LETTERS, duration } from '../data/runs.js'
 import { map } from '../data/map.js'
 import { guns } from '../data/guns.js'
 import { refits, refitEffects } from '../data/shop.js'
@@ -33,7 +34,16 @@ export function orderOf(state, swap='Switch', hook='Boathook') {
   const run = runs[m.mode], route = run.routes?.[m.route-1], p = posts[m.post]
   let action = run.plan[Math.min(2,Math.max(0,m.stage-1))]
   let detail = route?.name ?? run.style, progress, track = false
-  if (m.mode === LAST_BOAT) {
+  if (m.mode===DEAD_LETTERS) {
+    const l=letters[state.arms[0].id]
+    const left=Math.max(0,Math.ceil((m.target-m.progress)/60))
+    const streak=state.me.streak_t>0 ? Math.min(4,state.me.streak) : 0
+    const ready=m.secured>=l.goal
+    action=`${duration(left)} · ${m.scores[0]} pts`+(streak>1 ? ' · '+streak+'×' : '')
+    detail=!left && state.me.down ? 'Get a kill to stand up' :
+      ready ? 'Target met · Stay alive' : `${l.label} · ${m.secured}/${l.goal}`
+    progress=streak ? state.me.streak_t/3.2 : 0
+  } else if (m.mode === LAST_BOAT) {
     if (m.post===3) {
       detail = p.name
       if (w.boat===3) {
@@ -173,6 +183,11 @@ export function journal(state) {
   })
   const effect=m.legacy ? `<article><h3>The Seventh Voice · Chapter ${m.mode}</h3><p>${provision(m.mode,m.legacy)}</p></article>` : ''
   const brief=m.mode===DEAD_AIR && m.legacy===1 ? run.brief.replace('save a second','save two seconds') : run.brief
+  const letter=m.mode===DEAD_LETTERS ? letters[state.arms[0].id] : null
+  const job=letter ? `<article><h3>${crewOf(state.arms[0].id).name} · ${m.secured}/${letter.goal}</h3>
+    <p>${letter.task}. The envelope below the sights marks a chance for double points. Survive with ${letter.goal} such kills to deliver the letter. Find it in Records.</p></article>
+    <article><h3>Three bells</h3><p>Spare rounds arrive after 40 and 80 seconds. Keep moving until the boat leaves at two minutes.</p></article>
+    <article><h3>Scoring</h3><p>10 points a kill. Each qualifying gun kill scores double and returns a spare round at 4×. Traps, fire and the boathook still build the streak. Your best score counts even if you fall.</p></article>` : ''
   const pair=m.mode!==SIX_NAMES ? '' : state.arms.map(({id},k)=>{
     const name=crewOf(id), marks=m.scores[k]
     return `<article><h3>${guns[id].name} · ${marks}/${m.target}</h3>
@@ -180,7 +195,7 @@ export function journal(state) {
       <p>${refits[id]} · ${refitEffects[id]}</p></article>`
   }).join('')
   return `<div class="call"><h2>${run.name}</h2><ol>${steps.join('')}</ol></div>
-    <div class="leaves">${effect}${pair}<article><h3>${run.style}</h3><p>${brief}</p></article>
+    <div class="leaves">${effect}${pair}${job}<article><h3>${run.style}</h3><p>${brief}</p></article>
     <article><h3>${run.voice} · ${route?.place ?? 'First call'}</h3><p>“${run.message}”</p>
     ${route?`<p>${state.world.over===run.win?route.coda:route.line}</p>`:''}</article></div>`
 }

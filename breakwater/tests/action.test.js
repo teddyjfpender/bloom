@@ -5,7 +5,7 @@ import { gunzipSync } from 'node:zlib'
 import * as T from 'three'
 import { unpack } from '../../design/casts.js'
 import { load, rooms } from '../abi.js'
-import { createHands, probeClearance } from '../arms/hands.js'
+import { createHands, probeClearance, trackGrip } from '../arms/hands.js'
 import { createGear } from '../arms/gear.js'
 import { assemble, kits } from '../arms/weapons.js'
 import { room } from '../arms/skin.js'
@@ -43,6 +43,33 @@ async function player(id, third = 0, dt = 1 / 60) {
   for (let i = 0; i < 8; i++) step()
   return { r, p, step, draw }
 }
+
+test('first-person history follows the moving grip, holds still at rest and resets across cameras',()=>{
+  const raw = new Float32Array(80*12)
+  const track=trackGrip()
+  for(const b of [56,2,20]) raw[b*12+11]=-.5
+  assert.equal(track(raw,500),0)
+  // A tenth of a pixel is within the settling band, two pixels are not.
+  raw[56*12+3]=.0001
+  assert.equal(track(raw,500),0)
+  raw[56*12+3]=.0025
+  assert.equal(track(raw,500),1)
+  assert.equal(track(raw,500),.45)
+  for(let i=0;i<16;i++) track(raw,500)
+  assert.ok(track(raw,500)<.00001)
+  raw[20*12+7]=.004
+  assert.ok(track(raw,500)>.85)
+  assert.equal(track(null,500),0)
+  raw[2*12+7]=.005
+  assert.equal(track(raw,500),0)
+  // A missing socket must never poison the following frames.
+  raw[2*12+3]=NaN
+  assert.equal(track(raw,500),0)
+  raw[2*12+3]=0
+  assert.equal(track(raw,500),0)
+  raw[2*12+7]=0
+  assert.ok(track(raw,500)>.85)
+})
 
 test('modern box changes accept a tap directly after firing, discard stale commands and preserve cycling', () => {
   for (const id of modern) {
@@ -479,4 +506,53 @@ test('a reload at a wall leaves the tucked pose over several frames', async () =
       assert.ok(distance(tip, p.muzzle) < .18, guns[id].name + ' muzzle snapped forward')
     }
   }
+})
+
+test('held arm trimming preserves the jittered frame, studio and full shadow pose', async t => {
+  const { scene, camera, hands } = await held(t)
+  await hands.rest
+  const r = yard(24), arm = hands.arms, g = arm.geometry, studio = camera.clone()
+  const { position, rig } = g.attributes, index = g.index.array, raw = hands.joints.image.data
+  const full = () => { assert.equal(g.drawRange.start, 0); assert.equal(g.drawRange.count, Infinity) }
+  const axis = (i, bone, row) => {
+    const k = 12 * bone + row
+    return raw[k] * position.getX(i) + raw[k + 1] * position.getY(i) + raw[k + 2] * position.getZ(i) + raw[k + 3]
+  }
+  const visit = new Uint8Array(position.count)
+  let omitted = 0
+  for (let frame = 1; frame <= 48; frame++) {
+    const body = frame % 6 === 0, events = r.tick(frame === 22 ? ['aim', 'fire'] : frame < 26 ? ['aim'] : frame === 27 ? ['reload'] : [])
+    camera.position.set(6, 1.65, -13)
+    camera.rotation.set(.14, frame * .047, .02)
+    camera.fov = frame % 3 === 0 ? 58 : 21
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    hands.step({ state: r.s, me: r.me, dt: 1 / 60, clock: frame / 60, view: { body }, look: r.input, events, water: -3 })
+    scene.updateMatrixWorld()
+    const p = camera.projectionMatrix.elements
+    p[9] += (frame % 2 ? .93 : -.87) / 180 // temporal jitter after the pose is set
+    full()
+    arm.onBeforeRender(null, scene, studio)
+    full()
+    arm.onAfterRender()
+    if (body) { arm.onBeforeShadow(); full() }
+    arm.onBeforeRender(null, scene, camera)
+    if (body) full()
+    const { start, count } = g.drawRange
+    for (let j = 0; j < index.length; j++) {
+      if (j >= start && j < start + count) continue
+      const i = index[j]
+      if (visit[i] === frame) continue
+      visit[i] = frame
+      const a = rig.getX(i), b = rig.getY(i), k = rig.getZ(i) / 255
+      const y = (1 - k) * axis(i, a, 4) + k * axis(i, b, 4)
+      const z = (1 - k) * axis(i, a, 8) + k * axis(i, b, 8)
+      if (!((1 - p[9]) * z - p[5] * y > .01999 * Math.hypot(1 - p[9], p[5]))) assert.fail('visible point ' + i)
+      omitted++
+    }
+    arm.onAfterRender()
+    full()
+  }
+  assert.ok(omitted > 10000)
+  assert.equal(g.index.version, 0)
 })

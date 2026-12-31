@@ -40,15 +40,21 @@ function indices(g, level, form, bone, layer, choice) {
 }
 // One suit: three lists of triangles over one set of points.
 function sew(foundry, pieces) { // the last list, for shadows, leaves out what is small
-  const parts = []; let v = 0
+  const parts = [], masks = [0, 0, 0, 0]; let v = 0
   for (const [form, size, bone, choice, mirror] of pieces) for (const name of Object.keys(grainOf(form, size))) { const layer = layerNames.indexOf(name), g = foundry.get(form, layer, [0, 1, 2].map(i => size[i] ?? 0)); if (!g) continue; parts.push({ g, form, bone, layer, choice: choice === null ? 0 : choice + 1, mirror }); v += g.position.length / 3 }
   const position = new Float32Array(v * 3), normal = new Int8Array(v * 4), wear = new Uint8Array(v * 2), made = new Uint8Array(v * 4), order = [[], [], [], []]; let at = 0
   for (const { g, form, bone, layer, choice, mirror } of parts) {
     const c = g.position.length / 3; position.set(g.position, at * 3); normal.set(g.normal, at * 4); wear.set(g.wear, at * 2)
     for (let j = 0; j < c; j++) { made[(at + j) * 4] = bone; made[(at + j) * 4 + 1] = layer; made[(at + j) * 4 + 2] = choice; made[(at + j) * 4 + 3] = Math.max(0, g.normal[j * 4 + 3]); if (mirror) { position[(at + j) * 3] *= -1; normal[(at + j) * 4] *= -1 } }
-    order.forEach((out, n) => { const k = indices(g, n, form, bone, layer, choice); if (!k) return; for (let j = 0; j < k.length; j += 3) out.push(at + k[j], at + k[j + (mirror ? 2 : 1)], at + k[j + (mirror ? 1 : 2)]) }); at += c
+    order.forEach((out, n) => {
+      const k = indices(g, n, form, bone, layer, choice)
+      if (!k?.length) return
+      masks[n] |= 1 << bone
+      for (let j = 0; j < k.length; j += 3) out.push(at + k[j], at + k[j + (mirror ? 2 : 1)], at + k[j + (mirror ? 1 : 2)])
+    })
+    at += c
   }
-  return { count: v, shared: { position: new T.BufferAttribute(position, 3), normal: new T.BufferAttribute(normal, 4, true), wear: new T.BufferAttribute(wear, 2, true), made: new T.BufferAttribute(made, 4) }, order: order.map(l => new T.BufferAttribute(v < 65536 ? Uint16Array.from(l) : Uint32Array.from(l), 1)) }
+  return { count: v, masks, shared: { position: new T.BufferAttribute(position, 3), normal: new T.BufferAttribute(normal, 4, true), wear: new T.BufferAttribute(wear, 2, true), made: new T.BufferAttribute(made, 4) }, order: order.map(l => new T.BufferAttribute(v < 65536 ? Uint16Array.from(l) : Uint32Array.from(l), 1)) }
 }
 export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'full' }) {
   const { pack, run } = dead, page = ROWS * stride, sheet = new Float32Array(2 * page), bones = new T.DataTexture(sheet, WIDE, 2 * ROWS, T.RGBAFormat, T.FloatType), rows = pack.rows, root = new T.Group(); bones.needsUpdate = true; root.name = 'dead'; scene.add(root)
@@ -71,7 +77,9 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
       about[names[i]] = list.map(({ on, pieces, levels }) => {
         const s = sew(foundry, pieces)
         if (on === null && !s.order[0].count) throw Error('No body for ' + names[i])
-        levels.forEach(({ mesh }, level) => {
+        levels.forEach((part, level) => {
+          const { mesh } = part
+          part.mask = s.masks[level]
           for (const k in s.shared) mesh.geometry.setAttribute(k, s.shared[k])
           mesh.geometry.setIndex(s.order[level])
         })
@@ -103,9 +111,20 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
   }
   // The map, so that whoever falls lies on stairs, blocks and slipway, and not in walls.
   let laid = false; const lay = () => { laid = deck.floors_n > 0; layMap(pack, deck) }
-  let near = nearest, mid = middle
+  let near = nearest, mid = middle, faceGuide = nearest, bodyGuide = middle, previousZoom = 1
   const offs = [], visibleRows = new Uint8Array(ROWS), distance = new Float32Array(ROWS)
   const suits = wears.map(name => kinds[names.indexOf(name)])
+  // A detached limb occupies its own row. Match the vertex shader's
+  // absent-bone test exactly, retaining every partially cut surface.
+  // Living rows keep their normal wardrobe and pose path.
+  const present = new Uint32Array(ROWS).fill(0xffffffff)
+  function remaining(o) {
+    let mask = 0
+    for (let b = 0, q = o + 12; b < 22; b++, q += 16) {
+      if (sheet[q + 3] >= -.5 || sheet[q] || sheet[q + 1] || sheet[q + 2]) mask |= 1 << b
+    }
+    return mask
+  }
   // The bones move every frame, but the rows and LOD blends in each
   // draw often stay the same. Compare the float32 pairs WebGL sees.
   // A shorter list can reuse the prefix by changing instanceCount.
@@ -114,7 +133,9 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
     fade = Math.fround(fade)
     for (const { on, levels } of suit) {
       if (on !== null && !((on < 24 ? lo >> on : hi >> (on - 24)) & 1)) continue
-      const part = levels[level], a = part.pick.array, i = part.n++ * 2
+      const part = levels[level]
+      if (!(part.mask & present[row])) continue
+      const a = part.pick.array, i = part.n++ * 2
       if (a[i] === row && a[i + 1] === fade) continue
       a[i] = row
       a[i + 1] = fade
@@ -175,7 +196,7 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
       wounds.clear()
       tackle.reset()
       for (const mesh of root.children) mesh.visible = false
-      near = nearest; mid = middle; offs.length = 0
+      near = faceGuide = nearest; mid = bodyGuide = middle; previousZoom = 1; offs.length = 0
       lay()
     },
     step({ dt, water, foes, hits, events = hits, camera, calm, state }) {
@@ -191,6 +212,7 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
       // Size the crowd from this frame. Turning into a crowd should never
       // draw a full wardrobe on every body while the distance limits catch up.
       const entering = !offs.length
+      let first = Infinity, second = Infinity
       offs.length = 0
       sheet.copyWithin(page, 0, page)
       for (let i = 0; i < ROWS; i++) {
@@ -208,20 +230,42 @@ export function createHorde({ scene, dead, foundry, deck, lens, blood = () => 'f
         const far = at.distanceTo(camera.position)
         distance[i] = far * zoom / (scale / 1.1) + (i > 31 ? 1.5 : 0)
         if (!(scale > 0) || !Number.isFinite(distance[i])) { sheet[to + 354] = 0; continue }
+        if (i >= 32) present[i] = remaining(to)
         if (far < 18) put(suit, 3, i, 0)
         if (!inView(to, scale)) continue
+        if (i < 32 && distance[i] < second) {
+          second = Math.max(first, distance[i])
+          first = Math.min(first, distance[i])
+        }
         visibleRows[offs.length] = i
         offs.push(distance[i])
       }
-      // Two closest faces and six more bodies get the finest detail.
-      // Ease changes while a body is already visible.
+      // Keep the usual eased detail for the two closest living faces.
+      // During a scope transition the whole crowd changes apparent size in
+      // a few frames. Move the centre of each blend band with the lens,
+      // only towards its target, then ease the remaining physical motion.
       offs.sort((a, b) => a - b)
-      const budget = (now, limit, count) => {
+      const front = second < Infinity ? second : first < Infinity ? first : 0
+      const stretch = zoom / previousZoom
+      previousZoom = zoom
+      const budget = (now, limit, count, guide) => {
         const target = Math.min(limit, (offs[count] ?? Infinity) - band)
-        return entering || !Number.isFinite(now) ? target : now + Math.max(-dt * 8, Math.min(dt * 3, target - now))
+        if (entering || !Number.isFinite(now)) return target
+        if (guide !== undefined && stretch !== 1) {
+          const projected = (now + band / 2) * stretch - band / 2
+          now = target < now ? Math.max(target, Math.min(now, projected)) : Math.min(target, Math.max(now, projected))
+        }
+        const eased = now + Math.max(-dt * 8, Math.min(dt * 3, target - now))
+        if (guide === undefined) return eased
+        // Allow four more bodies to transition on a sudden turn. Keep the
+        // full band for a close pair even if several bodies are tied.
+        const cap = (offs[count + 4] ?? Infinity) - band
+        return Math.max(Math.min(guide, front), Math.min(eased, cap))
       }
-      near = budget(near, nearest, 2)
-      mid = Math.max(near + band, budget(mid, middle, 8))
+      faceGuide = budget(faceGuide, nearest, 2)
+      bodyGuide = Math.max(faceGuide + band, budget(bodyGuide, middle, 8))
+      near = budget(near, nearest, 2, faceGuide)
+      mid = Math.max(near + band, budget(mid, middle, 8, bodyGuide))
       for (let j = 0; j < offs.length; j++) {
         const i = visibleRows[j], suit = suits[sheet[i * stride + 352]]
         const a = (distance[i] - near) / band, c = (distance[i] - mid) / band

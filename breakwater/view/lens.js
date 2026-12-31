@@ -188,7 +188,7 @@ export function createLens(renderer, scene, camera) {
     },
     sharper: 1,
     // hurt 0 to 1. cast: the grade's tint, three numbers. pale: how much colour the dark takes.
-    render({ glow = .5, hurt = 0, calm = false, dt = 0, blur = 0, aim = 0, keyDir = null, cast = null, pale = 0, clock = 0 } = {}) {
+    render({ glow = .5, hurt = 0, calm = false, dt = 0, blur = 0, aim = 0, grip = 0, keyDir = null, cast = null, pale = 0, clock = 0 } = {}) {
       tick++; const u = blend.material.uniforms, size = eye.size.value; if (dt > .055 || from.distanceToSquared(camera.position) > 4 || facing.angleTo(camera.quaternion) > .6) held = 0; from.copy(camera.position); facing.copy(camera.quaternion)
       const p = camera.projectionMatrix, e = p.elements; straight.multiplyMatrices(p, camera.matrixWorldInverse); u.steady.value.copy(p)
       const [jx, jy] = held ? spots[tick % 16] : [0, 0]; e[8] -= jx * 2 / size.x; e[9] -= jy * 2 / size.y; camera.projectionMatrixInverse.copy(p).invert(); u.shake.value.set(jx, jy)
@@ -196,7 +196,7 @@ export function createLens(renderer, scene, camera) {
       eye.unproject.value.copy(camera.projectionMatrixInverse); eye.project.value.copy(p); eye.eye.value.copy(camera.position); eye.turn.value.setFromMatrix4(camera.matrixWorld); eye.tick.value = tick % 64; eye.veil.value = keyDir ? 1 : 0
       if (keyDir) eye.keyDir.value.copy(keyDir).transformDirection(camera.matrixWorldInverse); film.material.uniforms.air.value.copy(eye.fog.value)
       paint(first, hints); paint(hazy, air); paint(second, settled)
-      u.draw.value = Math.min(1, Math.abs(aim-lastAim)*8); lastAim = aim
+      u.draw.value = Math.min(1, Math.max(grip, Math.abs(aim-lastAim)*8)); lastAim = aim
       film.material.uniforms.shutter.value = held ? shutterFraction(dt, .42 * blur * (1 - .66 * aim)) : 0
       u.keep.value = held; u.past.value = history[turnOf].texture; u.wasSeen.value.copy(seenFrom); u.toWorld.value.copy(camera.matrixWorld); turnOf ^= 1; paint(blend, history[turnOf]); held = 1; seenFrom.copy(straight)
       const clear = renderer.autoClear; renderer.autoClear = false; let source = history[turnOf]; glows.forEach((t, i) => { const d = down.material.uniforms; d.from.value = source.texture; d.px.value.set(.5 / source.width, .5 / source.height); d.cut.value = i ? 0 : 1.1; paint(down, t); source = t }); for (let i = glows.length - 1; i > 0; i--) { up.material.uniforms.from.value = glows[i].texture; up.material.uniforms.px.value.set(.5 / glows[i].width, .5 / glows[i].height); paint(up, glows[i - 1]) } renderer.autoClear = clear

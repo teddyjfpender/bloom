@@ -32,7 +32,7 @@ test('playtest links open the chosen setup from the start without a stale frame 
 test('invalid views are rejected atomically, and unsupported fittings and clips are cleared', () => {
   const before = { ...defaults }
   for (const patch of [{ gun:12 }, { subject:'clay' }, { clip:'revive' }, { seed:1.75 }, { location:'constructor' },
-    { time:NaN }, { time:-1 }, { round:51 }, { mods:1024 }, { speed:Infinity }, { gun:20, typo:1 }, { constructor:false }]) {
+    { time:NaN }, { time:-1 }, { round:61 }, { wind:3 }, { wind:1.5 }, { kit:4 }, { mods:1024 }, { speed:Infinity }, { gun:20, typo:1 }, { constructor:false }]) {
     assert.throws(() => setting(patch), /Invalid studio setting|Unknown clip/)
   }
   assert.throws(() => readURL(base + '&playing=off', locations), /playing/)
@@ -41,6 +41,29 @@ test('invalid views are rejected atomically, and unsupported fittings and clips 
   assert.equal(setting({ gun:7, mods:1023 }).mods, 0)
   assert.equal(setting({ gun:11, clip:'reload' }).clip, 'idle')
   assert.equal(setting({ subject:'zombie' }).clip, 'run')
+})
+
+test('playtest links carry the wind and starting kit, including late survival rounds', () => {
+  const setup = setting({ subject:'play', gun:24, round:60, open:true, kit:2, wind:2 })
+  assert.deepEqual(reopen(setup), { view:setup, pin:null })
+  const calm = update({ ...setup, time:8 }, { wind:0 }, locations)
+  assert.equal(calm.time,0)
+  assert.deepEqual(reopen(calm), { view:calm, pin:null })
+  const letters = update(calm,{run:5},locations)
+  assert.deepEqual([letters.wind,letters.kit,letters.round],[0,0,1])
+  assert.deepEqual(reopen(letters), { view:letters, pin:null })
+})
+
+test('Dead Letters opens a new timed run with a modern gun, no route or chapter rewards',()=>{
+  const base=setting({subject:'play',run:3,round:3,legacy:2,route:2,gun:1})
+  const loan=update(base,{run:5},locations)
+  assert.deepEqual([loan.gun,loan.round,loan.legacy,loan.route],[23,1,0,1])
+  for (const gun of [21,22,23,24,25,26]) {
+    const v=update(loan,{gun,round:2,legacy:2,route:2},locations)
+    assert.deepEqual([v.gun,v.round,v.legacy,v.route],[gun,1,0,1])
+    assert.deepEqual(reopen(v),{view:v,pin:null})
+  }
+  assert.throws(()=>update(loan,{run:6},locations),/setting/)
 })
 
 test('short runs keep their route and stage in a setup link',()=>{

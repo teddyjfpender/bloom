@@ -100,6 +100,14 @@ npm run build
 
 The build stages the public files in `dist/site`. Use the included Caddyfile for the root, classic and embed routes. The local development server serves the same game modules directly from source. The existing deployment script targets the upstream author's domain and requires the classic WAD. It is unnecessary for local play.
 
+The **WWII** card opens [Breakwater](breakwater/README.md) at `/breakwater`.
+Try **Runs & campaign → The Seventh Voice** for four connected chapters,
+or pick **Dead Letters** for a two-minute run with a modern refit. Open
+**Armoury** to choose the weapon and **Controls** to see the bindings.
+After a defeat, **Last moments** shows the attacks and where each enemy
+entered. [Playtest it in the local studio](http://127.0.0.1:47936/design/?game=breakwater&subject=play&run=5&gun=26)
+to save a frame with your feedback.
+
 The **Dark future** card in the menu opens [Ashen Vigil](design/README.md) at `/vigil`: four armoured classes, its own melee and gun rules, and seven stages that end with a boss. It needs a mouse and keyboard or a controller, and is not part of the offline file.
 
 Run `npm run design` to review Ashen Vigil and [Breakwater](design/README.md#breakwater) in the [design studio](design/README.md). Click a detail in Breakwater to save a frame and feedback for an agent.

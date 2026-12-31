@@ -12,6 +12,7 @@
 //   node breakwater/tools/drive.cjs controls                  guide, hot-plug, remap, station details and purchase
 //   node breakwater/tools/drive.cjs feel                      live controls, response and shutter pixel checks
 //   node breakwater/tools/drive.cjs diver                     waiting, shooting, severing and the exposed helmet
+//   SIZE=800x500 SCALE=1 QUERY=share=.85 node breakwater/tools/drive.cjs focus   compare held detail
 //   node breakwater/tools/drive.cjs radio                     live calls, tag archive and both inputs
 //   node breakwater/tools/drive.cjs moments                   chart a real defeat, rewind and retry
 //   node breakwater/tools/drive.cjs signal                    first pulse and charged boathook on pad and keyboard
@@ -22,13 +23,16 @@
 //   node breakwater/tools/drive.cjs modern                    choose, aim, fire and verify swapped weapons on the walls
 //   node breakwater/tools/drive.cjs upgrades                  buy and fit the Picket with keys and a simulated pad
 //   node breakwater/tools/drive.cjs endurance 3600           sustained WebGL, visibility and frame pacing check
+//   node breakwater/tools/drive.cjs shutter                   sample a window after its boards are gone
+//   node breakwater/tools/drive.cjs passages                  view both faces of an open passage
+//   node breakwater/tools/drive.cjs letters                   timed score attack and archive, LIVE=1 to play
 //   node breakwater/tools/drive.cjs relay                     play all three pairs with a simulated controller
 //   node breakwater/tools/drive.cjs oaths                     late-round oath renewals and replacements
 //   node breakwater/tools/drive.cjs runs                      run list, branch, field prompts and replay
 //   node breakwater/tools/drive.cjs shell                     menu, pause, map, death and start over, by pad and keys
 // GUN=23 starts a normal night with the Meridian. OUT=folder keeps the pictures. VIEW=1 plays in third person. SIZE=1512x982 SCALE=2.
 const { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'); let chromium; for (const from of ['playwright', process.env.PLAYWRIGHT].filter(Boolean)) try { chromium = require(from).chromium; break } catch { } if (!chromium) throw Error('Set PLAYWRIGHT to the folder of the playwright package')
-const [what = 'play', secs = what === 'load' ? 15 : what === 'relay' ? 245 : 40, skill = .7] = process.argv.slice(2), root = path.join(__dirname, '../..'), out = process.env.OUT, view = +(process.env.VIEW ?? 0), [w, h] = (process.env.SIZE ?? '1512x982').split('x').map(Number), scale = +(process.env.SCALE ?? 2), query = process.env.QUERY ?? ''
+const [what = 'play', secs = what === 'load' ? 15 : what === 'focus' ? 1200 : what === 'relay' || what === 'letters' ? 245 : 40, skill = .7] = process.argv.slice(2), root = path.join(__dirname, '../..'), out = process.env.OUT, view = +(process.env.VIEW ?? 0), [w, h] = (process.env.SIZE ?? '1512x982').split('x').map(Number), scale = +(process.env.SCALE ?? 2), query = process.env.QUERY ?? ''
 const inPage = ({view,weapon}) => {
   if (!localStorage.getItem('bloom.breakwater.v1')) localStorage.setItem('bloom.breakwater.v1', JSON.stringify({ settings: { view, weapon } }))
   const pad = { id: 'DualSense Wireless Controller (Vendor: 054c Product: 0ce6)', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [pad]; window.pad = pad; window.press = (i, on) => { pad.buttons[i] = { pressed: !!on, value: +!!on } }
@@ -65,8 +69,11 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
       return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
     }))
     console.log('startup ms', await page.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').filter(m => m.name.startsWith('island-')).map(m => [m.name.slice(7), Math.round(m.startTime)]))))
+    if (what === 'focus') await require('./focus.cjs')({page,tap})
     if (what === 'endurance') await require('./endurance.cjs')({ page, tap, shot, rest, seconds:+secs, skill:+skill })
     if (what === 'oaths') await require('./oaths.cjs')({ page, tap, shot })
+    if (what === 'passages') await require('./passages.cjs')({ page, tap, shot })
+    if (what === 'letters') await require('./letters.cjs')({ page, tap, shot, rest })
     if (what === 'relay') await require('./relay.cjs')({ page, tap, shot, rest })
     if (what === 'campaign') await require('./campaign.cjs')({ page, tap, shot, rest })
     if (what === 'runs') await require('./runs.cjs')({ page, tap, shot, rest })
@@ -82,7 +89,7 @@ const sum = list => { const g = list.map(o => o.gap).sort((a, b) => a - b), at =
     if (what === 'signal') await require('./signal.cjs')({ page,tap,shot })
     if (what === 'hurdle') await require('./hurdle.cjs')({ page,tap,shot })
     if (what === 'footing') await require('./footing.cjs')({ page, tap, shot })
-    if (what === 'arrival') await require('./arrival.cjs')({ page, tap, shot })
+    if (what === 'arrival' || what === 'shutter') await require('./arrival.cjs')({ page, tap, shot, shutter:what==='shutter' })
     if (what === 'visibility') await require('./visibility.cjs')({ page, tap, shot })
     if (what === 'modern') await require('./modern.cjs')({ page, tap, shot, rest })
     if (what === 'upgrades') await require('./upgrades.cjs')({ page, shot })

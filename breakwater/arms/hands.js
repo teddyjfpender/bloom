@@ -119,9 +119,93 @@ export function probeClearance(parts, me, world, yaw, pitch, foes) {
   }
 }
 
+// The arms share one draw. Trim only whole pieces at its ends when
+// every point is below the frame. Each weighted point lies between
+// its two transformed bone boxes, including at the wrist and thumb.
+function frameArms(mesh, pieces, camera, joints) {
+  const g = mesh.geometry, { position, rig } = g.attributes, point = new T.Vector3()
+  let vertex = 0, end = 0
+  const sections = pieces.map(({ mesh }) => {
+    const boxes = [], start = end
+    end += mesh.index.length
+    for (const stop = vertex + mesh.position.length / 3; vertex < stop; vertex++) {
+      point.fromBufferAttribute(position, vertex)
+      const influences = rig.getZ(vertex) ? 2 : 1
+      for (let j = 0; j < influences; j++) {
+        const bone = rig.array[vertex * 4 + j]
+        const box = boxes[bone] ??= { offset: bone * 12, bounds: new T.Box3() }
+        box.bounds.expandByPoint(point)
+      }
+    }
+    return { start, end, boxes: boxes.filter(Boolean) }
+  })
+  if (vertex !== position.count || end !== g.index.count) return
+  const bottom = new T.Plane()
+  function below({ boxes }) {
+    const { x, y, z } = bottom.normal
+    for (let k = 0; k < boxes.length; k++) {
+      const { offset: i, bounds: { min, max } } = boxes[k]
+      const a = x * joints[i] + y * joints[i + 4] + z * joints[i + 8]
+      const b = x * joints[i + 1] + y * joints[i + 5] + z * joints[i + 9]
+      const c = x * joints[i + 2] + y * joints[i + 6] + z * joints[i + 10]
+      const d = x * joints[i + 3] + y * joints[i + 7] + z * joints[i + 11] + bottom.constant
+      const gap = d + a * (a < 0 ? max.x : min.x) + b * (b < 0 ? max.y : min.y) + c * (c < 0 ? max.z : min.z)
+      if (!(gap > .02)) return false
+    }
+    return true
+  }
+  mesh.onBeforeRender = (renderer, scene, eye) => {
+    if (!eye || eye !== camera || mesh.castShadow || !mesh.matrixWorld.equals(eye.matrixWorld)) return
+    // Read the actual jittered projection, with a further 2 cm to spare.
+    const p = eye.projectionMatrix.elements
+    bottom.setComponents(-p[1] - p[3], -p[5] - p[7], -p[9] - p[11], -p[13] - p[15]).normalize()
+    let lo = 0, hi = sections.length - 1
+    while (lo <= hi && below(sections[lo])) lo++
+    while (lo < hi && below(sections[hi])) hi--
+    if (lo > hi) g.setDrawRange(0, 0)
+    else g.setDrawRange(sections[lo].start, sections[hi].end - sections[lo].start)
+  }
+  mesh.onAfterRender = mesh.onBeforeShadow = () => g.setDrawRange(0, Infinity)
+}
+
+
 // Accumulate barrel heat per shot. A sustained belt or shotgun burst
 // heats the muzzle visibly, while a single shot stays below the threshold.
 const heatPerShot = { 4: .035, 11: .02, 17: .05, 20: .05, 22: .03, 23: .055, 25: .047, 26: .092 }
+
+// First-person joints are already in camera space. Project the gun root
+// and both wrists, before temporal jitter. At rest we can accumulate fine
+// detail. As the weapon crosses a pixel we need the new pose sooner.
+export function trackGrip() {
+  const previous = new Float32Array(6)
+  let primed = false, weight = 0
+  return (bones, scale) => {
+    if (!bones || !(scale > 0)) {
+      primed = false
+      return weight = 0
+    }
+    let motion = 0
+    for (let i = 0; i < 3; i++) {
+      const at = (i === 0 ? 56 : i === 1 ? 2 : 20) * 12
+      const lens = scale / Math.max(.07, -bones[at + 11])
+      const x = bones[at + 3] * lens, y = bones[at + 7] * lens
+      if (!Number.isFinite(x + y)) {
+        primed = false
+        return weight = 0
+      }
+      const dx = x - previous[i * 2], dy = y - previous[i * 2 + 1]
+      motion += Math.min(4, Math.sqrt(dx * dx + dy * dy)) * (i ? .25 : .5)
+      previous[i * 2] = x
+      previous[i * 2 + 1] = y
+    }
+    // Retain a little of the response as the catch seats or the hand
+    // stops, so the last moving edge clears in the next two frames.
+    weight = primed ? Math.min(1, Math.max(weight * .45, (motion - .16) / .94)) : 0
+    primed = true
+    return weight
+  }
+}
+
 export function createHands({ scene, camera, hands, foundry, blood = () => 'full', separateRefits = false }) {
   const { pack, run } = hands, raw = new Float32Array(3 * 80 * 4), joints = new T.DataTexture(raw, 3, 80, T.RGBAFormat, T.FloatType), about = createRoom(scene), near = new T.Group(), visible = [], sets = new Map(), muzzle = new T.Vector3(), port = new T.Vector3(), ports = Array.from({ length: 6 }, () => new T.Vector3())
   joints.needsUpdate = true; scene.add(near); near.matrixAutoUpdate = false
@@ -151,7 +235,12 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
     return o
   }
   // The revolver, the gaff and the hands come first; the rest follows without holding up the start.
-  const ready = ensurePack(foundry, 'hands', castings).then(() => { const { table, arms: a, body: b } = keeper(get), skin = createSkin({ joints, table }); arms = mesh(a, skin); body = mesh(b, skin); for (const id of [1, 'gaff']) sets.set(id + ':0', make(id, false)) })
+  const ready = ensurePack(foundry, 'hands', castings).then(() => {
+    const { table, arms: a, body: b } = keeper(get), skin = createSkin({ joints, table })
+    arms = mesh(a, skin); body = mesh(b, skin)
+    frameArms(arms, a, camera, raw)
+    for (const id of [1, 'gaff']) sets.set(id + ':0', make(id, false))
+  })
   const rest = ready.then(() => ensurePack(foundry, 'arms', castings)).then(async () => {
     // Share the background kits only. The already playable revolver keeps
     // its 16-bit base mesh. Yield between builds while the first room opens.
@@ -171,7 +260,10 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
   const lineHook = new T.Vector3()
   const reveal = m => { m.visible = true; visible.push(m) }
   const show = (id, refit) => { const o = sets.get(id + ':' + (refit ? 1 : 0)) ?? sets.get(id + ':0'); if (o) for (const m of o.all) reveal(m); return o }
+  const track = trackGrip()
+  let motion = 0
   function reset() {
+    motion = track(null)
     since = snapped = thrown = 9
     hot = bloody = messy = 0
     lastId = lastClock = undefined
@@ -180,11 +272,12 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
   return {
     // Where the barrel ends and where a case leaves, in the world, as drawn this frame.
     muzzle, port, ports, ready, rest, sets, joints, reset,
+    get motion() { return motion },
     get lineHook() { return pack.bones[78 * 12 + 11] ? this.place(78, lineHook.set(0, 0, 0)) : null },
     get arms() { return arms }, get body() { return body },
     // The world position of a bone's own point, for smoke, sparks and light.
     place(bone, v) { const o = bone * 12, p = pack.bones, { x, y, z } = v; v.set(p[o] * x + p[o + 1] * y + p[o + 2] * z + p[o + 3], p[o + 4] * x + p[o + 5] * y + p[o + 6] * z + p[o + 7], p[o + 8] * x + p[o + 9] * y + p[o + 10] * z + p[o + 11]); return v.applyMatrix4(near.matrixWorld) },
-    step({ dt, me, state, events, look, view, water, clock, calm, bob = 1 }) {
+    step({ dt, me, state, events, look, view, water, clock, calm, bob = 1, height = 0 }) {
       if (clock < lastClock) reset()
       if (lastClock === undefined) { yaw = look.yaw; pitch = look.pitch }
       // The menu can still redraw the scene and switch camera while paused.
@@ -226,6 +319,7 @@ export function createHands({ scene, camera, hands, foundry, blood = () => 'full
       handContacts(raw, room.contacts.value)
       visible.length = 0
       const third = view.body, id = gun.id, hidden = state.world.over === 1 && !third
+      motion = track(third || hidden ? null : raw, height * camera.projectionMatrix.elements[5] * .5)
       // One set of meshes: on the camera in first person, on his feet in third.
       if (third) { near.matrix.makeRotationY(look.yaw + me.kick_x).setPosition(me.x, me.y, me.z) } else near.matrix.copy(camera.matrixWorld); near.matrixWorldNeedsUpdate = true
       if (!hidden && arms) { reveal(arms); if (third) reveal(body); const o = show(id, gun.refit), glow = id === 7 ? .25 + gun.charge * .9 + clampPour(gun.b) * 5 : id === 8 ? gun.charge * 2.2 * (.7 + .3 * Math.sin(clock * 31) * Math.sin(clock * 17)) : id === 6 ? .3 + gun.mag / 8 : id === 9 ? gun.a * 2 : id === 10 ? .6 + .3 * Math.sin(clock * 1.3) : gun.mag ? .8 : .15

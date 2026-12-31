@@ -102,6 +102,7 @@ priv fn crier_call(mut w: Watch, i: u32) {
 /// like any other reinforcement. A corpse may already have slid or
 /// disappeared, so never place a new actor at its old simulation point.
 priv fn dead_rise(mut w: Watch, k: u32) {
+    if w.s.mission.mode == DEAD_LETTERS && dead_alive(w)+w.round.owed >= w.deck.tally[w.s.mission.stage-1].alive { return }
     let spot = round_spot_for(mut w,0)
     if spot == NONE { return }
     let i = dead_enter(mut w,0,spot)

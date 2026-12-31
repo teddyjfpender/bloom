@@ -164,11 +164,11 @@ pub fn get_up(mut w: Watch) {
     w.s.me.stance = 0
     emit(mut w,said(52,NOBODY,0,0.0,w.s.me.x,w.s.me.y,w.s.me.z))
 }
-/// how: 1 dead, 2 relieved, 3 brought home, 4 kept the watch, 5 signal sent, 6 bell recovered, 7 roll complete.
+/// how: 1 dead, 2 relieved, 3 brought home, 4 kept the watch, 5 signal sent, 6 bell recovered, 7 roll complete, 8 letters delivered.
 pub fn over(mut w: Watch, how: u32) {
     if w.s.world.over > 0 { return }
     w.s.world.over = how
-    w.s.mission.finish = w.s.world.clock
+    if w.s.mission.mode != DEAD_LETTERS { w.s.mission.finish = w.s.world.clock }
     emit(mut w,said(97,NOBODY,how,w.s.world.round.to_f32(),w.s.me.x,w.s.me.y,w.s.me.z))
 }
 
@@ -443,6 +443,13 @@ priv fn body_move(mut w: Watch) {
     let nz = oz+(w.s.me.vz+pz)*DT
     let (ax,az) = dead_shoulder(mut w,nx,nz)
     let (bx,bz) = me_clear(w,ax,az,w.s.me.y)
+    // A hard stop against scenery ends the slide. Its cooldown still runs.
+    // Keep glancing travel and check before the crowd can impede a step.
+    if w.s.me.stance == 2 && hyp2(bx-ox,bz-oz) < 0.20*hyp2(ax-ox,az-oz) {
+        w.s.me.stance = 0
+        w.s.me.slide = 0.0
+        w.legs.late_slide = 0.0
+    }
     // The dead have been moved off; whoever could not be leaves the player where he was.
     let (cx,cz) = dead_block(w,bx,bz)
     let (fx,fz) = me_clear(w,cx,cz,w.s.me.y)

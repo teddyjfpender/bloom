@@ -291,7 +291,7 @@ function stations(root,piece,spark) {
     }
   }
 }
-const titles = { 1: 'The sea has the island', 2: 'Relieved', 3: 'They are home', 5:'Transmission sent', 6:'Bell silenced', 7:'Roll complete' }
+const titles = { 1: 'The sea has the island', 2: 'Relieved', 3: 'They are home', 5:'Transmission sent', 6:'Bell silenced', 7:'Roll complete', 8:'Mailboat away' }
 const soft = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(.25, '#ffffff90'); r.addColorStop(1, '#fff0'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c) }
 export function createTale({ scene, flares, lens, sea }) {
   // Nothing here has been dry or clean for years: paint gone dark, rust in blotches, bare metal where it is handled.
@@ -326,10 +326,10 @@ export function createTale({ scene, flares, lens, sea }) {
   return {
     over: how => ({ title: titles[how] ?? titles[1], ranks }),
     // How long the end is looked at before the page comes up.
-    hold: how => ({ 1: 2.6, 2: 9, 3: 16, 5:5.8, 6:6, 7:6.6 })[how] ?? 2.6,
+    hold: how => ({ 1: 2.6, 2: 9, 3: 16, 5:5.8, 6:6, 7:6.6, 8:6.4 })[how] ?? 2.6,
     reset() { markers.reset(); ended = 0; fired = 9; shipAt = 60; lit = 0 },
     step({ dt, state, me, events, camera, calm, clock: time }) {
-      const rollComplete=state.world.over===7 && state.mission.route===1
+      const rollComplete=state.world.over===8 || (state.world.over===7 && state.mission.route===1)
       const w = state.world, over = w.over
       clock += dt
       markers.step(state,clock,calm,events,dt)
@@ -393,6 +393,13 @@ export function createTale({ scene, flares, lens, sea }) {
         // The Diver's last bubbles drift towards the light.
         eyeAt.set(44+t,3.5+t*1.2,27-t*1.2)
         eyeTo.set(27,8+t,3)
+      } else if (over===8) {
+        // Stay on the pier as the mailboat turns into open water.
+        const k=Math.min(1,t/6.4)
+        steer(w,0,t+1,time)
+        const {x,z}=ship.position
+        eyeAt.set(x+10+k*7,4+k*4,z+13-k*2)
+        eyeTo.set(x-1,1.7+k*1.4,z-2)
       } else if (over===7) {
         const k=Math.min(1,t/6.6)
         if (route===1) {

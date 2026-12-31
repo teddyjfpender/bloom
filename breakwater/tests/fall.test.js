@@ -183,3 +183,27 @@ test('a revival takes the matching fallen pose and leaves nearby casualties alon
   assert.equal(p.rows[target + 354], 0)
   assert.ok(Math.hypot(...hips.map((v, axis) => v - p.rows[2 * 368 + 3 + 4 * axis])) < .1)
 })
+
+test('a second fall cannot press a settled casualty through the floor', () => {
+  for (const fps of [30, 60, 90, 120]) {
+    const { p, run } = morgue(code, deck)
+    p.water = -1.6
+    p.dt = 1 / fps
+    function drop(i, x, z) {
+      Object.assign(p.foes[i], { on: 1, state: 1, seed: 389 + i, size: 1, x, z })
+      run()
+      Object.assign(p.foes[i], { state: 8, fate: 1 })
+    }
+    drop(0, 4.2, 3)
+    // The first body's individual solver sleeps after six seconds, while
+    // a new arrival can still make contact during the following second.
+    for (let t = 0; t < 6.1 * fps; t++) run()
+    drop(1, 4.3, 2.85)
+    for (let t = 0; t < 1.25 * fps; t++) {
+      run()
+      assert.equal(p.rows[firstBody + 354], 1)
+      const { hips } = torso(p)
+      assert.ok(hips > .06 && hips < .25, fps + ' fps, hip at ' + hips)
+    }
+  }
+})

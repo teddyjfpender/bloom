@@ -166,7 +166,9 @@ pub fn dead_enter(mut w: Watch, kind: u32, spot: u32) -> u32 {
         s.from_x = p.x-nx*1.35
         s.from_z = p.z-nz*1.35
         s.top = if p.kind == 3 { floor+0.95 } else { std.f32.max(floor+0.6,w.dead.over[spot]) }
-        s.from_y = if p.kind == 3 { floor } else { s.top-hidden }
+        // An open window shows a new arrival straight away. Begin out of
+        // sight below the sill and pull up during the scrape.
+        s.from_y = if p.kind == 3 { floor+0.30-1.50*f.size*stature(kind) } else { s.top-hidden }
         s.len = if s.top-floor > 2.0 { 1.7 } else { 1.35 }
     }
     if kind == 0 {
@@ -179,6 +181,7 @@ pub fn dead_enter(mut w: Watch, kind: u32, spot: u32) -> u32 {
     f.yaw = std.f32.atan2(nx,nz)
     if p.kind == 5 { f.yaw = std.f32.atan2(w.s.me.x-p.x,w.s.me.z-p.z) }
     if kind > 0 { kind_begin(w,mut f,mut s) }
+    if kind == 5 && p.kind == 3 { f.look = 0.0 }
     // A Lantern can only begin its lure after crossing the sill.
     f.act = if p.kind == 3 { 16 } else { 15 }
     f.nh = s.top
@@ -618,12 +621,17 @@ priv fn dead_in(mut w: Watch, i: u32) {
     let f = w.s.foes[i]
     let s = w.dead.soul[i]
     if s.rest > 0.0 {
-        w.dead.soul[i].rest = std.f32.max(0.0,s.rest-DT)
+        let left = std.f32.max(0.0,s.rest-DT)
+        if f.act == 16 {
+            w.s.foes[i].y = mix(s.to_y,s.from_y,ease(left*4.0))
+        }
+        w.dead.soul[i].rest = left
         return
     }
     if f.act == 16 {
         // At a boarded window: a board a blow, then in over the sill.
         if boards_of(w,s.spot) == 0 {
+            w.dead.soul[i].from_y = s.to_y
             f.act = 15
             f.u = 0.0
         } else {
@@ -658,6 +666,12 @@ priv fn dead_in(mut w: Watch, i: u32) {
         f.u = 0.6*up+0.28*down+0.12*land
         if t >= s.len { f.u = 1.0 }
         f.y = if t < pull { mix(s.from_y,s.top,ease(up)) } else { mix(s.top,s.to_y,down*down) }
+        if f.way == 3 && f.kind == 5 && t >= pull {
+            // Float up on the inside, once the Buoy has cleared the lintel.
+            let lift = ease((f.u-0.60)/0.40)
+            f.y = mix(s.top,s.to_y,lift)
+            f.look = 1.6*lift
+        }
         let k = ease(clamp01((f.u-0.35)/0.5))
         f.x = mix(s.from_x,s.to_x,k)
         f.z = mix(s.from_z,s.to_z,k)

@@ -5,7 +5,7 @@ import * as T from 'three'
 import { ensurePack } from '../view/foundry.js'
 import { castings } from '../arms/castings.js'
 import { modernNight } from '../data/guns.js'
-import { uses, alternatives, jamb, iconPath, createKnown, leverState, signLine, OFF, READY, SHORT, DARK, LACKS, OPEN, DONE } from '../data/uses.js'
+import { uses, ways, alternatives, jamb, iconPath, createKnown, leverState, signLine, OFF, READY, SHORT, DARK, LACKS, OPEN, DONE } from '../data/uses.js'
 import { modRows } from '../data/guns.js'
 import { mods } from '../data/shop.js'
 import { fittings, hangGun, paintFittings } from './racks.js'
@@ -145,11 +145,46 @@ function paint() {
   const map = new T.CanvasTexture(card)
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 4
-  return { map, title, widths }
+  // Two shallow direction strips fit in one title slot. Paint these
+  // last so the two ends of a passage share the existing atlas.
+  const exits = new Map()
+  function heading(name) {
+    if (exits.has(name)) return exits.get(name)
+    const i = plates.size + Math.floor(exits.size / 2)
+    const x = i % 6 * W, y = Math.floor(i / 6) * 120 + exits.size % 2 * 60
+    if (y + 60 > lamp(0)[1]) throw new Error('Sign atlas full')
+    c.save()
+    c.translate(x, y)
+    c.scale(1, 60 / H)
+    shade(0, 0, W, H, '#111e20')
+    shade(4, 5, W - 8, H - 10, '#cda761')
+    shade(7, 8, W - 14, H - 16, '#142e32')
+    c.strokeStyle = '#efbe6b'
+    c.lineWidth = 6
+    c.lineJoin = c.lineCap = 'round'
+    for (const edge of [36, W-36]) {
+      c.beginPath()
+      c.moveTo(edge, 88)
+      c.lineTo(edge, 44)
+      c.moveTo(edge-15, 60)
+      c.lineTo(edge, 44)
+      c.lineTo(edge+15, 60)
+      c.stroke()
+      for (const k of [17,H-17]) dot(edge, k, 3, '#93744b')
+    }
+    c.font = '700 44px ' + family
+    c.fillStyle = '#fff1cc'
+    c.fillText(name.toUpperCase(), W/2, H/2, W-125)
+    c.restore()
+    const area = [x+1, y+1, W-2, 58]
+    exits.set(name, area)
+    return area
+  }
+  return { map, title, widths, heading }
 }
 
 export function notices({ foundry, flares, state: initial }) {
-  const root = new T.Group(), { map, title, widths } = paint(), known = createKnown()
+  const root = new T.Group(), { map, title, widths, heading } = paint(), known = createKnown()
   const points = [], index = [], soft = [], fixed = [], boards = [], racks = []
   // Local right is (nz,0,-nx). Floor scuffs lie on the approach side.
   function tile(u, x, y, z, w, h, area, floor = false) {
@@ -218,6 +253,12 @@ export function notices({ foundry, flares, state: initial }) {
     boards.push(board)
   }
   for (const u of uses) add(u)
+  for (const b of boards) if (b.u.sort === 'door') {
+    // Stepping out of the passage, the front of the far leaf names
+    // the room behind you. Its reverse names the room ahead.
+    const other = ways.find(u => u.id === b.u.id && u !== b.u)
+    b.heading = heading(other.name)
+  }
   const g = new T.BufferGeometry(), pos = new T.Float32BufferAttribute(points, 3)
   const uv = new T.BufferAttribute(new Float32Array(pos.count * 2), 2), colors = new T.BufferAttribute(new Float32Array(pos.count * 3).fill(1), 3)
   function ink(id, area, gain = 1, hue = null) {
@@ -247,6 +288,12 @@ export function notices({ foundry, flares, state: initial }) {
     if (b.areas) b.area = b.areas[b.mod]
     if (b.look < 0 || (b.look === OFF) !== (look === OFF)) {
       for (const id of b.shell) ink(id, look === OFF ? nothing : metal, .29)
+    }
+    if (b.heading) {
+      // shell[0] already faces inward. Share that quad without another
+      // face, draw call, depth offset or separate material.
+      const pass = look === DONE
+      ink(b.shell[0], look===OFF ? nothing : pass ? b.heading : metal, pass ? .52 : .29)
     }
     b.look = look
     b.line = line

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { unpack } from '../../design/casts.js'
 import { assemble, build, fittings, keeper, kits } from '../arms/weapons.js'
-import { acceptsMod, EXTENDED, RAPID, RELOAD, STOCK, BRAKE } from '../data/guns.js'
+import { acceptsMod, guns, modern, EXTENDED, RAPID, RELOAD, STOCK, BRAKE } from '../data/guns.js'
 import { load, rooms } from '../abi.js'
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url))
@@ -72,29 +72,76 @@ test('both forearm tendons stay under the leather and clasp in the assembled wri
   }
 })
 
+// Use the byte-quantised influences on both mirrored hands.
+function handSkin() {
+  const hands = build(keeper(get).arms.filter(o => o.stuff === 0 && (o.tag === 1 || o.tag === 2)))
+  const { rig } = hands.attributes, position = hands.attributes.position.array, index = hands.index.array
+  const posed = new Float32Array(position.length)
+  function pose(p, i) {
+    const a = rig.getX(i), b = rig.getY(i), t = rig.getZ(i) / 255, k = 3 * i
+    const at = offset => p.bones[offset] * position[k] + p.bones[offset + 1] * position[k + 1] + p.bones[offset + 2] * position[k + 2] + p.bones[offset + 3]
+    for (let j = 0; j < 3; j++) posed[k + j] = at(12 * a + 4 * j) * (1 - t) + at(12 * b + 4 * j) * t
+  }
+  const length = (points, i, j) => Math.hypot(points[i] - points[j], points[i + 1] - points[j + 1], points[i + 2] - points[j + 2])
+  const stretch = (i, j) => length(posed, 3 * i, 3 * j) - length(position, 3 * i, 3 * j)
+  return { rig, index, position, pose, stretch }
+}
+
 test('the thumb web stays continuous when the keeper closes a fist around a grip', async () => {
   const e = await load(new WebAssembly.Module(read('wasm/hands.wasm')))
-  const [p] = rooms(e, ['HandsPack']), hand = keeper(get).arms[0]
+  const [p] = rooms(e, ['HandsPack'])
+  const { rig, index, pose, stretch } = handSkin()
   Object.assign(p.me, { hp: 100, hp_max: 100, eye: 1.62, slot: 0 })
   p.third = 0; p.water = -3; p.dt = 1 / 60; p.eye.set([0, 0, 9, 9, 9, 0])
-  const { position, index } = hand.mesh
-  const weights = Array.from({ length: position.length / 3 }, (_, i) => hand.rig(...position.subarray(i * 3, i * 3 + 3)))
-  const posed = new Float32Array(position.length)
-  const length = (points, i, j) => Math.hypot(points[i] - points[j], points[i + 1] - points[j + 1], points[i + 2] - points[j + 2])
-  for (const id of [1, 13, 20]) {
-    Object.assign(p.arms[0], { id, mag: 5, reserve: 50 })
+  const supportThumb = i => (rig.getZ(i) > 127 ? rig.getY(i) : rig.getX(i)) >= 33
+  for (const id of [1, 13, 20, ...modern]) {
+    const fitted = modern.includes(id)
+    Object.assign(p.arms[0], { id, mag: 5, reserve: 50, refit: +fitted, mods: fitted ? EXTENDED | RAPID : 0 })
     for (let i = 0; i < 40; i++) e.hands(p.ptr)
-    for (let i = 0; i < weights.length; i++) {
-      const [a, b, t] = weights[i], k = 3 * i
-      const at = offset => p.bones[offset] * position[k] + p.bones[offset + 1] * position[k + 1] + p.bones[offset + 2] * position[k + 2] + p.bones[offset + 3]
-      for (let j = 0; j < 3; j++) posed[k + j] = at(12 * a + 4 * j) * (1 - t) + at(12 * b + 4 * j) * t
-    }
-    let worst = 0
+    for (let i = 0; i < rig.count; i++) pose(p, i)
+    let worst = 0, thumb = 0
     for (let k = 0; k < index.length; k++) {
-      const i = index[k] * 3, j = index[k + (k % 3 === 2 ? -2 : 1)] * 3
-      worst = Math.max(worst, length(posed, i, j) - length(position, i, j))
+      const i = index[k], j = index[k + (k % 3 === 2 ? -2 : 1)]
+      const growth = stretch(i, j)
+      worst = Math.max(worst, growth)
+      if (supportThumb(i) && supportThumb(j)) thumb = Math.max(thumb, growth)
     }
+    if (fitted) assert.ok(thumb < .006, 'support thumb on gun ' + id + ' stretched by ' + thumb * 1000 + ' mm')
     assert.ok(worst < .012, 'edge on gun ' + id + ' stretched by ' + worst * 1000 + ' mm')
+  }
+})
+
+test('the back of each hand stays anchored as the thumb closes on a reload', async () => {
+  const code = new WebAssembly.Module(read('wasm/hands.wasm'))
+  const { rig, index, position, pose, stretch } = handSkin()
+  // The back of the metacarpals, between the wrist and finger roots.
+  const back = new Set(), edges = []
+  for (let i = 0; i < rig.count; i++) {
+    if (rig.getX(i) % 18 === 2 && position[3 * i + 1] > .008 && position[3 * i + 2] < -.018) back.add(i)
+  }
+  for (let k = 0; k < index.length; k++) {
+    const i = index[k], j = index[k + (k % 3 === 2 ? -2 : 1)]
+    if (i < j && back.has(i) && back.has(j)) edges.push([i, j])
+  }
+  assert.ok(edges.length, 'missing the back of the hand')
+  for (const id of modern) {
+    const e = await load(code), [p] = rooms(e, ['HandsPack'])
+    Object.assign(p.me, { hp: 100, hp_max: 100, eye: 1.62 })
+    Object.assign(p.arms[0], { id, mag: 5, reserve: 50, refit: 1, mods: EXTENDED | RAPID })
+    p.dt = 1 / 60; p.water = -3; p.eye.set([0, 0, 9, 9, 9, 0])
+    p.parts[25] = 1
+    for (let i = 0; i < 40; i++) e.hands(p.ptr)
+    p.arms[0].mag = 0
+    p.me.act = 2
+    p.me.act_len = guns[id].reload
+    let worst = 0
+    for (let frame = 0; frame < 60 * guns[id].reload; frame++) {
+      p.me.act_t = frame / 60
+      e.hands(p.ptr)
+      for (const i of back) pose(p, i)
+      for (const [i, j] of edges) worst = Math.max(worst, stretch(i, j))
+    }
+    assert.ok(worst < .005, guns[id].name + ' stretched the back of a hand by ' + worst * 1000 + ' mm')
   }
 })
 

@@ -55,12 +55,26 @@ const prints = [
     <circle cx="186" cy="47" r="6" fill="currentColor"/>
     <path stroke="#feefcb" stroke-width="4" d="M165 66h13m4 0h22m-39 9h42m-42 9h15m3 0h16m-34 9h12m3 0h23"/>
     <path d="M171 108v17m7-17v17m7-17v17m7-17v17m10-17v17m-36-5 31-10" fill="none" stroke="currentColor" stroke-width="3"/>
-  </g>`
+  </g>`,
+  // A wax seal, a mailbag and a stack of letters above the waves.
+  `<g transform="rotate(11 143 90)" stroke="#10262a" stroke-width="4" stroke-linejoin="round">
+    <rect x="65" y="47" width="149" height="98" rx="3" fill="currentColor"/>
+    <path d="m66 50 74 60 72-60M68 141l50-48m39 0 55 47" fill="none"/>
+  </g>
+  <g transform="rotate(-12 170 87)" stroke="#10262a" stroke-width="4" stroke-linejoin="round">
+    <rect x="90" y="46" width="153" height="97" rx="4" fill="#fff1c9"/>
+    <path d="m93 140 72-62 76 63" fill="none"/>
+    <path d="m91 48 74 64 76-64Z" fill="currentColor"/>
+    <circle cx="165" cy="105" r="17"/>
+    <path d="M165 98v14m-9-7q8 16 18 0m-16-4h14" stroke="currentColor" stroke-width="2.5" fill="none"/>
+    <circle cx="165" cy="96" r="2.5" stroke="currentColor" stroke-width="2"/>
+  </g>
+  <path d="m39 77 28-4m-35 23 44-5m-32 21 26-3m182-58 31-5m-19 19 31-4" fill="none" stroke="#10262a" stroke-width="3"/>`
 ]
 
-const inks = ['#ffbf67','#79cfc7','#82b7d1','#f48964','#c3bcf0']
+const inks = ['#ffbf67','#79cfc7','#82b7d1','#f48964','#c3bcf0','#f6b193']
 export function runPrint(i) {
-  const sun = [[133,86],[131,92],[166,83],[160,90],[162,94]][i]
+  const sun = [[133,86],[131,92],[166,83],[160,90],[162,94],[160,83]][i]
   return `<svg class="run-print" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="color:${inks[i]}" fill="#10262a">
     <rect width="320" height="180" fill="currentColor"/>
     <circle cx="${sun[0]}" cy="${sun[1]}" r="66" fill="#fff7d6" opacity=".56"/>
@@ -74,6 +88,7 @@ export function runPrint(i) {
 }
 
 const symbols = {
+  letter:'M3 5h18v14H3zM3 6l9 8 9-8M3 18l6-6m12 6-6-6',
   tags:'M4 4l5-2 6 2v13l-5 2-6-2zM8 7h2m-2 4h4m-4 3h2M15 6l4 1 2 12-8 3-3-3',
   lamp:'M12 2 7 6v5h10V6zM9 11 7 21h10l-2-10m-4-4v2m-6 0H2m20 0h-3',
   boat:'M2 13h20l-4 6H6ZM7 13V9h8l3 4m-6-4V3m0 1h5M4 22h16',

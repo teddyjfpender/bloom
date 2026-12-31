@@ -53,6 +53,7 @@ export function createVoice({ sound, hud, keep, storage } = {}) {
           // Keep operational calls (damage, flankers, prices) in every
           // watch. Story and automatic doors belong to tonight's crew.
           if (e.tag===80 || e.tag===81) {
+            if (mode===5 && e.tag===80 && e.value>1) ask(e.value===2 ? 'watch:5:second' : 'watch:5:third')
             if (e.tag===81 && e.value===2) ask(finale ? 'cross:4:third' : key+':third',{late:1.1})
             continue
           }

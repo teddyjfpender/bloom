@@ -7,6 +7,7 @@ import { createVoice } from '../loop/voice.js'
 import { decision, routeBook } from '../loop/runs.js'
 import { stationCard } from '../loop/station.js'
 import { orderOf } from '../loop/orders.js'
+import { capacity, reserveCapacity, modern, EXTENDED } from '../data/guns.js'
 import { daily } from '../data/shop.js'
 import { map, heightAt } from '../data/map.js'
 import { posts, LAST_BOAT, DEAD_AIR, BELL_HUNT } from '../data/runs.js'
@@ -57,13 +58,13 @@ function checkPath(r,post,water) {
 }
 
 test('dates always use the original hands, gun and Long Call schedule',()=>{
-  for (const mode of [1,2,3,-1,4,NaN,'1']) {
+  for (const mode of [1,2,3,-1,4,5,NaN,'1']) {
     const day = daily(20261004)
     const r = start(17,{ ...day,mode,weapon:25 })
     assert.equal(r.s.mission.mode,0)
     assert.equal(r.hash(),start(17,day).hash())
   }
-  for (const mode of [-1,5,'3',{},null,Infinity]) assert.equal(start(9,{ mode }).hash(),start(9).hash())
+  for (const mode of [-1,6,'3',{},null,Infinity]) assert.equal(start(9,{ mode }).hash(),start(9).hash())
 })
 
 for (const reply of [0,1]) {
@@ -298,6 +299,31 @@ test('story times and endings persist without counting the ending scene or chang
   assert.equal(loaded.runs[0].weapon,23)
   assert.equal(loaded.runs[0].secs,118)
   assert.ok(!night.start(daily(20300507)).mode)
+})
+
+test('each horn supplies at most one fitted magazine to a low reserve, without reloading',()=>{
+  for (const weapon of modern) for (const route of [1,2]) {
+    const r=start(11,{mode:LAST_BOAT,weapon})
+    r.ask(5,4|route<<8)
+    visit(r,3,.75)
+    const a=r.s.arms[0], m=r.s.mission
+    a.mods|=EXTENDED
+    const mag=capacity(a), cap=reserveCapacity(a)
+    for (const [n,initial] of [[1,0],[2,Math.min(cap,2*mag)]]) {
+      m.progress=n*m.target/3-1
+      a.mag=3
+      a.reserve=initial
+      const horn=step(r).find(e=>e.tag===102 && e.kind===4)
+      const gift=n===1?Math.min(mag,cap):0
+      assert.deepEqual([horn.value,horn.a,a.reserve,a.mag],[n,gift,initial+gift,3])
+      step(r)
+      assert.equal(a.reserve,initial+gift)
+    }
+    m.progress=m.target-1
+    a.reserve=0
+    step(r)
+    assert.deepEqual([r.world.boat,a.reserve],[3,0])
+  }
 })
 
 test('the horn gives two reload breaks and the last boat stops calling fresh runners at the dock',()=>{

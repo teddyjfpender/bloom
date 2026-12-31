@@ -54,7 +54,10 @@ try {
       }
       g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
       g.setAttribute('color', new T.Float32BufferAttribute(rgb, 3))
-      g.rotateY(Math.PI / 2 - .26).rotateX(.24).rotateZ(-.055).center()
+      // Show the side-fed magazine clear of the upright spare on the
+      // Vectorline and Barrage. Keep the same projection and scale.
+      const side = id===22 || id===26
+      g.rotateY(Math.PI / 2 - (side ? .53 : .26)).rotateX(side ? .31 : .24).rotateZ(side ? .048 : -.055).center()
       const size = g.boundingBox.getSize(new T.Vector3()), aspect = 864 / 304
       const half = Math.max(size.x / aspect, size.y, .172) * .528
       eye.left = -(eye.right = half * aspect)

@@ -11,7 +11,7 @@ import { field, gridOf, sees } from './bot.mjs'
 import { turnTo } from './keeper.js'
 import { spots } from '../data/map.js'
 import { guns, modern, capacity, reserveCapacity, modStation, modPrices, acceptsMod } from '../data/guns.js'
-import { posts, runs, LAST_BOAT, DEAD_AIR, BELL_HUNT, SIX_NAMES, openingPair } from '../data/runs.js'
+import { posts, runs, LAST_BOAT, DEAD_AIR, BELL_HUNT, SIX_NAMES, openingPair, DEAD_LETTERS } from '../data/runs.js'
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 const clamp = (x, m) => Math.max(-m, Math.min(m, x))
@@ -108,7 +108,7 @@ function hoseSight(s, boss) {
 }
 // The campaign uses this same pilot. A retry varies the pilot seed, keeping
 // the Watch seed, aiming skill, reaction times and movement rules fixed.
-export function createPilot(r, skill, seed, fitting = 0, picket = false) {
+export function createPilot(r, skill, seed, fitting = 0, picket = false, signature = false) {
   if (!Object.hasOwn(profiles, skill)) throw Error('Unknown keeper profile')
   const profile = profiles[skill]
   const { s, me, world: w, input } = r, m = s.mission
@@ -220,6 +220,17 @@ export function createPilot(r, skill, seed, fitting = 0, picket = false) {
       keys.delete('reload')
       if (me.act!==3) keys.add('swap')
     }
+    if (signature && m.mode===DEAD_LETTERS && !me.down) {
+      // Try the tactic from the weapon card. A belt gun needs room to
+      // crouch. Release the stance to escape if a runner gets close.
+      if (arm.id===25 && t%(profile.think*4)===0 && me.stance<=1) {
+        const brace=!!target && !danger && d>=6 && arm.mag && me.act!==2
+        if (Boolean(brace)!==(me.stance===1)) keys.add('slide')
+      }
+      if (arm.id===23 && target && !danger) keys.add('aim')
+      if (arm.id===26 && target && d>4 && d<9 && arm.mag && near.length<4)
+        keys.delete('fire')
+    }
     if (me.down) move = [0,0]
     return { keys, move, yaw, pitch }
   }
@@ -230,6 +241,7 @@ export function createPilot(r, skill, seed, fitting = 0, picket = false) {
       last.keys.delete('reload')
       last.keys.delete('change')
       last.keys.delete('swap')
+      last.keys.delete('slide')
       if (!guns[s.arms[me.slot].id].auto) last.keys.delete('fire')
     }
     const [x,z] = last.move

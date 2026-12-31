@@ -1,11 +1,66 @@
-/// Four short watches alongside the open-ended Long Call. Each uses the
+/// Five short watches alongside the open-ended Long Call. Each uses the
 /// island's own doors, weapon rules, entrances, tides and combat. The page
-/// presents the orders and returns one choice. Only Watch advances them.
+/// presents the orders. Only Watch advances them.
 namespace breakwater
 pub const LAST_BOAT: u32 = 1
 pub const DEAD_AIR: u32 = 2
 pub const BELL_HUNT: u32 = 3
 pub const SIX_NAMES: u32 = 4
+pub const DEAD_LETTERS: u32 = 5
+pub const LETTER_TICKS: u32 = 40*60
+
+priv fn letter_gun(w: Watch) -> u32 {
+    let id = (w.deck.doors[10]>>8)&255
+    if id >= KESTREL && id <= BARRAGE { id } else { MERIDIAN }
+}
+
+/// Use the same distance, movement and hit part for the envelope in the
+/// sights and the final score. Spread can still take the shot off target.
+priv fn letter_mark(w: Watch, id: u32, i: u32, head: bool) -> bool {
+    let me = w.s.me
+    if w.s.arms[me.slot].id != id { return false }
+    let f = w.s.foes[i]
+    match id {
+        KESTREL => head
+        VECTORLINE => hyp2(me.vx,me.vz) >= 2.0
+        MERIDIAN => me.aim >= 0.95
+        OSPREY => hyp2(f.x-me.x,f.z-me.z) >= 10.0
+        BASTION => me.stance == 1
+        BARRAGE => hyp2(f.x-me.x,f.z-me.z) <= 4.0
+        _ => false
+    }
+}
+
+/// Pay once for the fallen body, never per pellet. The same streak
+/// used for drops has already counted this kill. Only a direct round
+/// from the issued weapon can earn its signature.
+pub fn letter_score(mut w: Watch, i: u32, how: u32, head: bool) {
+    let m = w.s.mission
+    if w.s.world.phase != 1 || w.s.world.over > 0 || m.progress >= m.target { return }
+    let f = w.s.foes[i]
+    let me = w.s.me
+    let id = letter_gun(w)
+    let signature = how == 1 && letter_mark(w,id,i,head)
+    let chain = std.num.min<u32>(me.streak,4)
+    let points = chain*(if signature { 20u32 } else { 10 })
+    w.s.mission.scores[0] += points
+    w.s.mission.scores[1] = std.num.max<u32>(m.scores[1],chain)
+    let note = said(104,i,if signature { id } else { 0 },points.to_f32(),f.x,f.y,f.z)
+    note.a = chain.to_f32()
+    if signature {
+        w.s.mission.secured += 1
+        note.b = 1.0
+        // Each signature at the top of the streak returns a round to
+        // the bag. Never put it in the chamber or skip a reload.
+        if chain == 4 {
+            let a = w.s.arms[me.slot]
+            if a.reserve < full_reserve(w.deck.guns[id],a) {
+                w.s.arms[me.slot].reserve += 1
+            }
+        }
+    }
+    emit(mut w,note)
+}
 
 /// Opposite positions on the six-gun rack form a pair. Start on the
 /// keeper's chosen modern weapon and take one step round each wave.
@@ -120,10 +175,21 @@ priv fn mission_legacy(w: Watch) -> u32 {
 
 pub fn mission_boot(mut w: Watch) {
     let mode = w.deck.mode
-    if mode == 0 || mode > SIX_NAMES || w.deck.doors[10]&4 != 0 { return }
+    if mode == 0 || mode > DEAD_LETTERS || w.deck.doors[10]&4 != 0 { return }
     w.s.mission.mode = mode
-    w.s.mission.legacy = mission_legacy(w)
     w.s.mission.stage = 1
+    if mode == DEAD_LETTERS {
+        w.s.world.power = 1
+        w.s.world.open = 511
+        w.s.mission.target = 3*LETTER_TICKS
+        let id = letter_gun(w)
+        let g = w.deck.guns[id]
+        let arm = fresh_arm(g,id)
+        arm.refit = 1
+        arm.mods = 3 // Extended Mags and Rapid Fire
+        arm.mag = full(g,arm)
+        w.s.arms[0] = arm
+    } else { w.s.mission.legacy = mission_legacy(w) }
     if mode == DEAD_AIR { mission_post(mut w,4) }
     if mode == SIX_NAMES {
         w.s.world.power = 1
@@ -415,7 +481,20 @@ pub fn mission_landing(mut w: Watch) -> u32 {
     let leg = m.target/3
     if now%leg == 0 {
         w.round.gap = 3.15
-        emit(mut w,said(102,NOBODY,4,(now/leg).to_f32(),-33.0,0.6,28.5))
+        // Joss throws down one spare magazine if the keeper is low.
+        // Add it to reserves. The player still has to reload on the horn.
+        let horn = said(102,NOBODY,4,(now/leg).to_f32(),-33.0,0.6,28.5)
+        let slot = w.s.me.slot
+        let arm = w.s.arms[slot]
+        let gun = w.deck.guns[arm.id]
+        let mag = full(gun,arm)
+        let cap = full_reserve(gun,arm)
+        if arm.reserve < cap && arm.reserve < 2*mag {
+            let n = std.num.min<u32>(mag,cap-arm.reserve)
+            w.s.arms[slot].reserve += n
+            horn.a = n.to_f32()
+        }
+        emit(mut w,horn)
     }
     if now < leg { 8 } else { 10 }
 }
@@ -472,6 +551,27 @@ pub fn signal_strike(mut w: Watch) {
 /// moving out of the circle and going down all stop the transmission.
 pub fn mission_step(mut w: Watch, heads: u32) {
     let m = w.s.mission
+    if m.mode == DEAD_LETTERS {
+        // In this run 'inside' means the target in the sights is inside
+        // the weapon's scoring condition. Reuse the ordinary sight ray.
+        let me = w.s.me
+        let i = me.target_foe
+        w.s.mission.inside = 0
+        if w.s.world.phase == 1 && m.progress < m.target && me.down <= 0.0 &&
+            me.target >= 2 && me.muzzle_blocked == 0 && i < FOES && living(w.s.foes[i]) &&
+            letter_mark(w,letter_gun(w),i,me.target == 3) {
+            w.s.mission.inside = 1
+        }
+        // Include this tick's kills, even on the last bell. A keeper
+        // still down at expiry can get up or die, but cannot farm points.
+        if w.s.world.phase == 1 && m.progress < m.target {
+            let elapsed = m.progress+1
+            w.s.mission.progress = elapsed
+            w.s.mission.finish = elapsed.to_f32()/60.0
+        }
+        if w.s.mission.progress == m.target && w.s.me.down <= 0.0 && w.s.me.hp > 0.0 { over(mut w,8) }
+        return
+    }
     if m.mode == SIX_NAMES && w.s.world.over == 0 {
         mission_spares(mut w)
         return
@@ -543,7 +643,7 @@ pub fn mission_preview(mut w: Watch, code: u32) {
     let wave = code&255
     let path = code>>8
     if mode == 0 || w.s.world.round > 0 || path < 1 || path > 2 { return }
-    if wave == 0 || wave > 4 || (wave == 4 && mode != LAST_BOAT) { return }
+    if wave == 0 || wave > 4 || (wave == 4 && mode != LAST_BOAT) || (mode == DEAD_LETTERS && wave != 1) { return }
     if wave > 1 {
         w.s.world.round = 1
         w.s.mission.stage = 2

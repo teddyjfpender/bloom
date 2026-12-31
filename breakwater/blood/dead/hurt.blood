@@ -675,19 +675,27 @@ priv fn hurt_meet(mut a: KinDoll, mut b: KinDoll, dt: f32) -> bool {
     for i in 0..7u32 {
         let p = hurt_core(i)
         if a.solid[p] < 0.5 { continue }
+        let ra = kin_flesh(p,a.build)*a.scale
         for j in 0..7u32 {
             let q = hurt_core(j)
             if b.solid[q] < 0.5 { continue }
             let way = b.knot[q].sub(a.knot[p])
             let far = way.length()
-            let want = 0.92*(kin_flesh(p,a.build)*a.scale+kin_flesh(q,b.build)*b.scale)
+            let rb = kin_flesh(q,b.build)*b.scale
+            let want = 0.92*(ra+rb)
             if far >= want { continue }
             let n = if far > 0.01 { way.mul(1.0/far) } else { v3(0.0,1.0,0.0) }
             // The bigger one gives less.
             let share = a.scale*a.scale/(a.scale*a.scale+b.scale*b.scale)
             let deep = std.f32.min(0.12,0.6*(want-far))
+            // Separation runs after ground contact, even when one body
+            // sleeps. Stop each correction at the supporting surface.
+            let floor_a = std.f32.min(a.knot[p].y,a.ground[p]+ra)
+            let floor_b = std.f32.min(b.knot[q].y,b.ground[q]+rb)
             a.knot[p] = a.knot[p].sub(n.mul(deep*(1.0-share)))
             b.knot[q] = b.knot[q].add(n.mul(deep*share))
+            a.knot[p].y = std.f32.max(floor_a,a.knot[p].y)
+            b.knot[q].y = std.f32.max(floor_b,b.knot[q].y)
             let into = b.vel[q].sub(a.vel[p]).dot(n)
             if into < -0.4 {
                 a.vel[p] = a.vel[p].add(n.mul(1.15*into*(1.0-share)))

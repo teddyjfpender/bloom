@@ -165,7 +165,7 @@ Hits pay nothing, so feeding bullets into a crowd is never a job. *Checked*: at 
 difficulty scaling. `blood/watch/mission.blood` owns the choice and
 objective state. Only the first three waves and the approach of the launch
 use the shorter calendar. The normal quest and daily keep the Long Call
-calendar. The four short runs keep regular entrance, damage and movement rules.
+calendar. All five short runs keep regular entrance, damage and movement rules.
 
 | Mode | After the opening wave | Finish |
 |---|---|---|
@@ -174,15 +174,31 @@ calendar. The four short runs keep regular entrance, damage and movement rules.
 | 2 · Dead Air | Choose D2 for the main aerial or D1 for the launch radio. | D2 and D7 lead to the final signal on the terrace. Clear its escort. |
 | 3 · Bell Hunt | Fit the first compatible firearm and set the tide for both remaining waves. | Defeat the Diver and clear the last escort. |
 | 4 · Six Names | Send the names to double headshot kills or destroy the page to double kills within four metres. | Bank 4, 6 and 8 marks per gun and finish the last pursuit. |
+| 5 · Dead Letters | Continue fighting with the same refit. Bells at 40 and 80 seconds refill the reserve. | Stay alive at 120 seconds. |
 
-`Mission.route` is zero until the decision. The two replies set it to 1
+In modes 1–4, `Mission.route` is zero until the decision. The two replies set it to 1
 or 2. `World.spare[1] == 3` suspends the page for this decision. The
 simulation advances timers in 60 Hz ticks and emits event 102 for cargo,
-a completed signal, saved time, the boat horn or a signal pulse. The guide
+a completed signal, saved time, the boat horn or a signal pulse. Each
+horn adds up to one magazine if the held gun has fewer than two spare.
+Field `a` reports the number of rounds actually added. The guide
 walks backwards along the current pursuit field ten times a second and
 aims at the furthest visible turn. The radio and landing clocks stop when
 the player leaves or goes down. Run records separate both paths at each
 difficulty. Only a completed ending sets a time.
+
+Dead Letters opens the powered island with one modern gun and both
+magazine and rate fittings. It leaves the keeper’s normal loadout intact.
+The first bell starts 7,200 ticks of active play. `Mission.progress`
+counts up, `scores` holds points and peak multiplier, and `secured` counts
+direct kills that qualify for the letter. Here `inside` marks a qualifying
+target under the sights. Watch tests the same rule at the actual hit,
+so spread and movement still matter. Event 104 gives the gun for a
+qualifying kill or zero, the points earned, the multiplier in `a` and the
+qualifying bit in `b`. At 4× each qualifying kill earns one spare round
+unless the reserve is already full. The last tick counts. A downed keeper at expiry
+can get up or die while the score stays frozen. High scores and marks in
+completed runs are stored separately for each gun and wind.
 
 Six Names uses two scores in `Mission.scores` and stores the per-gun goal
 in `Mission.target`. The director admits up to five extra pursuers at once
@@ -766,7 +782,7 @@ SeaPack (67087 words)
 - `Arm.charge` 0 to 1 is what a machine runs on (light, lightning, breath, leads, pins, pieces); `state` 0 idle, 1 working, 2 held, 3 full. `a` to `d` by machine: Capstan cable out, loop closed 0 to 1, bodies in it, anchor thing; Lodestone pieces, pull; Lamplighter width, target foe; Storm Jar stakes out, span is good; Foghorn hold 0 to 1; Fathom fuse. Unused ones are 0.
 - `Me.use_why` 0 allowed, 1 too poor, 2 no power, 3 needs a part, 4 no charge, 5 no place left on your skin, 6 busy. `carry` 0 none, 1 to 3 prism. `ink` holds up to five of 1 pig, 2 holdfast, 3 swallow, 4 shark, 5 anchor, 6 star, 7 rope.
 - `Thing.kind` 1 cable anchor, 2 stake, 3 lead, 4 water ball, 5 tin, 6 gas, 7 flare, 8 net, 9 brine, 10 echo, 11 scrap, 12 mooring block, 13 drop, 14 prism, 15 standing note, 16 light line.
-- `World.phase` 0 slack, 1 fighting, 2 turn, 3 ending, 4 boat. `special` 0 none, 1 Blackout, 2 Big Water, 3 The Hush, 4 the Diver. `tide` 0 ebb, 1 half, 2 flood, 3 surge. `over` 0 no, 1 dead, 2 relieved, 3 brought home, 4 kept the watch. `open` bit n is door D(n+1). `trap` states 0 off, 1 running, 2 resting; order glass, stator, cradle, ice, hook, wave.
+- `World.phase` 0 slack, 1 fighting, 2 turn, 3 ending, 4 boat. `special` 0 none, 1 Blackout, 2 Big Water, 3 The Hush, 4 the Diver. `tide` 0 ebb, 1 half, 2 flood, 3 surge. `over` 0 no, 1 dead, 2 relieved, 3 brought home, 4 kept the watch, 5 signal sent, 6 Diver defeated, 7 roll complete, 8 mailboat away. `open` bit n is door D(n+1). `trap` states 0 off, 1 running, 2 resting; order glass, stator, cradle, ice, hook, wave.
 - `Spot.kind` uses 1 for a climb, 3 for a shutter and 5 for a tidal inlet. Types 2 and 4 are reserved. Other spots use 10 power, 11 board, 12 tank, 13 hut, 14 boat; 20 gun, 21 bench, 22 ink, 23 line, 24 tins, 25 haul, 26 trap, 27 ring.
 - `DeadPack.rows`: 72 rows (32 living, 40 fallen) of 368 words: 22 bones of 16 (three rows of a matrix, then a cutting plane), then 16 of state (kind, look seed, fade, wet, burn, shock, light 0 to 1, detail level, and 8 spare). `HandsPack.bones`: 60 bones of 16: 0 to 23 the arms and fingers, 24 to 45 the body, 46 to 59 weapon parts.
 
